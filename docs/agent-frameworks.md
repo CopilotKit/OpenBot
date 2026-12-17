@@ -17,8 +17,16 @@ linked from each.
 
 ## What your agent is sent
 
-Every run starts `messages` with the Bot's role, a system message with the id
-`standing-role:<bot id>`.
+Every run starts `messages` with a system message with the id `standing-role:<bot id>`: who the
+Bot is and OpenBot's working rules, the same in every conversation.
+
+The conversation's instructions come at the front of the person's first message, between
+`<conversation_instructions>` and `</conversation_instructions>`: the Bot's role, your
+organization's instructions for every Bot, and the person's own, each only when there are some.
+They are said again only on a message where they changed, with a line saying they replace the
+earlier ones. Claude Code sends its CLAUDE.md files the same way, in the first user message rather
+than the system prompt. Every adapter hands the person's message to its model, so a Bot whose
+adapter drops system messages still gets its role and instructions.
 
 The guidance on the apps and tools the Bot may use, when it has any, comes on the person's message,
 after their words, between `<your_tools>` and `</your_tools>`. It is said on the first message of
@@ -896,9 +904,10 @@ or later, which `claude-agent-sdk` 0.2.153 and later bundle). Choose **Claude Ag
 ## Agno
 
 Agno's AG-UI interface hands your agent only the newest user message and any tool results after it.
-OpenBot tells a Bot its tools on your message where they first change, so on a later message (your
-answer to the Bot's question, say) your agent would not see them. Keep the run's system messages,
-and the tools an earlier message told, from the request with an HTTP middleware, and add them to
+OpenBot tells a Bot its role and instructions on the conversation's first message, and its tools on
+the message where they first change, so on a later message (your answer to the Bot's question, say)
+your agent would not see them. Keep the run's system messages, and the instructions and tools an
+earlier message told, from the request with an HTTP middleware, and add them to
 your agent's instructions, which Agno accepts as a function
 ([Agno: instructions via a function](https://docs.agno.com/context/agent/instructions-via-function),
 [AgentOS: custom middleware](https://docs.agno.com/agent-os/middleware/custom)). Add this after
@@ -906,16 +915,20 @@ your agent's instructions, which Agno accepts as a function
 
 ```python
 # Agno's AG-UI interface hands the agent only the newest user message, so the system messages a
-# client sends (in OpenBot, the Bot's role) never reach the model, nor what an earlier message
-# said (in OpenBot, the Bot's tools, told on the message where they first change). Keep both for
-# the request, and make them part of the agent's instructions.
+# client sends (in OpenBot, the Bot's working rules) never reach the model, nor what an earlier
+# message said (in OpenBot, the Bot's role and instructions, told on the conversation's first
+# message, and its tools, told on the message where they first change). Keep both for the request,
+# and make them part of the agent's instructions.
 import re
 from contextvars import ContextVar
 
 from fastapi import Request
 
 client_instructions: ContextVar[list[str]] = ContextVar("client_instructions", default=[])
-YOUR_TOOLS = re.compile(r"<your_tools>\n.*?\n</your_tools>", re.S)
+SAID_ONCE = [
+    re.compile(r"<conversation_instructions>\n.*?\n</conversation_instructions>", re.S),
+    re.compile(r"<your_tools>\n.*?\n</your_tools>", re.S),
+]
 
 
 def text_of(message):
@@ -925,8 +938,8 @@ def text_of(message):
     return "".join(part.get("text", "") for part in content if isinstance(part, dict))
 
 
-def tools_said_before(messages):
-    said = [YOUR_TOOLS.findall(text_of(m)) for m in messages if m.get("role") == "user"]
+def said_before(messages, pattern):
+    said = [pattern.findall(text_of(m)) for m in messages if m.get("role") == "user"]
     if said and not said[-1]:
         for found in reversed(said[:-1]):
             if found:
@@ -939,7 +952,8 @@ async def keep_client_instructions(request: Request, call_next):
     if request.method == "POST" and request.url.path.endswith("/agui"):
         messages = (await request.json()).get("messages") or []
         system = [m["content"] for m in messages if m.get("role") == "system"]
-        client_instructions.set(system + tools_said_before(messages))
+        earlier = [said for pattern in SAID_ONCE for said in said_before(messages, pattern)]
+        client_instructions.set(system + earlier)
     return await call_next(request)
 
 
