@@ -35,6 +35,21 @@ export function scheduleWords(
   });
 }
 
+/**
+ * Whether an event in one of the Bot's apps starts it, not a schedule (Bot admin's routines an app
+ * event starts). Such a routine has no next run: its `nextRunAt` holds no time to show, so every
+ * screen that says when a routine runs next asks this first. A server from before `startsOn` only
+ * has routines on a schedule.
+ */
+export function startsOnEvent(
+  routine: Pick<RoutineRecord, "startsOn">,
+): boolean {
+  return routine.startsOn === "event";
+}
+
+/** What a routine an event starts says where a scheduled one says its next run. */
+export const WHEN_AN_EVENT_ARRIVES = "When an event arrives";
+
 /** A run that waits on the person's answer before it goes on. */
 export const WAITING_STATUS = "waiting";
 

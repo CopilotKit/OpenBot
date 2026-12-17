@@ -11,6 +11,7 @@ import {
   artifactPanelSearch,
 } from "@/components/artifacts/artifact-panel";
 import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
+import { ConversationPrivacy } from "@/components/bot-admin/sharing/conversation-privacy";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
@@ -48,6 +49,7 @@ import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
 import { agentQueryOptions } from "@/lib/agents/queries";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
@@ -126,6 +128,8 @@ function RouteComponent() {
   const named = channel.data ?? listed;
   // Add people, for a person the server offers shared conversations to.
   const sharedOffered = useSharedConversations();
+  // Bot Admin: the private marker beside the name.
+  const botAdmin = useBotAdmin();
   // The connection line says why nothing loads; the pane says only that the conversation will show.
   const { lost } = useConnectionLost();
   // Named in a failure only for somebody with another organization the conversation could be in.
@@ -410,6 +414,15 @@ function RouteComponent() {
                 {/* Where it came from, for a conversation imported from another assistant. */}
                 {channel.data?.importedFrom ? (
                   <ImportedFromBadge importedFrom={channel.data.importedFrom} />
+                ) : null}
+                {/* Bot Admin: a chat no Bot shares says it is private. */}
+                {botAdmin && channel.data?.audience?.private ? (
+                  <ConversationPrivacy
+                    audience={channel.data.audience}
+                    botName={named?.name ?? ""}
+                    conversationId={channelId}
+                    starter={false}
+                  />
                 ) : null}
               </div>
               <div className="flex shrink-0 flex-row gap-1.5">

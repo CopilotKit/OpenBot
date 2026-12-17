@@ -425,6 +425,111 @@ new Bot from then on, as a scheduled task in ChatGPT belongs to its chat. A goal
 stays with its Bot, and reports into the person's conversation with that Bot instead. See
 [Moving a conversation to another Bot](how-openbot-works.md#moving-a-conversation-to-another-bot).
 
+## A Bot's routines and triggers, in Bot Admin
+
+Where Bot Admin is on, a Bot's page has a **Routines & triggers** tab. It lists everything that
+starts that Bot on its own, whoever set it up: routines, goals, proactive checks, a goal's triggers
+(a webhook, a GitHub event, an app event) and the events that wake a proactive check. Only the Bot's
+owner, its Bot admins and organization admins see it.
+
+Each row says:
+
+- its name and kind ("Routine", "Goal", "Proactive check", "Webhook", "Trigger · Gmail");
+- what it does, in one sentence: when, the condition if there is one, then what the Bot does;
+- where it stands: "Last ran Dec 7 · Next run Mon Dec 14, 8:00 AM", "Skipped Dec 11, the condition
+  was no", "Never fired · Listening", or "Paused";
+- where its runs post, and who set it up. Somebody else's conversation is never named, only whose
+  it is.
+
+The switch on a row pauses it or turns it back on, for everyone, at once. A completed goal has no
+switch: nothing turns it back on. The arrow beside the switch opens the row's details (when it runs,
+the condition, what it does, what it is part of, who set it up, where it posts) and its run history,
+newest first: runs that failed, were skipped or are waiting for an answer as well as the ones that
+finished, each with what started it and why it ended the way it did. A trigger's history is its
+goal's runs that an event started. No conversation's words are shown here.
+
+A Bot can do the same when asked, with its `manage_bot_routines` tool: list them, show one's runs,
+and pause or resume one. Pausing and resuming ask on the approval card every time, and never run in
+a routine.
+
+### Draft, test and switch on a routine (Bot Admin)
+
+At the top of **Routines & triggers** is a box: **Describe a routine or trigger**. Say what the Bot
+should do and when, in plain words ("Every weekday at 9, summarize deals that changed overnight"),
+and press **Create**. The Bot drafts it as a routine, paused, at the top of the list and open, with
+the note "New, from your description. Test it, then turn it on." If the words leave out something a
+routine needs, such as the hour, nothing is made and the line under the box says what to add. If
+they don't describe something to do on a schedule, it says so.
+
+An open routine shows **Runs** (when), **Then** (what it does), **Bot** (it runs as this Bot, with
+its instructions, skills and apps), and **Posts in**, with **Change**. Change offers three places
+for each run's answer:
+
+- **Same conversation every run**: one conversation with you, which every run adds to.
+- **New conversation each run**: a new conversation each time, titled from a template.
+  "{routine} · {date}" is the default; {routine} is the routine's name and {date} the run's date.
+- **One conversation per event**: runs about the same thing share a conversation. The **Event key**
+  picks which one, from the event that started the run, such as "{deal.id}". A new key starts a new
+  conversation, titled from the template, such as "Deal: {deal.name}".
+
+**Test** runs the routine now, as you, with your own accounts. Its output goes only to you, in a
+conversation of your own, and nothing is posted where its runs post. Before it runs, a warning says
+so: anything it writes to an app (an email sent, a record changed) really happens. Choose
+**Simulate writes** to have each write count as done for the test without being sent, or **Run for
+real**. When the test ends, a green panel says what it started with, the condition's answer, that
+the preview went only to you, and how many writes were simulated, with a link to the test
+conversation. A test that stops to ask you waits there, and the panel says so; a test that fails
+says why. Tests never show in the run history.
+
+When it does what you want, switch it on with its switch. The draft note goes, and it runs on its
+schedule from then on.
+
+A routine runs as the person who set it up, with their own accounts, whoever drafted or tested it
+since. When one of its steps would ask first and nobody is there, the run waits for that person in
+its conversation, with the question.
+
+A Bot can do the same when asked, with its `build_bot_routine` tool: draft one from a description,
+read one, change where it posts, test it, and read a test's result. Drafting, changing and testing
+ask on the approval card every time, offering only Allow once and Deny. Someone who isn't allowed to
+manage the Bot's routines is told so at once, and no card asks.
+
+### Start a routine when something happens in an app (Bot Admin)
+
+A routine can run each time one of the Bot's apps sends an event, in place of a schedule: "When
+Gmail gets a new email, summarize it."
+
+1. On **Routines & triggers**, press **More triggers**, beside **Create**.
+2. Under **From connected apps**, choose the app. Only apps this Bot can use are listed; an app that
+   is off for the Bot can't start anything. **Connect another app** opens the Bot's Apps.
+3. Choose the event, such as **New email**. An app you haven't connected yourself lists its events
+   with a note to connect it under Apps first, and they can't be chosen until you do.
+
+The routine is made at once, paused, at the top of the list and open, with the note "New trigger from
+Gmail. Test it, then turn it on." Its kind reads "Trigger · Gmail". **When** says what starts it
+("Gmail sends new email"); it has no schedule to change. **Then** is what the Bot does with each
+event: by default it summarizes the event and says what, if anything, needs doing. **Posts in**
+starts a new conversation for each event, titled from the event. **Change** offers the same choices
+as any routine, including **One conversation per event**.
+
+**Test** runs it now on your newest real item of that kind from the app, such as your newest email,
+and the result says which item it used ("Used your newest Gmail item: …"). If there is nothing in
+the app to test with, the warning says what to do instead. Switch it on with its switch when it does
+what you want.
+
+How it runs:
+
+- It listens on the account of the person who set it up, and runs as them, with their own app
+  account. Nobody else's account is ever read.
+- Each event starts one run. The same event never starts two, and only events that arrive after it
+  is switched on count: nothing from before.
+- A person's routines take at most 30 events an hour and 720 a day. An event over that, or one that
+  arrives when the app is no longer on for the Bot, is a skipped run. The run history marks it
+  Skipped and says why.
+
+A Bot can set one up when asked, with `build_bot_routine`: list the events the Bot's apps can send,
+and make a trigger from one of them. Making one asks on the approval card every time, showing the
+routine, paused, and what starts it.
+
 ## Scope
 
 This ships the core: creating, listing, changing and deleting routines from chat; the schedule, the
@@ -432,9 +537,9 @@ cap and the fatigue rule; the sweep that fires them. Four follow-ups were listed
 [#193](https://github.com/CopilotKit/OpenBot/issues/193), which is now closed; the first of them has
 been built. Audit rows now say what started the run they came out of, so a
 routine's action is told apart from the same person's own by reading the row rather than by
-correlating timestamps against `routine_runs`. See [Architecture](architecture.md#what-started-a-run). Still open:
-there is no admin view of
-other people's routines, only the owner-scoped page each person sees for their own; there is no
+correlating timestamps against `routine_runs`. See [Architecture](architecture.md#what-started-a-run). Bot Admin's
+Routines & triggers tab is the admin view of everyone's routines on one Bot (see above). Still open:
+there is no
 per-deployment or per-Bot cap on how many routines may be running at once beyond the sweep's own claim
 limit; and a tenant package cannot yet ship routines the way it ships agents, channels or skills.
 

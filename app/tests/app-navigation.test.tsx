@@ -357,7 +357,12 @@ test.each([
 test("Admin is in the list for admins only", () => {
   const ids = (role: string | undefined) =>
     navigationFor(role).map((item) => item.id);
-  expect(ids("admin")).toEqual(NAVIGATION.map((item) => item.id));
+  // Every entry, but Bot admin where it isn't offered (bot-admin-opens-tabs.test.ts).
+  expect(ids("admin")).toEqual(
+    NAVIGATION.filter(
+      (item) => item.kind === "dialog" || !item.botAdminOnly,
+    ).map((item) => item.id),
+  );
   expect(ids("user")).not.toContain("admin");
   expect(ids(undefined)).not.toContain("admin");
   expect(ids("user")).toEqual([

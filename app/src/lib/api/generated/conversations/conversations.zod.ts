@@ -343,6 +343,29 @@ export const ListConversationsResponse = zod.object({
           .describe(
             "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
           ),
+        audience: zod
+          .object({
+            private: zod
+              .boolean()
+              .describe(
+                "True when no Bot shares it with its audience: a private chat, a conversation started while its Bots didn't share conversations, or one its starter marked private.",
+              ),
+            shareable: zod
+              .boolean()
+              .describe(
+                "Whether its starter may share it with its Bots' audience (setConversationAudience): only one started while one of its Bots shared its conversations.",
+              ),
+          })
+          .optional()
+          .describe(
+            "Whether a shared conversation reaches the audience of its Bots. Present on a conversation only where getDeployment says botAdmin.",
+          ),
+        access: zod
+          .string()
+          .optional()
+          .describe(
+            "What a person in a shared conversation may do there: read (read only: reads every message live, can't post, reply, add anyone or answer a Bot) or read_reply. Present only where getDeployment says botAdmin. A value the app doesn't know reads as read only.",
+          ),
       })
       .describe("A conversation as the caller's list shows it."),
   ),
@@ -397,6 +420,7 @@ export const createConversationBodyPeopleMax = 50;
 export const createConversationBodyStartedFromMax = 256;
 
 export const createConversationBodyStartedFromRegExp = new RegExp("\\S");
+export const createConversationBodyPrivateDefault = false;
 
 export const CreateConversationBody = zod.object({
   botIds: zod
@@ -448,6 +472,12 @@ export const CreateConversationBody = zod.object({
     .optional()
     .describe(
       "The group or shared conversation, by its id, that the new shared conversation was started from. Where it came from, and nothing more: nothing is copied from it (no people, Bots or history), so name every Bot and person in botIds and people. The server checks the caller is in it and records it; one they are not in is not found. The conversation named is not changed. Read only with shared.",
+    ),
+  private: zod
+    .boolean()
+    .default(createConversationBodyPrivateDefault)
+    .describe(
+      "True keeps the new shared conversation private: none of its Bots shares it with the people it is shared with, even a Bot whose Share conversations is on (getBotSharing). Its starter can share it later (setConversationAudience). Read only with shared, and only where getDeployment says botAdmin.",
     ),
 });
 
@@ -541,6 +571,29 @@ export const CreateConversationResponse = zod.object({
         .optional()
         .describe(
           "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
+        ),
+      audience: zod
+        .object({
+          private: zod
+            .boolean()
+            .describe(
+              "True when no Bot shares it with its audience: a private chat, a conversation started while its Bots didn't share conversations, or one its starter marked private.",
+            ),
+          shareable: zod
+            .boolean()
+            .describe(
+              "Whether its starter may share it with its Bots' audience (setConversationAudience): only one started while one of its Bots shared its conversations.",
+            ),
+        })
+        .optional()
+        .describe(
+          "Whether a shared conversation reaches the audience of its Bots. Present on a conversation only where getDeployment says botAdmin.",
+        ),
+      access: zod
+        .string()
+        .optional()
+        .describe(
+          "What a person in a shared conversation may do there: read (read only: reads every message live, can't post, reply, add anyone or answer a Bot) or read_reply. Present only where getDeployment says botAdmin. A value the app doesn't know reads as read only.",
         ),
     })
     .describe("A conversation between the caller and one or more Bots."),
@@ -748,6 +801,29 @@ export const GetConversationResponse = zod.object({
         .optional()
         .describe(
           "Present and true for a shared conversation: its Bots work for the conversation and every person in it reads every reply. Only sent to a request that names the shared-conversations capability.",
+        ),
+      audience: zod
+        .object({
+          private: zod
+            .boolean()
+            .describe(
+              "True when no Bot shares it with its audience: a private chat, a conversation started while its Bots didn't share conversations, or one its starter marked private.",
+            ),
+          shareable: zod
+            .boolean()
+            .describe(
+              "Whether its starter may share it with its Bots' audience (setConversationAudience): only one started while one of its Bots shared its conversations.",
+            ),
+        })
+        .optional()
+        .describe(
+          "Whether a shared conversation reaches the audience of its Bots. Present on a conversation only where getDeployment says botAdmin.",
+        ),
+      access: zod
+        .string()
+        .optional()
+        .describe(
+          "What a person in a shared conversation may do there: read (read only: reads every message live, can't post, reply, add anyone or answer a Bot) or read_reply. Present only where getDeployment says botAdmin. A value the app doesn't know reads as read only.",
         ),
     })
     .describe("A conversation between the caller and one or more Bots."),
@@ -1120,6 +1196,12 @@ export const ListConversationMembersResponse = zod.object({
           .optional()
           .describe(
             "For a person: whether they started the group, and so may take others out of it.",
+          ),
+        access: zod
+          .string()
+          .optional()
+          .describe(
+            "What a person in a shared conversation may do there: read (read only: reads every message live, can't post, reply, add anyone or answer a Bot) or read_reply. Present only where getDeployment says botAdmin. A value the app doesn't know reads as read only.",
           ),
       })
       .describe("A Bot or a person in a group conversation."),
@@ -2446,7 +2528,7 @@ export const ListConversationMessagesResponse = zod.object({
             action: zod
               .string()
               .describe(
-                "added, actorId added personId; removed, actorId took personId out; left, actorId left; bot_added and bot_removed, actorId added or took out botId; started_from, the conversation was started from startedFrom. A client reads an action it doesn't know by the line's text.",
+                "added, actorId added personId; removed, actorId took personId out; left, actorId left; bot_added and bot_removed, actorId added or took out botId; started_from, the conversation was started from startedFrom; joined, actorId joined a conversation its Bot shares with them (joinSharedConversation). A client reads an action it doesn't know by the line's text.",
               ),
             actorId: zod.string().describe("The person who made the change."),
             personId: zod
@@ -2657,7 +2739,7 @@ export const SendConversationMessageResponse = zod.object({
 });
 
 /**
- * Return one page of the caller's own turns in the conversation that were refused before they ran, newest first: a model they may not run (MODEL_NOT_ALLOWED), a permission they don't have (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI connection that can't run now or no default connection to run on (AI_CONNECTION_STOPPED; getModelChoice's stopped says which), a Bot whose engine couldn't take the run (BOT_ENGINE_UNAVAILABLE), or an organization OpenBot's access to was removed, which an admin's next sign-in restores where the deployment can (ORGANIZATION_UNAVAILABLE). Each says what the turn was for (the person's message, or what a routine or a task asked) and why it was refused, in the words the refusal said. Nothing of a refused turn reaches the conversation's thread, so a client draws these into the transcript itself: each after the newest of afterMessageIds its thread holds (see RefusedTurn), or after the message named by afterMessageId from a server that doesn't say afterMessageIds, or after the thread's messages where neither names a message the thread holds. BOT_ENGINE_UNAVAILABLE is the exception: its run started, so the person's message is in the thread, and the run ended in a RUN_ERROR carrying the same code and words; a client draws the refusal under that message, once, and not as how the run ended. botId narrows the list to one Bot's. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * Return one page of the caller's own turns in the conversation that were refused before they ran, newest first: a model they may not run (MODEL_NOT_ALLOWED), a permission they don't have (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI connection that can't run now or no default connection to run on (AI_CONNECTION_STOPPED; getModelChoice's stopped says which), a Bot whose engine couldn't take the run (BOT_ENGINE_UNAVAILABLE), a Bot past its monthly spend limit in Bot Admin, until the limit resets or an admin raises it (BOT_SPEND_LIMIT_REACHED), or an organization OpenBot's access to was removed, which an admin's next sign-in restores where the deployment can (ORGANIZATION_UNAVAILABLE). Each says what the turn was for (the person's message, or what a routine or a task asked) and why it was refused, in the words the refusal said. Nothing of a refused turn reaches the conversation's thread, so a client draws these into the transcript itself: each after the newest of afterMessageIds its thread holds (see RefusedTurn), or after the message named by afterMessageId from a server that doesn't say afterMessageIds, or after the thread's messages where neither names a message the thread holds. BOT_ENGINE_UNAVAILABLE is the exception: its run started, so the person's message is in the thread, and the run ended in a RUN_ERROR carrying the same code and words; a client draws the refusal under that message, once, and not as how the run ended. botId narrows the list to one Bot's. A missing cursor starts at the newest page and nextCursor null ends the list.
  * @summary List the caller's turns in a conversation that were refused
  */
 

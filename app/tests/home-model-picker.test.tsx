@@ -128,6 +128,10 @@ let trail: string[] = [];
 let saved: ConversationModel = { model: null, effort: null };
 /** How the Bot works: on OpenBot's model itself, or handing work to agents. */
 let mode: "self" | "orchestrate" = "self";
+/** Whether the Bot's Bot admin allows it only GPT-6.1 Terra (Bot Admin). */
+let botAllowsOnlyTerra = false;
+/** The Bot each catalogue read named, or null for none. */
+let catalogueReads: (string | null)[] = [];
 let originalFetch: typeof fetch;
 
 function sse(events: unknown[]) {
@@ -173,8 +177,23 @@ beforeAll(() => {
       }
       if (url.pathname === CONVERSATIONS_PATH)
         return NativeResponse.json(conversationPage([]));
-      if (catalogueView(url) === "offered")
-        return NativeResponse.json(catalogueBody(catalogue));
+      if (catalogueView(url) === "offered") {
+        catalogueReads.push(url.searchParams.get("bot"));
+        // As the server answers for a Bot chosen first, where its Bot admin narrowed it (Bot Admin).
+        return NativeResponse.json(
+          catalogueBody(
+            botAllowsOnlyTerra && url.searchParams.get("bot") === BOT
+              ? {
+                  ...catalogue,
+                  default: "gpt-6.1-terra",
+                  models: catalogue.models.filter(
+                    (model) => model.id === "gpt-6.1-terra",
+                  ),
+                }
+              : catalogue,
+          ),
+        );
+      }
       if (modelChoiceConversation(url.pathname) === channel.id) {
         if (method === "PUT") {
           const pick = JSON.parse(String(init?.body)) as ConversationModel;
@@ -272,6 +291,8 @@ afterEach(() => {
   saved = { model: null, effort: null };
   mode = "self";
   bot.runsOnOpenBotModel = true;
+  botAllowsOnlyTerra = false;
+  catalogueReads = [];
 });
 
 afterAll(async () => {
@@ -280,7 +301,7 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-function renderHome() {
+function renderHome(entry = "/") {
   queryClient.setQueryData(agentKeys.list(false), [bot]);
   const rootRoute = createRootRoute({ component: Outlet });
   /** The channel screen, as far as sending goes: the channel record and `ChannelChat` on it. */
@@ -315,7 +336,7 @@ function renderHome() {
   ]);
   const router = createRouter({
     routeTree,
-    history: createMemoryHistory({ initialEntries: ["/"] }),
+    history: createMemoryHistory({ initialEntries: [entry] }),
   });
   const view = render(
     <QueryClientProvider client={queryClient}>
@@ -423,4 +444,40 @@ test("a routed Bot that picks its own model saves no pick, and says so", async (
     ),
   ).toBeTruthy();
   expect(view.queryByText(/agent/i)).toBeNull();
+});
+
+/*
+ * BOT ADMIN ON HOME. With a Bot chosen before its conversation exists, home's picker asks the server
+ * for that Bot's list and offers only what it returns, as a conversation's picker does for its Bot
+ * (Claude Code's `availableModels` hides what it leaves out of /model). With no Bot chosen yet,
+ * home's picker is the organization's list, and names no Bot.
+ */
+test("home's picker with a Bot chosen lists only the models that Bot allows", async () => {
+  botAllowsOnlyTerra = true;
+  const view = renderHome(`/?bot=${BOT}`);
+  const user = userEvent.setup({ document });
+  await user.click(
+    await view.findByRole("combobox", { name: /^Model: GPT-6\.1 Terra/ }),
+  );
+  const popup = await view.findByRole("dialog");
+  expect(within(popup).getAllByRole("option", { name: /^GPT-/ })).toHaveLength(
+    1,
+  );
+  expect(within(popup).queryByRole("option", { name: /GPT-5\.5/ })).toBeNull();
+  expect(catalogueReads).toContain(BOT);
+});
+
+test("home's picker with no Bot chosen yet is the organization's list, and names no Bot", async () => {
+  botAllowsOnlyTerra = true;
+  const view = renderHome();
+  const user = userEvent.setup({ document });
+  await user.click(
+    await view.findByRole("combobox", { name: /^Model: GPT-5\.5/ }),
+  );
+  const popup = await view.findByRole("dialog");
+  expect(
+    within(popup).getByRole("option", { name: /GPT-6\.1 Terra/ }),
+  ).toBeTruthy();
+  expect(within(popup).getByRole("option", { name: /GPT-5\.5/ })).toBeTruthy();
+  expect(catalogueReads.every((named) => named === null)).toBe(true);
 });

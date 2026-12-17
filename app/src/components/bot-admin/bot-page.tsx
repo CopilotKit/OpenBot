@@ -1,0 +1,162 @@
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import type * as React from "react";
+import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { useBot } from "@/components/bot-profile/use-bot-reads";
+import { IconX } from "@/components/icons";
+import { PageShell } from "@/components/layout/page-shell";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { AgentProfile } from "@/lib/agents/queries";
+import { SHARED_BOT_LINE } from "@/lib/app-access/restriction";
+import { botAdminSummaryQueryOptions } from "@/lib/bot-admin/queries";
+import { loadFailure } from "@/lib/load-failure";
+
+/**
+ * The six tabs of a Bot in Bot Admin, each a page with an address of its own, as the prototype
+ * draws them: deep links open a tab, and Back returns to the one before.
+ */
+export const BOT_ADMIN_TABS = [
+  { id: "overview", label: "Overview", to: "/bot-admin/$botId" },
+  {
+    id: "skills",
+    label: "Instructions & skills",
+    to: "/bot-admin/$botId/skills",
+  },
+  {
+    id: "routines",
+    label: "Routines & triggers",
+    to: "/bot-admin/$botId/routines",
+  },
+  { id: "connectors", label: "Connectors", to: "/bot-admin/$botId/connectors" },
+  { id: "sharing", label: "Sharing", to: "/bot-admin/$botId/sharing" },
+  { id: "activity", label: "Activity", to: "/bot-admin/$botId/activity" },
+] as const;
+
+export type BotAdminTab = (typeof BOT_ADMIN_TABS)[number]["id"];
+
+/**
+ * A Bot in Bot Admin: its orb, name, what it does and whose it is, Open chat and a close that goes
+ * back to Bot Admin home, then its tabs, then the tab. A Bot the person can't reach says so in the
+ * same words on every tab.
+ */
+export function BotAdminBotPage({
+  botId,
+  tab,
+  children,
+}: {
+  botId: string;
+  tab: BotAdminTab;
+  children: (agent: AgentProfile) => React.ReactNode;
+}) {
+  const agent = useBot(botId);
+  const bot = agent.data;
+  return (
+    <PageShell
+      action={
+        <div className="flex items-center gap-2">
+          {bot ? (
+            <Button
+              render={(props) => (
+                <Link {...props} search={{ agent: bot.id }} to="/channel/new" />
+              )}
+              size="lg"
+            >
+              Open chat
+            </Button>
+          ) : null}
+          <Button
+            aria-label="Close this Bot and go back to Bot admin"
+            render={(props) => <Link {...props} to="/bot-admin" />}
+            size="icon-lg"
+            title="Back to Bot admin"
+            variant="outline"
+          >
+            <IconX />
+          </Button>
+        </div>
+      }
+      description={bot ? <BotLines agent={bot} /> : undefined}
+      media={
+        bot ? (
+          <AbstractAvatar name={bot.name} seed={bot.avatarSeed} size={48} />
+        ) : undefined
+      }
+      title={bot?.name ?? "Bot"}
+    >
+      <BotAdminTabs botId={botId} tab={tab} />
+      {agent.isPending ? null : agent.error ? (
+        <p className="text-destructive text-sm" role="alert">
+          {loadFailure(
+            agent.error,
+            "Couldn't open this Bot. It may not be shared with you.",
+          )}
+        </p>
+      ) : (
+        children(agent.data)
+      )}
+    </PageShell>
+  );
+}
+
+/** What the Bot does, and whose it is, under its name. */
+function BotLines({ agent }: { agent: AgentProfile }) {
+  const owner = useOwnerLine(agent);
+  return (
+    <span className="flex flex-col gap-1">
+      {agent.roleDescription ? (
+        <span className="line-clamp-3">{agent.roleDescription}</span>
+      ) : null}
+      {owner ? (
+        <span className="text-muted-foreground text-xs" data-testid="bot-owner">
+          {owner}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/**
+ * Whose the Bot is: yours, the person the summary names as its owner, or nobody's, for one OpenBot
+ * made for everyone in the organization. Nothing until it is known.
+ */
+function useOwnerLine(agent: AgentProfile): string | undefined {
+  const summary = useQuery(botAdminSummaryQueryOptions(30));
+  if (agent.mine) return "Owned by you";
+  if (agent.ownerless) return `${SHARED_BOT_LINE}.`;
+  const name =
+    agent.owner?.name ??
+    summary.data?.bots
+      .find((bot) => bot.botId === agent.id)
+      ?.participants.find((participant) => participant.role === "owner")?.name;
+  return name ? `Owned by ${name}` : undefined;
+}
+
+/** The tabs, drawn as the Bot page's: each a link, so it opens in a new window too. */
+function BotAdminTabs({ botId, tab }: { botId: string; tab: BotAdminTab }) {
+  return (
+    <nav aria-label="Bot pages" className="-mx-1 overflow-x-auto px-1">
+      <Tabs value={tab}>
+        <TabsList variant="line">
+          {BOT_ADMIN_TABS.map((one) => (
+            <TabsTrigger
+              key={one.id}
+              nativeButton={false}
+              render={
+                <Link
+                  activeOptions={{ exact: true }}
+                  aria-current={tab === one.id ? "page" : undefined}
+                  params={{ botId }}
+                  to={one.to}
+                />
+              }
+              value={one.id}
+            >
+              {one.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+    </nav>
+  );
+}

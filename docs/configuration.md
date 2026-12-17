@@ -672,6 +672,12 @@ The default, when nobody has picked, is the operator's model: `BOT_MODEL`, or th
 
 Nothing in this is a table OpenBot ships. The listing and the capability data are read at start-up and then every six hours in the background, never on a message. A refresh that fails keeps the last good list. When a provider refuses a model as unknown or unsupported, the list is read again at once, at most once a minute, so a retired model drops out without waiting. Set `OPENBOT_MODEL_CAPABILITIES_URL` to a mirror of models.dev, or `off`.
 
+### A Bot's allowed models
+
+Where Bot Admin is on, a Bot admin can narrow the picker for one Bot: open the Bot's **Settings**, then **Allowed models** under **Default model**. **All accessible models** keeps every model the organization and the person's teams allow. **Only specific models** offers only the ones ticked; the Bot's default model is always among them. The list only ever narrows: a model the organization or a team doesn't allow stays off, whatever the Bot's list says. Models are named `provider/model`, as the organization's allowlist and team lists name them. A Bot that brings its own model, such as one connected over AG-UI on its own framework, says the list doesn't apply to it. A person can also ask their Bot to do it ("only let the Sales Bot use Claude Sonnet"); it shows the models that come in and go on an approval card first.
+
+In a conversation with that Bot, the model picker and the model card a Bot shows list only the models its list allows, with the Bot's default among them. So does the picker before the conversation starts, once the Bot is chosen: on Home with the Bot named with `@` or opened from the Bot, and on **New conversation** with the Bot in To. Until a Bot is chosen, the picker lists every model you may use. Picking a model it doesn't allow, in a tab opened before the list changed or through the API, is refused: the picker says "*Bot* doesn't allow that model. Pick another one, or ask one of its Bot admins to allow it." and drops the model from its list. A conversation with more than one Bot isn't narrowed.
+
 ## Voice dictation
 
 Dictation inserts recorded speech into the composer for review before sending. It works with any
