@@ -16,6 +16,7 @@ import {
   keepSignUpClick,
   keptClickDeps,
   keptSignUpClick,
+  SIGN_UP_ATTRIBUTION_BUDGET,
   SIGN_UP_ATTRIBUTION_FIELDS,
   signUpClickApart,
   withoutSignUpAttribution,
@@ -194,29 +195,29 @@ test("HubSpot's visitor cookie is taken off and never handed on", () => {
   expect(href.searchParams.get("returnTo")).toBe(ORIGIN);
 });
 
-test("a campaign tag longer than the server takes is cut, never left out; any other field too long is left out; all come off the return address", () => {
+test("a campaign tag is cut to 150 characters, never left out; a click id the server wouldn't take, or any other field too long, is left out; all come off the return address", () => {
   const resumeUrl = resumeUrlFor(
     ORIGIN,
     undefined,
     `/?${query({ ft_utm_content: "x".repeat(600), ft_landing_path: `/${"p".repeat(512)}`, ft_download_id: "d".repeat(65) })}`,
   );
   const href = signInLink(resumeUrl);
-  // 600 characters: under the server's 2,048 for a tag, so it goes whole.
-  expect(href.searchParams.get("ft_utm_content")).toBe("x".repeat(600));
+  // All the server keeps of a tag is 150 characters.
+  expect(href.searchParams.get("ft_utm_content")).toBe("x".repeat(150));
   expect(href.searchParams.has("ft_landing_path")).toBe(false);
   expect(href.searchParams.has("ft_download_id")).toBe(false);
   expect(href.searchParams.get("ft_gclid")).toBe(CLICK.ft_gclid);
   expect(href.searchParams.get("returnTo")).toBe(ORIGIN);
-  /*
-   * Over 2,048 (only on a landing too long to carry, which the gate takes apart with the same
-   * bounds): cut to 2,048, an emoji across the cut left out whole, never split.
-   */
+  // Cut by characters: an emoji across the cut is left out whole, never split.
   const { attribution } = withoutSignUpAttribution(
-    `${ORIGIN}/?ft_utm_term=${"t".repeat(3000)}&ft_utm_campaign=${encodeURIComponent(`${"c".repeat(2047)}\u{1F680}`)}&ft_gclid=${"g".repeat(513)}`,
+    `${ORIGIN}/?ft_utm_term=${"t".repeat(3000)}&ft_utm_campaign=${encodeURIComponent(`${"c".repeat(149)}\u{1F680}x`)}&ft_utm_source=${encodeURIComponent("\u{1F680}".repeat(151))}&ft_gclid=${"g".repeat(257)}&ft_fbclid=${encodeURIComponent("a b")}&ft_wbraid=W.b_~-1`,
   );
   expect(attribution).toEqual({
-    ft_utm_term: "t".repeat(2048),
-    ft_utm_campaign: "c".repeat(2047),
+    ft_utm_term: "t".repeat(150),
+    ft_utm_campaign: `${"c".repeat(149)}\u{1F680}`,
+    ft_utm_source: "\u{1F680}".repeat(150),
+    // The server's rule for a click id: [A-Za-z0-9._~-], 1 to 256.
+    ft_wbraid: "W.b_~-1",
   });
 });
 
@@ -349,6 +350,27 @@ const LONG_CLICK = {
   ft_utm_content: CHINESE_TAG,
   ft_gclid: "Test_Click-1",
 };
+/**
+ * Five such tags are 6,825 characters on the sign-in's address, over the click's 4,096: term and
+ * content go first, to 30 characters, then the other three to the longest shared length that fits
+ * (128, 4,094 written). No tag is left out, and the click id is kept whole.
+ */
+const fittedLongClick = {
+  ft_utm_source: CHINESE_TAG.slice(0, 128),
+  ft_utm_medium: CHINESE_TAG.slice(0, 128),
+  ft_utm_campaign: CHINESE_TAG.slice(0, 128),
+  ft_utm_term: CHINESE_TAG.slice(0, 30),
+  ft_utm_content: CHINESE_TAG.slice(0, 30),
+  ft_gclid: "Test_Click-1",
+};
+/** The click as it is written on the hosted sign-in's address. */
+const written = (fields: Record<string, string>) =>
+  Object.entries(fields).reduce(
+    (length, [name, value]) =>
+      length + 1 + name.length + 1 + encodeURIComponent(value).length,
+    0,
+  );
+
 /** What the gate does with a landing, as `_authed.tsx` does it, on this test's origin. */
 function gate(landing: string) {
   const apart = signUpClickApart(landing, ORIGIN);
@@ -363,18 +385,18 @@ test("a landing too long to carry: the gate takes the click off, bounded, and on
   expect(landing.length).toBeGreaterThan(6800);
   const apart = signUpClickApart(landing, ORIGIN);
   expect(apart.path).toBe("/chat?ask=hello#top");
-  // Every tag whole (150 is under the 2,048 a tag may be), the click id, and nothing over its bound.
-  expect(apart.attribution).toEqual(LONG_CLICK);
-  // One 2,000-character tag: whole; one of 3,000: cut to 2,048; home left with nothing.
+  // Fitted to the budget: all five tags kept, cut, and the click id whole.
+  expect(apart.attribution).toEqual(fittedLongClick);
+  // One tag of 2,000 or 3,000 characters: cut to 150; home left with nothing.
   expect(
     signUpClickApart(`/?ft_utm_term=${"t".repeat(2000)}&ft_gclid=G`, ORIGIN),
   ).toEqual({
     path: "/",
-    attribution: { ft_utm_term: "t".repeat(2000), ft_gclid: "G" },
+    attribution: { ft_utm_term: "t".repeat(150), ft_gclid: "G" },
   });
   expect(
     signUpClickApart(`/?ft_utm_term=${"t".repeat(3000)}`, ORIGIN).attribution,
-  ).toEqual({ ft_utm_term: "t".repeat(2048) });
+  ).toEqual({ ft_utm_term: "t".repeat(150) });
   // A path a `?next=` won't take (over 2,000) though the address fits with the origin: taken off too.
   const justOver = `/?ft_gclid=G&ft_utm_term=${"t".repeat(1980)}`;
   expect(justOver.length).toBeGreaterThan(2000);
@@ -406,7 +428,7 @@ test("through the gate and the sign-in screen: the hosted sign-in gets the long 
   // The page goes as its path with the rest of its query parked; the click is not in it.
   expect(next).toMatch(new RegExp(`^/chat\\?${PARKED_PARAM}=[0-9a-f]+$`));
   const href = signInLink(resumeUrl);
-  expect(handedOn(href)).toEqual(LONG_CLICK);
+  expect(handedOn(href)).toEqual(fittedLongClick);
   expect(href.toString().includes(HUTK)).toBe(false);
   expect(href.searchParams.get("returnTo")).toBe(`${ORIGIN}${next}`);
   // Back from the sign-in on that address: the parked query comes back, and no ft_ pair with it.
@@ -430,7 +452,7 @@ test("home landed with only a click too long to carry: the sign-in returns to th
   expect(resumeUrl).toBe(ORIGIN);
   const href = signInLink(resumeUrl);
   expect(handedOn(href)).toEqual({
-    ft_utm_term: "t".repeat(2000),
+    ft_utm_term: "t".repeat(150),
     ft_gclid: "G",
   });
   expect(href.searchParams.get("returnTo")).toBe(ORIGIN);
@@ -580,4 +602,76 @@ test("a kept click holds only the 15 fields, within their bounds, whatever else 
   } finally {
     keptClickDeps.storage = real;
   }
+});
+
+test("a click over its budget on the sign-in's address is fitted as open.bot fits its cookie, and one within it goes whole", () => {
+  const tag = (length: number, character = "é") => character.repeat(length);
+  // A click as long as open.bot's own cookie allows (about 3,800): whole.
+  const atTheCookiesLimit = {
+    ft_utm_source: "google",
+    ft_utm_medium: tag(150),
+    ft_utm_campaign: tag(150),
+    ft_utm_term: tag(150),
+    ft_utm_content: tag(150),
+    ft_gclid: "Test_Click-1",
+    ft_landing_path: "/download",
+    ft_referrer_host: "search.example",
+    ft_first_seen_at: "2026-12-01T10:00:00.000Z",
+    ft_download_id: DOWNLOAD,
+  };
+  expect(written(atTheCookiesLimit)).toBeGreaterThan(3700);
+  expect(written(atTheCookiesLimit)).toBeLessThanOrEqual(
+    SIGN_UP_ATTRIBUTION_BUDGET,
+  );
+  expect(
+    signUpClickApart(`/?${new URLSearchParams(atTheCookiesLimit)}`, ORIGIN)
+      .attribution,
+  ).toEqual(atTheCookiesLimit);
+  // Five Chinese tags at open.bot's cap: within the budget, all five kept, the click id whole.
+  expect(written(fittedLongClick)).toBeLessThanOrEqual(
+    SIGN_UP_ATTRIBUTION_BUDGET,
+  );
+  expect(written(LONG_CLICK)).toBeGreaterThan(SIGN_UP_ATTRIBUTION_BUDGET);
+  // The order: extra click ids first, then term and content (no shorter than 30), then all five.
+  const { attribution: onlyIds } = withoutSignUpAttribution(
+    `${ORIGIN}/?${new URLSearchParams({ ...LONG_CLICK, ft_fbclid: "F".repeat(256), ft_wbraid: "W" })}`,
+  );
+  expect(onlyIds?.ft_gclid).toBe("Test_Click-1");
+  expect(onlyIds?.ft_wbraid).toBeUndefined();
+  expect(onlyIds?.ft_fbclid).toBeUndefined();
+  const { attribution: termAndContent } = withoutSignUpAttribution(
+    `${ORIGIN}/?${new URLSearchParams({ ft_utm_source: "google", ft_utm_term: tag(150, "中"), ft_utm_content: tag(150, "中"), ft_utm_campaign: tag(150, "中"), ft_gclid: "G" })}`,
+  );
+  // 4,117 written: term and content cut to the longest shared length that fits; the rest whole.
+  expect(termAndContent?.ft_utm_campaign).toBe(tag(150, "中"));
+  expect(termAndContent?.ft_utm_term).toBe(termAndContent?.ft_utm_content);
+  const cut = Array.from(termAndContent?.ft_utm_term ?? "").length;
+  expect(cut).toBeGreaterThanOrEqual(30);
+  expect(cut).toBeLessThan(150);
+  expect(written(termAndContent ?? {})).toBeLessThanOrEqual(
+    SIGN_UP_ATTRIBUTION_BUDGET,
+  );
+  expect(
+    written({
+      ...(termAndContent ?? {}),
+      ft_utm_term: tag(cut + 1, "中"),
+      ft_utm_content: tag(cut + 1, "中"),
+    }),
+  ).toBeGreaterThan(SIGN_UP_ATTRIBUTION_BUDGET);
+  // Past the tags' floor: the landing path, the referrer, then the first-visit time go; a tag never does.
+  const crowded = withoutSignUpAttribution(
+    `${ORIGIN}/?${new URLSearchParams({ ...LONG_CLICK, ft_landing_path: `/${tag(511, "中")}`, ft_referrer_host: tag(512, "中"), ft_first_seen_at: tag(512, "中"), ft_download_id: DOWNLOAD })}`,
+  ).attribution;
+  expect(Object.keys(crowded ?? {}).sort()).toEqual(
+    [...Object.keys(LONG_CLICK), "ft_download_id"].sort(),
+  );
+  for (const name of Object.keys(LONG_CLICK).filter((n) =>
+    n.startsWith("ft_utm_"),
+  ))
+    expect(
+      Array.from(crowded?.[name as keyof typeof crowded] ?? ""),
+    ).toHaveLength(30);
+  expect(written(crowded ?? {})).toBeLessThanOrEqual(
+    SIGN_UP_ATTRIBUTION_BUDGET,
+  );
 });

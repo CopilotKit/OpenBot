@@ -745,7 +745,7 @@ describe.skipIf(!asked)("Signing in lands on the page that was opened", () => {
          * A landing too long to carry: five campaign tags at the website's own 150-character cap in
          * Chinese are 6,845 characters once encoded. The gate takes the click off before it parks
          * anything and keeps it in the tab for the sign-in screen: the hosted sign-in gets every
-         * field, and the person lands back with no ft_ pair. Before, the whole query was parked: the
+         * field, fitted to the click's budget, and the person lands back with no ft_ pair. Before, the whole query was parked: the
          * sign-in got no click and the person came back with all of it, ft_hutk included.
          */
         const chineseTag = "春季促销人工智能代理".repeat(15);
@@ -757,6 +757,20 @@ describe.skipIf(!asked)("Signing in lands on the page that was opened", () => {
           ft_utm_content: chineseTag,
           ft_gclid: "Test_Click-1",
         };
+        // Over the click's 4,096 on the sign-in's address: term and content cut first, then the rest; no tag left out.
+        const fittedLongClick = {
+          ...longClick,
+          ft_utm_source: chineseTag.slice(0, 128),
+          ft_utm_medium: chineseTag.slice(0, 128),
+          ft_utm_campaign: chineseTag.slice(0, 128),
+          ft_utm_term: chineseTag.slice(0, 30),
+          ft_utm_content: chineseTag.slice(0, 30),
+        };
+        /** The click's part of the hosted sign-in's address, as the server received it. */
+        const clickPart = (servers: FakeServers) =>
+          sentFields(servers)
+            .map(([name, value]) => `&${name}=${encodeURIComponent(value)}`)
+            .join("").length;
         const sentFields = (servers: FakeServers) =>
           (servers.signInQueries[0]
             ? [...servers.signInQueries[0]]
@@ -766,14 +780,17 @@ describe.skipIf(!asked)("Signing in lands on the page that was opened", () => {
           [...new URL(address).searchParams.keys()].filter(
             (name) => name.startsWith("ft_") || name === "openbot-return",
           );
-        test(`hosted: five 150-character Chinese campaign tags, too long to carry, reach the sign-in whole and the page comes back without them, in ${engine}`, async () => {
+        test(`hosted: five 150-character Chinese campaign tags, too long to carry, reach the sign-in fitted to its budget with the click id, and the page comes back without them, in ${engine}`, async () => {
           const landing = `/settings/api-keys?from=hello%20there&${new URLSearchParams({ ...longClick, ft_hutk: "0123456789abcdef0123456789abcdef" })}`;
           expect(landing.length).toBeGreaterThan(6800);
           await withBrowser(way, engine, landing, async (page, servers) => {
             await page.waitForURL(`${servers.origin}/sign**`);
             await signIn(page, way);
             await apiKeysPage(page);
-            expect(Object.fromEntries(sentFields(servers))).toEqual(longClick);
+            expect(Object.fromEntries(sentFields(servers))).toEqual(
+              fittedLongClick,
+            );
+            expect(clickPart(servers)).toBeLessThanOrEqual(4096);
             expect(sentFields(servers)).toHaveLength(6);
             // The rest of the page, as the router wrote it, and nothing else.
             expect(servers.asked).toHaveLength(1);
@@ -807,8 +824,9 @@ describe.skipIf(!asked)("Signing in lands on the page that was opened", () => {
                 page.locator("[data-app-ask]").textContent(),
               ).toBe(ask);
               expect(Object.fromEntries(sentFields(servers))).toEqual(
-                longClick,
+                fittedLongClick,
               );
+              expect(clickPart(servers)).toBeLessThanOrEqual(4096);
               expect(servers.asked[0]).toMatch(
                 new RegExp(
                   `^${servers.origin}/\\?openbot-return=[0-9a-f]{18}$`,
@@ -820,7 +838,7 @@ describe.skipIf(!asked)("Signing in lands on the page that was opened", () => {
           );
         }, 90_000);
 
-        test(`hosted: one 2,000-character campaign tag reaches the sign-in whole, in ${engine}`, async () => {
+        test(`hosted: one 2,000-character campaign tag reaches the sign-in cut to 150, never left out, in ${engine}`, async () => {
           const tag = "spring-sale-".repeat(170).slice(0, 2000);
           await withBrowser(
             way,
@@ -831,7 +849,7 @@ describe.skipIf(!asked)("Signing in lands on the page that was opened", () => {
               await signIn(page, way);
               await home(page);
               expect(Object.fromEntries(sentFields(servers))).toEqual({
-                ft_utm_term: tag,
+                ft_utm_term: tag.slice(0, 150),
                 ft_gclid: "Test_Click-1",
               });
               expect(servers.asked).toEqual([servers.origin]);

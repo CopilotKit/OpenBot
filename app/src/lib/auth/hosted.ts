@@ -96,25 +96,104 @@ export const SIGN_UP_ATTRIBUTION_FIELDS = [
  */
 const VISITOR_COOKIE_FIELD = "ft_hutk";
 /**
- * The longest value the server takes of each field. A campaign tag (`ft_utm_*`) longer than that is
- * cut to it, never left out: the server cuts tags again to its own length. Any other field longer
- * than the server takes is left out, as the server would leave it.
+ * The longest value the server takes of each field other than a campaign tag: one longer is left
+ * out, as the server would leave it.
  */
-const SIGN_UP_ATTRIBUTION_MAX: Record<
-  (typeof SIGN_UP_ATTRIBUTION_FIELDS)[number],
-  number
-> = Object.fromEntries(
-  SIGN_UP_ATTRIBUTION_FIELDS.map((name) => [
-    name,
-    name === "ft_download_id" ? 64 : name.startsWith("ft_utm_") ? 2048 : 512,
-  ]),
-) as Record<(typeof SIGN_UP_ATTRIBUTION_FIELDS)[number], number>;
+const SIGN_UP_ATTRIBUTION_MAX = {
+  ft_download_id: 64,
+  other: 512,
+} as const;
+/** A campaign tag (`ft_utm_*`) is cut to 150 characters, never left out: all the server keeps of one. */
+const CAMPAIGN_TAG_MAX = 150;
+/** A click id the server takes; any other is left out, as the server would leave it. */
+const CLICK_ID = /^[A-Za-z0-9._~-]{1,256}$/;
+const CLICK_ID_FIELDS: ReadonlySet<string> = new Set([
+  "ft_gclid",
+  "ft_gbraid",
+  "ft_wbraid",
+  "ft_fbclid",
+  "ft_li_fat_id",
+  "ft_rdt_cid",
+]);
+/**
+ * The most the click may add to the hosted sign-in's address, as it is written there. open.bot's
+ * own links stay under it whole (its cookie holds about 3,800 bytes); with the return address
+ * (2,048 at most) and the browser's cookies it stays well inside an 8 KiB request line, the
+ * smallest a proxy in front of the server takes.
+ */
+export const SIGN_UP_ATTRIBUTION_BUDGET = 4096;
+/** The shortest a campaign tag is cut to while the click is fitted to its budget. */
+const FITTED_TAG_FLOOR = 30;
 
-/** `value` cut to at most `max` UTF-16 code units, never splitting a surrogate pair. */
+/** `value` cut to at most `max` characters (code points), never splitting one. */
 function cutTo(value: string, max: number): string {
-  if (value.length <= max) return value;
-  const end = /[\uD800-\uDBFF]/.test(value[max - 1] ?? "") ? max - 1 : max;
-  return value.slice(0, end);
+  const characters = Array.from(value);
+  return characters.length <= max ? value : characters.slice(0, max).join("");
+}
+
+/** How long `attribution` is on the hosted sign-in's address: each `name=value`, with the `&` before it. */
+function writtenLength(attribution: SignUpAttribution): number {
+  return Object.entries(attribution).reduce(
+    (length, [name, value]) =>
+      length + 1 + name.length + 1 + encodeURIComponent(value ?? "").length,
+    0,
+  );
+}
+
+/**
+ * `attribution` within {@link SIGN_UP_ATTRIBUTION_BUDGET}, as open.bot fits its own cookie: one
+ * click id kept (the first, in the fields' order); then `ft_utm_term` and `ft_utm_content` cut to
+ * the longest shared length that fits, no shorter than 30; then all five tags the same way; then
+ * the landing path, the referrer and the first-visit time left out. A campaign tag and the first
+ * click id are never left out. Within the budget, it is as it was.
+ */
+function fitted(attribution: SignUpAttribution): SignUpAttribution {
+  if (writtenLength(attribution) <= SIGN_UP_ATTRIBUTION_BUDGET)
+    return attribution;
+  const fit: SignUpAttribution = { ...attribution };
+  let clickIdKept = false;
+  for (const name of SIGN_UP_ATTRIBUTION_FIELDS) {
+    if (!CLICK_ID_FIELDS.has(name) || fit[name] === undefined) continue;
+    if (clickIdKept) delete fit[name];
+    clickIdKept = true;
+  }
+  const cutTags = (names: readonly (keyof SignUpAttribution)[]) => {
+    if (writtenLength(fit) <= SIGN_UP_ATTRIBUTION_BUDGET) return;
+    const at = (length: number) => {
+      const tried: SignUpAttribution = { ...fit };
+      for (const name of names) {
+        const value = fit[name];
+        if (value !== undefined) tried[name] = cutTo(value, length);
+      }
+      return tried;
+    };
+    // The longest shared length that fits, no shorter than the floor.
+    let low = FITTED_TAG_FLOOR;
+    let high = CAMPAIGN_TAG_MAX;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (writtenLength(at(middle)) <= SIGN_UP_ATTRIBUTION_BUDGET) low = middle;
+      else high = middle - 1;
+    }
+    Object.assign(fit, at(low));
+  };
+  cutTags(["ft_utm_term", "ft_utm_content"]);
+  cutTags([
+    "ft_utm_source",
+    "ft_utm_medium",
+    "ft_utm_campaign",
+    "ft_utm_term",
+    "ft_utm_content",
+  ]);
+  for (const name of [
+    "ft_landing_path",
+    "ft_referrer_host",
+    "ft_first_seen_at",
+  ] as const) {
+    if (writtenLength(fit) <= SIGN_UP_ATTRIBUTION_BUDGET) break;
+    delete fit[name];
+  }
+  return fit;
 }
 export type SignUpAttribution = Partial<
   Record<(typeof SIGN_UP_ATTRIBUTION_FIELDS)[number], string>
@@ -211,9 +290,10 @@ export function withSignUpAttributionAsSent(
 }
 
 /**
- * The click's fields in `params`, each within the server's bound for it, never a reason for the
- * sign-in to fail: a campaign tag is cut to it, any other field over it is left out. A name given
- * twice: its first value. Undefined when none is left.
+ * The click's fields in `params`, each within the server's bound for it and all of them within the
+ * address's budget (`fitted`), never a reason for the sign-in to fail: a campaign tag is cut to 150
+ * characters, a click id the server wouldn't take or any other field over its bound is left out. A
+ * name given twice: its first value. Undefined when none is left.
  */
 function attributionIn(params: {
   get(name: string): string | null;
@@ -222,11 +302,19 @@ function attributionIn(params: {
   for (const name of SIGN_UP_ATTRIBUTION_FIELDS) {
     const value = params.get(name);
     if (typeof value !== "string" || value.length === 0) continue;
-    const max = SIGN_UP_ATTRIBUTION_MAX[name];
-    if (name.startsWith("ft_utm_")) attribution[name] = cutTo(value, max);
-    else if (value.length <= max) attribution[name] = value;
+    if (name.startsWith("ft_utm_"))
+      attribution[name] = cutTo(value, CAMPAIGN_TAG_MAX);
+    else if (CLICK_ID_FIELDS.has(name)) {
+      if (CLICK_ID.test(value)) attribution[name] = value;
+    } else if (
+      value.length <=
+      (name === "ft_download_id"
+        ? SIGN_UP_ATTRIBUTION_MAX.ft_download_id
+        : SIGN_UP_ATTRIBUTION_MAX.other)
+    )
+      attribution[name] = value;
   }
-  return Object.keys(attribution).length > 0 ? attribution : undefined;
+  return Object.keys(attribution).length > 0 ? fitted(attribution) : undefined;
 }
 
 /**
