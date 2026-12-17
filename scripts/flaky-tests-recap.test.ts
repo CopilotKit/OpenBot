@@ -42,7 +42,8 @@ async function wrapped(setAside: string[]) {
       tests: Object.fromEntries(
         setAside.map((name) => [
           name,
-          { number: 1, url: "https://example.com/1" },
+          // As the quarantine step writes a test that also passes.
+          { number: 1, url: "https://example.com/1", dry: 0 },
         ]),
       ),
     }),
