@@ -265,12 +265,19 @@ function VisibilityRow({
  * not be turned back on. Turning it on is offered only where the deployment can make the computer
  * and the person holds the switch; anywhere else the row says which of the two is missing.
  */
-function IsolatedRow({
+export function IsolatedRow({
   agent,
   onSave,
+  words,
 }: {
   agent: AgentProfile;
   onSave: (isolated: boolean) => Promise<unknown>;
+  /**
+   * The row's title, and the sentence it says wherever the switch does what it says (on and
+   * working, or off and free to turn on): Bot admin's Connectors tab names the same switch "Private
+   * computer for this Bot". Every other case keeps its own sentence (withdrawn, gone, unavailable).
+   */
+  words?: { title: string; description: string };
 }) {
   const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
   const { data: mine } = useQuery(myCapabilitiesQueryOptions());
@@ -295,7 +302,7 @@ function IsolatedRow({
     ? "Comes with OpenBot, so it runs on the computer of whoever is using it."
     : agent.isolated
       ? agent.isolationActive
-        ? isolatedExplained(isPublic)
+        ? (words?.description ?? isolatedExplained(isPublic))
         : agent.isolationOffReason === "admin"
           ? ISOLATION_WITHDRAWN
           : agent.isolationOffReason === "deployment"
@@ -305,12 +312,14 @@ function IsolatedRow({
         ? isolationUnavailable(cloud)
         : !allowed && agent.canManage
           ? ISOLATION_NOT_ALLOWED
-          : sharedSummary(isPublic);
+          : (words?.description ?? sharedSummary(isPublic));
 
   return (
     <Item size="sm">
       <ItemContent>
-        <ItemTitle id={`isolated-${agent.id}`}>Isolated</ItemTitle>
+        <ItemTitle id={`isolated-${agent.id}`}>
+          {words?.title ?? "Isolated"}
+        </ItemTitle>
         <ItemDescription className="line-clamp-none">
           {failureSaid(error) ?? summary}
         </ItemDescription>

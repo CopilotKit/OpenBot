@@ -176,3 +176,45 @@ card says it waited too long, and **Continue without it** lets it go on without 
 - **An app tool that names none of the words above and that its app doesn't mark destructive**, such
   as one that trashes mail by changing its labels (`GMAIL_BATCH_MODIFY_MESSAGES` with the `TRASH`
   label). Turn on Auto-review or Extra vigilant, or add a rule, to cover it.
+
+## A Bot's connectors (Bot admin)
+
+Where your organization has Bot admin, each Bot has a **Connectors** tab: every app the Bot uses,
+one row each. A row shows the app, what it is, and how many of its actions are on and how many ask
+first ("4 of 5 actions on, 1 ask first").
+
+Open a row to see the app's actions, grouped **Read** and **Write**. Each action has one level:
+
+- **Allowed**: runs without asking.
+- **Ask first**: asks the person to confirm each time, with Allow once or Deny.
+- **Off**: the Bot can't do this. If it tries, it's told no and carries on without it.
+
+Press an action's level and pick another. There is nothing to save. The Bot's owner, a Bot admin or
+an admin can change levels; everyone else who can use the Bot sees them.
+
+**Defaults.** An app added to a Bot starts with reads and ordinary changes Allowed; sending,
+sharing, posting, paying, and changing sign-in or security settings Ask first; and deleting Off.
+
+**Bots you already had keep what they did.** On a Bot from before Bot admin, nothing changes until
+somebody sets a level: an action the Bot was given stays Allowed, and one it wasn't stays Off. Such
+an action is marked **As before**. Where that differs from the default, its level menu offers
+**Reset to default**, which sets the level a newly added app gets.
+
+**The organization's setting wins.** Where an admin set an action to Ask first or Off for every Bot,
+that level holds on this Bot too. The action shows it with a lock and "Set by your admin for every
+Bot". Allowed never loosens your own approval settings either: a Bot still asks where your rules or
+the kinds of action above say it must.
+
+**When a change holds.** From the Bot's very next action, in conversations already open too. The Bot
+keeps the same list of actions for the whole conversation: an action turned Off stays on the list
+and is refused when the Bot calls it.
+
+**Add connector** lists the apps your organization added that the Bot doesn't use yet. Press Add,
+and the app joins the Bot at its default levels, opened on the Connectors tab.
+
+**Computer.** The same tab has one switch, **Private computer for this Bot**: each person gets their
+own computer with a browser, used only by this Bot, and files and sign-ins stay between
+conversations. It is the Bot's Isolated switch under another name.
+
+You can also ask a Bot to do any of this: "set Gmail's Send email to Ask first on Deal Desk", or
+"add HubSpot to Deal Desk". It shows the change on a card, before and after, and asks you first.
