@@ -18,8 +18,15 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { statusFill } from "@/components/ui/status-tint";
 import { relativeTime } from "@/lib/relative-time";
-import { AffectedRows, CardLabel, CardRows, ChangeRows } from "./admin-card-parts";
+import { cn } from "@/lib/utils";
+import {
+  AffectedRows,
+  CardLabel,
+  CardRows,
+  ChangeRows,
+} from "./admin-card-parts";
 import type { ChangeLine } from "./admin-tool-results";
 import { BotCardFrame, type StateWords, useAskedBot } from "./bot-card-frame";
 import {
@@ -172,7 +179,10 @@ function PrincipalRow({
 function SelfGranted() {
   return (
     <p
-      className="rounded-md bg-warning/10 px-3 py-2 text-foreground text-xs"
+      className={cn(
+        "rounded-md px-3 py-2 text-foreground text-xs",
+        statusFill.warning,
+      )}
       data-slot="self-granted"
       role="note"
     >
@@ -185,7 +195,11 @@ function changedLines(result: ManageBotSharingResult): ChangeLine[] {
   if (result.action === "update")
     return sharingChangeLines(result.before, result.sharing);
   if (result.action === "set_for")
-    return principalChangeLines(result.before, result.sharing, result.principal);
+    return principalChangeLines(
+      result.before,
+      result.sharing,
+      result.principal,
+    );
   return [];
 }
 
@@ -203,9 +217,10 @@ export function ManageBotSharingCard({
     : asked;
   const words: StateWords = { ...SHARING_WORDS[action] };
   if (action === "read" && result)
-    words.done = result.sharing.shareConversations || result.sharing.shareLearning
-      ? "Sharing on"
-      : "Sharing off";
+    words.done =
+      result.sharing.shareConversations || result.sharing.shareLearning
+        ? "Sharing on"
+        : "Sharing off";
   const lines = result ? changedLines(result) : [];
   const done = result !== null && state === "done";
   return (
@@ -224,7 +239,12 @@ export function ManageBotSharingCard({
       fallbackTitle="Your Bot"
       icon={IconUsers}
       {...(done
-        ? { link: { to: `${botPage(result.bot.id)}#sharing`, label: "Open sharing" } }
+        ? {
+            link: {
+              to: `${botPage(result.bot.id)}#sharing`,
+              label: "Open sharing",
+            },
+          }
         : {})}
       {...(reason ? { reason } : {})}
       state={state}
@@ -241,7 +261,10 @@ export function ManageBotSharingCard({
           {result.action === "set_for" ? (
             <div>
               <CardLabel>Their sharing now</CardLabel>
-              <PrincipalRow principal={result.principal} sharing={result.sharing} />
+              <PrincipalRow
+                principal={result.principal}
+                sharing={result.sharing}
+              />
             </div>
           ) : (
             <div>
@@ -251,7 +274,9 @@ export function ManageBotSharingCard({
               <SharingRows sharing={result.sharing} />
             </div>
           )}
-          {result.action !== "read" && result.selfGranted ? <SelfGranted /> : null}
+          {result.action !== "read" && result.selfGranted ? (
+            <SelfGranted />
+          ) : null}
         </>
       ) : null}
     </BotCardFrame>
@@ -275,8 +300,7 @@ export function ManageBotSharingApproval({
       : undefined;
   const drawn =
     before && after
-      ? actionOf(args.action) === "set_for" &&
-        typeof principal?.id === "string"
+      ? actionOf(args.action) === "set_for" && typeof principal?.id === "string"
         ? principalChangeLines(before, after, {
             type: typeof principal.type === "string" ? principal.type : "user",
             id: principal.id,
@@ -288,7 +312,9 @@ export function ManageBotSharingApproval({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm">{change.summary}</p>
-      {lines.length > 0 ? <ChangeRows changes={lines} icon={IconUsers} /> : null}
+      {lines.length > 0 ? (
+        <ChangeRows changes={lines} icon={IconUsers} />
+      ) : null}
       {affected ? (
         <div>
           <CardLabel>Who it reaches</CardLabel>
@@ -307,7 +333,9 @@ const CONVERSATION_WORDS: Record<ConversationsAction, StateWords> = {
   set_private: { running: "Changing", done: "Changed" },
 };
 
-const conversationsActionOf = (value: unknown): ConversationsAction | undefined =>
+const conversationsActionOf = (
+  value: unknown,
+): ConversationsAction | undefined =>
   value === "list" || value === "join" || value === "set_private"
     ? value
     : undefined;
@@ -352,7 +380,11 @@ function listedLine(row: SharedConversationRead): string {
   return `Started by ${starter}${when}${row.joined ? " · You’re in it" : ""}`;
 }
 
-function ConversationsBody({ result }: { result: BotSharedConversationsResult }) {
+function ConversationsBody({
+  result,
+}: {
+  result: BotSharedConversationsResult;
+}) {
   if (result.action === "list")
     return result.conversations.length === 0 ? (
       <p className="text-muted-foreground text-sm">
@@ -410,8 +442,7 @@ export function BotSharedConversationsCard({
   reason,
 }: SettingsToolCardProps) {
   const result = botSharedConversationsResultOf(output);
-  const action =
-    result?.action ?? conversationsActionOf(args.action) ?? "list";
+  const action = result?.action ?? conversationsActionOf(args.action) ?? "list";
   const asked = useAskedBot(args);
   const done = result !== null && state === "done";
   const words: StateWords = { ...CONVERSATION_WORDS[action] };
@@ -448,9 +479,15 @@ export function BotSharedConversationsCard({
                 : "Shared again."
           : undefined
       }
-      doneTone={result?.action === "set_private" && result.audience.private ? "neutral" : "positive"}
+      doneTone={
+        result?.action === "set_private" && result.audience.private
+          ? "neutral"
+          : "positive"
+      }
       fallbackTitle={
-        result && result.action !== "list" ? result.title : "Shared conversations"
+        result && result.action !== "list"
+          ? result.title
+          : "Shared conversations"
       }
       icon={result?.action === "set_private" ? IconLock : IconMessages}
       {...(link ? { link } : {})}

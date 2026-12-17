@@ -270,7 +270,11 @@ export function sharingChangeLines(
     levelSaid(before.defaultConversationLevel),
     levelSaid(after.defaultConversationLevel),
   );
-  add("Share learning", onOff(before.shareLearning), onOff(after.shareLearning));
+  add(
+    "Share learning",
+    onOff(before.shareLearning),
+    onOff(after.shareLearning),
+  );
   add(
     "Teachers",
     groupSaid(before.defaultLearning.teaches),

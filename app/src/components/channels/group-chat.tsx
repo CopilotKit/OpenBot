@@ -702,39 +702,39 @@ export function GroupChat({
         {readOnly ? (
           <ReadOnlyComposerLine className="relative mt-auto w-full" />
         ) : (
-        <Composer
-          agents={mentionable}
-          className="relative mt-auto w-full"
-          commands={[]}
-          compact
-          disabled={bots.length === 0}
-          // In a shared conversation others keep talking while a Bot works: only a send in flight waits.
-          pending={
-            send.isPending ||
-            answer.isPending ||
-            answerShared.isPending ||
-            (!shared && working)
-          }
-          autoFocus
-          // Typing anywhere in the conversation writes here, as ChatGPT's does.
-          takesPageTyping
-          draftKey={`conversation:${channelId}`}
-          // While it waits, what is sent next answers it (below), and the box says so.
-          {...(question ? ANSWER_PROMPT : {})}
-          severalAgents={shared}
-          {...(shared ? { onTyping: sayTyping } : {})}
-          onSubmit={async (draft) => {
-            if (!draft.text) return;
-            if (
-              question &&
-              answersQuestion(shared, { asker: askerId }, draft)
-            ) {
-              await answerTo(draft.text, question);
-              return;
+          <Composer
+            agents={mentionable}
+            className="relative mt-auto w-full"
+            commands={[]}
+            compact
+            disabled={bots.length === 0}
+            // In a shared conversation others keep talking while a Bot works: only a send in flight waits.
+            pending={
+              send.isPending ||
+              answer.isPending ||
+              answerShared.isPending ||
+              (!shared && working)
             }
-            await send.mutateAsync(sendInputOf(shared, newId(), draft));
-          }}
-        />
+            autoFocus
+            // Typing anywhere in the conversation writes here, as ChatGPT's does.
+            takesPageTyping
+            draftKey={`conversation:${channelId}`}
+            // While it waits, what is sent next answers it (below), and the box says so.
+            {...(question ? ANSWER_PROMPT : {})}
+            severalAgents={shared}
+            {...(shared ? { onTyping: sayTyping } : {})}
+            onSubmit={async (draft) => {
+              if (!draft.text) return;
+              if (
+                question &&
+                answersQuestion(shared, { asker: askerId }, draft)
+              ) {
+                await answerTo(draft.text, question);
+                return;
+              }
+              await send.mutateAsync(sendInputOf(shared, newId(), draft));
+            }}
+          />
         )}
       </ComposerColumn>
     </div>

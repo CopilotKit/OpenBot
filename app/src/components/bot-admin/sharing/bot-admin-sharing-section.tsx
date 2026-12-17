@@ -165,9 +165,7 @@ function sharingLine(
       learning.teaches ? LEARNING_CHECKS.teaches.label : null,
       learning.benefits ? LEARNING_CHECKS.benefits.label : null,
     ].filter(Boolean);
-    parts.push(
-      `Learning: ${roles.length ? roles.join(" and ") : "Neither"}`,
-    );
+    parts.push(`Learning: ${roles.length ? roles.join(" and ") : "Neither"}`);
   }
   return parts.length ? parts.join(" · ") : "Sharing is off for this Bot.";
 }

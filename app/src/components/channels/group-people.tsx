@@ -381,56 +381,57 @@ function SharedPeople({ channelId }: { channelId: string }) {
           ))}
         </div>
         {iReadOnly ? null : (
-        <div className="grid gap-2">
-          {/*
+          <div className="grid gap-2">
+            {/*
             Somebody is added from the organization's own members, found as they are typed:
             nobody outside it can be found or added here.
           */}
-          <InviteField
-            bots={invitable}
-            onInvite={(choice) => {
-              setAdded(null);
-              if (choice.kind === "bot") {
-                const { bot } = choice;
-                addBot.mutate(bot.id, {
-                  onSuccess: () =>
-                    setAdded(
-                      `${bot.name} was added. Everyone here can ask it now.`,
-                    ),
-                });
-                return;
+            <InviteField
+              bots={invitable}
+              onInvite={(choice) => {
+                setAdded(null);
+                if (choice.kind === "bot") {
+                  const { bot } = choice;
+                  addBot.mutate(bot.id, {
+                    onSuccess: () =>
+                      setAdded(
+                        `${bot.name} was added. Everyone here can ask it now.`,
+                      ),
+                  });
+                  return;
+                }
+                const { person } = choice;
+                add.mutate(
+                  {
+                    userId: person.id,
+                    email: person.email,
+                    name: person.name ?? null,
+                  },
+                  {
+                    onSuccess: () =>
+                      setAdded(`${personName(person)} was added.`),
+                  },
+                );
+              }}
+              pending={add.isPending || addBot.isPending}
+              placeholder="Add a person or a Bot"
+              sharesBots
+              unavailable={(person) =>
+                inIt.has(person.id) ||
+                inIt.has(person.email.toLowerCase()) ||
+                adding.has(person.id)
+                  ? "In this conversation"
+                  : person.email.trim()
+                    ? null
+                    : "Hasn't signed in yet"
               }
-              const { person } = choice;
-              add.mutate(
-                {
-                  userId: person.id,
-                  email: person.email,
-                  name: person.name ?? null,
-                },
-                {
-                  onSuccess: () => setAdded(`${personName(person)} was added.`),
-                },
-              );
-            }}
-            pending={add.isPending || addBot.isPending}
-            placeholder="Add a person or a Bot"
-            sharesBots
-            unavailable={(person) =>
-              inIt.has(person.id) ||
-              inIt.has(person.email.toLowerCase()) ||
-              adding.has(person.id)
-                ? "In this conversation"
-                : person.email.trim()
-                  ? null
-                  : "Hasn't signed in yet"
-            }
-          />
-          {added ? (
-            <p className="text-muted-foreground text-xs" role="status">
-              {added}
-            </p>
-          ) : null}
-        </div>
+            />
+            {added ? (
+              <p className="text-muted-foreground text-xs" role="status">
+                {added}
+              </p>
+            ) : null}
+          </div>
         )}
         {error ? (
           <p className="text-destructive text-sm" role="alert">
