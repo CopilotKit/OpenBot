@@ -141,6 +141,13 @@ other people use pass to the admin who removed them (for a removal by the direct
 organization's owner, otherwise its first admin). A Bot only they used stays theirs, and comes back
 with them if they are restored.
 
+**Duplicating and moving a Bot.** A copy made with **Duplicate** is yours alone: you own it, it's
+private, and it's shared with nobody, whoever the original was shared with. When you move your
+OpenBot to another organization, each Bot is shared again with the people it was shared with who are
+members there, if Bot Admin is on there. Teams, and anyone who isn't a member there, aren't carried:
+the import names each Bot that came without someone, so you can share it again from its **Sharing**
+page.
+
 Every change of who a Bot is shared with and every change of owner is on the audit log
 (`bot.access_granted`, `bot.access_revoked`, `bot.owner_transferred`).
 
