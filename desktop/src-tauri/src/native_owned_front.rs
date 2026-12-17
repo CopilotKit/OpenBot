@@ -144,6 +144,20 @@ impl NativeOwnedFront {
         self.shared.run.lock().unwrap().is_some()
     }
 
+    /// Whether the attached backend process is still alive, without opening a connection.
+    pub fn owned_server_running(&self) -> bool {
+        let run = self.shared.run.lock().ok().and_then(|run| run.clone());
+        run.is_some_and(|run| {
+            let running = run
+                .child
+                .lock()
+                .ok()
+                .and_then(|mut child| child.wait_for_exit(Duration::ZERO).ok())
+                == Some(false);
+            running && !*run.stopped.borrow()
+        })
+    }
+
     /// Called by the shell, never by an HTTP caller. The window gets a one-time URL.
     pub async fn issue_entry(&self, destination: &str) -> io::Result<reqwest::Url> {
         if !local_destination(destination) {
