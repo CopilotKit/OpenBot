@@ -70,7 +70,9 @@ permissions:
 # asks for signing, and the run in progress is the same commit's. Runs by hand never cancel.
 concurrency:
   group: desktop-windows-signing-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}
+  # Only a newer push ends a pull request's run in progress; a label, a reopen or a re-run on the
+  # same commit waits for it (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
 
 # Match the source publisher's exact repository/distribution identity in official and fork builds.
 env:

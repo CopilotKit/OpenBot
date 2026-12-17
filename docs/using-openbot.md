@@ -379,6 +379,10 @@ loaded from that site until you press it; then that one picture loads. A video o
 from another site works the same way, with **Show video** or **Show audio**, and a diagram with
 pictures from the web has one **Show images** button under it.
 
+OpenBot Mobile does the same in a Bot's answer: a picture from another website shows as a box with
+**Show image**, and a picture inside a sentence as a small **Show image from** link. Press it and
+that one picture loads.
+
 Asking for a picture tells the site it's on that you're looking, and a picture's address can carry
 words from your conversation. A Bot that read something written to trick it could put your
 conversation in a picture's address, so OpenBot loads nothing from another site until you choose

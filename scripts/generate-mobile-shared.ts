@@ -45,6 +45,8 @@
  * - unread.ts: shared/unread.ts, word for word, so a conversation is unread on the phone exactly when it is
  *   in the web app and in the server's count: a Bot said the last thing after the person last read it. The
  *   phone kept a rule of its own that left out who spoke last.
+ * - web-address.ts: shared/web-address.ts, word for word, so a picture in a Bot's reply loads at once on the phone
+ *   exactly when it does in the web app (it is the server's own), and every other one waits for a tap.
  * - ai-provider-marks.ts: the text of each mark shared/ai-provider-brands.ts gives a provider
  *   (shared/marks/<id>.svg), unchanged, for react-native-svg to draw.
  */
@@ -71,6 +73,7 @@ export const COPIED = [
   "outside-steps.ts",
   "retry-wait.ts",
   "unread.ts",
+  "web-address.ts",
 ] as const;
 
 /** A word-for-word copy of a file in shared/: the file under a header that says where it came from. */
