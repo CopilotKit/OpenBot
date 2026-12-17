@@ -74230,9 +74230,9 @@ components:
             'off':
               value:
                 type: https://open.bot/errors/bot-admin-off
-                title: Bot admin isn't available to you.
+                title: Bot Admin isn't available.
                 status: 403
-                detail: Bot admin isn't available in this organization.
+                detail: Bot Admin isn't available to you.
                 code: BOT_ADMIN_OFF
                 category: permission
                 retryable: false
