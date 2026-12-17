@@ -123,6 +123,10 @@ it started. Some skills are shared by several Bots. Editing one of those gives t
 copy, says so before you save, and leaves the other Bots' copy as it was. A Bot set up in a file that
 the deployment owns shows its instructions without **Edit**, and says where to change them.
 
+Who may change them follows your role on the Bot (see "Roles on a Bot (Bot Admin)" in
+[coworkers.md](coworkers.md)): its owner, its Bot admins and the organization's admins edit; a User
+reads the same files and downloads them, with no **Edit**, **Delete** or **New skill**.
+
 You can also ask the Bot to do it: "add a line to the Sales Bot's instructions", or "write a skill
 for our weekly pipeline review". It shows the lines that change on an approval card first, and
 deleting a file asks every time.

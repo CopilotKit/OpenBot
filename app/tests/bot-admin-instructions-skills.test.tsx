@@ -39,7 +39,12 @@ import type {
   BotDeterminedSkill,
   BotModels,
 } from "@/lib/api/generated/model";
+import {
+  getGetBotMockHandler,
+  getGetBotResponseMock,
+} from "@/lib/api/generated/bots/bots.msw";
 import { getGetModelCatalogueMockHandler } from "@/lib/api/generated/models/models.msw";
+import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
@@ -64,6 +69,8 @@ const SKILL_TEXT = "---\nname: Redline review\n---\nCompare it to the MSA.\n";
 let folder: BotDetermined;
 let models: BotModels;
 let botAdmin: boolean | undefined = true;
+/** What getBot says this person may do with the Bot (slice 0's viewerAccess). */
+let canEdit = true;
 const requests: string[] = [];
 const sent: { at: string; body: unknown }[] = [];
 
@@ -77,6 +84,7 @@ function fresh() {
     chosenHere: true,
   };
   botAdmin = true;
+  canEdit = true;
 }
 fresh();
 
@@ -96,6 +104,25 @@ const server = setupServer(
       ...(botAdmin === undefined ? {} : { botAdmin }),
     }),
   ),
+  getGetBotMockHandler(() => {
+    const { bot } = getGetBotResponseMock();
+    return {
+      bot: {
+        ...bot,
+        id: BOT,
+        canManage: canEdit,
+        viewerAccess: {
+          role: canEdit ? "bot_admin" : "user",
+          canEdit,
+          canDelete: canEdit,
+          canShare: canEdit,
+          canManageAccess: canEdit,
+          canTransferOwnership: false,
+          canSeeAudit: canEdit,
+        },
+      },
+    };
+  }),
   getGetBotDeterminedMockHandler(() => structuredClone(folder)),
   getReplaceBotInstructionsMockHandler(async ({ request }) => {
     const body = (await request.json()) as { text: string };
@@ -146,10 +173,13 @@ server.events.on("request:start", ({ request }) => {
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://openbot.invalid/" });
+  // Slice 0's gate is the organization's: it asks only once one is in use.
+  setCurrentOrganization("default");
   server.listen({ onUnhandledRequest: "error" });
 });
 afterEach(() => {
   cleanup();
+  server.resetHandlers();
   queryClient.clear();
   requests.length = 0;
   sent.length = 0;
@@ -358,6 +388,68 @@ test("a PDF reference file is read as bytes and opens with Download and Delete; 
     return found;
   })) as HTMLElement;
   expect(within(skill).queryByRole("button", { name: "Delete" })).toBeNull();
+});
+
+test("a User of the Bot reads its instructions and skills with nothing to change: no Edit, Delete or New skill", async () => {
+  canEdit = false;
+  const { view } = draw(`/bots/${BOT}/instructions?file=${PDF}`);
+  const file = (await waitFor(() => {
+    const found = view.container.querySelector('[data-determined-file="pdf"]');
+    if (
+      !found ||
+      !within(found as HTMLElement).queryByRole("button", { name: /Download/ })
+    )
+      throw new Error("not loaded yet");
+    return found;
+  })) as HTMLElement;
+  await waitFor(() =>
+    expect(requests.some((line) => line.endsWith(`/bots/${BOT}`))).toBe(true),
+  );
+  await settleReactWork();
+  expect(within(file).queryByRole("button", { name: "Delete" })).toBeNull();
+  expect(
+    view.queryByRole("button", { name: /New skill in determined/ }),
+  ).toBeNull();
+
+  for (const path of [SKILL_MD, INSTRUCTIONS]) {
+    await click(row(view, path));
+    await settleReactWork();
+    expect(view.queryByRole("button", { name: "Edit" })).toBeNull();
+  }
+  expect(sent).toEqual([]);
+});
+
+test("Bot Admin turned off while the tab is open: the refusal reads the gate again and the tab gives way to the Bot", async () => {
+  const { view, router } = draw(`/bots/${BOT}/instructions`);
+  await waitFor(() => row(view, INSTRUCTIONS));
+  // The organization is taken off Bot Admin: the next read is refused, and getDeployment says no.
+  botAdmin = false;
+  server.use(
+    http.get(
+      "*/api/v2/organizations/:organizationId/bots/:botId/determined",
+      () =>
+        new HttpResponse(
+          JSON.stringify({
+            type: "about:blank",
+            title: "Forbidden",
+            status: 403,
+            code: "BOT_ADMIN_OFF",
+            detail: "Bot Admin isn't offered here.",
+          }),
+          {
+            status: 403,
+            headers: { "content-type": "application/problem+json" },
+          },
+        ),
+    ),
+  );
+  await act(async () => {
+    await queryClient.refetchQueries({ queryKey: ["bot-determined", BOT] });
+  });
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe(`/bots/${BOT}`),
+  );
+  await view.findByTestId("bot-page");
 });
 
 test("Allowed models saves only the models ticked, with the default always among them", async () => {

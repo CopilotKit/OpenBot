@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { getBotModels } from "@/lib/api/generated/bot-instructions-and-skills/bot-instructions-and-skills";
 import type { BotModels } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
+import { whileBotAdmin } from "@/lib/bot-admin/when-off";
 import type { ModelCatalogue } from "@/lib/models/queries";
 
 /**
@@ -20,10 +21,12 @@ export function botModelsQueryOptions(botId: string) {
   return queryOptions({
     queryKey: botModelsKeys.detail(botId),
     queryFn: async ({ signal }): Promise<BotAllowedModels> =>
-      getBotModels(organizationId(), botId, {
-        signal,
-        fallback: "Couldn't load which models this Bot may use.",
-      }),
+      whileBotAdmin(() =>
+        getBotModels(organizationId(), botId, {
+          signal,
+          fallback: "Couldn't load which models this Bot may use.",
+        }),
+      ),
   });
 }
 

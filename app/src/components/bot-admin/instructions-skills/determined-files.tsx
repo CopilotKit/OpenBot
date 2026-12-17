@@ -128,10 +128,13 @@ export function InstructionsFileView({
   botId,
   instructions,
   path,
+  editable,
 }: {
   botId: string;
   instructions: BotInstructions;
   path: string;
+  /** Whether this person may change it (`canEditBot`): without, it only reads. */
+  editable: boolean;
 }) {
   const save = useMutation(replaceBotInstructionsMutationOptions(queryClient));
   const [draft, setDraft] = useState<string | null>(null);
@@ -145,44 +148,45 @@ export function InstructionsFileView({
     .filter(Boolean)
     .join(" · ");
   const changed = draft !== null && draft !== instructions.text;
-  const actions = !instructions.supported ? null : draft !== null ? (
-    <>
+  const actions =
+    !instructions.supported || !editable ? null : draft !== null ? (
+      <>
+        <Button
+          disabled={save.isPending}
+          onClick={() => {
+            setDraft(null);
+            save.reset();
+          }}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          Cancel
+        </Button>
+        <Button
+          disabled={save.isPending || !changed || draft.trim() === ""}
+          onClick={() =>
+            save.mutate(
+              { botId, text: draft },
+              { onSuccess: () => setDraft(null) },
+            )
+          }
+          size="sm"
+          type="button"
+        >
+          {save.isPending ? "Saving…" : "Save"}
+        </Button>
+      </>
+    ) : (
       <Button
-        disabled={save.isPending}
-        onClick={() => {
-          setDraft(null);
-          save.reset();
-        }}
+        onClick={() => setDraft(instructions.text)}
         size="sm"
         type="button"
         variant="outline"
       >
-        Cancel
+        Edit
       </Button>
-      <Button
-        disabled={save.isPending || !changed || draft.trim() === ""}
-        onClick={() =>
-          save.mutate(
-            { botId, text: draft },
-            { onSuccess: () => setDraft(null) },
-          )
-        }
-        size="sm"
-        type="button"
-      >
-        {save.isPending ? "Saving…" : "Save"}
-      </Button>
-    </>
-  ) : (
-    <Button
-      onClick={() => setDraft(instructions.text)}
-      size="sm"
-      type="button"
-      variant="outline"
-    >
-      Edit
-    </Button>
-  );
+    );
 
   return (
     <article
@@ -286,12 +290,15 @@ export function SkillFileView({
   file,
   path,
   onMoved,
+  editable,
 }: {
   botId: string;
   skill: BotDeterminedSkillFolder;
   file: BotSkillFile;
   path: string;
   onMoved: (slug: string, file: string | null) => void;
+  /** Whether this person may change it (`canEditBot`): without, it reads and downloads only. */
+  editable: boolean;
 }) {
   const shape = shapeOf(file);
   const content = useQuery(botSkillFileQueryOptions(botId, skill.slug, file));
@@ -350,7 +357,7 @@ export function SkillFileView({
       </>
     ) : confirmDelete ? null : (
       <>
-        {shape === "text" && text !== null ? (
+        {editable && shape === "text" && text !== null ? (
           <Button
             disabled={busy}
             onClick={() => setDraft(text)}
@@ -367,7 +374,7 @@ export function SkillFileView({
             Download
           </Button>
         ) : null}
-        {!isSkill ? (
+        {editable && !isSkill ? (
           <Button
             className="text-destructive"
             disabled={busy}

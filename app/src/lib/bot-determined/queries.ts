@@ -10,6 +10,7 @@ import type {
   BotInstructionsFile,
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
+import { whileBotAdmin } from "@/lib/bot-admin/when-off";
 import { client } from "@/lib/client";
 
 /**
@@ -36,10 +37,12 @@ export function botDeterminedQueryOptions(botId: string) {
   return queryOptions({
     queryKey: botDeterminedKeys.folder(botId),
     queryFn: async ({ signal }): Promise<BotDeterminedFolder> =>
-      getBotDetermined(organizationId(), botId, {
-        signal,
-        fallback: "Couldn't load this Bot's instructions and skills.",
-      }),
+      whileBotAdmin(() =>
+        getBotDetermined(organizationId(), botId, {
+          signal,
+          fallback: "Couldn't load this Bot's instructions and skills.",
+        }),
+      ),
   });
 }
 
@@ -61,11 +64,13 @@ export function botSkillFileQueryOptions(
   return queryOptions({
     queryKey: botDeterminedKeys.file(botId, slug, file.path),
     queryFn: async ({ signal }): Promise<BotSkillFileContent> => {
-      const response = await client(
-        getDownloadBotSkillFileUrl(organizationId(), botId, slug, {
-          path: file.path,
-        }),
-        { signal, fallback: "Couldn't load this file." },
+      const response = await whileBotAdmin(() =>
+        client(
+          getDownloadBotSkillFileUrl(organizationId(), botId, slug, {
+            path: file.path,
+          }),
+          { signal, fallback: "Couldn't load this file." },
+        ),
       );
       return file.text
         ? { kind: "text", text: await response.text() }

@@ -26,7 +26,8 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import type { AgentProfile } from "@/lib/agents/queries";
-import { useBotAdmin } from "@/lib/bot-admin/gate";
+import { canEditBot } from "@/lib/bot-admin/can-edit";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
 import { botModelsQueryOptions } from "@/lib/bot-models/queries";
 import {
@@ -151,7 +152,7 @@ export function DefaultModelSection({
             </ItemActions>
           ) : null}
         </Item>
-        {agent.canManage ? <AllowedModelsRow botId={agent.id} /> : null}
+        {canEditBot(agent) ? <AllowedModelsRow botId={agent.id} /> : null}
       </PageRows>
       {editing ? (
         <Dialog

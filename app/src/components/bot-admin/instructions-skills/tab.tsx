@@ -3,6 +3,8 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import { IconPlus } from "@/components/icons";
 import { Card } from "@/components/ui/card";
+import { agentQueryOptions } from "@/lib/agents/queries";
+import { canEditBot } from "@/lib/bot-admin/can-edit";
 import {
   type BotDeterminedFolder,
   botDeterminedQueryOptions,
@@ -89,6 +91,9 @@ export function InstructionsSkillsTab({
   extraRoots?: FileTreeRoot[];
 }) {
   const determined = useQuery(botDeterminedQueryOptions(botId));
+  // Who may change the files is the server's verdict on the Bot (slice 0's viewerAccess): a User
+  // reads them, with no Edit, Delete or New skill.
+  const editable = canEditBot(useQuery(agentQueryOptions(botId)).data);
   const search = useSearch({ strict: false }) as { file?: string };
   const navigate = useNavigate();
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
@@ -135,6 +140,7 @@ export function InstructionsSkillsTab({
         return (
           <InstructionsFileView
             botId={botId}
+            editable={editable}
             instructions={folder.instructions}
             key={path}
             path={path}
@@ -144,6 +150,7 @@ export function InstructionsSkillsTab({
       return found ? (
         <SkillFileView
           botId={botId}
+          editable={editable}
           file={found.file}
           key={path}
           onMoved={(slug, file) =>
@@ -177,14 +184,16 @@ export function InstructionsSkillsTab({
         <FileTree
           closed={closed}
           footer={
-            <button
-              className="mt-2 flex min-h-9 items-center gap-1.5 rounded-md border-border border-t px-2 text-left font-medium text-primary text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring"
-              onClick={() => setCreating(true)}
-              type="button"
-            >
-              <IconPlus aria-hidden className="size-3.5" />
-              New skill in determined/
-            </button>
+            !editable ? null : (
+              <button
+                className="mt-2 flex min-h-9 items-center gap-1.5 rounded-md border-border border-t px-2 text-left font-medium text-primary text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring"
+                onClick={() => setCreating(true)}
+                type="button"
+              >
+                <IconPlus aria-hidden className="size-3.5" />
+                New skill in determined/
+              </button>
+            )
           }
           label="Instructions and skills"
           onSelect={select}
@@ -193,7 +202,7 @@ export function InstructionsSkillsTab({
           selected={creating ? undefined : open}
         />
         <div className="flex min-w-0 flex-[999_1_30rem] flex-col gap-3 p-5">
-          {creating ? (
+          {creating && editable ? (
             <NewSkillForm
               botId={botId}
               onCancel={() => setCreating(false)}

@@ -30,6 +30,15 @@ export const DEAL_DESK: AgentProfile = {
   systemOwned: false,
   canManage: true,
   mine: true,
+  viewerAccess: {
+    role: "owner",
+    canEdit: true,
+    canDelete: true,
+    canShare: true,
+    canManageAccess: true,
+    canTransferOwnership: true,
+    canSeeAudit: true,
+  },
 };
 
 const MAYA = { id: "maya", name: "Maya Chen" };

@@ -7,6 +7,7 @@ import {
 } from "@/lib/api/generated/bot-instructions-and-skills/bot-instructions-and-skills";
 import type { BotSkillInput } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { whileBotAdmin } from "@/lib/bot-admin/when-off";
 import { inBackground } from "@/lib/in-background";
 import {
   type BotDeterminedFolder,
@@ -68,12 +69,14 @@ export function replaceBotInstructionsMutationOptions(
       botId: string;
       text: string;
     }): Promise<BotInstructions> =>
-      replaceBotInstructions(
-        organizationId(),
-        botId,
-        { text },
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: FALLBACK },
+      whileBotAdmin(() =>
+        replaceBotInstructions(
+          organizationId(),
+          botId,
+          { text },
+          { "Idempotency-Key": idempotencyKey() },
+          { fallback: FALLBACK },
+        ),
       ),
     onSuccess: (instructions, { botId }) => {
       putFolder(queryClient, botId, (folder) => ({ ...folder, instructions }));
@@ -95,14 +98,16 @@ export function replaceBotSkillFileMutationOptions(queryClient: QueryClient) {
       path: string;
       text: string;
     }): Promise<BotDeterminedSkillFolder> =>
-      replaceBotSkillFile(
-        organizationId(),
-        botId,
-        slug,
-        { text },
-        { path },
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: FALLBACK },
+      whileBotAdmin(() =>
+        replaceBotSkillFile(
+          organizationId(),
+          botId,
+          slug,
+          { text },
+          { path },
+          { "Idempotency-Key": idempotencyKey() },
+          { fallback: FALLBACK },
+        ),
       ),
     onSuccess: (skill, { botId, slug }) => {
       putSkill(queryClient, botId, slug, skill);
@@ -122,13 +127,15 @@ export function deleteBotSkillFileMutationOptions(queryClient: QueryClient) {
       slug: string;
       path: string;
     }): Promise<BotDeterminedSkillFolder> =>
-      deleteBotSkillFile(
-        organizationId(),
-        botId,
-        slug,
-        { path },
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: FALLBACK },
+      whileBotAdmin(() =>
+        deleteBotSkillFile(
+          organizationId(),
+          botId,
+          slug,
+          { path },
+          { "Idempotency-Key": idempotencyKey() },
+          { fallback: FALLBACK },
+        ),
       ),
     onSuccess: (skill, { botId, slug }) => {
       putSkill(queryClient, botId, slug, skill);
@@ -146,12 +153,14 @@ export function createBotSkillMutationOptions(queryClient: QueryClient) {
       botId: string;
       input: BotSkillInput;
     }): Promise<BotDeterminedSkillFolder> =>
-      createBotSkill(
-        organizationId(),
-        botId,
-        input,
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "Couldn't add this skill." },
+      whileBotAdmin(() =>
+        createBotSkill(
+          organizationId(),
+          botId,
+          input,
+          { "Idempotency-Key": idempotencyKey() },
+          { fallback: "Couldn't add this skill." },
+        ),
       ),
     onSuccess: (skill, { botId }) => {
       putSkill(queryClient, botId, null, skill);

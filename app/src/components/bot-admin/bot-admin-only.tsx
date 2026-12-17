@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Navigate } from "@tanstack/react-router";
 import type * as React from "react";
-import { botAdminQueryOptions } from "@/lib/bot-admin/gate";
+import { botAdminQueryOptions } from "@/lib/deployment/queries";
 
 /**
  * A Bot Admin screen, drawn only where the server offers Bot Admin to this person. Nothing while the

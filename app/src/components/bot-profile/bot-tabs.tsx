@@ -3,7 +3,7 @@ import type * as React from "react";
 import { PageShell } from "@/components/layout/page-shell";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { AgentProfile } from "@/lib/agents/queries";
-import { useBotAdmin } from "@/lib/bot-admin/gate";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { loadFailure } from "@/lib/load-failure";
 import { useBot } from "./use-bot-reads";
 
