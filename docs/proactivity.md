@@ -267,7 +267,8 @@ old.
 
 ## Your Tasks list
 
-Everything your Bots bring you is on one list, the Chief of Staff's **Tasks**: what they raised,
+Everything your Bots bring you is on one list, **All tasks**, opened from **Needs you** or beside the
+Chief of Staff's name: what they raised,
 the approvals and questions waiting on you, and your tasks. Each says which Bots it came from.
 
 - **Needs you**: what waits on you, ranked, **Now** first.
