@@ -3,7 +3,7 @@
 use crate::{
     native_intelligence::{
         credential, free_port, pair, random_hex,
-        recorder::{GuestRecorderRelay, RecorderEndpoint},
+        recorder::{GuestRecorderRelay, RecorderEndpoint, GUEST_PORT},
         run,
     },
     native_lifecycle::{create_private, private_record},
@@ -235,12 +235,17 @@ impl ManagedComputer {
             health_path: READY,
             timeout: Duration::from_secs(120),
         };
+        let recorder_ports: &[u16] = if guest_recorder.is_some() {
+            &[GUEST_PORT]
+        } else {
+            &[]
+        };
         let (child, egress) = if let Some((mut carrier, readiness)) = pending_egress {
             let (child, verified) =
                 OwnedChild::launch_with_vm_registration(spec, |pid, deadline| {
                     carrier.expect_owned_qemu(pid)?;
                     carrier.wait_for_link(deadline)?;
-                    readiness.verify(pid, deadline, &[])
+                    readiness.verify(pid, deadline, recorder_ports)
                 })
                 .map_err(|error| problem(format!("Verify governed QEMU guest: {error}")))?;
             (child, Some((carrier, verified)))
@@ -772,7 +777,8 @@ fn computer_broker_retains_its_port_after_the_accept_worker_exits() {
     let manifest = fs::read(resources.join("manifest.json")).unwrap();
     let profile = Profile::verify(&resources, &format!("{:x}", Sha256::digest(manifest))).unwrap();
     let installation = Scratch::new().unwrap();
-    let mut computer = ManagedComputer::launch(&profile, &installation.0, &random_hex()).unwrap();
+    let mut computer =
+        ManagedComputer::launch(&profile, &installation.0, &random_hex(), None).unwrap();
     let listener = computer.listener.as_mut().unwrap();
     let address = (Ipv4Addr::LOCALHOST, listener.port);
     listener.stop.take().unwrap().send(()).unwrap();
