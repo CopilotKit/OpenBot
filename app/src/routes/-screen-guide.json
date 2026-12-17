@@ -48,6 +48,9 @@
     "_authed/_app/bots.$agentId.index.tsx": {
       "screen": "bot_page"
     },
+    "_authed/_app/bots.$agentId.instructions.tsx": {
+      "screen": "bot_instructions_skills"
+    },
     "_authed/_app/bots.$agentId.memory.tsx": {
       "screen": "bot_memory"
     },

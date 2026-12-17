@@ -1,5 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import {
+  allowedModelsSummary,
+  BotAllowedModels,
+} from "@/components/bot-admin/allowed-models";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { IconChevronRight } from "@/components/icons";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
@@ -20,8 +24,11 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { Separator } from "@/components/ui/separator";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { useBotAdmin } from "@/lib/bot-admin/gate";
 import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
+import { botModelsQueryOptions } from "@/lib/bot-models/queries";
 import {
   type Failure,
   failureOf,
@@ -144,6 +151,7 @@ export function DefaultModelSection({
             </ItemActions>
           ) : null}
         </Item>
+        {agent.canManage ? <AllowedModelsRow botId={agent.id} /> : null}
       </PageRows>
       {editing ? (
         <Dialog
@@ -267,6 +275,50 @@ export function DefaultModelSection({
         </Dialog>
       ) : null}
     </PageSection>
+  );
+}
+
+/**
+ * Allowed models, under Default model (Bot Admin only): a row with the Bot's choice that opens it,
+ * drawn the way Default model opens its own. Slice 1's model popover hosts the same
+ * `BotAllowedModels` once it lands. Nothing at all where Bot Admin isn't offered.
+ */
+function AllowedModelsRow({ botId }: { botId: string }) {
+  const botAdmin = useBotAdmin();
+  const models = useQuery({ ...botModelsQueryOptions(botId), enabled: botAdmin });
+  const [open, setOpen] = useState(false);
+  if (!botAdmin || !models.data) return null;
+  return (
+    <>
+      <Separator />
+      <Item
+        render={<button type="button" onClick={() => setOpen(true)} />}
+        size="sm"
+      >
+        <ItemContent>
+          <ItemTitle>Allowed models</ItemTitle>
+          <ItemDescription>{allowedModelsSummary(models.data)}</ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <IconChevronRight className="size-4 text-muted-foreground" />
+        </ItemActions>
+      </Item>
+      {open ? (
+        <Dialog open onOpenChange={(next) => !next && setOpen(false)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Allowed models</DialogTitle>
+              <DialogDescription>
+                Your organization's and teams' rules still apply on top.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogBody className="mt-4 overflow-y-auto">
+              <BotAllowedModels botId={botId} onSaved={() => setOpen(false)} />
+            </DialogBody>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+    </>
   );
 }
 

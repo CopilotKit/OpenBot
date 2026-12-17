@@ -148,6 +148,7 @@ import { Route as AuthedAppBotsAgentIdAgentsRouteImport } from './routes/_authed
 import { Route as AuthedAppBotsAgentIdApprovalsRouteImport } from './routes/_authed/_app/bots.$agentId.approvals'
 import { Route as AuthedAppBotsAgentIdAppsRouteImport } from './routes/_authed/_app/bots.$agentId.apps'
 import { Route as AuthedAppBotsAgentIdComputerRouteImport } from './routes/_authed/_app/bots.$agentId.computer'
+import { Route as AuthedAppBotsAgentIdInstructionsRouteImport } from './routes/_authed/_app/bots.$agentId.instructions'
 import { Route as AuthedAppBotsAgentIdMemoryRouteImport } from './routes/_authed/_app/bots.$agentId.memory'
 import { Route as AuthedAppBotsAgentIdProactivityRouteImport } from './routes/_authed/_app/bots.$agentId.proactivity'
 import { Route as AuthedAppBotsAgentIdReachRouteImport } from './routes/_authed/_app/bots.$agentId.reach'
@@ -934,6 +935,12 @@ const AuthedAppBotsAgentIdComputerRoute =
     path: '/bots/$agentId/computer',
     getParentRoute: () => AuthedAppRoute,
   } as any)
+const AuthedAppBotsAgentIdInstructionsRoute =
+  AuthedAppBotsAgentIdInstructionsRouteImport.update({
+    id: '/bots/$agentId/instructions',
+    path: '/bots/$agentId/instructions',
+    getParentRoute: () => AuthedAppRoute,
+  } as any)
 const AuthedAppBotsAgentIdMemoryRoute =
   AuthedAppBotsAgentIdMemoryRouteImport.update({
     id: '/bots/$agentId/memory',
@@ -1323,6 +1330,7 @@ export interface FileRoutesByFullPath {
   '/bots/$agentId/approvals': typeof AuthedAppBotsAgentIdApprovalsRoute
   '/bots/$agentId/apps': typeof AuthedAppBotsAgentIdAppsRoute
   '/bots/$agentId/computer': typeof AuthedAppBotsAgentIdComputerRoute
+  '/bots/$agentId/instructions': typeof AuthedAppBotsAgentIdInstructionsRoute
   '/bots/$agentId/memory': typeof AuthedAppBotsAgentIdMemoryRoute
   '/bots/$agentId/proactivity': typeof AuthedAppBotsAgentIdProactivityRoute
   '/bots/$agentId/reach': typeof AuthedAppBotsAgentIdReachRoute
@@ -1501,6 +1509,7 @@ export interface FileRoutesByTo {
   '/bots/$agentId/approvals': typeof AuthedAppBotsAgentIdApprovalsRoute
   '/bots/$agentId/apps': typeof AuthedAppBotsAgentIdAppsRoute
   '/bots/$agentId/computer': typeof AuthedAppBotsAgentIdComputerRoute
+  '/bots/$agentId/instructions': typeof AuthedAppBotsAgentIdInstructionsRoute
   '/bots/$agentId/memory': typeof AuthedAppBotsAgentIdMemoryRoute
   '/bots/$agentId/proactivity': typeof AuthedAppBotsAgentIdProactivityRoute
   '/bots/$agentId/reach': typeof AuthedAppBotsAgentIdReachRoute
@@ -1685,6 +1694,7 @@ export interface FileRoutesById {
   '/_authed/_app/bots/$agentId/approvals': typeof AuthedAppBotsAgentIdApprovalsRoute
   '/_authed/_app/bots/$agentId/apps': typeof AuthedAppBotsAgentIdAppsRoute
   '/_authed/_app/bots/$agentId/computer': typeof AuthedAppBotsAgentIdComputerRoute
+  '/_authed/_app/bots/$agentId/instructions': typeof AuthedAppBotsAgentIdInstructionsRoute
   '/_authed/_app/bots/$agentId/memory': typeof AuthedAppBotsAgentIdMemoryRoute
   '/_authed/_app/bots/$agentId/proactivity': typeof AuthedAppBotsAgentIdProactivityRoute
   '/_authed/_app/bots/$agentId/reach': typeof AuthedAppBotsAgentIdReachRoute
@@ -1867,6 +1877,7 @@ export interface FileRouteTypes {
     | '/bots/$agentId/approvals'
     | '/bots/$agentId/apps'
     | '/bots/$agentId/computer'
+    | '/bots/$agentId/instructions'
     | '/bots/$agentId/memory'
     | '/bots/$agentId/proactivity'
     | '/bots/$agentId/reach'
@@ -2045,6 +2056,7 @@ export interface FileRouteTypes {
     | '/bots/$agentId/approvals'
     | '/bots/$agentId/apps'
     | '/bots/$agentId/computer'
+    | '/bots/$agentId/instructions'
     | '/bots/$agentId/memory'
     | '/bots/$agentId/proactivity'
     | '/bots/$agentId/reach'
@@ -2228,6 +2240,7 @@ export interface FileRouteTypes {
     | '/_authed/_app/bots/$agentId/approvals'
     | '/_authed/_app/bots/$agentId/apps'
     | '/_authed/_app/bots/$agentId/computer'
+    | '/_authed/_app/bots/$agentId/instructions'
     | '/_authed/_app/bots/$agentId/memory'
     | '/_authed/_app/bots/$agentId/proactivity'
     | '/_authed/_app/bots/$agentId/reach'
@@ -3258,6 +3271,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedAppBotsAgentIdComputerRouteImport
       parentRoute: typeof AuthedAppRoute
     }
+    '/_authed/_app/bots/$agentId/instructions': {
+      id: '/_authed/_app/bots/$agentId/instructions'
+      path: '/bots/$agentId/instructions'
+      fullPath: '/bots/$agentId/instructions'
+      preLoaderRoute: typeof AuthedAppBotsAgentIdInstructionsRouteImport
+      parentRoute: typeof AuthedAppRoute
+    }
     '/_authed/_app/bots/$agentId/memory': {
       id: '/_authed/_app/bots/$agentId/memory'
       path: '/bots/$agentId/memory'
@@ -3821,6 +3841,7 @@ interface AuthedAppRouteChildren {
   AuthedAppBotsAgentIdApprovalsRoute: typeof AuthedAppBotsAgentIdApprovalsRoute
   AuthedAppBotsAgentIdAppsRoute: typeof AuthedAppBotsAgentIdAppsRoute
   AuthedAppBotsAgentIdComputerRoute: typeof AuthedAppBotsAgentIdComputerRoute
+  AuthedAppBotsAgentIdInstructionsRoute: typeof AuthedAppBotsAgentIdInstructionsRoute
   AuthedAppBotsAgentIdMemoryRoute: typeof AuthedAppBotsAgentIdMemoryRoute
   AuthedAppBotsAgentIdProactivityRoute: typeof AuthedAppBotsAgentIdProactivityRoute
   AuthedAppBotsAgentIdReachRoute: typeof AuthedAppBotsAgentIdReachRoute
@@ -3904,6 +3925,7 @@ const AuthedAppRouteChildren: AuthedAppRouteChildren = {
   AuthedAppBotsAgentIdApprovalsRoute: AuthedAppBotsAgentIdApprovalsRoute,
   AuthedAppBotsAgentIdAppsRoute: AuthedAppBotsAgentIdAppsRoute,
   AuthedAppBotsAgentIdComputerRoute: AuthedAppBotsAgentIdComputerRoute,
+  AuthedAppBotsAgentIdInstructionsRoute: AuthedAppBotsAgentIdInstructionsRoute,
   AuthedAppBotsAgentIdMemoryRoute: AuthedAppBotsAgentIdMemoryRoute,
   AuthedAppBotsAgentIdProactivityRoute: AuthedAppBotsAgentIdProactivityRoute,
   AuthedAppBotsAgentIdReachRoute: AuthedAppBotsAgentIdReachRoute,

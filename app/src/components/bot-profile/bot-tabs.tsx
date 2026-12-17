@@ -3,11 +3,15 @@ import type * as React from "react";
 import { PageShell } from "@/components/layout/page-shell";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { useBotAdmin } from "@/lib/bot-admin/gate";
 import { loadFailure } from "@/lib/load-failure";
 import { useBot } from "./use-bot-reads";
 
-/** The three tabs of a Bot's page. */
-export type BotTab = "overview" | "proactivity" | "settings";
+/**
+ * The tabs of a Bot's page. Instructions & skills is Bot Admin's, drawn only where the server offers
+ * Bot Admin (`useBotAdmin`); everywhere else the page keeps its three tabs.
+ */
+export type BotTab = "overview" | "proactivity" | "settings" | "instructions";
 
 /**
  * A Bot's page has three tabs: Overview (what it is doing for you), Proactivity (everything about
@@ -20,6 +24,7 @@ export type BotTab = "overview" | "proactivity" | "settings";
  * row under the Bot's settings, three clicks in, and people didn't find it (Atai, Tyler, Dec 2026).
  */
 export function BotTabs({ agentId, tab }: { agentId: string; tab: BotTab }) {
+  const botAdmin = useBotAdmin();
   const current = (here: BotTab) => (tab === here ? "page" : undefined);
   return (
     <nav aria-label="Bot pages" className="flex items-center gap-2">
@@ -65,6 +70,21 @@ export function BotTabs({ agentId, tab }: { agentId: string; tab: BotTab }) {
           >
             Settings
           </TabsTrigger>
+          {botAdmin ? (
+            <TabsTrigger
+              nativeButton={false}
+              render={
+                <Link
+                  aria-current={current("instructions")}
+                  params={{ agentId }}
+                  to="/bots/$agentId/instructions"
+                />
+              }
+              value="instructions"
+            >
+              Instructions & skills
+            </TabsTrigger>
+          ) : null}
         </TabsList>
       </Tabs>
     </nav>
@@ -78,17 +98,26 @@ export function BotTabs({ agentId, tab }: { agentId: string; tab: BotTab }) {
 export function BotPage({
   agentId,
   tab,
+  width,
   children,
 }: {
   agentId: string;
   tab: BotTab;
+  /**
+   * Only Instructions & skills sets it (`wide`): a file tree beside the open file, as an editor
+   * beside its files is drawn, doesn't fit the prose column. Every other tab keeps the default.
+   */
+  width?: "wide";
   children: (agent: AgentProfile) => React.ReactNode;
 }) {
   // Not read again once the Bot is deleted from this page, on its way back to Bots.
   const agent = useBot(agentId);
   return (
     // No description: the Bot's own role, under its orb on Overview, says what this page is about.
-    <PageShell title={agent.data?.name ?? "Bot"}>
+    <PageShell
+      title={agent.data?.name ?? "Bot"}
+      {...(width ? { width } : {})}
+    >
       <BotTabs agentId={agentId} tab={tab} />
       {agent.isPending ? null : agent.error ? (
         <p className="mt-6 text-destructive text-sm" role="alert">
