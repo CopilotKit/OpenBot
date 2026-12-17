@@ -112,6 +112,10 @@ import {
   tasksListSettingsApprovalBodies,
   tasksListSettingsToolCards,
 } from "./settings-tool-cards-tasks-list";
+import {
+  supportSettingsApprovalBodies,
+  supportSettingsToolCards,
+} from "./settings-tool-cards-support";
 import { usageSettingsToolCards } from "./settings-tool-cards-usage";
 
 /** Every settings card, by tool name. */
@@ -147,6 +151,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...botUsageSettingsToolCards,
   ...botSpendSettingsToolCards,
   ...botAuditSettingsToolCards,
+  ...supportSettingsToolCards,
 };
 
 /** The settings tools that ask on the approval card with a body of their own, for the test that holds each to a title. */
@@ -179,6 +184,7 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...botSharingSettingsApprovalBodies,
   ...botConnectorSettingsApprovalBodies,
   ...botAppRequestSettingsApprovalBodies,
+  ...supportSettingsApprovalBodies,
 };
 
 /** The settings app's half of a tool's ref (`openbot-settings/<tool>`). */

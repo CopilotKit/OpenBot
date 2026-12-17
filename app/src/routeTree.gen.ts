@@ -15,6 +15,7 @@ import { Route as ConnectingRouteImport } from './routes/connecting'
 import { Route as DesktopReturnRouteImport } from './routes/desktop-return'
 import { Route as EmbedRefusedRouteImport } from './routes/embed-refused'
 import { Route as SignRouteImport } from './routes/sign'
+import { Route as SupportEndedRouteImport } from './routes/support-ended'
 import { Route as AuthedAppRouteImport } from './routes/_authed/_app'
 import { Route as AuthedAdminRouteRouteImport } from './routes/_authed/admin/route'
 import { Route as AuthedOnboardingRouteImport } from './routes/_authed/onboarding'
@@ -55,6 +56,7 @@ import { Route as AuthedAdminPlaygroundRouteImport } from './routes/_authed/admi
 import { Route as AuthedAdminProactiveRouteImport } from './routes/_authed/admin/proactive'
 import { Route as AuthedAdminProvidersRouteImport } from './routes/_authed/admin/providers'
 import { Route as AuthedAdminSkillsRouteImport } from './routes/_authed/admin/skills'
+import { Route as AuthedAdminSupportAccessRouteImport } from './routes/_authed/admin/support-access'
 import { Route as AuthedAdminTeamsRouteImport } from './routes/_authed/admin/teams'
 import { Route as AuthedAdminUsageRouteImport } from './routes/_authed/admin/usage'
 import { Route as AuthedAdminWhatIfRouteImport } from './routes/_authed/admin/what-if'
@@ -230,6 +232,11 @@ const EmbedRefusedRoute = EmbedRefusedRouteImport.update({
 const SignRoute = SignRouteImport.update({
   id: '/sign',
   path: '/sign',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SupportEndedRoute = SupportEndedRouteImport.update({
+  id: '/support-ended',
+  path: '/support-ended',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthedAppRoute = AuthedAppRouteImport.update({
@@ -434,6 +441,12 @@ const AuthedAdminSkillsRoute = AuthedAdminSkillsRouteImport.update({
   path: '/skills',
   getParentRoute: () => AuthedAdminRouteRoute,
 } as any)
+const AuthedAdminSupportAccessRoute =
+  AuthedAdminSupportAccessRouteImport.update({
+    id: '/support-access',
+    path: '/support-access',
+    getParentRoute: () => AuthedAdminRouteRoute,
+  } as any)
 const AuthedAdminTeamsRoute = AuthedAdminTeamsRouteImport.update({
   id: '/teams',
   path: '/teams',
@@ -1273,6 +1286,7 @@ export interface FileRoutesByFullPath {
   '/desktop-return': typeof DesktopReturnRoute
   '/embed-refused': typeof EmbedRefusedRoute
   '/sign': typeof SignRoute
+  '/support-ended': typeof SupportEndedRoute
   '/admin': typeof AuthedAdminRouteRouteWithChildren
   '/settings': typeof AuthedSettingsRouteRouteWithChildren
   '/onboarding': typeof AuthedOnboardingRoute
@@ -1310,6 +1324,7 @@ export interface FileRoutesByFullPath {
   '/admin/proactive': typeof AuthedAdminProactiveRoute
   '/admin/providers': typeof AuthedAdminProvidersRoute
   '/admin/skills': typeof AuthedAdminSkillsRoute
+  '/admin/support-access': typeof AuthedAdminSupportAccessRoute
   '/admin/teams': typeof AuthedAdminTeamsRoute
   '/admin/usage': typeof AuthedAdminUsageRoute
   '/admin/what-if': typeof AuthedAdminWhatIfRoute
@@ -1465,6 +1480,7 @@ export interface FileRoutesByTo {
   '/desktop-return': typeof DesktopReturnRoute
   '/embed-refused': typeof EmbedRefusedRoute
   '/sign': typeof SignRoute
+  '/support-ended': typeof SupportEndedRoute
   '/onboarding': typeof AuthedOnboardingRoute
   '/terms': typeof AuthedTermsRoute
   '/desktop/signed-in': typeof DesktopSignedInRoute
@@ -1499,6 +1515,7 @@ export interface FileRoutesByTo {
   '/admin/proactive': typeof AuthedAdminProactiveRoute
   '/admin/providers': typeof AuthedAdminProvidersRoute
   '/admin/skills': typeof AuthedAdminSkillsRoute
+  '/admin/support-access': typeof AuthedAdminSupportAccessRoute
   '/admin/teams': typeof AuthedAdminTeamsRoute
   '/admin/usage': typeof AuthedAdminUsageRoute
   '/admin/what-if': typeof AuthedAdminWhatIfRoute
@@ -1654,6 +1671,7 @@ export interface FileRoutesById {
   '/desktop-return': typeof DesktopReturnRoute
   '/embed-refused': typeof EmbedRefusedRoute
   '/sign': typeof SignRoute
+  '/support-ended': typeof SupportEndedRoute
   '/_authed/admin': typeof AuthedAdminRouteRouteWithChildren
   '/_authed/settings': typeof AuthedSettingsRouteRouteWithChildren
   '/_authed/_app': typeof AuthedAppRouteWithChildren
@@ -1692,6 +1710,7 @@ export interface FileRoutesById {
   '/_authed/admin/proactive': typeof AuthedAdminProactiveRoute
   '/_authed/admin/providers': typeof AuthedAdminProvidersRoute
   '/_authed/admin/skills': typeof AuthedAdminSkillsRoute
+  '/_authed/admin/support-access': typeof AuthedAdminSupportAccessRoute
   '/_authed/admin/teams': typeof AuthedAdminTeamsRoute
   '/_authed/admin/usage': typeof AuthedAdminUsageRoute
   '/_authed/admin/what-if': typeof AuthedAdminWhatIfRoute
@@ -1851,6 +1870,7 @@ export interface FileRouteTypes {
     | '/desktop-return'
     | '/embed-refused'
     | '/sign'
+    | '/support-ended'
     | '/admin'
     | '/settings'
     | '/onboarding'
@@ -1888,6 +1908,7 @@ export interface FileRouteTypes {
     | '/admin/proactive'
     | '/admin/providers'
     | '/admin/skills'
+    | '/admin/support-access'
     | '/admin/teams'
     | '/admin/usage'
     | '/admin/what-if'
@@ -2043,6 +2064,7 @@ export interface FileRouteTypes {
     | '/desktop-return'
     | '/embed-refused'
     | '/sign'
+    | '/support-ended'
     | '/onboarding'
     | '/terms'
     | '/desktop/signed-in'
@@ -2077,6 +2099,7 @@ export interface FileRouteTypes {
     | '/admin/proactive'
     | '/admin/providers'
     | '/admin/skills'
+    | '/admin/support-access'
     | '/admin/teams'
     | '/admin/usage'
     | '/admin/what-if'
@@ -2231,6 +2254,7 @@ export interface FileRouteTypes {
     | '/desktop-return'
     | '/embed-refused'
     | '/sign'
+    | '/support-ended'
     | '/_authed/admin'
     | '/_authed/settings'
     | '/_authed/_app'
@@ -2269,6 +2293,7 @@ export interface FileRouteTypes {
     | '/_authed/admin/proactive'
     | '/_authed/admin/providers'
     | '/_authed/admin/skills'
+    | '/_authed/admin/support-access'
     | '/_authed/admin/teams'
     | '/_authed/admin/usage'
     | '/_authed/admin/what-if'
@@ -2427,6 +2452,7 @@ export interface RootRouteChildren {
   DesktopReturnRoute: typeof DesktopReturnRoute
   EmbedRefusedRoute: typeof EmbedRefusedRoute
   SignRoute: typeof SignRoute
+  SupportEndedRoute: typeof SupportEndedRoute
   DesktopSignedInRoute: typeof DesktopSignedInRoute
 }
 
@@ -2472,6 +2498,13 @@ declare module '@tanstack/react-router' {
       path: '/sign'
       fullPath: '/sign'
       preLoaderRoute: typeof SignRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/support-ended': {
+      id: '/support-ended'
+      path: '/support-ended'
+      fullPath: '/support-ended'
+      preLoaderRoute: typeof SupportEndedRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authed/_app': {
@@ -2752,6 +2785,13 @@ declare module '@tanstack/react-router' {
       path: '/skills'
       fullPath: '/admin/skills'
       preLoaderRoute: typeof AuthedAdminSkillsRouteImport
+      parentRoute: typeof AuthedAdminRouteRoute
+    }
+    '/_authed/admin/support-access': {
+      id: '/_authed/admin/support-access'
+      path: '/support-access'
+      fullPath: '/admin/support-access'
+      preLoaderRoute: typeof AuthedAdminSupportAccessRouteImport
       parentRoute: typeof AuthedAdminRouteRoute
     }
     '/_authed/admin/teams': {
@@ -3802,6 +3842,7 @@ interface AuthedAdminRouteRouteChildren {
   AuthedAdminProactiveRoute: typeof AuthedAdminProactiveRoute
   AuthedAdminProvidersRoute: typeof AuthedAdminProvidersRoute
   AuthedAdminSkillsRoute: typeof AuthedAdminSkillsRoute
+  AuthedAdminSupportAccessRoute: typeof AuthedAdminSupportAccessRoute
   AuthedAdminTeamsRoute: typeof AuthedAdminTeamsRoute
   AuthedAdminUsageRoute: typeof AuthedAdminUsageRoute
   AuthedAdminWhatIfRoute: typeof AuthedAdminWhatIfRoute
@@ -3851,6 +3892,7 @@ const AuthedAdminRouteRouteChildren: AuthedAdminRouteRouteChildren = {
   AuthedAdminProactiveRoute: AuthedAdminProactiveRoute,
   AuthedAdminProvidersRoute: AuthedAdminProvidersRoute,
   AuthedAdminSkillsRoute: AuthedAdminSkillsRoute,
+  AuthedAdminSupportAccessRoute: AuthedAdminSupportAccessRoute,
   AuthedAdminTeamsRoute: AuthedAdminTeamsRoute,
   AuthedAdminUsageRoute: AuthedAdminUsageRoute,
   AuthedAdminWhatIfRoute: AuthedAdminWhatIfRoute,
@@ -4262,6 +4304,7 @@ const rootRouteChildren: RootRouteChildren = {
   DesktopReturnRoute: DesktopReturnRoute,
   EmbedRefusedRoute: EmbedRefusedRoute,
   SignRoute: SignRoute,
+  SupportEndedRoute: SupportEndedRoute,
   DesktopSignedInRoute: DesktopSignedInRoute,
 }
 export const routeTree = rootRouteImport
