@@ -11,6 +11,7 @@ export * from "./artifact-presence/artifact-presence.zod";
 export * from "./artifact-sharing/artifact-sharing.zod";
 export * from "./artifacts/artifacts.zod";
 export * from "./audit-events/audit-events.zod";
+export * from "./bot-folders/bot-folders.zod";
 export * from "./bot-grants/bot-grants.zod";
 export * from "./bots/bots.zod";
 export * from "./boundaries/boundaries.zod";

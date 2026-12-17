@@ -233,6 +233,7 @@ tags:
   - { name: Imports, description: "Bringing a person's history in from another assistant, such as ChatGPT, Claude or Grok: uploading what they exported there, importing it, and reading what came in. Importing again later adds what is new and updates what changed, and nothing is ever made twice. No sign-in, key or password ever comes across." }
   - { name: Event wake-ups, description: "Events from an app that wake a Bot's check-in, not only its clock: an email, a Slack message, a pull request. Each may carry a condition in plain words, checked by a small model call on the one event before any look, so an event that doesn't match costs no look. Events close together wake one look, and each person is held to 30 events an hour and 720 a day." }
   - { name: Enterprise history sync, description: "An organization's Claude Enterprise or ChatGPT Enterprise conversations brought into OpenBot and kept in step every hour, read with an admin's compliance key. Each member's history goes to the person with the same verified email; projects become Bots. Only an admin connects, pauses or disconnects one, and the key never comes back out." }
+  - { name: Bot folders, description: "Part of Bot admin: the Org library an organization's admins curate, each person's own My bots, the folders inside both, and where each Bot sits. Folders only organize: a folder never shares a Bot, and moving one never changes who can see or use it." }
 paths:
   /api/v2/organizations/{organizationId}/reactions: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reactions' }
   /api/v2/organizations/{organizationId}/bots: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots' }
@@ -777,6 +778,10 @@ paths:
   /api/v2/organizations/{organizationId}/check-ins/{checkInId}/event-wake-up-test: { $ref: './proactivity-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1check-ins~1{checkInId}~1event-wake-up-test' }
   /api/v2/organizations/{organizationId}/event-wake-up-sources: { $ref: './proactivity-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1event-wake-up-sources' }
   /api/v2/organizations/{organizationId}/event-wake-up-checks: { $ref: './proactivity-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1event-wake-up-checks' }
+  /api/v2/organizations/{organizationId}/bot-folders: { $ref: './bot-admin-folders.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-folders' }
+  /api/v2/organizations/{organizationId}/bot-folders/{folderId}: { $ref: './bot-admin-folders.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-folders~1{folderId}' }
+  /api/v2/organizations/{organizationId}/bot-places: { $ref: './bot-admin-folders.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-places' }
+  /api/v2/organizations/{organizationId}/bot-places/{botId}: { $ref: './bot-admin-folders.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-places~1{botId}' }
 components:
   securitySchemes:
     webSession:
