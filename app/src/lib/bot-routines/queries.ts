@@ -11,6 +11,7 @@ import type {
 import { organizationId } from "@/lib/api/request";
 import { hinted } from "@/lib/live/hinted";
 import { everyPage, RUNS_PAGE, type RunsPage } from "@/lib/routines/queries";
+import { refreshWhenBotAdminOff } from "./bot-admin-off";
 
 /**
  * Bot Admin's Routines & triggers: everything that starts one Bot on its own, whoever set it up
@@ -66,7 +67,10 @@ export function botRoutinesQueryOptions(botId: string) {
             signal,
             fallback: "Couldn't load this Bot's routines and triggers.",
           },
-        );
+        ).catch((error: unknown) => {
+          refreshWhenBotAdminOff(error);
+          throw error;
+        });
         return { items: page.items, nextCursor: page.nextCursor };
       }),
     // Read again when the server says a routine, a goal or a check changed.
@@ -96,7 +100,10 @@ export function botRoutineRunsQueryOptions(
         itemId,
         { limit: RUNS_PAGE, ...(pageParam ? { cursor: pageParam } : {}) },
         { signal, fallback: "Couldn't load its runs." },
-      );
+      ).catch((error: unknown) => {
+        refreshWhenBotAdminOff(error);
+        throw error;
+      });
       return { runs: page.runs ?? [], nextCursor: page.nextCursor ?? null };
     },
     initialPageParam: undefined as string | undefined,

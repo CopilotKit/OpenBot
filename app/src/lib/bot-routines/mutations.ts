@@ -7,6 +7,7 @@ import type { BotRoutineItemKind } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { inBackground } from "@/lib/in-background";
 import { routineKeys } from "@/lib/routines/queries";
+import { refreshWhenBotAdminOff } from "./bot-admin-off";
 import { type BotRoutineRecord, botRoutineKeys } from "./queries";
 
 const FALLBACK = "Couldn't change it. Try again.";
@@ -51,5 +52,6 @@ export function setBotRoutineOnMutationOptions(queryClient: QueryClient) {
         queryClient.invalidateQueries({ queryKey: routineKeys.all }),
       );
     },
+    onError: (error: Error) => refreshWhenBotAdminOff(error),
   });
 }

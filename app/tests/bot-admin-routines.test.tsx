@@ -19,7 +19,10 @@ import {
   getPauseBotRoutineOrTriggerResponseMock,
   getResumeBotRoutineOrTriggerMockHandler,
 } from "@/lib/api/generated/bot-routines-and-triggers/bot-routines-and-triggers.msw";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
+import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { deploymentBody } from "./admin-settings-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
@@ -45,6 +48,10 @@ const server = setupServer(
     return getPauseBotRoutineOrTriggerResponseMock();
   }),
   getResumeBotRoutineOrTriggerMockHandler(),
+  // Whether Bot Admin is offered here: yes, until the server says otherwise.
+  http.get("*/api/v2/organizations/:organizationId/deployment", () =>
+    HttpResponse.json({ ...deploymentBody(), botAdmin: true }),
+  ),
   // Who is signed in, and anything else around it: not this test's business.
   http.all("*", () => new HttpResponse(null, { status: 404 })),
 );
@@ -55,6 +62,7 @@ server.events.on("request:start", ({ request }) => {
 
 beforeAll(() => {
   GlobalRegistrator.register({ url: "http://openbot.invalid/" });
+  setCurrentOrganization("default");
   server.listen({ onUnhandledRequest: "error" });
 });
 afterEach(() => {
@@ -70,13 +78,23 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 }, BROWSER_TEARDOWN_MS);
 
+/** What the Bot page asks while it draws the tab: whether Bot Admin is offered here. */
+function OfferedHere() {
+  useBotAdmin();
+  return null;
+}
+
 function draw() {
   return render(
     <QueryClientProvider client={queryClient}>
+      <OfferedHere />
       <BotRoutinesAndTriggers botId={BOT} />
     </QueryClientProvider>,
   );
 }
+
+const deploymentReads = () =>
+  requests.filter((line) => line.endsWith("/deployment")).length;
 
 /** A 403 as the spec's examples answer it: problem details, the sentence in `detail`. */
 const problem = (code: string, detail: string) =>
@@ -265,7 +283,7 @@ test("a row opens to its details and its run history, skipped runs and their rea
   );
 });
 
-test("where Bot Admin is off, the list says the server's sentence and shows nothing else", async () => {
+test("where Bot Admin was switched off, the list says the server's sentence, and whether it's offered is read again", async () => {
   server.use(
     http.get(
       "*/api/v2/organizations/:organizationId/bots/:botId/routines-and-triggers",
@@ -277,4 +295,23 @@ test("where Bot Admin is off, the list says the server's sentence and shows noth
     "Bot Admin isn't available to you.",
   );
   expect(view.queryByRole("switch")).toBeNull();
+  // Read once as the page drew, and again on the refusal, so the Bot page stops drawing Bot Admin.
+  await waitFor(() => expect(deploymentReads()).toBeGreaterThanOrEqual(2));
+});
+
+test("a refusal that isn't Bot Admin being off doesn't ask again whether it's offered", async () => {
+  server.use(
+    http.get(
+      "*/api/v2/organizations/:organizationId/bots/:botId/routines-and-triggers",
+      () =>
+        problem(
+          "PERMISSION_DENIED",
+          "Only this Bot's owner, its Bot admins and organization admins can manage its routines.",
+        ),
+    ),
+  );
+  const view = draw();
+  await view.findByRole("alert");
+  await settleReactWork();
+  expect(deploymentReads()).toBe(1);
 });
