@@ -70,7 +70,9 @@ permissions:
 # asks for signing, and the run in progress is the same commit's. Runs by hand never cancel.
 concurrency:
   group: desktop-windows-signing-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}
+  # Only a newer push ends a pull request's run in progress; a label, a reopen or a re-run on the
+  # same commit waits for it (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
 
 # Match the source publisher's exact repository/distribution identity in official and fork builds.
 env:
@@ -261,6 +263,7 @@ jobs:
           # tries that again too: five tries, then this step fails.
           for ($attempt = 1; ; $attempt++) {
             try {
+              # not cached: a release signing job, with no caches by the rule above (scripts/ci-tool-cache.test.ts)
               Invoke-WebRequest 'https://github.com/vcsjones/AzureSignTool/releases/download/v7.0.1/AzureSignTool-x64.exe' -OutFile $tool -MaximumRetryCount 5 -RetryIntervalSec 5
               break
             } catch {

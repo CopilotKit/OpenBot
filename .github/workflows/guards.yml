@@ -10,8 +10,7 @@ name: Guards on main's tip
 #
 # This is its own required check (.github/required-checks.json). It runs on the pull request's events,
 # and again, as a fresh run on the pull request's branch, whenever a push to main could change its
-# answer (guards-sweep.yml). A newer run on the branch ends the older one, so a run never runs only
-# some of the guards: it would end a run of all of them and report the same check (11 December 2026,
+# answer (guards-sweep.yml). Every run runs every guard: no input narrows it (11 December 2026,
 # #3540 merged on a run of 1 guard of 93).
 #
 # A pull request into a branch other than main (harness-cc) is merged onto that branch's tip instead,
@@ -31,11 +30,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: guards-${{ github.head_ref || github.ref_name }}
-  # A newer run on a pull request's branch ends the older one; a run on main is never cancelled.
-  # Marking a draft ready changes no code: that run waits for the one in progress on the same head
-  # instead of cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event.action != 'ready_for_review' }}
+  # Only a newer push to the pull request ends its run in progress. Nothing else that runs on the
+  # same commit cancels it (scripts/workflow-concurrency.test.ts, 16 Dec 2026: the sweep's dispatch
+  # cancelled #4185's own run three times). The sweep's dispatch waits in a group of its own and
+  # never ends the pull request's run, nor is ended by it; a re-run, a reopen or marking ready waits
+  # for the run in progress. Keyed by the pull request's number, so two forks' `main` branches never
+  # share a group.
+  group: ${{ github.event_name == 'pull_request' && format('guards-pull-{0}', github.event.pull_request.number) || format('guards-dispatch-{0}', github.ref_name) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
 
 jobs:
   guards:

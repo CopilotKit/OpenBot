@@ -218,6 +218,15 @@ function Layout() {
                 sheetAllowedDetents: [0.6, SHEET_FULL],
               }}
             />
+            {/* A shared conversation's people and Bots, from its header, as the web app's dialog from its top bar. */}
+            <Stack.Screen
+              name="conversation-people"
+              options={{
+                title: "People in this conversation",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
+            />
             <Stack.Screen
               name="routine-form"
               options={{

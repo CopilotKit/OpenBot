@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -31,6 +32,13 @@ import {
   designAttribute,
   useInDefaultDesign,
 } from "./designs";
+import {
+  PRIMARY_INK,
+  SectionMotif,
+  SlideColumnContext,
+  SlideGroundContext,
+  TitleVisual,
+} from "./designed-blocks";
 import { usePrintHold } from "./medium";
 import { MetricFigure } from "./metric";
 import {
@@ -90,23 +98,29 @@ function Stack({
 /** One slide's content, laid out by its layout, at the slide's own size. */
 function SlideLayoutView({ slide }: { slide: Slide }) {
   const { title, rest } = split(slide);
+  const ground = useContext(SlideGroundContext);
   switch (slide.layout) {
     case "title":
+      // The title beside a visual of the deck's own colours (TitleVisual), as Claude's first deck
+      // opens. No accent stripe: Claude's slide guidance names "decorative color bars or accent
+      // stripes" as what reads as AI-generated filler (anthropics/skills, skills/pptx/SKILL.md).
       return (
-        <div className="flex h-full flex-col justify-center gap-8 px-20">
-          <span
-            aria-hidden="true"
-            className="h-1.5 w-16 rounded-full bg-primary"
-          />
-          {title ? <TitleView block={title} size="hero" /> : null}
-          <Stack blocks={rest} className="text-muted-foreground" />
+        <div className="relative h-full">
+          <TitleVisual />
+          <div className="relative flex h-full max-w-[560px] flex-col justify-center gap-8 pl-20">
+            {title ? <TitleView block={title} size="hero" /> : null}
+            <Stack blocks={rest} className="text-muted-foreground" />
+          </div>
         </div>
       );
     case "section":
       return (
-        <div className="flex h-full flex-col justify-end gap-6 px-20 pb-24">
-          {title ? <TitleView block={title} size="hero" /> : null}
-          <Stack blocks={rest} />
+        <div className="relative h-full">
+          <SectionMotif />
+          <div className="relative flex h-full flex-col justify-end gap-6 px-20 pb-24">
+            {title ? <TitleView block={title} size="hero" /> : null}
+            <Stack blocks={rest} />
+          </div>
         </div>
       );
     case "two-column": {
@@ -121,10 +135,12 @@ function SlideLayoutView({ slide }: { slide: Slide }) {
       return (
         <div className="flex h-full flex-col gap-8 px-16 py-14">
           {title ? <TitleView block={title} /> : null}
-          <div className="grid min-h-0 flex-1 grid-cols-2 items-start gap-12">
-            <Stack blocks={left} chartHeight={260} />
-            <Stack blocks={right} chartHeight={260} />
-          </div>
+          <SlideColumnContext.Provider value>
+            <div className="grid min-h-0 flex-1 grid-cols-2 items-start gap-12">
+              <Stack blocks={left} chartHeight={260} />
+              <Stack blocks={right} chartHeight={260} />
+            </div>
+          </SlideColumnContext.Provider>
         </div>
       );
     }
@@ -137,7 +153,9 @@ function SlideLayoutView({ slide }: { slide: Slide }) {
       const text = (
         <div className="flex min-w-0 flex-col justify-center gap-6 px-14 py-14">
           {title ? <TitleView block={title} /> : null}
-          <Stack blocks={others} chartHeight={240} />
+          <SlideColumnContext.Provider value>
+            <Stack blocks={others} chartHeight={240} />
+          </SlideColumnContext.Provider>
         </div>
       );
       const picture = image ? (
@@ -208,11 +226,19 @@ function SlideLayoutView({ slide }: { slide: Slide }) {
               gridTemplateColumns: `repeat(${columns === 4 ? 2 : columns}, minmax(0, 1fr))`,
             }}
           >
+            {/* Stat callouts: the figure large in the deck's lead colour, its label under it, as
+                Claude's slide guidance has it ("big numbers 60-72pt with small labels below"). On a
+                fill of the lead colour or ink, the figure takes the slide's own text colour. */}
             {byPosition(metrics).map(({ item: metric, key }) => (
               <MetricFigure
                 key={key}
                 metric={metric}
-                size={metrics.length <= 2 ? "hero" : "large"}
+                size={metrics.length <= 2 ? "hero" : "stat"}
+                valueColor={
+                  ground === "default" || ground === "muted"
+                    ? PRIMARY_INK
+                    : undefined
+                }
               />
             ))}
           </div>
@@ -329,9 +355,11 @@ export function SlideCanvas({
         data-slot="slide"
         style={{ width: SLIDE_WIDTH, height: SLIDE_HEIGHT }}
       >
-        <Fitted slide={slide}>
-          <SlideLayoutView slide={slide} />
-        </Fitted>
+        <SlideGroundContext.Provider value={background}>
+          <Fitted slide={slide}>
+            <SlideLayoutView slide={slide} />
+          </Fitted>
+        </SlideGroundContext.Provider>
         {showFooter || showNumber ? (
           <footer className="pointer-events-none absolute inset-x-16 bottom-5 flex items-center justify-between gap-6 text-sm text-muted-foreground">
             <span className="truncate">{showFooter ? content.footer : ""}</span>

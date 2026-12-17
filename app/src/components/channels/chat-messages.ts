@@ -1,6 +1,7 @@
 import type { ActivityMessage, Message, ToolCall } from "@ag-ui/core";
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import { pointedCallId } from "@openbot/shared/openbot-notes";
+import { isProgressLine } from "@openbot/shared/progress-update";
 import {
   isImportedMessageId,
   type NotInExport,
@@ -57,6 +58,13 @@ export type VisibleChatItem =
    * activity type anybody registers.
    */
   | { kind: "activity"; id: string; message: ActivityMessage }
+  /**
+   * A line a Bot said about its work while it worked, on AG-UI's reasoning channel: a Claude model's
+   * progress update ("Found the sheet; updating the Fabrikam row next."), or the reasoning a Bot
+   * connected over AG-UI chose to show. Never the Bot's answer, and never drawn as its words: it is a
+   * status line, folded into the turn's "Worked through" line with the steps (`foldTurnWork`).
+   */
+  | { kind: "progress"; id: string; text: string }
   /**
    * EVERY file a person attached to one turn, pulled out of the array form of its content.
    *
@@ -683,6 +691,30 @@ export function toVisibleChatItems(
       // A canvas surface with nothing in it yet (no root): no card that would open an empty canvas.
       if (isEmptyCanvasSurface(message)) return [];
       return [{ kind: "activity", id: message.id, message }];
+    }
+
+    /*
+     * WHAT A BOT SAYS ABOUT ITS WORK IS A STATUS LINE, NEVER ITS ANSWER. A reasoning message with
+     * words in it is drawn as a line among the turn's steps; one with none (reasoning kept only to be
+     * passed back to the model, `encryptedValue`) draws nothing.
+     *
+     * FOUND IN DOGFOODING (16 Dec 2026): Claude Sonnet 5.5's progress update was drawn as the Bot's
+     * words, and once the update's summary was a summarizing model declining to summarize ("The
+     * narration you've sent is a general explanation ... I'll leave it at that rather than invent a
+     * rewrite."), that sentence stood in for the Bot's answer. Claude and ChatGPT keep what is said
+     * about the work in a folded "Thought" or "Thinking" area of its own, apart from the answer
+     * (platform.claude.com, Thinking, "Progress updates between tool calls": "render those" as a
+     * status line, read 16 Dec 2026), and so does this, for every Bot that sends reasoning. A line
+     * that talks about its own input rather than the work is left out here too, by the rule every
+     * engine reads (shared/progress-update.ts), so a connected Bot's, and one saved before the
+     * engines kept to it, is dropped the same way.
+     */
+    if (message.role === "reasoning") {
+      const text =
+        typeof message.content === "string" ? message.content.trim() : "";
+      return isProgressLine(text)
+        ? [{ kind: "progress", id: message.id, text }]
+        : [];
     }
 
     if (message.role !== "user") return [];

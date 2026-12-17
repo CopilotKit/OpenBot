@@ -3163,19 +3163,35 @@ describe("the rules name the jobs the workflows run", () => {
     expect(parsed.jobs.verify?.if).toBe("always()");
   });
 
-  test("ci.yml: every download from github.com is retried on any error", () => {
-    // github.com's release downloads answered some runs HTTP 618 on 30 November. curl's plain
-    // --retry counts only a few status codes as transient, so it failed the job at once.
+  test("ci.yml: every download from github.com comes from the cache, and is retried on any error on a miss", () => {
+    // github.com's release downloads answered some runs HTTP 618 on 30 November, and 504 on 16
+    // December. curl's plain --retry counts only a few status codes as transient, so it failed the
+    // job at once; and a retry rides out a blip, not an hour of a slow host. So each pinned tool
+    // comes through .github/actions/cached-tool (scripts/ci-tool-cache.test.ts), whose download on
+    // a miss retries on any error.
     const parsed = Bun.YAML.parse(
       readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
-    ) as { jobs: Record<string, { steps?: { run?: string }[] }> };
-    const downloads = Object.values(parsed.jobs)
-      .flatMap((job) => job.steps ?? [])
-      .flatMap((step) => (step.run ?? "").split("\n"))
-      .filter((line) => /\bcurl\b.*https:\/\/github\.com\//.test(line));
-    expect(downloads.length).toBeGreaterThan(0);
-    for (const line of downloads)
-      expect(line).toMatch(/--retry \d+ --retry-all-errors/);
+    ) as {
+      jobs: Record<
+        string,
+        { steps?: { run?: string; uses?: string; with?: { url?: string } }[] }
+      >;
+    };
+    const steps = Object.values(parsed.jobs).flatMap((job) => job.steps ?? []);
+    expect(
+      steps
+        .flatMap((step) => (step.run ?? "").split("\n"))
+        .filter((line) => /\bcurl\b.*https:\/\/github\.com\//.test(line)),
+    ).toEqual([]);
+    const cached = steps.filter((step) =>
+      step.with?.url?.startsWith("https://github.com/"),
+    );
+    expect(cached.length).toBeGreaterThan(0);
+    for (const step of cached)
+      expect(step.uses).toBe("$/.github/actions/cached-tool");
+    expect(
+      readFileSync(join(ROOT, ".github/actions/cached-tool/tool.sh"), "utf8"),
+    ).toMatch(/--retry \d+ --retry-all-errors/);
   });
 
   test("ci.yml: each real-browser job runs its files side by side, in one step", () => {

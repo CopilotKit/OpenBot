@@ -154,7 +154,7 @@ behind it: on xAI's row the engine calls the Responses API, stateless, as xAI as
 | `BOT_MODEL`          | the Bot's row in the spec file   | Model for whichever Bot is starting. Unset, it comes from that Bot's row in [the provider spec file](#the-provider-spec-file); the provider fallbacks are `gpt-5.5`, `claude-sonnet-5-5`, and `gemini-3.8-flash`. Set, it is the default for built-in Bots and the picked harness while the credential lists it; a person can still pick another in the composer. Unset, the [model list](#the-model-list) chooses the default. |
 | `CHATGPT_CODEX_CLIENT_VERSION` | `0.177.3` | The Codex client version the LangGraph harness names when it reads a ChatGPT plan's model list. OpenAI lists a model to a plan only for a client at least as new as that model needs (GPT-6.3 Astra needs 0.177.0). Set it higher if a new model is missing from the plan's list before an OpenBot release moves the default. |
 | `OPENBOT_MODEL_CAPABILITIES_URL` | `https://models.dev/api.json` | Where the model list reads each model's thinking levels, line and price when the provider's own listing does not say. `off` reads none: providers that publish their own (Anthropic, xAI, a ChatGPT plan) still show thinking levels, and the default falls back to the configured model. See [The model list](#the-model-list). |
-| `AGENT_STALL_TIMEOUT_MS` | `300000` (5 minutes)           | How long a Bot's stream may produce nothing before OpenBot ends that request and carries the turn on once, in milliseconds. Silence, not duration. `0` turns the watch off. A value that is not a whole number of zero or more refuses to start. |
+| `AGENT_STALL_TIMEOUT_MS` | `330000` (5.5 minutes)         | How long a Bot's stream may produce nothing before OpenBot ends that request and carries the turn on once, in milliseconds. Silence, not duration. Never less than `BOT_MODEL_SILENCE_SECONDS` plus 30 seconds (330000 by default): a shorter value, the default included, is raised to that, since a thinking model is silent that long. `0` turns the watch off. A value that is not a whole number of zero or more refuses to start. |
 | `BOT_APP_CALL_SILENCE_SECONDS` | `300`                    | How long a Bot's call to an app may go without a sign of life before OpenBot stops waiting for it and tells the Bot the call failed, in seconds. Progress the app reports and data arriving on the call both count, so a call that keeps showing life runs as long as it needs. A value that is not a whole number from 1 to 86400 refuses to start. |
 | `BOT_APP_CALLS_AT_ONCE` | `6`                              | How many of one run's calls to one app may be out at once, its subagents' calls included. Calls to different apps never wait on each other. A value that is not a whole number of 1 or more refuses to start. |
 | `BOT_MODEL_SILENCE_SECONDS` | `300`                       | How long a model provider may send nothing in the middle of an answer before the model gateway gives up on the call, in seconds. Silence, not duration. A value that is not a whole number from 60 to 86400 refuses to start. |
@@ -245,16 +245,19 @@ libraries from a CDN; deployments that prohibit that browser traffic can disable
 
 **`AGENT_STALL_TIMEOUT_MS`** watches for the failure a Bot has that nothing else in the trail can
 show: a stream that stops producing anything. Every other audit row is something that happened, and
-this one is the absence of anything happening, which leaves no trace of its own. Five minutes of
-silence, as Claude Code's own stream watchdog, ends that request and writes `agent.stream_stalled`.
-The turn then carries on by itself once, from where it was: nothing the Bot finished is run again.
-A second silence in a row ends the turn, and the person is told the Bot stopped responding, with
-**Carry on**. Any byte on the stream counts as a sign of life, an SSE comment (`: ping`) included,
-and waits that are OpenBot's own (a tool it runs, an approval, a question to the person) happen
-between a Bot's runs, so they never count. OpenBot's own engines are watched at twice
-`BOT_MODEL_SILENCE_SECONDS` and a minute more, or this value if it is longer, so a model that goes
-quiet is reported by the model gateway first. `0` switches the watch off and nothing is watched. See
-[If your Bot goes quiet](agent-frameworks.md#if-your-bot-goes-quiet).
+this one is the absence of anything happening, which leaves no trace of its own. Claude Code's own
+stream watchdog waits five minutes; a thinking model sends nothing for as long as
+`BOT_MODEL_SILENCE_SECONDS` allows (300 unless set), so the server never takes a value under that
+plus 30 seconds: a shorter one, the default included, is raised to it, and a configured one is said
+as the server starts. Shorter would end turns whose Bot is thinking, not stuck. That silence ends
+the request and writes `agent.stream_stalled`. The turn then carries on by itself once, from where it
+was: nothing the Bot finished is run again. A second silence in a row ends the turn, and the person is
+told the Bot stopped responding, with **Carry on**. Any byte on the stream counts as a sign of life,
+an SSE comment (`: ping`) included, and waits that are OpenBot's own (a tool it runs, an approval, a
+question to the person) happen between a Bot's runs, so they never count. OpenBot's own engines are
+watched at twice `BOT_MODEL_SILENCE_SECONDS` and a minute more, or this value if it is longer, so a
+model that goes quiet is reported by the model gateway first. `0` switches the watch off and nothing
+is watched. See [If your Bot goes quiet](agent-frameworks.md#if-your-bot-goes-quiet).
 
 **`AGENT_TOOL_TOKEN`** exists because a framework Bot runs its own loop in its own process and still
 may not reach a vendor directly. It calls the deployment that granted the tool, which is where the

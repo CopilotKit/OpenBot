@@ -1190,7 +1190,7 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         # Claude Code's own recovery from a broken model stream, passed on as one reply. See
         # `_OneReply`.
         reply = _OneReply()
-        # A progress update the model wrote as a thinking block, said as text. See progress.py.
+        # A progress update the model wrote as a thinking block, a status line on AG-UI reasoning. See progress.py.
         progress = ProgressLines(lambda: getattr(self._turns.get(thread_id), "model", None))
         # Each step's content as Claude answered it, thinking first, for the step's message
         # (session.py), on a route that carries Claude's thinking back.

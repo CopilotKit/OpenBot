@@ -272,9 +272,9 @@ your agent answers there. A first run, or a failure that happens the same way ag
 
 ## If your Bot goes quiet
 
-OpenBot watches your endpoint's stream. When nothing at all arrives on it for five minutes, OpenBot
-ends that request and carries the turn on by itself once, as Claude Code does with a model stream
-that stops arriving. The new run carries everything the turn did so far. If your agent was cut off
+OpenBot watches your endpoint's stream. When nothing at all arrives on it for five and a half minutes (the
+model's allowed silence and thirty seconds more), OpenBot ends that request and carries the turn on
+by itself once, as Claude Code does with a model stream that stops arriving. The new run carries everything the turn did so far. If your agent was cut off
 part way through a reply, it also carries a user message asking it to continue from where it
 stopped. Nothing your agent finished is run again. A tool call that never got its result is left
 out, and the message names it so your agent checks before calling it again. If the new run goes
@@ -407,6 +407,18 @@ So:
 - **End the response when you send `RUN_FINISHED`.** OpenBot runs the tool once your response ends,
   so time your server keeps the stream open after it is added to every step: `ag-ui-claude-sdk`
   0.2.4 holds it about 150 ms.
+
+## Say what your Bot is doing
+
+To show the person a short note between steps ("Found 14 travel charges; adding them up by week."),
+send it as an AG-UI reasoning message: `REASONING_START`, `REASONING_MESSAGE_START` with role
+`reasoning`, `REASONING_MESSAGE_CONTENT` with the note, `REASONING_MESSAGE_END`, `REASONING_END`.
+OpenBot draws it as a status line while the Bot works and keeps it among the turn's steps, never
+in the answer. Your answer is the text message (`TEXT_MESSAGE_*`) as usual. OpenBot's own Bots send
+Claude's progress updates this way, and leave out one that talks about its input instead of the work
+(`shared/progress-update-rule.json`).
+
+Reasoning sent encrypted only (`REASONING_ENCRYPTED_VALUE`) shows nothing; only text does.
 
 ## Turn off your model client's own retries
 

@@ -7,6 +7,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { type ReactNode, useSyncExternalStore } from "react";
 import AgentOrb from "@/components/agents/orb/agent-orb";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
+import { organizationLabel } from "@/components/organizations/organization-menu";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -146,7 +147,9 @@ function OtherOrganizations() {
                 onClick={() => switching.mutate(organization.id)}
               >
                 {organization.personal ? <IconUserCircle /> : <IconBuilding />}
-                <span className="min-w-0 truncate">{organization.name}</span>
+                <span className="min-w-0 truncate">
+                  {organizationLabel(organization)}
+                </span>
               </DropdownMenuItem>
             ))}
           </DropdownMenuGroup>

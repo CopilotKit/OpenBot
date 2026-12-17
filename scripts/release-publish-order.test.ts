@@ -79,11 +79,11 @@ test("the gate decides with release-ci-gate.ts, and runs only what no passing ru
     actions: "read",
     issues: "read",
   });
-  expect(gate.outputs?.flaky_tests).toBe(
-    expression("steps.flaky.outputs.list"),
-  );
+  // The tests set aside go to `release tests` as a file in the run's artifact, never as an output.
+  expect(gate.outputs?.flaky_tests).toBeUndefined();
   const read = (gate.steps ?? []).find((step) => step.id === "flaky");
   expect(read?.if).toBe("steps.decide.outputs.mode == 'tests'");
+  expect(read?.with?.artifact).toBe("flaky-tests-quarantine");
   const steps = gate.steps ?? [];
   const decide = steps.find((step) => step.id === "decide");
   expect(decide?.run).toBe('bun scripts/release-ci-gate.ts "$GITHUB_SHA"');
@@ -330,12 +330,12 @@ test("CI keeps a run for every commit on main, and the release's own checks out 
       `${fork} && format('ci-{0}-forks', github.workflow) || ` +
         "format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref)",
     ),
-    // A label other than full-ci or release-blocker waits for the run in progress instead of
-    // cancelling it, and so does marking a draft ready (scripts/workflow-concurrency.test.ts).
+    // Only a newer push, or a person's full-ci or release-blocker label, replaces the run in
+    // progress; anything else on the same commit waits for it (scripts/workflow-concurrency.test.ts).
     // release-blocker replaces it, so the blocking run starts over at once. A newer push to
     // harness-cc replaces the run in progress there; main's runs are never cancelled.
     "cancel-in-progress": expression(
-      "(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'ready_for_review' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker')) || (github.event_name == 'push' && github.ref == 'refs/heads/harness-cc')",
+      "(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && (github.event.action == 'synchronize' || (github.event.action == 'labeled' && (github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker')))) || (github.event_name == 'push' && github.ref == 'refs/heads/harness-cc')",
     ),
   });
 });
