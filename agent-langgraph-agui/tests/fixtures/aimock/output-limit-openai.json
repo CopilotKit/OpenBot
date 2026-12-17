@@ -1,0 +1,58 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "userMessage": "Write a numbered list of 20 short facts about the ocean, one sentence each. No introduction.",
+        "model": "gpt-4o-mini",
+        "turnIndex": 0,
+        "hasToolResult": false
+      },
+      "response": {
+        "content": "1. The ocean covers about 71% of the Earth's surface.  \n2. The Pacific Ocean is the largest and deepest ocean on the planet.  \n3. The ocean is home to approximately 230,000 known species of marine life.  \n4. The deep sea is one of the least explored environments on Earth.  \n5. Ocean currents play a crucial role in regulating the global climate.  \n6. The Great Barrier Reef in Australia is the largest coral reef system in the world.  \n7. More than 90% of ocean life is found in the epipelagic zone, the top layer of the ocean.  \n8. The Mariana Trench is the deepest part of the ocean, reaching depths of about 36,000 feet.  \n9. Ocean water is salty due to dissolved minerals and salts from rocks and land.  \n10. The ocean is a major source of oxygen, producing about 50% of the oxygen we breathe.  \n11. Tides are influenced by the gravitational pull of the moon and sun.  \n12. The ocean has an average depth of about 3,800 meters (12,500 feet).  \n13. Coral reefs support a diverse range of marine species and are vital for ocean ecosystems.  \n14. The ocean absorbs about 30% of the carbon dioxide produced by human activities.  \n15. Sea turtles are known to migrate thousands of miles across oceans.  \n16. The world's oceans contain about 97% of the Earth's water supply",
+        "finishReason": "length"
+      },
+      "recordedTimings": {
+        "ttftMs": 3380,
+        "interChunkDelaysMs": [
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0
+        ],
+        "totalDurationMs": 3381
+      }
+    },
+    {
+      "match": {
+        "userMessage": "Your last reply was cut off because it reached the output token limit. Everything you wrote is already on the person's screen. Carry on from the exact point where it stopped, mid-sentence or mid-word if that is where the cut fell, so your next words join straight onto it. Don't apologise, and don't ",
+        "model": "gpt-4o-mini",
+        "turnIndex": 1,
+        "hasToolResult": false
+      },
+      "response": {
+        "content": "of the Earth's water supply, with only 2.5% being freshwater.  \n17. Bioluminescent organisms in the ocean can produce their own light through chemical reactions.  \n18. The ocean is home to the largest animal on Earth, the blue whale, which can reach lengths of over 100 feet.  \n19. Estuaries, where freshwater meets saltwater, are among the most productive ecosystems on the planet.  \n20. Ocean acidification occurs when excess carbon dioxide dissolves in seawater, affecting marine life."
+      },
+      "recordedTimings": {
+        "ttftMs": 1430,
+        "interChunkDelaysMs": [
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        ],
+        "totalDurationMs": 1431
+      }
+    }
+  ]
+}

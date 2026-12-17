@@ -216,25 +216,39 @@ test("A model not asked for progress updates shows no thinking, as before", asyn
   }
 });
 
-test("A step that carries on in the same run sends Claude its thinking blocks back unchanged, progress update included", async () => {
-  // A recall is answered here, so the model's next step is in this run, from its own message.
+test("The step after a handed-back call sends Claude its thinking blocks back unchanged, progress update included", async () => {
+  // The call is handed back, and the next run carries the step on from the thread the events built.
   const respond: Responder = (_request, index) =>
     index === 0
       ? {
           ...reasoned,
           calls: [
-            {
-              id: "toolu_recall",
-              name: "recall_earlier_results",
-              args: { words: "Paris" },
-            },
+            { id: "toolu_1", name: "get_weather", args: { city: "Paris" } },
           ],
         }
       : { text: "Sunny in Paris." };
   const provider = await fakeProvider(respond);
   try {
-    const result = await withEngine({ env: envFor(provider.base) }, (base) =>
-      run(base, ask("claude-opus-5-5")),
+    const first = ask("claude-opus-5-5");
+    const result = await withEngine(
+      { env: envFor(provider.base) },
+      async (base) => {
+        const handedBack = await run(base, first);
+        const thread = await threadAfter(first, handedBack.events);
+        return run(base, {
+          ...first,
+          runId: "run-2",
+          messages: [
+            ...thread,
+            {
+              id: "result-1",
+              role: "tool",
+              toolCallId: "toolu_1",
+              content: "Sunny, 21°C.",
+            },
+          ],
+        });
+      },
     );
     assert.equal(result.events.at(-1)!.type, "RUN_FINISHED");
     assert.equal(provider.requests.length, 2);

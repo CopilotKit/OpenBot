@@ -66,7 +66,7 @@ export function keptThinking(
   if (!route || !thinks(thinking, model)) return undefined;
   const native = route.context.native_clearing;
   if (native?.kind !== "anthropic_context_editing") return undefined;
-  const rule = roomRuleOf(route);
+  const rule = roomRuleOf(route, model);
   if (rule.kind !== "compact") return undefined;
   const edits = rule.context_edits;
   if (!edits || edits.length === 0) return undefined;

@@ -552,7 +552,10 @@ paths:
         Start a conversation between the caller and one or more Bots they can use.
         A request with a new `Idempotency-Key` creates a new conversation even if
         the caller already has one with the same Bots. A retry with the same
-        `Idempotency-Key` and body returns the first result. To resume an existing
+        `Idempotency-Key` and body returns the first result. With `run`, where the
+        deployment says `firstRunInCreate`, the conversation's first run starts in
+        the same request, and the answer's `run` says how; a retry starts no second
+        run. To resume an existing
         conversation, call `listConversations` with `botId` and reuse the ID of
         the conversation you want; that list also holds the Bot's group and task
         conversations, so check each one's `botIds` and `task`. With `group` set
@@ -601,7 +604,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ConversationResponse'
+                $ref: '#/components/schemas/CreatedConversation'
               examples:
                 example:
                   $ref: '#/components/examples/ConversationResponseExample'
@@ -629,12 +632,17 @@ paths:
         - Conversations
       operationId: routeConversationMessage
       summary: Choose the Bot for a message
-      description: "Say which of the caller's Bots should answer a message that
-        names none: the Bot the message mentions, the one whose role fits it, or
-        the caller's default when nothing decides. With botId it only confirms
-        that Bot is one the caller can use. With skillSlugs only a Bot that
-        offers every one of them is chosen. Nothing is sent and no conversation
-        is made."
+      description: "Say which of the caller's Bots should answer a message: with
+        botId, that Bot, once it is confirmed as one the caller can use; without
+        it, the caller's default Bot: their own General Assistant, or in the
+        personal edition its everyday Bot (the Bot that carries instructions),
+        whichever Bot they talked to last. A caller with neither gets the Bot
+        they last talked to, else their own first Bot, else the organization's.
+        No model is asked, and a Bot's name in the text does not choose it. With
+        skillSlugs, the default Bot when it offers every one of them, else the
+        first Bot in the same order that does. Nothing is sent and
+        no conversation is made. The apps choose the default Bot themselves and
+        call this only to record a Bot the person chose."
       security:
         - webSession: []
         - appOAuth:
@@ -4140,6 +4148,22 @@ components:
           default: false
           description: 'True for a group conversation: two or more Bots answering in
             the order given, on one transcript.'
+        run:
+          type: object
+          additionalProperties: true
+          description: >-
+            The conversation's first run, started here, in the same request,
+            where the deployment says `firstRunInCreate`. It is the body the
+            caller would post to the chat runtime's run
+            (`/api/copilotkit/agent/{botId}/run`) for the conversation's first
+            message, in either form the runtime takes (whole, or with its parts
+            by reference where `runPartsByReference`), with no `threadId`: the
+            server sets the new conversation's thread. The run goes through
+            the runtime exactly as that request would, with the caller's own
+            credentials, so every Bot, built in or connected over AG-UI, gets
+            the same run. Only for one Bot, never with `group`. The answer's
+            `run` says how it went. Leave it out to post the first run
+            yourself, as before.
         shared:
           type: boolean
           default: false
@@ -4175,6 +4199,37 @@ components:
             the caller is in it and records it; one they are not in is not
             found. The conversation named is not changed. Read only with
             shared.
+    CreatedConversation:
+      type: object
+      required:
+        - conversation
+      properties:
+        conversation:
+          $ref: '#/components/schemas/Conversation'
+        run:
+          $ref: '#/components/schemas/FirstRunStart'
+    FirstRunStart:
+      type: object
+      required:
+        - status
+        - body
+      description: >-
+        How the first run sent with the conversation (`run`) started: the
+        status and JSON body the chat runtime answered its run request with,
+        as they are. A 200 carries what joins the run (`threadId`, `runId`,
+        `joinToken` and `realtime`, as the runtime answers every run); any
+        other status is the runtime's refusal, and nothing runs. Hand it to
+        your run client as the answer to the run it would have posted, so a
+        refusal reads exactly as it would have. The conversation is made
+        either way.
+      properties:
+        status:
+          type: integer
+          minimum: 100
+          maximum: 599
+          description: The HTTP status the runtime answered the run with.
+        body:
+          description: The runtime's JSON answer, as it gave it.
     UpdateConversationRequest:
       type: object
       additionalProperties: false
@@ -4565,16 +4620,16 @@ components:
           description: Why it was chosen, in a few words.
         fallback:
           type: boolean
-          description: True when nothing decided and the default Bot was taken.
+          description: True when no Bot was chosen and the default Bot was taken.
         viaMention:
           type: boolean
-          description: True when the message named the Bot.
+          description: True when the caller chose the Bot (botId).
         undecided:
           type:
             - string
             - 'null'
-          description: Why the choice fell back to the default Bot, when it did and a
-            model was asked. Absent when the person chose the Bot.
+          description: Why a model's choice fell back to the default Bot, from servers
+            that asked a model. Absent now that no model is asked.
     ConversationMember:
       type: object
       description: A Bot or a person in a group conversation.
@@ -6968,7 +7023,7 @@ components:
       value: {"conversation": {"id": "5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10", "name": "General Assistant", "botIds": ["general-assistant"], "threadId": "6f3d6b1f-6f10-8a53-9d51-5f0d6c0e2f1a", "active": true, "lastMessageAt": "2026-11-14T12:00:00.000Z", "work": []}}
     RoutedMessageExample:
       summary: "A message the default Bot takes."
-      value: {"botId": "general-assistant", "name": "General Assistant", "reason": "fallback", "fallback": true, "viaMention": false, "undecided": null}
+      value: {"botId": "general-assistant", "name": "General Assistant", "reason": "your default Bot", "fallback": true, "viaMention": false}
     UpdatedConversationExample:
       summary: "A conversation renamed and pinned."
       value: {"summary": "Quarterly forecast", "pinned": true}

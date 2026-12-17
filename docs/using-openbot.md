@@ -22,9 +22,9 @@ where your OpenBot runs and whether you set it up or were invited:
    connect one later in Settings.
 5. **Bots work better with your apps.** Press the apps you use, up to ten. Each opens its sign-in in
    a new tab, which closes itself when you're done. You can add apps later too.
-6. **What about your preferences?** Turn on **Extra vigilant** to approve every change a Bot makes to
-   your apps, websites and files, routine edits included, and turn on notifications to hear when a
-   Bot finishes or needs your approval. Both are in Settings later.
+6. **What about your preferences?** Set **Ask before** to **Every change** to approve every change a
+   Bot makes to your apps, websites and files, routine edits included, and turn on notifications to
+   hear when a Bot finishes or needs your approval. Both are in Settings later.
 7. **OpenBot for Business**, except where your company runs its own OpenBot: what it adds for a
    team. Press **Book a demo** to talk to us, or **Maybe later**.
 8. **Your first task.** Your first Bot greets you. Pick one of its suggestions and press
@@ -35,12 +35,15 @@ You see these screens once. If you sign out partway, you start again where you l
 
 ## Home
 
-Press OpenBot's orb at the top of the sidebar, or press **New conversation** beside Conversations (in
-OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows too, or File → New Conversation in the Mac's menu
-bar). In a browser, ⌘K or Ctrl+K and then **New conversation** does it from the keyboard.
-Home greets you and holds the message box.
-Write what you want and send it: OpenBot sends it to the Bot it is for. Type @ to choose the Bot
-yourself.
+To start a new conversation, press OpenBot's orb at the top of the sidebar, or press
+**New conversation** beside Conversations (in OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows
+too, or File → New Conversation in the Mac's menu bar). In a browser, ⌘K or Ctrl+K and then
+**New conversation** does it from the keyboard. Home greets you and holds the message box.
+Write what you want and send it: your default Bot answers, and the line above the box names it.
+Your default Bot is your own General Assistant (when OpenBot runs on your own computer, the Bot you
+picked at setup), whichever Bot you talked to last. If you don't have one, it's the Bot you last
+talked to. Type @ to choose another Bot. A skill picked with / that your default Bot doesn't have
+goes to the first of your Bots that has it.
 
 You don't have to click the message box first. On Home and in a conversation, start typing anywhere
 outside a box, and your words go into the message box, from the first letter. Keys held with ⌘, Ctrl
@@ -121,6 +124,13 @@ The notes are never part of the answer. Some models write them for you as they w
 them, and a connected Bot can send them too. A note that isn't about the work, such as one that talks
 about what it was given instead, is left out.
 
+## See where a Bot is on a long job
+
+On a long job, one of many parts such as working through a list one by one or research across many
+sources, a Bot keeps a checklist above its work, and you watch each step tick off as it goes. Once
+the answer is in, the checklist folds away with the rest of the work. A short task (a question, or
+something done in a few steps, even across several apps) has no checklist: the Bot just does it.
+
 ## When a Bot goes round in circles
 
 A Bot sometimes gets stuck: it calls the same thing again and again and gets the same answer, or its
@@ -167,9 +177,13 @@ To find out where something in a draft came from, ask the Bot.
 A routine, a task, a check-in or a Bot asked by another Bot runs with nobody watching. So does a
 request you made in an OpenBot app once you have closed every OpenBot app while the Bot works (the
 phone put away, the last tab closed); a minute away, or coming back before its limit, changes
-nothing. A request you made in Slack or Teams never does: you follow it in that chat. When such a
-run reaches its step limit, or its spending limit, OpenBot pauses it rather than ending it. Nothing is
-lost: the conversation keeps every step, and the run can carry on from where it stopped.
+nothing. A request you made in Slack or Teams never does: you follow it in that chat. No run has a
+step limit: a run goes on for as many steps as its work takes, as long as it keeps getting somewhere.
+A run you are watching never pauses to ask about spending either: it goes on until the Bot answers or
+you press **Stop**, and only a very high safety limit ends it early, with what it found. When a routine's, a goal's or a check-in's run reaches its spending limit, OpenBot pauses it and asks
+you rather than ending it; a run nobody can answer (a task, a Bot asked by another Bot, a request
+whose apps you closed) ends there with what it found instead. Nothing is lost: the conversation keeps
+every step, and the run can carry on from where it stopped.
 
 Before it asks you, OpenBot checks whether the run was getting somewhere, and the card it puts in the
 conversation says what it found:
@@ -183,7 +197,7 @@ conversation says what it found:
 Under the heading the card says how far the run got, in steps, and whether it paused at its spending
 limit. Each card has two answers:
 
-- **Keep going** carries the run on from where it stopped, with a fresh allowance of steps.
+- **Keep going** carries the run on from where it stopped, with a fresh spending allowance.
 - **Stop here** ends it. The Bot writes its answer from what it has, with no more steps.
 
 The answer the check points to is picked to start with. Choose one and press the button, which is
@@ -268,6 +282,23 @@ Routines on that connection wait: each run that comes due is refused before it s
 its conversation, and never counted toward switching the routine off. They start again by themselves
 once the connection works. A passing rate limit is different: OpenBot waits it out and carries on,
 and nothing is refused.
+
+When the provider is down, busy or limiting how many requests the account can send while you're
+in the conversation, the Bot tries again by itself a few times, and the line under the turn counts
+each wait down, such as "Retrying in 12s". **Stop** ends it. If the provider still isn't answering,
+the turn stops and says why, and you can ask the Bot to carry on. A routine or other work nobody is
+watching keeps trying for a few minutes, then stops and says why.
+
+When a Bot you connected runs into a problem on its own side, the turn says so in one sentence that
+names the Bot, and you can send your message again to try again. What the Bot itself said about the
+problem is under **Details**, beneath that sentence; press it to read it.
+
+When your Claude or ChatGPT plan reaches its usage limit and the provider says when it resets, the
+turn stops and says when it will carry on: "Usage limit · continuing at 3:45 PM". At that time the
+Bot carries on by itself, even if you've closed OpenBot. Press **Stop** on that line if you don't
+want it to, or send a new message, which takes its place. It does this up to three times in a
+turn, and not for a reset more than a day away. A limit that doesn't say when it resets, or a plan
+out of credit, is yours to sort out, and the turn says so.
 
 A Bot you connected at its own address that brings its own model isn't stopped by your connection.
 If it calls its model through OpenBot, those calls are refused in the same words.
@@ -800,10 +831,30 @@ month, and which Bots and models used them, over the last 7, 30 or 90 days or 12
 UTC. **Export CSV** downloads the same days as a file. In the team edition an admin sees everyone's
 under Admin → Usage, by person, team, Bot or model.
 
+Under Input tokens, **cache reads** is the share of the input read from the provider's prompt
+cache, the cheap and fast part. Where the provider reports it, **cache writes** is the share written
+to the cache: those tokens are billed above the normal input price and pay off only when a later
+call reads them. A high share of cache reads means caching is working.
+
 You can also ask your Bot, for example "How many tokens have I used this month?" or, as an admin,
 "How many tokens did each team use last month?". It shows the same numbers as the Usage page, as a
 card in the conversation with its own Export CSV. Only an admin's Bot can read the organization's
 usage, and a Bot shows usage only in a conversation of your own, never one other people read.
+
+## Give every Bot in the organization the same instructions
+
+In the team edition an admin can write instructions every Bot in the organization follows, in every
+conversation: a house style, a sign-off, what never to say. Open Admin → **Instructions for every
+Bot**, write them (up to 3,000 characters) and press **Save**. Leave the box empty and save to
+remove them.
+
+They come before each Bot's role and each person's own **Standing instructions**, and win where they
+disagree. They never let a Bot do more than your permissions and approvals allow. Everyone in the
+organization sees them under their own Standing instructions, in Settings → General.
+
+You can also ask your Bot, for example "Tell every Bot to sign off with 'Regards, Acme'". It shows
+the change on an approval card before it saves it. Only an admin's Bot can change them; anybody's
+Bot can say what they are. [How the layers fit together](coworkers.md#instructions-for-every-bot).
 
 ## Change the agents your Bots work with
 
