@@ -503,6 +503,20 @@ export const ImportSyncSource = {
 } as const;
 
 /**
+ * A routine runs on a schedule; a goal is an outcome the Bot works toward; a check-in is a quiet look through what a person connected; a trigger starts a goal when an outside event arrives; an event wake-up wakes a check-in when an app event arrives.
+ */
+export type BotRoutineItemKind =
+  (typeof BotRoutineItemKind)[keyof typeof BotRoutineItemKind];
+
+export const BotRoutineItemKind = {
+  routine: "routine",
+  goal: "goal",
+  check_in: "check_in",
+  trigger: "trigger",
+  event_wake_up: "event_wake_up",
+} as const;
+
+/**
  * A parameter is malformed.
  */
 export type InvalidRequestResponse = Problem;
