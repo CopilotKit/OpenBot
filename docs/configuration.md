@@ -405,6 +405,18 @@ it.
   organization runs. `keys` keeps to API keys. Moving from `on` to `keys` stops sign-ins that were
   already connected, and those people are asked to connect a key.
 
+**When a sign-in ends.** A sign-in to ChatGPT, Claude or xAI ends when the person disconnects it,
+when they sign in to the same provider again, when an admin removes them from the organization they
+signed in for, and when their account or that organization is deleted. Each time, OpenBot deletes
+its copy at once, and for ChatGPT and xAI it also asks the provider to end the sign-in there, using
+the provider's published way to revoke it. If the provider doesn't answer, the person is still
+signed out of OpenBot straight away, and OpenBot keeps asking, with a growing wait, for about four
+days. Once the provider confirms, or OpenBot gives up, nothing of the sign-in is kept.
+
+Claude doesn't offer a way for another app to end a sign-in, so OpenBot can only delete its own
+copy. To end it on Claude's side too, open claude.ai, go to Settings → Claude Code and remove the
+token with the trash can icon, or sign out of all sessions there.
+
 The AI this OpenBot sets for everyone is still set in its configuration, not in Admin → AI providers.
 Its key can be set there too, or added by an admin in Admin → Vault as a credential of type Model,
 which is used ahead of the configuration's. With no key in either and `OPENBOT_PERSONAL_AI` unset,
