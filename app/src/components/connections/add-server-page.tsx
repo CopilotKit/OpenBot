@@ -466,7 +466,7 @@ export function AddServerPage({
                 </FieldLegend>
                 <RadioGroup
                   aria-label="Who it's for"
-                  className="grid gap-2 sm:grid-cols-2"
+                  className="grid grid-cols-1 gap-2 sm:grid-cols-2"
                   onValueChange={(next) =>
                     setAudience(next === "public" ? "public" : "private")
                   }

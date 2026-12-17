@@ -826,7 +826,7 @@ export function NewRoutinePage({
                     }
                   </form.Subscribe>
 
-                  <div className="grid gap-5 sm:grid-cols-2 sm:gap-4">
+                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-4">
                     <form.Subscribe selector={(state) => state.values.agentId}>
                       {(agentId) => {
                         const shared = conversationsWith(

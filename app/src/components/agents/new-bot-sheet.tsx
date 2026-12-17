@@ -1172,7 +1172,7 @@ function AboutStep({
         <>
           <FieldSet>
             <FieldLegend variant="label">Who can see it</FieldLegend>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {VISIBILITY_OPTIONS.map((option) => {
                 const Icon = option.icon;
                 return (
@@ -1208,7 +1208,7 @@ function AboutStep({
           <FieldDescription>
             It always uses the account of whoever is asking.
           </FieldDescription>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {apps.map((app) => (
               // The tile holds the label, and beside Routines an example and a link the box's name
               // must not take in, so they sit outside the label.
@@ -1365,7 +1365,15 @@ function EveryAppList({
           {loadFailure(turnedOn.error, "Couldn't load your apps.")}
         </p>
       ) : servers.length > 0 ? (
-        <ul aria-label="Apps it can use" className="grid gap-2 sm:grid-cols-2">
+        /*
+         * One column that may shrink (`grid-cols-1`, minmax(0, 1fr)) on a phone. With no columns
+         * named, the grid's one column grew to its widest row, the Routines row with its example, and
+         * every row ran past the sheet's edge at 390px (found in the end-to-end check, 17 Dec 2026).
+         */
+        <ul
+          aria-label="Apps it can use"
+          className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+        >
           {servers.map((server) => (
             <li
               className={cn(
