@@ -627,12 +627,14 @@ minutes.
   admin sees a **Personal** and **Admin** switch at the top of the Settings and Admin sidebars, and
   reaches Admin by choosing **Settings**, then **Admin**. Personal is your own settings; Admin is the
   organization's.
-- **Switch organization.** Where you belong to more than one organization, the menu under your name
-  shows the one you're working in. Choose it to see the others and switch. Your own organization is
-  **Personal**. If it has a name of its own, such as your company's, it shows beside it:
-  **Personal · Acme**. That's the name the sign-in page and your organization's settings use
-  for it too. An organization you're added to shows the next time you open this list, without
-  signing out.
+
+### Switch organization
+
+Where you belong to more than one organization, the menu under your name shows the one you're
+working in. Choose it to see the others and switch. Your own organization is **Personal**. If it has
+a name of its own, such as your company's, it shows beside it: **Personal · Acme**. That's the name
+the sign-in page and your organization's settings use for it too. An organization you're added to
+shows the next time you open this list, without signing out.
 
 ## Report a bug
 
@@ -801,6 +803,10 @@ Your recent conversations, the 20 at the top of your list and any you opened in 
 kept on the device you're on, so one opens at once, even after a reload or a restart of OpenBot
 Desktop, and then updates to what's on the server. Older ones load from the server. Signing out of a
 device removes what it kept, and a deleted conversation never opens from it.
+
+OpenBot keeps no password of its own. To change your password, change it on the account you use to
+get into OpenBot, or ask whoever runs your company's accounts. A website login you saved for your
+Bots is another thing: it's in your Vault.
 
 ## Delete your account
 

@@ -1,8 +1,8 @@
-import { expect, setDefaultTimeout } from "bun:test";
+import { expect } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { chromium, webkit } from "playwright-core";
 import { validateTenantTheme } from "../../scripts/tenant-theme";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
 
 setDefaultTimeout(30_000);
 
