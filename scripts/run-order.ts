@@ -32,7 +32,8 @@
 
 /** A run, a check run or an artifact: what GitHub lists with an id and a creation time. */
 export type Ordered = {
-  id: number;
+  /** Always there on what GitHub lists; optional for the types that leave it out. */
+  id?: number | null;
   created_at?: string | null;
 };
 
@@ -49,15 +50,16 @@ export type OrderedRun = Ordered & {
 };
 
 const time = (at: string | null | undefined) => Date.parse(at ?? "") || 0;
+const idOf = (thing: Ordered) => thing.id ?? 0;
 
 /** Sorts newest first: the later `created_at`, then the higher id. */
 export function newerFirst(a: Ordered, b: Ordered): number {
-  return time(b.created_at) - time(a.created_at) || b.id - a.id;
+  return time(b.created_at) - time(a.created_at) || idOf(b) - idOf(a);
 }
 
 /** Sorts oldest first: the earlier `created_at`, then the lower id. */
 export function olderFirst(a: Ordered, b: Ordered): number {
-  return time(a.created_at) - time(b.created_at) || a.id - b.id;
+  return time(a.created_at) - time(b.created_at) || idOf(a) - idOf(b);
 }
 
 /** Whether `a` was created after `b`: a later `created_at`, or the same second and a higher id. */
@@ -110,11 +112,11 @@ export function supersededBy<T extends OrderedRun>(
   if (run.conclusion !== "cancelled") return undefined;
   const after = (other: T) =>
     queuedAt(other) - queuedAt(run) > 0 ||
-    (queuedAt(other) === queuedAt(run) && other.id > run.id);
+    (queuedAt(other) === queuedAt(run) && idOf(other) > idOf(run));
   return newest(
     runs.filter(
       (other) =>
-        other.id !== run.id &&
+        other !== run &&
         sameWorkflow(other, run) &&
         (other.head_sha ?? "") === (run.head_sha ?? "") &&
         after(other),
