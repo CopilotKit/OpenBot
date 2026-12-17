@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { NO_BREAK } from "@openbot/shared/time-text";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -193,7 +194,7 @@ test("at the limit the bar is red and says when the Bot can start again", async 
     bar.querySelector('[data-slot="progress-indicator"]')?.className,
   ).toContain("bg-destructive");
   expect(row(view)?.textContent).toContain(
-    "It can't start anything new until January 1, unless an admin raises the limit.",
+    `It can't start anything new until January${NO_BREAK}1, unless an admin raises the limit.`,
   );
   // Somebody who can't change it reads it: no link, no chevron.
   expect(view.queryByRole("link")).toBeNull();
@@ -300,7 +301,7 @@ test("manage_bot_spend_limit's cards: near, reached, an admin's raise, and a ref
   expect(
     within(near).getByRole("progressbar").getAttribute("aria-valuetext"),
   ).toBe("$44.20 of $50.00");
-  expect(reached.textContent).toContain("until January 1");
+  expect(reached.textContent).toContain(`until January${NO_BREAK}1`);
 
   // The raise: the limit before and after, the rows the approval card showed.
   expect(raised.textContent).toContain("$50 a month");
