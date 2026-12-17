@@ -2554,7 +2554,9 @@ components:
             without them."), with a way to the screen that sets that part up,
             and draws it again when the conversation's events are replayed.
             Said once per part per run, before anything the Bot says; a part
-            that fails later in the same run is said in another one.
+            that fails later in the same run is said in another one, such as
+            an app whose server didn't answer when the Bot called it ("The
+            Bot couldn't reach Notion, so it went on without it.").
           examples:
             - openbot.reconnecting
             - openbot.reconnected
@@ -2581,8 +2583,13 @@ components:
             is `failed` (it couldn't be read) or `slow` (it took longer than
             the run waits). Both lists will grow: an app reads a `part` it
             doesn't know as "another part of the Bot", and a `reason` it
-            doesn't know as `failed`. Never what the failure said, which can
-            carry what was being read.
+            doesn't know as `failed`. An entry may also carry `name`, the
+            app as the person reads it ("Notion"), when one app didn't answer
+            a call during the run (its server couldn't be reached, failed, or
+            took too long); it is said then, before what the Bot says next,
+            once per app per run. An app reads a name over 80 characters, or
+            on more than one line, as no name. Never what the failure said,
+            which can carry what was being read.
           examples:
             - attempt: 1
               attempts: 4
@@ -2597,6 +2604,10 @@ components:
                   reason: failed
                 - part: skills
                   reason: slow
+            - parts:
+                - part: apps
+                  reason: failed
+                  name: Notion
         metadata:
           type: object
           properties:

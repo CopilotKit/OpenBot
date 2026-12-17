@@ -54,6 +54,26 @@ describe("readPartsNotLoaded", () => {
     ).toEqual([{ part: "apps", reason: "failed" }]);
   });
 
+  test("an app that didn't answer is said by name, each app once, and a name that isn't one is left off", () => {
+    expect(
+      readPartsNotLoaded({
+        parts: [
+          { part: "apps", reason: "failed" },
+          { part: "apps", reason: "failed", name: " Notion " },
+          { part: "apps", reason: "slow", name: "Linear" },
+          { part: "apps", reason: "slow", name: "Notion" },
+          { part: "apps", reason: "failed", name: "x".repeat(81) },
+          { part: "apps", reason: "failed", name: "two\nlines" },
+          { part: "apps", reason: "failed", name: 7 },
+        ],
+      }),
+    ).toEqual([
+      { part: "apps", reason: "failed" },
+      { part: "apps", reason: "failed", name: "Notion" },
+      { part: "apps", reason: "slow", name: "Linear" },
+    ]);
+  });
+
   test("a value that says nothing reads as nothing", () => {
     for (const value of [undefined, null, "apps", {}, { parts: "apps" }])
       expect(readPartsNotLoaded(value)).toEqual([]);
