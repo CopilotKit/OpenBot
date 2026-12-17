@@ -234,7 +234,7 @@ export const getReplaceBotModelsResponseMock = (
   models: Array.from(
     { length: faker.number.int({ min: 1, max: 200 }) },
     (_, i) => i + 1,
-  ).map(() => faker.string.alpha({ length: { min: 10, max: 20 } })),
+  ).map(() => "openai/gpt-5.6-terra"),
   chosenHere: faker.datatype.boolean(),
   ...overrideResponse,
 });
