@@ -53,7 +53,7 @@ export type Turn =
        * including the first frame that carries a call's arguments, or half its frames where there
        * is no call, and then the socket is reset. Nothing after it, not even the stream's end.
        */
-      cut?: Cut;
+      cut?: true;
       /**
        * Anthropic: tool searches run on Anthropic's side before the step's words and calls, each a
        * `server_tool_use` block and its `tool_search_tool_result`, as Anthropic streams them.
@@ -84,9 +84,7 @@ export type Turn =
        * 2026-12-15), its error under `response.error`.
        */
       streamEvent?: "error" | "response.failed";
-    }
-  /** No answer at all: not a header, not a byte, until the caller gives up and closes. */
-  | { silent: true };
+    };
 export type Recorded = {
   path: string;
   headers: IncomingMessage["headers"];
@@ -104,36 +102,15 @@ export type FakeProvider = {
   close: () => Promise<void>;
 };
 
-/** How a stream is cut part way (see `sse`). */
-export type Cut = true | "after-first-call";
-
 /** Where a cut stream stops: after the first frame with a call's arguments in it. */
 const ARGUMENTS_FRAME =
   /function_call_arguments\.delta|input_json_delta|"arguments":"(?!")/;
 
-/**
- * `cut`: `true` resets the socket after the first frame with a call's arguments in it;
- * `"after-first-call"` after the frames that finish the first call and begin the next one
- * (`afterFirstCall`, the last frame to send, as each wire's writer counts it).
- */
-function sse(
-  response: ServerResponse,
-  frames: string[],
-  cut?: Cut,
-  afterFirstCall?: number,
-) {
+function sse(response: ServerResponse, frames: string[], cut?: true) {
   response.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
   });
-  if (cut === "after-first-call") {
-    if (afterFirstCall === undefined)
-      throw new Error("This wire has no first call to cut after.");
-    for (const frame of frames.slice(0, afterFirstCall + 1))
-      response.write(frame);
-    setTimeout(() => response.socket?.resetAndDestroy(), 50);
-    return;
-  }
   if (cut) {
     const at = frames.findIndex((frame) => ARGUMENTS_FRAME.test(frame));
     const sent = frames.slice(
@@ -156,7 +133,7 @@ const named = (name: string, value: unknown) =>
 function chatCompletions(
   response: ServerResponse,
   body: Record<string, unknown>,
-  turn: { text?: string; calls?: Call[]; cut?: Cut },
+  turn: { text?: string; calls?: Call[]; cut?: true },
 ) {
   const model = String(body.model ?? "model");
   const base = {
@@ -278,12 +255,11 @@ function chatCompletions(
 function responses(
   response: ServerResponse,
   body: Record<string, unknown>,
-  turn: { text?: string; calls?: Call[]; reasoning?: Reasoning[]; cut?: Cut },
+  turn: { text?: string; calls?: Call[]; reasoning?: Reasoning[]; cut?: true },
 ) {
   const model = String(body.model ?? "model");
   const output: Record<string, unknown>[] = [];
   const events: Record<string, unknown>[] = [];
-  let afterFirstCall: number | undefined;
   const shell = {
     id: "resp_fake",
     object: "response",
@@ -400,8 +376,6 @@ function responses(
       item,
     });
     output.push(item);
-    // Cut after the first call is done and the next one is added, before any of its arguments.
-    if (afterFirstCall === undefined) afterFirstCall = events.length;
   }
   events.push({
     type: "response.completed",
@@ -418,7 +392,6 @@ function responses(
       named(String(event.type), { ...event, sequence_number: index }),
     ),
     turn.cut,
-    afterFirstCall,
   );
 }
 
@@ -430,7 +403,7 @@ function anthropic(
     calls?: Call[];
     stop?: string;
     thinking?: Thinking[];
-    cut?: Cut;
+    cut?: true;
     serverSearches?: number;
     usage?: {
       start?: Record<string, unknown>;
@@ -551,7 +524,6 @@ function anthropic(
     );
     index += 1;
   }
-  let afterFirstCall: number | undefined;
   for (const call of turn.calls ?? []) {
     frames.push(
       named("content_block_start", {
@@ -577,8 +549,6 @@ function anthropic(
       named("content_block_stop", { type: "content_block_stop", index }),
     );
     index += 1;
-    // Cut after the first call's block stops and the next one starts with its first piece.
-    if (afterFirstCall === undefined) afterFirstCall = frames.length + 1;
   }
   const stop = turn.stop ?? (turn.calls?.length ? "tool_use" : "end_turn");
   frames.push(
@@ -589,12 +559,12 @@ function anthropic(
     }),
   );
   frames.push(named("message_stop", { type: "message_stop" }));
-  sse(response, frames, turn.cut, afterFirstCall);
+  sse(response, frames, turn.cut);
 }
 
 function gemini(
   response: ServerResponse,
-  turn: { text?: string; calls?: Call[]; stop?: string; cut?: Cut },
+  turn: { text?: string; calls?: Call[]; stop?: string; cut?: true },
 ) {
   const frames: string[] = [];
   if (turn.text) {
@@ -1012,7 +982,6 @@ export async function fakeProvider(
       return;
     }
     const turn = respond(recorded, requests.length - 1);
-    if ("silent" in turn) return;
     if ("status" in turn) {
       response.writeHead(turn.status, {
         "content-type": "application/json",
@@ -1048,12 +1017,7 @@ export async function fakeProvider(
   return {
     base: `http://127.0.0.1:${port}`,
     requests,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.close(() => resolve());
-        // A request left unanswered on purpose (`silent`) holds its connection open.
-        server.closeAllConnections();
-      }),
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
 

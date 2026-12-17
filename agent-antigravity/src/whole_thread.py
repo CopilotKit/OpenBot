@@ -48,9 +48,7 @@ import hashlib
 import json
 import logging
 import math
-import sys
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, List, Optional
 
 from ag_ui.core import RunErrorEvent
@@ -59,10 +57,6 @@ from ag_ui_antigravity.agent import _message_prompt
 from ag_ui_antigravity.session_manager import SessionManager
 from ag_ui_antigravity.ui_bridge import UIBridge
 from google.antigravity.types import StepStatus
-
-# The modules every Python Bot shares: beside this Bot in the repository, at /shared in the image.
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from app_note import is_app_note, is_person_message  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -289,8 +283,7 @@ def replay_start(messages, costs, budget=None) -> int:
             called = called_at.get(getattr(message, "tool_call_id", None))
             if called is not None:
                 inside.update(range(called + 1, index + 1))
-    # The person's latest message, never a note OpenBot added in their role (shared/app_note.py).
-    users = [i for i, message in enumerate(messages) if is_person_message(message)]
+    users = [i for i, message in enumerate(messages) if getattr(message, "role", None) == "user"]
     start = users[-1] if users else len(messages) - 1
     while start > 0 and start in inside:
         start -= 1
@@ -385,9 +378,6 @@ class _Held:
     streamed: set = field(default_factory=set)
     #: The text messages among them: what the person was shown as this Bot's words.
     said: set = field(default_factory=set)
-    #: Notes OpenBot added in the person's role that runs carried (shared/app_note.py). The server
-    #: never keeps one in the conversation, so a thread without one it sent is still the same.
-    notes: set = field(default_factory=set)
 
 
 def _held(session) -> Optional[_Held]:
@@ -423,8 +413,7 @@ def _divergence(session, messages) -> Optional[str]:
     held = _held(session)
     holds = session.forwarded_prompts | held.seeded | held.streamed
     turns = _turns(messages)
-    # The person's messages: a note OpenBot added in their role is no turn answered elsewhere.
-    users = [message for message in turns if is_person_message(message)]
+    users = [message for message in turns if message.role == "user"]
     for message in users[:-1]:
         if message.id not in holds:
             return f"it was never sent user message {message.id}"
@@ -435,7 +424,7 @@ def _divergence(session, messages) -> Optional[str]:
             return f"it never saw assistant message {message.id}"
     present = {getattr(message, "id", None) for message in messages}
     for message_id in sorted(session.forwarded_prompts | held.seeded_users | held.said):
-        if message_id not in present and message_id not in held.notes:
+        if message_id not in present:
             return f"the thread no longer has message {message_id}"
     return None
 
@@ -621,9 +610,6 @@ class OpenBotAntigravityAgent(AntigravityAgent):
         held = _held(session)
         if held is None:
             return prompt, prompt_id
-        held.notes |= {
-            message.id for message in input_data.messages or [] if is_app_note(message)
-        }
         if held.sending and held.sending[0] in session.forwarded_prompts:
             held.rows |= held.sending[1]
         held.sending = None
@@ -637,7 +623,7 @@ class OpenBotAntigravityAgent(AntigravityAgent):
             held.seeded = {message.id for message in history} | {
                 call_id for message in history for call_id in _tool_call_ids(message)
             }
-            held.seeded_users = {message.id for message in history if is_person_message(message)}
+            held.seeded_users = {message.id for message in history if message.role == "user"}
             held.rows = {_row_key(row) for row in _rows(input_data.messages)}
             return history_prompt(input_data.messages), prompt_id
         # A live session that already holds everything before `prompt`, except any system row

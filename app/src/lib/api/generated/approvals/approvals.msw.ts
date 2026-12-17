@@ -20,9 +20,6 @@ import type {
   QuestionAnswer,
   QuestionPage,
   RespondToQuestionRequest,
-  SetToolPermissionRequest,
-  ToolPermission,
-  ToolPermissionPage,
   UpdateApprovalPreferencesRequest,
 } from "../model";
 
@@ -120,8 +117,6 @@ export const getGetApprovalPreferencesResponseMock =
     autoReview: false,
     hostCommands: "allow",
     effectiveHostCommands: "ask",
-    mode: null,
-    effectiveMode: "manual",
   });
 
 export const getUpdateApprovalPreferencesResponseMock =
@@ -130,8 +125,6 @@ export const getUpdateApprovalPreferencesResponseMock =
     autoReview: false,
     hostCommands: "allow",
     effectiveHostCommands: "ask",
-    mode: null,
-    effectiveMode: "manual",
   });
 
 export const getListPersonApprovalRulesResponseMock =
@@ -195,27 +188,6 @@ export const getListConversationGrantsResponseMock =
     ],
     nextCursor: null,
   });
-
-export const getListToolPermissionsResponseMock = (): ToolPermissionPage => ({
-  toolPermissions: [
-    {
-      toolRef: "gmail/GMAIL_SEND_EMAIL",
-      appId: "gmail",
-      toolName: "GMAIL_SEND_EMAIL",
-      level: "always_ask",
-      updatedAt: "2026-12-14T09:30:00Z",
-    },
-  ],
-  nextCursor: null,
-});
-
-export const getSetToolPermissionResponseMock = (): ToolPermission => ({
-  toolRef: "gmail/GMAIL_SEND_EMAIL",
-  appId: "gmail",
-  toolName: "GMAIL_SEND_EMAIL",
-  level: "always_ask",
-  updatedAt: "2026-12-14T09:30:00Z",
-});
 
 export const getGetApprovalModeResponseMock = (): ApprovalMode => ({
   asksEveryStep: false,
@@ -724,90 +696,6 @@ export const getDeleteConversationGrantMockHandler = (
   );
 };
 
-export const getListToolPermissionsMockHandler = (
-  overrideResponse?:
-    | ToolPermissionPage
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ organizationId: string; personId: string }>
-        >[0],
-      ) => Promise<ToolPermissionPage> | ToolPermissionPage),
-  options?: RequestHandlerOptions,
-) => {
-  return http.get<{ organizationId: string; personId: string }>(
-    "*/api/v2/organizations/:organizationId/people/:personId/tool-permissions",
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ organizationId: string; personId: string }>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === "function"
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getListToolPermissionsResponseMock(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getSetToolPermissionMockHandler = (
-  overrideResponse?:
-    | ToolPermission
-    | ((
-        info: Parameters<
-          HttpResponseResolver<
-            {
-              organizationId: string;
-              personId: string;
-              appId: string;
-              toolName: string;
-            },
-            SetToolPermissionRequest
-          >
-        >[0],
-      ) => Promise<ToolPermission> | ToolPermission),
-  options?: RequestHandlerOptions,
-) => {
-  return http.put<
-    {
-      organizationId: string;
-      personId: string;
-      appId: string;
-      toolName: string;
-    },
-    SetToolPermissionRequest
-  >(
-    "*/api/v2/organizations/:organizationId/people/:personId/tool-permissions/:appId/:toolName",
-    async (
-      info: Parameters<
-        HttpResponseResolver<
-          {
-            organizationId: string;
-            personId: string;
-            appId: string;
-            toolName: string;
-          },
-          SetToolPermissionRequest
-        >
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === "function"
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getSetToolPermissionResponseMock(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
 export const getGetApprovalModeMockHandler = (
   overrideResponse?:
     | ApprovalMode
@@ -944,8 +832,6 @@ export const getApprovalsMock = () => [
   getDeletePersonApprovalRuleMockHandler(),
   getListConversationGrantsMockHandler(),
   getDeleteConversationGrantMockHandler(),
-  getListToolPermissionsMockHandler(),
-  getSetToolPermissionMockHandler(),
   getGetApprovalModeMockHandler(),
   getRunComputerStepMockHandler(),
   getListConversationApprovalsMockHandler(),

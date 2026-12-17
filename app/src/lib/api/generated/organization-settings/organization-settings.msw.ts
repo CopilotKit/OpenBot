@@ -16,7 +16,6 @@ import type {
   ModelAllowlistChange,
   ModelUsage,
   OpenBotUpdate,
-  OrganizationInstructions,
   OrganizationSettings,
   SetupChecklist,
   SharedConversationsSetting,
@@ -50,7 +49,6 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   runPartsByReference: true,
   runStateByReference: true,
   runHistoryByReference: true,
-  firstRunInCreate: true,
   managedWindowsComputers: false,
   windowsComputerSelfService: false,
   attachmentLimits: {
@@ -152,18 +150,6 @@ export const getGetAppsSettingResponseMock = (): AppsSetting => ({
 export const getUpdateAppsSettingResponseMock = (): AppsSetting => ({
   lockedDown: true,
 });
-
-export const getGetOrganizationInstructionsResponseMock =
-  (): OrganizationInstructions => ({
-    instructions:
-      "We are Acme Ltd. Write in British English, and never share a customer's name outside the organization.",
-  });
-
-export const getUpdateOrganizationInstructionsResponseMock =
-  (): OrganizationInstructions => ({
-    instructions:
-      "We are Acme Ltd. Write in British English, and never share a customer's name outside the organization.",
-  });
 
 export const getUpdateModelAllowlistResponseMock = (): ModelAllowlist => ({
   enabled: true,
@@ -486,68 +472,6 @@ export const getUpdateAppsSettingMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getUpdateAppsSettingResponseMock(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getGetOrganizationInstructionsMockHandler = (
-  overrideResponse?:
-    | OrganizationInstructions
-    | ((
-        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
-      ) => Promise<OrganizationInstructions> | OrganizationInstructions),
-  options?: RequestHandlerOptions,
-) => {
-  return http.get<{ organizationId: string }>(
-    "*/api/v2/organizations/:organizationId/instructions",
-    async (
-      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === "function"
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getGetOrganizationInstructionsResponseMock(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getUpdateOrganizationInstructionsMockHandler = (
-  overrideResponse?:
-    | OrganizationInstructions
-    | ((
-        info: Parameters<
-          HttpResponseResolver<
-            { organizationId: string },
-            OrganizationInstructions
-          >
-        >[0],
-      ) => Promise<OrganizationInstructions> | OrganizationInstructions),
-  options?: RequestHandlerOptions,
-) => {
-  return http.patch<{ organizationId: string }, OrganizationInstructions>(
-    "*/api/v2/organizations/:organizationId/instructions",
-    async (
-      info: Parameters<
-        HttpResponseResolver<
-          { organizationId: string },
-          OrganizationInstructions
-        >
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === "function"
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getUpdateOrganizationInstructionsResponseMock(),
         { status: 200 },
       );
     },
@@ -1012,8 +936,6 @@ export const getOrganizationSettingsMock = () => [
   getStopInactiveComputersMockHandler(),
   getGetAppsSettingMockHandler(),
   getUpdateAppsSettingMockHandler(),
-  getGetOrganizationInstructionsMockHandler(),
-  getUpdateOrganizationInstructionsMockHandler(),
   getUpdateModelAllowlistMockHandler(),
   getUpdateMcpAllowlistMockHandler(),
   getGetWindowsAllowlistMockHandler(),

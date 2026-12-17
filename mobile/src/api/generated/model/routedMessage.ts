@@ -9,12 +9,12 @@ export interface RoutedMessage {
   name: string;
   /** Why it was chosen, in a few words. */
   reason: string;
-  /** True when no Bot was chosen and the default Bot was taken. */
+  /** True when nothing decided and the default Bot was taken. */
   fallback: boolean;
-  /** True when the caller chose the Bot (botId). */
+  /** True when the message named the Bot. */
   viaMention: boolean;
   /**
-   * Why a model's choice fell back to the default Bot, from servers that asked a model. Absent now that no model is asked.
+   * Why the choice fell back to the default Bot, when it did and a model was asked. Absent when the person chose the Bot.
    * @nullable
    */
   undecided?: string | null;

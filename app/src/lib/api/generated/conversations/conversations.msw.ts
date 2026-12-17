@@ -32,7 +32,6 @@ import type {
   ConversationWaitPage,
   CreateConversationJoinTokenRequest,
   CreateConversationRequest,
-  CreatedConversation,
   DecideConversationApprovalRequest,
   MarkConversationReadRequest,
   MidTurnMessageResponse,
@@ -92,7 +91,7 @@ export const getListConversationsResponseMock = (): ConversationPage => ({
   nextCursor: null,
 });
 
-export const getCreateConversationResponseMock = (): CreatedConversation => ({
+export const getCreateConversationResponseMock = (): ConversationResponse => ({
   conversation: {
     id: "5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10",
     name: "General Assistant",
@@ -107,9 +106,10 @@ export const getCreateConversationResponseMock = (): CreatedConversation => ({
 export const getRouteConversationMessageResponseMock = (): RoutedMessage => ({
   botId: "general-assistant",
   name: "General Assistant",
-  reason: "your default Bot",
+  reason: "fallback",
   fallback: true,
   viaMention: false,
+  undecided: null,
 });
 
 export const getGetConversationResponseMock = (): ConversationResponse => ({
@@ -503,7 +503,7 @@ export const getListConversationsMockHandler = (
 
 export const getCreateConversationMockHandler = (
   overrideResponse?:
-    | CreatedConversation
+    | ConversationResponse
     | ((
         info: Parameters<
           HttpResponseResolver<
@@ -511,7 +511,7 @@ export const getCreateConversationMockHandler = (
             CreateConversationRequest
           >
         >[0],
-      ) => Promise<CreatedConversation> | CreatedConversation),
+      ) => Promise<ConversationResponse> | ConversationResponse),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<{ organizationId: string }, CreateConversationRequest>(

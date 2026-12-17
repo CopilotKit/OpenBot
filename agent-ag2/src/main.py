@@ -20,8 +20,11 @@ gemini_signatures.install()
 from ag2 import Agent
 from ag2.ag_ui import AGUIStream
 from ag2.config import AnthropicConfig, OpenAICompletionsConfig, OpenAIResponsesConfig
+from ag2.middleware import Middleware
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+
+from .progress_reminder import ProgressReminder
 
 TOKEN_HEADER = "x-openbot-agent-token"
 
@@ -58,6 +61,8 @@ agent = Agent(
     name="openbot",
     prompt="Answer the question you are asked, briefly and correctly.",
     config=_config(),
+    # A line now and then on a long job: see progress_reminder.py.
+    middleware=[Middleware(ProgressReminder)],
 )
 stream = AGUIStream(agent)
 

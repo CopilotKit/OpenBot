@@ -1,0 +1,10 @@
+# The packages this Bot asks for. requirements.txt is this file compiled, every package at one
+# version with its hashes, and is all the image and CI install, so nothing PyPI releases reaches
+# either until the lock is compiled again: scripts/python-locks.sh agent-openai-agents
+ag-ui-openai-agents==0.2.0
+openai-agents==0.26.0
+openai==3.59.0
+fastapi
+# The Sign in with ChatGPT refresh and the plan's model list (src/chatgpt_credentials.py).
+httpx>=0.28.1,<0.29
+uvicorn[standard]

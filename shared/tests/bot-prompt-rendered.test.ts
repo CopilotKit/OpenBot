@@ -78,12 +78,6 @@ for (const search of [true, false])
           ...(installed ? { installed } : {}),
         },
       ]);
-// A run that holds OpenBot's plain page read (`openbot_web_fetch`) is told to read pages with it.
-for (const search of [true, false])
-  HOLDINGS.push([
-    `search ${search}, holds the web fetch, team edition, no installed list`,
-    { search, fetch: true },
-  ]);
 
 const RUN_MODES: RunMode[] = ["attended", "routine", "check-in"];
 
