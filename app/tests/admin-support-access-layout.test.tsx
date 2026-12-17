@@ -112,17 +112,21 @@ async function style(page: Page) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  // Finished animations only: the app frame's orb pulses for ever, and its `finished` never settles.
+  // Animations that end, for at most two seconds: the app frame's orb pulses for ever, and a
+  // conversation starts new ones as it settles, so waiting for every `finished` can wait for ever.
   await page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .filter(
-          (running) =>
-            running.effect?.getComputedTiming().iterations !== Infinity,
-        )
-        .map((running) => running.finished.catch(() => undefined)),
-    ),
+    Promise.race([
+      Promise.all(
+        document
+          .getAnimations()
+          .filter(
+            (running) =>
+              running.effect?.getComputedTiming().iterations !== Infinity,
+          )
+          .map((running) => running.finished.catch(() => undefined)),
+      ),
+      new Promise((settled) => setTimeout(settled, 2_000)),
+    ]),
   );
 }
 
