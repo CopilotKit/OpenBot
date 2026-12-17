@@ -1,0 +1,765 @@
+# Bot Admin, sharing: whether a Bot's shared conversations and what it learns reach the people it is
+# shared with, each person's and team's level, the shared conversations a person may open from a
+# Bot's audience, joining one, and a conversation's private marker.
+#
+# Bot Admin is offered only where getDeployment says botAdmin; everywhere else every operation here
+# answers 403 BOT_ADMIN_OFF.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+paths:
+  /api/v2/organizations/{organizationId}/bots/{botId}/sharing:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+    get:
+      tags: [Bot sharing]
+      operationId: getBotSharing
+      summary: Read a Bot's sharing
+      description: >-
+        Return whether the Bot shares its conversations and what it learns
+        with the people it is shared with, the level everyone with access gets
+        and whether that applies to everyone or only to some, and the level of
+        each person and team set on their own. A person or team with no level
+        of their own takes the Bot-wide one. Only someone who may manage the
+        Bot's access may read it (its owner, a Bot admin of it, or an admin of
+        the organization). Answers 403 BOT_ADMIN_OFF where getDeployment
+        doesn't say botAdmin.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [bot-sharing:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The Bot's sharing.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotSharing'
+              examples:
+                conversationsOn:
+                  $ref: '#/components/examples/BotSharingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotSharingForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Bot sharing]
+      operationId: updateBotSharing
+      summary: Change a Bot's sharing
+      description: >-
+        Turn Share conversations or Share learning on or off, choose whether
+        the Bot-wide conversation level applies to everyone with access or only
+        to some, and set that level. Fields left out stay as they are. Turning
+        Share conversations on never shares a conversation started before: only
+        shared conversations started with the Bot while it is on reach its
+        audience, and a person's private chats never do. Turning it off takes
+        everyone who came in through the Bot's audience out of those
+        conversations at once. When the change lets the caller read
+        conversations they couldn't read before, it is recorded as such on the
+        audit trail and the people whose conversations it opens are told, with
+        the caller named. Only someone who may manage the Bot's access may
+        change it. Recorded on the audit trail.
+      security:
+        - webSession: []
+        - appOAuth: [bot-sharing:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotSharingChange'
+            examples:
+              turnOn:
+                summary: Share conversations on; everything else stays as it is.
+                value:
+                  shareConversations: true
+      responses:
+        '200':
+          description: The Bot's sharing as it is now.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotSharing'
+              examples:
+                conversationsOn:
+                  $ref: '#/components/examples/BotSharingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotSharingForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/BotNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/sharing/principals/{principalType}/{principalId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+      - $ref: '#/components/parameters/SharingPrincipalType'
+      - $ref: '#/components/parameters/SharingPrincipalId'
+    put:
+      tags: [Bot sharing]
+      operationId: replaceBotSharingPrincipal
+      summary: Set one person's or team's sharing on a Bot
+      description: >-
+        Set the conversation level of one person or team on the Bot (No
+        access, Read, or Read and reply), and whether they teach the Bot
+        through their own use and benefit from what it learned. Fields left out
+        stay as they are; null for conversationLevel takes the Bot-wide level
+        again. A person's level is the highest of their own and their teams'.
+        Lowering someone takes them out of, or down to read only in, the
+        conversations they came into through the Bot's audience, at once. A
+        person or team outside the organization is not found. When the change
+        lets the caller read conversations they couldn't before, it is
+        recorded as such on the audit trail and the people whose conversations
+        it opens are told, with the caller named. Only someone who may manage
+        the Bot's access may change it. Recorded on the audit trail.
+      security:
+        - webSession: []
+        - appOAuth: [bot-sharing:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotSharingPrincipalChange'
+            examples:
+              readOnly:
+                summary: Reads conversations; learning stays as it is.
+                value:
+                  conversationLevel: read
+              learning:
+                summary: Benefits from what the Bot learned but doesn't teach it.
+                value:
+                  learning:
+                    teaches: false
+                    benefits: true
+      responses:
+        '200':
+          description: The Bot's sharing as it is now.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotSharing'
+              examples:
+                conversationsOn:
+                  $ref: '#/components/examples/BotSharingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotSharingForbidden'
+        '404':
+          $ref: '#/components/responses/BotSharingPrincipalNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/shared-conversations:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+    get:
+      tags: [Bot sharing]
+      operationId: listBotSharedConversations
+      summary: List the conversations a Bot shares with the caller
+      description: >-
+        Return the shared conversations started with the Bot while it shared
+        its conversations, newest first, that the caller may open as someone
+        it is shared with: none when Share conversations is off, a
+        conversation's starter marked it private, or the caller's level is No
+        access. Each says whether the caller is in it already and what they
+        may do there. A person's private chats with the Bot are never listed.
+        Answers 403 BOT_ADMIN_OFF where getDeployment doesn't say botAdmin.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Cursor'
+        - $ref: './common.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: One page of the conversations the Bot shares with the caller.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotSharedConversationPage'
+              examples:
+                one:
+                  $ref: '#/components/examples/BotSharedConversationPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotSharingForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/join:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+    post:
+      tags: [Bot sharing]
+      operationId: joinSharedConversation
+      summary: Join a conversation a Bot shares with the caller
+      description: >-
+        Join a shared conversation that one of its Bots shares with the
+        caller (listBotSharedConversations), at the caller's level: Read
+        joins it read only, so they read every message live but can't post,
+        reply, add anyone or answer a Bot; Read and reply joins it as any
+        member. Everyone in it sees them join. Joining one already joined
+        changes nothing. A conversation the caller may not open this way is
+        not found. Answers 403 BOT_ADMIN_OFF where getDeployment doesn't say
+        botAdmin.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The caller is in the conversation.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JoinedSharedConversation'
+              examples:
+                readOnly:
+                  $ref: '#/components/examples/JoinedSharedConversationExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotSharingForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/audience:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/ConversationId'
+    put:
+      tags: [Bot sharing]
+      operationId: setConversationAudience
+      summary: Keep a shared conversation private, or share it again
+      description: >-
+        Mark a shared conversation private, so no Bot shares it with its
+        audience and everyone who came in that way is taken out at once, or
+        share it again with the audience of the Bots it was started with.
+        People added to it by name stay either way. Only a conversation
+        started while one of its Bots shared its conversations can be shared
+        this way; a private chat never can. Only the person who started it may
+        change it. Recorded on the audit trail. Answers 403 BOT_ADMIN_OFF where
+        getDeployment doesn't say botAdmin.
+      security:
+        - webSession: []
+        - appOAuth: [conversations:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConversationAudienceChange'
+            examples:
+              private:
+                value:
+                  private: true
+      responses:
+        '200':
+          description: Who the conversation is shared with now.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationAudience'
+              examples:
+                private:
+                  $ref: '#/components/examples/ConversationAudienceExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotSharingForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/ConversationAudienceConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  parameters:
+    SharingPrincipalType:
+      name: principalType
+      in: path
+      required: true
+      description: Whether the level is a person's or a team's.
+      schema:
+        type: string
+        enum: [user, team]
+    SharingPrincipalId:
+      name: principalId
+      in: path
+      required: true
+      description: The person's id, or the team's.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+  schemas:
+    SharingLearning:
+      type: object
+      description: >-
+        Whether someone teaches a Bot through their own conversations, and
+        whether they get what it learned (its learned skills and memory).
+      required: [teaches, benefits]
+      properties:
+        teaches:
+          type: boolean
+          description: Their conversations teach the Bot.
+        benefits:
+          type: boolean
+          description: They get what the Bot learned from others.
+    BotSharingPrincipal:
+      type: object
+      description: One person's or team's own sharing on a Bot.
+      required: [principal, name, conversationLevel, learning]
+      properties:
+        principal:
+          type: object
+          required: [type, id]
+          properties:
+            type:
+              type: string
+              x-extensible-enum: [user, team]
+              description: A person or a team. A kind the app doesn't know is shown by its name.
+            id:
+              type: string
+        name:
+          type:
+            - string
+            - 'null'
+          description: The person's name or the team's. Null for a person with none.
+        conversationLevel:
+          type:
+            - string
+            - 'null'
+          x-extensible-enum: [none, read, read_reply]
+          description: >-
+            Their own conversation level: none (No access), read (Read: sees
+            conversations, can't post in them) or read_reply (Read and reply:
+            sees conversations and can join in). Null takes the Bot-wide level.
+            A level the app doesn't know reads as no access.
+        learning:
+          $ref: '#/components/schemas/SharingLearning'
+    BotSharing:
+      type: object
+      description: >-
+        Whether a Bot shares its conversations and what it learns with the
+        people it is shared with, and at what level.
+      required:
+        - botId
+        - shareConversations
+        - shareLearning
+        - conversationAudience
+        - defaultConversationLevel
+        - defaultLearning
+        - principals
+      properties:
+        botId:
+          type: string
+        shareConversations:
+          type: boolean
+          description: >-
+            Share conversations. Off for every Bot until someone turns it on.
+            On, the shared conversations started with the Bot reach the people
+            it is shared with, at their level. Private chats never do.
+        shareLearning:
+          type: boolean
+          description: >-
+            Share learning. On, what the Bot learns from the people who teach
+            it reaches the people who benefit. Off, it learns separately for
+            each person.
+        conversationAudience:
+          type: string
+          x-extensible-enum: [everyone, some]
+          description: >-
+            everyone: everyone the Bot is shared with gets
+            defaultConversationLevel. some: only the people and teams with a
+            level of their own; everyone else gets none.
+        defaultConversationLevel:
+          type: string
+          x-extensible-enum: [read, read_reply]
+          description: The level everyone with access gets. Read unless changed.
+        defaultLearning:
+          $ref: '#/components/schemas/SharingLearning'
+        principals:
+          type: array
+          description: The people and teams with sharing of their own.
+          items:
+            $ref: '#/components/schemas/BotSharingPrincipal'
+    BotSharingChange:
+      type: object
+      description: What changes. At least one field.
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        shareConversations:
+          type: boolean
+        shareLearning:
+          type: boolean
+        conversationAudience:
+          type: string
+          enum: [everyone, some]
+        defaultConversationLevel:
+          type: string
+          enum: [read, read_reply]
+        defaultLearning:
+          type: object
+          additionalProperties: false
+          required: [teaches, benefits]
+          description: >-
+            Who teaches the Bot and who gets what it learned, Bot-wide. True
+            is everyone with access; false is only the people and teams set
+            to it one by one.
+          properties:
+            teaches:
+              type: boolean
+            benefits:
+              type: boolean
+    BotSharingPrincipalChange:
+      type: object
+      description: What changes. At least one field.
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        conversationLevel:
+          type:
+            - string
+            - 'null'
+          enum: [none, read, read_reply, null]
+          description: Null takes the Bot-wide level again.
+        learning:
+          type: object
+          additionalProperties: false
+          required: [teaches, benefits]
+          properties:
+            teaches:
+              type: boolean
+            benefits:
+              type: boolean
+    BotSharedConversation:
+      type: object
+      description: A shared conversation a Bot shares with the caller.
+      required: [id, title, startedBy, lastMessageAt, joined, access]
+      properties:
+        id:
+          type: string
+          description: The conversation's id.
+        title:
+          type: string
+          description: What the conversation is called.
+        startedBy:
+          type: object
+          required: [id, name]
+          properties:
+            id:
+              type: string
+            name:
+              type:
+                - string
+                - 'null'
+        lastMessageAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        joined:
+          type: boolean
+          description: Whether the caller is in it already.
+        access:
+          type: string
+          x-extensible-enum: [read, read_reply]
+          description: >-
+            What the caller may do there: read (read only) or read_reply. A
+            value the app doesn't know reads as read only.
+    BotSharedConversationPage:
+      type: object
+      required: [conversations, nextCursor]
+      properties:
+        conversations:
+          type: array
+          items:
+            $ref: '#/components/schemas/BotSharedConversation'
+        nextCursor:
+          type:
+            - string
+            - 'null'
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Pass as cursor for the next page. Null ends the list.
+    JoinedSharedConversation:
+      type: object
+      required: [conversationId, access]
+      properties:
+        conversationId:
+          type: string
+        access:
+          type: string
+          x-extensible-enum: [read, read_reply]
+          description: read joins read only; read_reply as any member.
+    ConversationAudience:
+      type: object
+      description: >-
+        Whether a shared conversation reaches the audience of its Bots.
+        Present on a conversation only where getDeployment says botAdmin.
+      required: [private, shareable]
+      properties:
+        private:
+          type: boolean
+          description: >-
+            True when no Bot shares it with its audience: a private chat, a
+            conversation started while its Bots didn't share conversations,
+            or one its starter marked private.
+        shareable:
+          type: boolean
+          description: >-
+            Whether its starter may share it with its Bots' audience
+            (setConversationAudience): only one started while one of its Bots
+            shared its conversations.
+    ConversationAudienceChange:
+      type: object
+      additionalProperties: false
+      required: [private]
+      properties:
+        private:
+          type: boolean
+    ConversationMemberAccess:
+      type: string
+      x-extensible-enum: [read, read_reply]
+      description: >-
+        What a person in a shared conversation may do there: read (read only:
+        reads every message live, can't post, reply, add anyone or answer a
+        Bot) or read_reply. Present only where getDeployment says botAdmin. A
+        value the app doesn't know reads as read only.
+  responses:
+    BotSharingForbidden:
+      description: >-
+        Bot Admin isn't offered here (BOT_ADMIN_OFF), or the caller may not do
+        this: only the Bot's owner, a Bot admin of it or an admin of the
+        organization may manage its sharing, and only a conversation's starter
+        may mark it private (PERMISSION_DENIED).
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            off:
+              value:
+                type: https://open.bot/errors/bot-admin-off
+                title: Bot admin is off.
+                status: 403
+                detail: Bot admin isn't available to you.
+                code: BOT_ADMIN_OFF
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            denied:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only the Bot's owner, its Bot admins and organization admins can change who it's shared with.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotSharingPrincipalNotFound:
+      description: >-
+        The Bot isn't one the caller can see, the person or team isn't in this
+        organization, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            bot:
+              value:
+                type: https://open.bot/errors/bot-not-found
+                title: Bot not found.
+                status: 404
+                detail: There is no such Bot.
+                code: BOT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            person:
+              value:
+                type: https://open.bot/errors/person-not-found
+                title: Person not found.
+                status: 404
+                detail: Couldn't find that person.
+                code: PERSON_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ConversationAudienceConflict:
+      description: >-
+        The conversation can't be shared with its Bots' audience: it is a
+        private chat, or it was started while none of its Bots shared its
+        conversations (CONVERSATION_NOT_SHAREABLE). Or the Idempotency-Key was
+        used with a different request (IDEMPOTENCY_CONFLICT).
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notShareable:
+              value:
+                type: https://open.bot/errors/conversation-not-shareable
+                title: This conversation stays private.
+                status: 409
+                detail: This conversation was started as a private chat, so it can't be shared.
+                code: CONVERSATION_NOT_SHAREABLE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    BotSharingExample:
+      value:
+        botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+        shareConversations: true
+        shareLearning: false
+        conversationAudience: everyone
+        defaultConversationLevel: read
+        defaultLearning:
+          teaches: true
+          benefits: true
+        principals:
+          - principal:
+              type: user
+              id: usr_7Kq2
+            name: Maya Chen
+            conversationLevel: read_reply
+            learning:
+              teaches: true
+              benefits: true
+    BotSharedConversationPageExample:
+      value:
+        conversations:
+          - id: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+            title: Acme renewal terms
+            startedBy:
+              id: usr_7Kq2
+              name: Maya Chen
+            lastMessageAt: '2026-12-16T15:04:05Z'
+            joined: false
+            access: read
+        nextCursor: null
+    JoinedSharedConversationExample:
+      value:
+        conversationId: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+        access: read
+    ConversationAudienceExample:
+      value:
+        private: true
+        shareable: true
