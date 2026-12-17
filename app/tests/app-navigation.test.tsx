@@ -29,7 +29,12 @@ import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { channelKeys } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
-import { isNavigationLink, NAVIGATION, navigationFor } from "@/lib/navigation";
+import {
+  isNavigationLink,
+  NAVIGATION,
+  navigationFor,
+  onTheStrip,
+} from "@/lib/navigation";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 import { tasksListQueryOptions } from "@/lib/tasks-list/queries";
 import { Route as AdminRoute } from "@/routes/_authed/admin/route";
@@ -225,10 +230,15 @@ function links(root: HTMLElement) {
 }
 
 function expected(role: "admin" | "user", section: "primary" | "account") {
-  return navigationFor(role)
-    .filter(isNavigationLink)
-    .filter((item) => item.section === section)
-    .map((item) => ({ label: item.label, to: item.to }));
+  return (
+    navigationFor(role)
+      .filter(isNavigationLink)
+      .filter((item) => item.section === section)
+      // The Chief of Staff is listed for the command menu and the skins, but drawn as a row at the top
+      // of Conversations, not as an icon on the strip (`onTheStrip`).
+      .filter((item) => section !== "primary" || onTheStrip(item))
+      .map((item) => ({ label: item.label, to: item.to }))
+  );
 }
 
 test.each(["user", "admin"] as const)(
@@ -250,7 +260,6 @@ test.each(["user", "admin"] as const)(
     ]);
     expect(names).toContain("Apps");
     expect(links(footer).map(({ to }) => to)).toEqual([
-      "/chief-of-staff",
       "/bots",
       "/routines",
       "/memory",
@@ -258,14 +267,14 @@ test.each(["user", "admin"] as const)(
       "/artifacts",
       "/connections",
     ]);
-    // Bots keeps its count of what waits on the person; the Chief of Staff, first, carries the
-    // count of what is under its Needs you, from the Tasks list's own count.
-    const badges = within(footer).getAllByRole("img", {
-      name: "1 thing needs you",
-    });
+    // No count on the strip: the sidebar's one count is on Needs you, at the top of Conversations,
+    // from the Tasks list's own count.
     expect(
-      badges.map((badge) => badge.closest("a")?.getAttribute("href")),
-    ).toEqual(["/chief-of-staff", "/bots"]);
+      within(footer).queryAllByRole("img", { name: "1 thing needs you" }),
+    ).toEqual([]);
+    expect(
+      await view.findByRole("button", { name: "Needs you: 1 thing needs you" }),
+    ).toBeTruthy();
 
     await user.click(view.getByRole("button", { name: /Maya Chen/ }));
     const menu = await view.findByRole("menu");
@@ -288,18 +297,22 @@ test.each(["user", "admin"] as const)(
 );
 
 /*
- * The Chief of Staff was four clicks deep (account menu, Settings, Notifications, its row). It is the
- * main menu's first entry now: from Home, one click opens its page.
+ * The Chief of Staff was four clicks deep (account menu, Settings, Notifications, its row). It is a
+ * fixed row at the top of Conversations now, not an icon on the strip: from Home, one click opens it.
  */
-test("from Home, one click opens the Chief of Staff, the main menu's first entry", async () => {
+test("from Home, one click opens the Chief of Staff, from its row at the top of Conversations", async () => {
   const { view, router, user } = renderSidebar("user");
   const footer = await view.findByRole("navigation", { name: "Sections" });
-  const first = links(footer)[0];
-  expect(first?.to).toBe("/chief-of-staff");
+  expect(links(footer).map(({ to }) => to)).not.toContain("/chief-of-staff");
   expect(router.state.location.pathname).toBe("/");
-  await user.click(
-    within(footer).getByRole("link", { name: /Chief of Staff/ }),
-  );
+  const row = await waitFor(() => {
+    const found = view.container.querySelector<HTMLElement>(
+      "[data-chief-of-staff-row]",
+    );
+    if (!found) throw new Error("no Chief of Staff row yet");
+    return found;
+  });
+  await user.click(row);
   await waitFor(() =>
     expect(router.state.location.pathname).toBe("/chief-of-staff"),
   );

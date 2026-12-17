@@ -132,7 +132,7 @@
     },
     "_authed/_app/chief-of-staff.made.tsx": {
       "partOf": "chief_of_staff",
-      "why": "The Made tab of the Chief of Staff's page."
+      "why": "Made, a list opened from the Chief of Staff's page."
     },
     "_authed/_app/chief-of-staff.settings.activity.tsx": {
       "partOf": "chief_of_staff_settings",
@@ -153,7 +153,7 @@
     },
     "_authed/_app/chief-of-staff.tasks.tsx": {
       "partOf": "chief_of_staff",
-      "why": "The Tasks tab of the Chief of Staff's page."
+      "why": "All tasks, a list opened from the Chief of Staff's page."
     },
     "_authed/_app/connections.$key.tsx": {
       "screen": "app_connection"
