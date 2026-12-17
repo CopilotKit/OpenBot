@@ -207,6 +207,8 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "bot.handoff_stopped": "Stop handing work on",
   "bot.access_granted": "Share a Bot",
   "bot.access_revoked": "Stop sharing a Bot",
+  "bot_admin.routine_paused": "Pause a Bot's routine or trigger",
+  "bot_admin.routine_resumed": "Resume a Bot's routine or trigger",
   // A Bot working a task thread for the person, from their conversation.
   "task.delegated": "Start a task",
   "task.followed_up": "Tell a task more",

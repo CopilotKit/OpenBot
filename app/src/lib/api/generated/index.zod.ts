@@ -14,6 +14,7 @@ export * from "./audit-events/audit-events.zod";
 export * from "./bot-access/bot-access.zod";
 export * from "./bot-admin/bot-admin.zod";
 export * from "./bot-grants/bot-grants.zod";
+export * from "./bot-routines-and-triggers/bot-routines-and-triggers.zod";
 export * from "./bots/bots.zod";
 export * from "./boundaries/boundaries.zod";
 export * from "./browsers/browsers.zod";
