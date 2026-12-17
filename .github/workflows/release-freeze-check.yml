@@ -43,6 +43,12 @@ concurrency:
 # on its bypass list, so the release PR cannot merge before them, by hand or by auto-merge, and
 # auto-merge merges it the moment they are there (docs/releasing.md). It waits up to 25 minutes;
 # past that it fails, and Release freeze's sweep runs it again once they are published.
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   check:
     name: release freeze

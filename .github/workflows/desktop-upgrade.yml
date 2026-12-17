@@ -40,6 +40,12 @@ concurrency:
   # the same commit waits for it, and skips what it passed (scripts/workflow-concurrency.test.ts).
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # The window of releases, for the nightly and on-demand runs. A pull request has a single leg, the
   # previous release, and its upgrade job finds that itself: one runner to wait for, not two in a row.
