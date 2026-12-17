@@ -75,6 +75,10 @@ struct Shell {
     native_vnext: std::sync::OnceLock<Result<Option<native_vnext::Profile>, Problem>>,
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     native_intelligence: Mutex<Option<native_intelligence::Intelligence>>,
+    /// The front remains bound while this shell can grant its origin to the native app window.
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    native_front:
+        Mutex<Option<std::sync::Arc<openbot_desktop_lib::native_owned_front::NativeOwnedFront>>>,
     /// An upgrade, or the app updating itself, excludes ordinary Start/Repair without replacing
     /// the supervisor.
     updating: std::sync::atomic::AtomicBool,
@@ -6061,9 +6065,14 @@ async fn start_stack<R: tauri::Runtime>(
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         {
             if security_floor_block(&app).is_some()
-                || app.state::<Shell>().updating.load(std::sync::atomic::Ordering::SeqCst)
+                || app
+                    .state::<Shell>()
+                    .updating
+                    .load(std::sync::atomic::Ordering::SeqCst)
             {
-                return Err(Problem::refusal("Finish updating OpenBot before starting native services."));
+                return Err(Problem::refusal(
+                    "Finish updating OpenBot before starting native services.",
+                ));
             }
             return tauri::async_runtime::spawn_blocking(move || {
                 let shell = app.state::<Shell>();
@@ -6071,13 +6080,33 @@ async fn start_stack<R: tauri::Runtime>(
                 let profile = native_profile(&app)?.expect("verified profile cannot change");
                 let root = profile.root(Some(&root))?;
                 let mut owned = shell.native_intelligence.lock().unwrap();
-                let intelligence = owned.as_mut().ok_or_else(|| native_lifecycle::enrollment_blocker(profile, &root))?;
+                let intelligence = owned
+                    .as_mut()
+                    .ok_or_else(|| native_lifecycle::enrollment_blocker(profile, &root))?;
                 if harness.is_some() {
-                    return Err(Problem::refusal("This native preview uses OpenBot’s built-in Bot."));
+                    return Err(Problem::refusal(
+                        "This native preview uses OpenBot’s built-in Bot.",
+                    ));
                 }
                 let model = start_stack_credential(&root, model)?;
-                intelligence.start_openbot(profile, &root, model)
-            }).await.map_err(|error| Problem::with("Native OpenBot Start failed.", error.to_string()))?;
+                let mut stored_front = shell.native_front.lock().unwrap();
+                if stored_front.is_none() {
+                    let front =
+                        openbot_desktop_lib::native_owned_front::NativeOwnedFront::reserve()
+                            .map_err(|error| {
+                                Problem::with(
+                                    "Could not reserve the native OpenBot address.",
+                                    error.to_string(),
+                                )
+                            })?;
+                    *stored_front = Some(std::sync::Arc::new(front));
+                }
+                let front = stored_front.as_ref().unwrap().clone();
+                drop(stored_front);
+                intelligence.start_openbot(profile, &root, model, front)
+            })
+            .await
+            .map_err(|error| Problem::with("Native OpenBot Start failed.", error.to_string()))?;
         }
         #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         return Err(native_lifecycle::enrollment_blocker(profile, &root));
@@ -8880,6 +8909,15 @@ async fn show_openbot<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(),
         return Err(problem);
     }
     let shown = tauri::async_runtime::spawn_blocking(move || {
+        if native_build_selected(&app) {
+            native_profile(&app)?;
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            return show_native_openbot(&app);
+            #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+            return Err(Problem::refusal(
+                "Native OpenBot is unavailable on this computer.",
+            ));
+        }
         let ports = ports_for_shell(&app)?;
         show_openbot_on(app, &ports)
     })
@@ -8888,6 +8926,31 @@ async fn show_openbot<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(),
     .and_then(|shown| shown);
     logging::outcome("show", asked, &shown);
     shown
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn show_native_openbot<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), Problem> {
+    let shell = app.state::<Shell>();
+    let _startup = shell.startup.lock().unwrap();
+    let front = shell
+        .native_front
+        .lock()
+        .unwrap()
+        .clone()
+        .ok_or_else(|| Problem::refusal("Start native OpenBot before opening its window."))?;
+    let window = app
+        .get_webview_window("main")
+        .ok_or("the OpenBot window is not there to show it in")?;
+    let destination = format!("/#{FROM_SETUP}");
+    let entry = tauri::async_runtime::block_on(front.issue_entry(&destination))
+        .map_err(|error| Problem::with("Could not open native OpenBot.", error.to_string()))?;
+    // This origin is held through shell teardown. It only needs the app window grants.
+    trust_window_origin(app, front.origin());
+    window
+        .navigate(entry)
+        .map_err(|_| Problem::plain("OpenBot could not navigate to its app."))?;
+    bring_to_front(app, "OpenBot is showing");
+    Ok(())
 }
 
 fn ports_for_shell<R: tauri::Runtime>(

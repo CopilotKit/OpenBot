@@ -131,6 +131,10 @@ impl NativeOwnedFront {
         }
     }
 
+    pub fn is_attached(&self) -> bool {
+        self.shared.run.lock().unwrap().is_some()
+    }
+
     /// Called by the shell, never by an HTTP caller. The window gets a one-time URL.
     pub async fn issue_entry(&self, destination: &str) -> io::Result<reqwest::Url> {
         if !local_destination(destination) {

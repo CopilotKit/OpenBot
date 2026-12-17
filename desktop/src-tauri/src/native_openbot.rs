@@ -8,6 +8,7 @@ use crate::{
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use openbot_desktop_lib::{
     env::{ModelCredential, NO_KEY_NEEDED},
+    native_owned_front::NativeOwnedFront,
     native_vnext_process::{Launch, OwnedChild},
     problem::Problem,
     quiet,
@@ -20,6 +21,7 @@ use std::{
     os::unix::fs::{FileTypeExt, MetadataExt},
     path::{Path, PathBuf},
     process::Command,
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -32,7 +34,8 @@ const BOTS: &str = "/api/v2/organizations/default/bots";
 const DEPLOYMENT: &str = "/api/v2/organizations/default/deployment";
 
 pub(super) struct OpenBot {
-    server: OwnedChild,
+    server: Arc<Mutex<OwnedChild>>,
+    front: Arc<NativeOwnedFront>,
     files: OwnedChild,
     computer: Computer,
     _database: DatabaseBridge,
@@ -47,6 +50,7 @@ impl OpenBot {
         api: &str,
         project: &str,
         model: ModelCredential,
+        front: Arc<NativeOwnedFront>,
     ) -> Result<Self, Problem> {
         let program = profile.verified_resource("openbot/bin/openbot", true)?;
         let rustfs = profile.verified_resource("openbot/bin/rustfs", true)?;
@@ -142,7 +146,6 @@ impl OpenBot {
             STANDARD.encode(bytes)
         })?;
         let port = free_port()?;
-        let origin = format!("http://127.0.0.1:{port}");
         let path = std::env::join_paths([
             bun.parent().unwrap(),
             Path::new("/usr/bin"),
@@ -163,8 +166,9 @@ impl OpenBot {
             pair("OPENBOT_INTELLIGENCE_PLATFORM_V2", "true"),
             pair("OPENBOT_INSTALL_TOKEN", &**install_token),
             pair("OPENBOT_DESKTOP_HOST_TOKEN", random_hex()),
-            pair("OPENBOT_PUBLIC_URL", &origin),
-            pair("OPENBOT_APP_URL", &origin),
+            pair("OPENBOT_PUBLIC_URL", front.origin()),
+            pair("OPENBOT_APP_URL", front.origin()),
+            pair("TRUSTED_ORIGINS", front.origin()),
             pair("OPENBOT_DEFAULT_BOT_ENGINE", "built-in"),
             pair("AGENT_COMPUTER_URL", &computer.origin),
             pair("COMPUTER_TOKEN", &**computer.token),
@@ -188,7 +192,8 @@ impl OpenBot {
         })
         .map_err(|error| openbot_problem(format!("Owned OpenBot: {error}")))?;
         let mut openbot = Self {
-            server,
+            server: Arc::new(Mutex::new(server)),
+            front,
             files,
             computer,
             _database: database,
@@ -199,22 +204,40 @@ impl OpenBot {
     }
 
     pub(super) fn prove(&mut self) -> Result<(), Problem> {
-        let denied = status(&mut self.server, BOTS, None)?;
-        let authorized = status(&mut self.server, BOTS, Some(&self.install_token))?;
-        let deployment = status(&mut self.server, DEPLOYMENT, Some(&self.install_token))?;
+        let mut server = self.server.lock().unwrap();
+        let denied = status(&mut server, BOTS, None)?;
+        let authorized = status(&mut server, BOTS, Some(&self.install_token))?;
+        let deployment = status(&mut server, DEPLOYMENT, Some(&self.install_token))?;
         if denied != 403 || authorized != 200 || deployment != 200 {
             return Err(openbot_problem(format!(
                 "Owned OpenBot access checks returned {denied}/{authorized}/{deployment} instead of 403/200/200."
             )));
         }
+        drop(server);
+        if !self.front.is_attached() {
+            self.front
+                .attach(self.server.clone(), &self.install_token)
+                .map_err(openbot_problem)?;
+        }
         Ok(())
     }
 
     pub(super) fn stop(&mut self) -> Result<(), Problem> {
-        self.server.stop().map_err(openbot_problem)?;
+        self.front.detach();
+        self.server
+            .lock()
+            .unwrap()
+            .stop()
+            .map_err(openbot_problem)?;
         self.computer.stop()?;
         self.files.stop().map_err(openbot_problem)?;
         Ok(())
+    }
+}
+
+impl Drop for OpenBot {
+    fn drop(&mut self) {
+        self.front.detach();
     }
 }
 

@@ -60,6 +60,8 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             prepare_installation,
             set_up_local_eval,
             start_stack,
+            stop_stack,
+            show_openbot,
             run_local_eval,
             connect_local_eval,
             connect_copilotkit_apps,
@@ -222,6 +224,8 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
                 }),
             )
         };
+        let check_front = std::env::var_os("OPENBOT_TEST_NATIVE_FRONT_HANDOFF").is_some();
+        let mut front = None;
         if let Some(aimock) = &aimock {
             let start = start_openbot(aimock);
             println!("ordinary native Desktop Start {start:?}");
@@ -236,6 +240,16 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
                 start.is_ok(),
                 "the entitled native installation should start OpenBot"
             );
+            if check_front {
+                let shown = invoke("show_openbot", serde_json::json!({}));
+                println!("ordinary native Desktop show_openbot {shown:?}");
+                shown.expect("native OpenBot should open its owned frontend");
+                let proven = prove_native_front(&app, &window.url().unwrap());
+                if std::env::var_os("OPENBOT_TEST_NATIVE_FRONT_TURN").is_some() {
+                    prove_native_front_turn(&proven.0, &proven.1, &proven.2);
+                }
+                front = Some(proven);
+            }
         }
         let stopped = invoke(
             "run_local_eval",
@@ -245,6 +259,19 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         )
         .unwrap();
         assert_eq!(stopped["readiness"], "stopped");
+        if let Some((client, app_url, cookie)) = &front {
+            let status = client
+                .get(app_url.join("/api/me").unwrap())
+                .header(reqwest::header::COOKIE, cookie)
+                .send()
+                .unwrap()
+                .status();
+            assert_eq!(
+                status, 503,
+                "Stop must disable the held front before dropping the backend"
+            );
+            println!("stopped native front held the same origin and refused its session with HTTP {status}");
+        }
         let restarted = attempt().unwrap();
         assert_eq!(restarted["readiness"], "ready");
         assert_eq!(restarted["stack"]["id"], *id);
@@ -253,15 +280,34 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             let start = start_openbot(aimock);
             println!("ordinary native Desktop same-root restart {start:?}");
             start.unwrap();
+            if let Some((client, origin, old_cookie)) = &front {
+                let status = client
+                    .get(origin.join("/api/me").unwrap())
+                    .header(reqwest::header::COOKIE, old_cookie)
+                    .send()
+                    .unwrap()
+                    .status();
+                assert_eq!(
+                    status, 403,
+                    "native restart must not accept the old front session"
+                );
+                invoke("show_openbot", serde_json::json!({})).unwrap();
+                let (_, new_origin, _) = prove_native_front(&app, &window.url().unwrap());
+                assert_eq!(origin, &new_origin, "restart must use the retained port");
+            }
         }
-        let stopped = invoke(
-            "run_local_eval",
-            serde_json::json!({
-                "attempt":"stop-restarted-native", "action":"stop", "stack":id
-            }),
-        )
-        .unwrap();
-        assert_eq!(stopped["readiness"], "stopped");
+        if check_front {
+            invoke("stop_stack", serde_json::json!({"root": root})).unwrap();
+        } else {
+            let stopped = invoke(
+                "run_local_eval",
+                serde_json::json!({
+                    "attempt":"stop-restarted-native", "action":"stop", "stack":id
+                }),
+            )
+            .unwrap();
+            assert_eq!(stopped["readiness"], "stopped");
+        }
         assert!(!directory.join("postgres/postmaster.pid").exists());
         assert!(!command_log.exists());
         fs::remove_dir_all(&home).unwrap();
@@ -286,6 +332,141 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         start.unwrap_err()["said"],
         "Import an operator-issued license before starting this native installation."
     );
+}
+
+fn prove_native_front(
+    app: &tauri::App<tauri::test::MockRuntime>,
+    entry: &tauri::Url,
+) -> (reqwest::blocking::Client, tauri::Url, String) {
+    assert_eq!(entry.scheme(), "http");
+    assert_eq!(entry.host_str(), Some("127.0.0.1"));
+    assert_eq!(entry.path(), "/api/install/enter");
+    assert_eq!(
+        entry
+            .query_pairs()
+            .map(|(name, _)| name.into_owned())
+            .collect::<Vec<_>>(),
+        ["code", "to"]
+    );
+    let origin: tauri::Url = entry.origin().ascii_serialization().parse().unwrap();
+    assert_eq!(
+        *app.state::<Shell>().owned_app_origins.lock().unwrap(),
+        [origin.origin().ascii_serialization()]
+    );
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .unwrap();
+    let enter = client
+        .get(entry.clone())
+        .header("Sec-Fetch-Site", "none")
+        .send()
+        .unwrap();
+    assert_eq!(enter.status(), 303);
+    assert_eq!(enter.headers()[reqwest::header::LOCATION], "/#from-setup");
+    let cookies = enter
+        .headers()
+        .get_all(reqwest::header::SET_COOKIE)
+        .iter()
+        .map(|header| header.to_str().unwrap())
+        .collect::<Vec<_>>();
+    assert!(cookies
+        .iter()
+        .any(|cookie| cookie.starts_with("openbot_install_entered=1;")));
+    assert!(!cookies
+        .iter()
+        .any(|cookie| cookie.starts_with("openbot_install=")));
+    let session = cookies
+        .iter()
+        .find(|cookie| cookie.starts_with("openbot_native_"))
+        .unwrap();
+    assert!(session.contains("HttpOnly") && session.contains("SameSite=Lax"));
+    let cookie = session.split(';').next().unwrap().to_string();
+    let page = client
+        .get(origin.clone())
+        .header(reqwest::header::COOKIE, &cookie)
+        .send()
+        .unwrap();
+    assert_eq!(page.status(), 200);
+    assert!(page.headers()[reqwest::header::CONTENT_TYPE]
+        .to_str()
+        .unwrap()
+        .contains("text/html"));
+    assert!(page.text().unwrap().contains("<script"));
+    let me = client
+        .get(origin.join("/api/me").unwrap())
+        .header(reqwest::header::COOKIE, &cookie)
+        .send()
+        .unwrap();
+    assert_eq!(me.status(), 200);
+    let replay = client.get(entry.clone()).send().unwrap();
+    assert_eq!(replay.status(), 403);
+    println!("owned frontend accepted a one-time code, served app HTML and /api/me 200; raw install cookie absent, replay refused 403");
+    (client, origin, cookie)
+}
+
+fn prove_native_front_turn(client: &reqwest::blocking::Client, origin: &tauri::Url, cookie: &str) {
+    let thread = uuid::Uuid::new_v4();
+    let response = client
+        .post(origin.join("/api/copilotkit/agent/general-assistant/run").unwrap())
+        .header(reqwest::header::COOKIE, cookie)
+        .header(reqwest::header::ORIGIN, origin.origin().ascii_serialization())
+        .header("OpenBot-Organization", "default")
+        .json(&serde_json::json!({
+            "threadId": thread.to_string(),
+            "runId": uuid::Uuid::new_v4().to_string(),
+            "state": {}, "tools": [], "context": [], "forwardedProps": {},
+            "messages": [{"id": uuid::Uuid::new_v4().to_string(), "role": "user", "content":
+                "In two short plain sentences with no formatting, how often should I water basil growing in a pot on a sunny balcony?"}]
+        }))
+        .send()
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert!(response.headers()[reqwest::header::CONTENT_TYPE]
+        .to_str()
+        .unwrap()
+        .contains("text/event-stream"));
+    let text = response.text().unwrap();
+    let events: Vec<serde_json::Value> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .filter(|body| body.starts_with('{'))
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    if let Some(error) = events.iter().find(|event| event["type"] == "RUN_ERROR") {
+        panic!("Native assistant turn refused: {}", error["message"]);
+    }
+    let deltas: Vec<&str> = events
+        .iter()
+        .filter(|event| event["type"] == "TEXT_MESSAGE_CONTENT")
+        .map(|event| event["delta"].as_str().unwrap())
+        .collect();
+    assert_eq!(deltas.concat(), "Water when the top inch of soil feels dry, which is often every day or two on a hot, sunny balcony. Water thoroughly until excess drains out, then let the soil dry slightly before watering again.");
+    let terminal = events
+        .iter()
+        .find(|event| event["type"] == "RUN_FINISHED")
+        .expect("native assistant stream must finish");
+    let id = terminal["metadata"]["cpki_event_id"]
+        .as_str()
+        .expect("v2 must acknowledge the terminal event");
+    let read = client
+        .get(
+            origin
+                .join(&format!("/api/copilotkit/threads/{thread}/events"))
+                .unwrap(),
+        )
+        .header(reqwest::header::COOKIE, cookie)
+        .header("OpenBot-Organization", "default")
+        .send()
+        .unwrap();
+    assert_eq!(read.status(), 200);
+    let read: serde_json::Value = read.json().unwrap();
+    assert!(read["events"].as_array().unwrap().iter().any(|event| {
+        event["type"] == "RUN_FINISHED" && event["metadata"]["cpki_event_id"] == id
+    }));
+    println!("owned native front streamed {} strict aimock deltas and read back the same v2 terminal event", deltas.len());
 }
 
 fn prepare_root_is_not_legacy(home: &Path, directory: &Path) -> bool {

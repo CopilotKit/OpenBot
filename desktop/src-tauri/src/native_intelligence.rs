@@ -9,6 +9,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use openbot_desktop_lib::{
     local_eval::{Licence, Outcome, Readiness, Report, Stack, Urls},
     native_operator_license::{Status, Verifier},
+    native_owned_front::NativeOwnedFront,
     native_vnext_process::{Launch, OwnedChild},
     problem::Problem,
     quiet, vault,
@@ -22,6 +23,7 @@ use std::{
     os::unix::fs::{MetadataExt as _, OpenOptionsExt as _},
     path::{Path, PathBuf},
     process::{Child, Command, Output, Stdio},
+    sync::Arc,
     thread,
     time::{Duration, Instant},
 };
@@ -248,6 +250,7 @@ impl Intelligence {
         profile: &Profile,
         root: &Path,
         model: openbot_desktop_lib::env::ModelCredential,
+        front: Arc<NativeOwnedFront>,
     ) -> Result<(), Problem> {
         let report = self.report()?;
         let stack = report
@@ -269,6 +272,7 @@ impl Intelligence {
             &stack.urls.api,
             &self.project_key,
             model,
+            front,
         )?);
         Ok(())
     }
