@@ -11,22 +11,26 @@ import { engines, style, THEMES } from "./press-at-once.harness";
 import { test } from "./renderer-crash";
 
 /**
- * An interface a Bot generates loads no picture from another host in its frame.
+ * An interface a Bot generates loads no picture from another host in its frame, loads scripts and
+ * stylesheets only from the CDNs Claude's artifacts allow, and makes no network call.
  *
  * web-images-browser.test.tsx holds every picture in a reply, an artifact and the interface
  * components a Bot draws until Show image. An interface a Bot writes as HTML (`generateSandboxedUi`,
  * or a component published in the Playground) is drawn by CopilotKit in a sandboxed frame, and a
- * picture in it loaded with no click. Claude's artifacts load no picture from another host at all
- * (code.claude.com/docs/en/artifacts, "Page constraints"); now neither does this frame
- * (lib/copilot/sandboxed-frame.tsx).
+ * picture in it loaded with no click, and its script could load from anywhere and call anywhere.
+ * Claude's artifacts load no picture from another host, load libraries from six CDNs only, and make
+ * no call (code.claude.com/docs/en/artifacts, "Page constraints"); now so does this frame
+ * (lib/copilot/sandboxed-frame.tsx, shared/bot-page-sources.ts).
  *
  * Here, in Chromium and WebKit, light and dark: a whole interface in the real transcript, drawn by
  * the activity renderer the provider registers, and one still being written, each naming pictures
  * and media on another host every way its markup, its CSS and its script allow
  * (frame-images-browser.fixture.tsx). That host is a real server this test runs, and it records
- * every request that reaches it: not one asks for a picture or media; the stylesheet and script it
- * serves as a CDN are asked for, and run, since the policy is on pictures and media only; and
- * OpenBot's own pictures load.
+ * every request that reaches it: not one asks for a picture or media, a script or stylesheet off
+ * the CDN, or anything a script calls (`fetch`, XHR, `sendBeacon`, EventSource, WebSocket, an
+ * `import()`, an `on…` handler, a frame inside the frame); the stylesheet, the script and Chart.js
+ * it serves as a CDN load, and Chart.js draws its chart; and OpenBot's own pictures load. The page
+ * stands its server's `/cdn/` in for Claude's CDNs, as the frame lets a test do.
  *
  * A real server, not a route: Chromium runs a sandboxed frame in a process of its own, whose
  * requests a Playwright route didn't see, and a request the frame's policy refuses is still
@@ -43,6 +47,19 @@ const shots = process.env.OPENBOT_APP_SHOTS;
 const PICTURE = readFileSync(
   join(import.meta.dir, "..", "public", "apple-touch-icon.png"),
 );
+/** Chart.js's own browser build, as a CDN serves it. */
+const CHART_JS = asked
+  ? readFileSync(
+      join(
+        import.meta.dir,
+        "..",
+        "node_modules",
+        "chart.js",
+        "dist",
+        "chart.umd.min.js",
+      ),
+    )
+  : undefined;
 
 /** OpenBot's own pictures in the frames, each of which loads with no click. */
 const OWN = [
@@ -95,7 +112,11 @@ const server = asked
           return new Response("window.cdnLoaded = true;", {
             headers: { ...open, "content-type": "text/javascript" },
           });
-        if (path === "/cdn/frame.css")
+        if (path === "/cdn/chart.umd.min.js")
+          return new Response(CHART_JS, {
+            headers: { ...open, "content-type": "text/javascript" },
+          });
+        if (path === "/cdn/frame.css" || path === "/cdn/preview.css")
           return new Response("h2 { letter-spacing: 0.01em; }", {
             headers: { ...open, "content-type": "text/css" },
           });
@@ -190,24 +211,37 @@ describe.skipIf(!asked)(
   () => {
     for (const engine of engines)
       for (const theme of THEMES)
-        test(`the whole interface and the one being written ask nothing of another host, ours and the CDN's load, in ${engine}, ${theme}`, async () => {
+        test(`the whole interface and the one being written ask nothing of another host and call nowhere, ours and the CDN's load, in ${engine}, ${theme}`, async () => {
           const { page, errors } = await open(engine, theme);
           try {
             const whole = await frameWith(page, "Quarterly numbers (frame)");
             await frameWith(page, "Being written");
-            // The interface's own script ran, and the CDN's.
+            // The interface's own script ran, the CDN's, and Chart.js drew its chart.
             let ran = "";
             await waitUntil(
               async () => {
                 ran = await whole.evaluate(
                   () =>
-                    `${document.documentElement.getAttribute("data-ran")} ${(window as { cdnLoaded?: boolean }).cdnLoaded}`,
+                    `${document.documentElement.getAttribute("data-ran")} ${(window as { cdnLoaded?: boolean }).cdnLoaded} ${document.documentElement.getAttribute("data-chart")}`,
                 );
-                return ran === "true true";
+                return ran === "true true drawn";
               },
               () =>
-                `the interface's script and the CDN's to run (script, CDN: ${ran}; asked: ${reached.join(", ")})`,
+                `the interface's script, the CDN's and Chart.js to run (script, CDN, chart: ${ran}; asked: ${reached.join(", ")})`,
             );
+            const painted = await whole.evaluate(() => {
+              const canvas =
+                document.querySelector<HTMLCanvasElement>("canvas#quarter");
+              const pixels = canvas
+                ?.getContext("2d")
+                ?.getImageData(0, 0, canvas.width, canvas.height).data;
+              let count = 0;
+              if (pixels)
+                for (let i = 3; i < pixels.length; i += 4)
+                  if ((pixels[i] ?? 0) > 0) count++;
+              return count;
+            });
+            expect(painted).toBeGreaterThan(500);
             await waitUntil(
               () => OWN.every((path) => ours.includes(path)),
               () => `OpenBot's own pictures to load (${ours.join(", ")})`,
@@ -229,6 +263,8 @@ describe.skipIf(!asked)(
             );
             expect(reached).toContain("/cdn/lib.js");
             expect(reached).toContain("/cdn/frame.css");
+            expect(reached).toContain("/cdn/chart.umd.min.js");
+            expect(reached).toContain("/cdn/preview.css");
             const drawn = await whole.evaluate(() =>
               ["frame own", "frame own absolute", "frame data"].map(
                 (alt) =>

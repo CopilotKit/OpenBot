@@ -1,3 +1,17 @@
+import {
+  PAGE_FONT_FILES,
+  PAGE_FONT_STYLESHEETS,
+  PAGE_LIBRARY_SOURCES,
+  sourceName,
+} from "./bot-page-sources";
+
+/** The hosts a Bot's page may load scripts and stylesheets from, as the guide names them. */
+const LIBRARY_HOSTS = PAGE_LIBRARY_SOURCES.map(sourceName).join(", ");
+/** Google Fonts' two hosts, as the guide names them. */
+const FONT_HOSTS = [...PAGE_FONT_STYLESHEETS, ...PAGE_FONT_FILES]
+  .map(sourceName)
+  .join(" and ");
+
 /**
  * What a Bot is told about drawing an interface it wrote itself, as sandboxed HTML.
  *
@@ -29,6 +43,11 @@
  * above, in light and in dark, and `tokens/tests/html-guide-chart-colours.test.ts` holds them to the
  * scheme so they cannot drift again. Cards, buttons and headings stay neutral, by decision.
  *
+ * WHY THE HOSTS ARE NAMED (16 Dec 2026). The frame a Bot's page runs in loads scripts and
+ * stylesheets from a short list of CDNs and makes no network call, as Claude's artifacts do. This
+ * guide had said any CDN loads, so a Bot could write a page that drew nothing. The hosts come from
+ * the one list the frame's policy reads (`bot-page-sources.ts`), so the two can't drift.
+ *
  * WHY IN SHARED. The browser hands it to the SDK as the design skill, and a run that is also offered
  * the native catalog reads it on request instead, as `read_guide('html')` (`bot-guides.ts`).
  */
@@ -53,8 +72,9 @@ LAYOUT. Assume a narrow column: roughly 320-680px wide, inside a chat message. D
 HONESTY ABOUT DATA. You have no access to this deployment's data. Every number you render is one you were given or one you made up, so never present an invented figure as a reading from OpenBot. If you are illustrating rather than reporting, label it as an example on the interface itself.
 
 MECHANICS.
-- Keep it self-contained: inline the CSS and the JS. CDN <script> and <link> tags do load, so Chart.js, D3 and similar are available when a chart genuinely needs them; prefer plain SVG or CSS for anything simple.
-- No network calls to this deployment. The iframe has no session and no same-origin access; a fetch to /api will fail.
+- Keep it self-contained: inline the CSS and the JS. <script> and <link rel="stylesheet"> tags load only from these CDNs: ${LIBRARY_HOSTS}. Chart.js, D3 and similar are available from them when a chart genuinely needs one; prefer plain SVG or CSS for anything simple. Fonts load from Google Fonts (${FONT_HOSTS}). Anything from another host is refused.
+- No network calls. fetch, XMLHttpRequest, WebSocket, EventSource and sendBeacon fail for every address, this deployment included, so put the data in the page.
+- Pictures, video and audio from other websites don't load. Draw with SVG or CSS, or embed a picture as a data: URI.
 - Guard every read of browser storage in try/catch. It throws outright in some contexts.
 - Interactive controls need a visible focus ring, real button elements, and hit targets of at least 32px.
 - Prefer one clear interface over a dashboard of panels. A single legible chart beats four cramped ones.`;

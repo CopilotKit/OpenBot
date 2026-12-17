@@ -3,7 +3,13 @@ import {
   OpenGenerativeUIActivityType,
   OpenGenerativeUIContentSchema,
 } from "@copilotkit/react-core/v2";
-import { type ComponentProps, useMemo } from "react";
+import {
+  isFromSources,
+  PAGE_FONT_FILES,
+  PAGE_FONT_STYLESHEETS,
+  PAGE_LIBRARY_SOURCES,
+} from "@openbot/shared/bot-page-sources";
+import { type ComponentProps, createContext, useContext, useMemo } from "react";
 import { parseHTMLDocument } from "@/lib/trusted-types";
 import {
   cssWithoutOutsideLoads,
@@ -13,7 +19,7 @@ import {
 } from "@/lib/web-resources";
 
 /**
- * NOTHING A BOT WROTE LOADS A PICTURE FROM ANOTHER HOST IN ITS FRAME.
+ * A PAGE A BOT WROTE LOADS WHAT CLAUDE'S ARTIFACTS LOAD, AND NOTHING ELSE.
  *
  * An interface a Bot generates (`generateSandboxedUi`), and a component published in the Playground,
  * is drawn by CopilotKit in a sandboxed frame (`@jetbrains/websandbox`, `sandbox="allow-scripts"`,
@@ -23,19 +29,26 @@ import {
  * blocks it and embed pictures as `data:` addresses (code.claude.com/docs/en/artifacts, "Page
  * constraints"). So does this frame, now.
  *
- * THE FRAME'S MARKUP STARTS WITH A POLICY ON PICTURES AND MEDIA ONLY (`framePolicy`): `img-src` and
- * `media-src` allow this OpenBot's own address, `data:` and `blob:`. A picture or a video from
- * another host is refused by the browser, whether the markup, its CSS or its script asks for it.
- * Scripts and stylesheets are untouched, so the CDN libraries the design guide offers still load
- * (shared/html-design-guide.ts). What a policy doesn't stop goes too: a `<meta http-equiv>` (a
- * refresh goes to another address by itself) and a `<link>` that isn't a stylesheet (a prefetch or
- * a DNS prefetch reaches a host with no request a policy sees).
+ * THE FRAME'S MARKUP STARTS WITH A POLICY (`framePolicy`). Pictures, video and audio come from this
+ * OpenBot's own address, `data:` and `blob:` (`img-src`, `media-src`). Scripts and stylesheets come
+ * from the page itself and the CDNs Claude's artifacts load libraries from; fonts from Google Fonts
+ * and those CDNs (shared/bot-page-sources.ts, the one list the design guide names to a Bot too). No
+ * network call goes anywhere (`connect-src 'none'`): `fetch`, XHR, WebSocket, EventSource and
+ * `sendBeacon` all fail, as in Claude's artifacts. Everything else is refused (`default-src 'none'`).
+ * The browser refuses what the policy doesn't allow, whether the markup, its CSS or its script asks.
+ * Inline scripts and `eval` stay allowed: the sandbox runs the page's code as inline scripts, and
+ * neither reaches a host. What a policy doesn't stop goes too: a `<meta http-equiv>` (a refresh goes
+ * to another address by itself) and a `<link>` that isn't a stylesheet (a prefetch or a DNS
+ * prefetch reaches a host with no request a policy sees).
  *
  * WHILE IT IS BEING WRITTEN. The frame CopilotKit draws the half-written interface in has markup of
  * its own, with no room for a policy, and is filled through `innerHTML`. So until the interface is
  * whole, its markup and CSS are handed over without anything that would load from another host:
  * every address that would load by itself is taken off, as the reply's renderer does
- * (`rehypeHoldWebResources`), and every CSS `url()`, `image-set()` and `@import` from another host.
+ * (`rehypeHoldWebResources`), and every CSS `url()`, `image-set()` and `@import` from another host;
+ * a stylesheet stays only from the CDNs above. Nothing in it can run code that would make a call:
+ * no `on…` handler, no `javascript:` link, no frame or plug-in inside it, no `<base>` to move its
+ * addresses elsewhere. (`innerHTML` runs no `<script>`.)
  *
  * NO SHOW IMAGE HERE. A button inside the frame would be the Bot's own page: its script can press
  * it, or call whatever the button calls, so it can't stand for the person's click. Claude's frames
@@ -52,10 +65,34 @@ type Content = ComponentProps<
   typeof OpenGenerativeUIActivityRenderer
 >["content"];
 
-/** The frame's policy: pictures and media from this OpenBot, `data:` and `blob:` only. */
-export function framePolicy(origins: readonly string[] = ownOrigins()): string {
-  const sources = [...new Set(origins), "data:", "blob:"].join(" ");
-  return `img-src ${sources}; media-src ${sources}`;
+/** The CDNs a page's scripts and stylesheets may come from: Claude's, unless a test stands in its own. */
+export type Libraries = readonly string[];
+
+const LibrariesContext = createContext<Libraries>(PAGE_LIBRARY_SOURCES);
+
+/** Only a test sets it, to stand in a CDN it serves for Claude's. */
+export const FrameLibraries = LibrariesContext.Provider;
+
+/**
+ * The frame's policy. Pictures and media from this OpenBot, `data:` and `blob:`; scripts and
+ * stylesheets from the page and `libraries`; fonts from Google Fonts and `libraries`; no network
+ * call; nothing else.
+ */
+export function framePolicy(
+  origins: readonly string[] = ownOrigins(),
+  libraries: Libraries = PAGE_LIBRARY_SOURCES,
+): string {
+  const own = [...new Set(origins), "data:", "blob:"].join(" ");
+  const cdns = libraries.join(" ");
+  return [
+    "default-src 'none'",
+    `script-src 'unsafe-inline' 'unsafe-eval' ${cdns}`,
+    `style-src 'unsafe-inline' ${cdns} ${PAGE_FONT_STYLESHEETS.join(" ")}`,
+    `font-src data: ${cdns} ${PAGE_FONT_FILES.join(" ")}`,
+    `img-src ${own}`,
+    `media-src ${own}`,
+    "connect-src 'none'",
+  ].join("; ");
 }
 
 /** Whether a `<link>` is a stylesheet: the one kind kept, as a CDN's stylesheet may be. */
@@ -89,6 +126,7 @@ function serialize(page: Document): string {
 export function framedMarkup(
   html: string,
   origins: readonly string[] = ownOrigins(),
+  libraries: Libraries = PAGE_LIBRARY_SOURCES,
 ): string {
   const page = parseHTMLDocument(html);
   withoutUnpolicedLoads(page);
@@ -96,7 +134,7 @@ export function framedMarkup(
     page.head.removeAttribute(attribute.name);
   const policy = page.createElement("meta");
   policy.httpEquiv = "Content-Security-Policy";
-  policy.content = framePolicy(origins);
+  policy.content = framePolicy(origins, libraries);
   page.head.prepend(policy);
   return serialize(page);
 }
@@ -118,6 +156,9 @@ const LOADING = [
 /** The elements an `href` is a link a person follows on; anywhere else (SVG's `<image>`) it loads. */
 const LINKS = new Set(["a", "area", "link"]);
 
+/** Elements that draw another document in the frame, with code of its own, or move its addresses. */
+const NESTED = "iframe, frame, frameset, object, embed, base";
+
 /** Text a person reads, never CSS or an address. */
 const WORDS = new Set(["alt", "title", "aria-label", "value", "placeholder"]);
 
@@ -130,15 +171,34 @@ const MAY_LOAD_CSS = /(?:url|image|image-set|cross-fade|src)\s*\(|@import|\\/i;
 export function previewMarkup(
   html: string,
   own: (address: string) => boolean = (address) => isOwnAddress(address),
+  libraries: Libraries = PAGE_LIBRARY_SOURCES,
 ): string {
   const page = parseHTMLDocument(html);
   withoutUnpolicedLoads(page);
+  for (const element of page.querySelectorAll(NESTED)) element.remove();
   const outside = (value: string) => {
     const trimmed = value.trim();
     return !trimmed.startsWith("#") && !own(trimmed);
   };
+  const stylesheets = [...libraries, ...PAGE_FONT_STYLESHEETS];
   for (const element of page.querySelectorAll("*")) {
     const tag = element.localName;
+    for (const attribute of [...element.attributes])
+      if (attribute.name.startsWith("on"))
+        element.removeAttribute(attribute.name);
+    for (const name of ["href", "xlink:href", "action", "formaction"]) {
+      const value = element.getAttribute(name);
+      if (value !== null && /^\s*javascript:/i.test(value))
+        element.removeAttribute(name);
+    }
+    const href = element.getAttribute("href");
+    if (
+      tag === "link" &&
+      href !== null &&
+      outside(href) &&
+      !isFromSources(href.trim(), stylesheets, location.href)
+    )
+      element.removeAttribute("href");
     for (const name of LOADING) {
       const value = element.getAttribute(name);
       if (value !== null && outside(value)) element.removeAttribute(name);
@@ -174,13 +234,20 @@ export function previewMarkup(
  * An interface's content as its frame is given it: whole, with the policy at the top of its markup;
  * while it is written, its markup and CSS without anything from another host.
  */
-export function framedContent(content: Content): Content {
+export function framedContent(
+  content: Content,
+  libraries: Libraries = PAGE_LIBRARY_SOURCES,
+): Content {
   const html = content.html?.length ? content.html.join("") : undefined;
   if (html === undefined) return content;
-  if (content.htmlComplete) return { ...content, html: [framedMarkup(html)] };
+  if (content.htmlComplete)
+    return {
+      ...content,
+      html: [framedMarkup(html, ownOrigins(), libraries)],
+    };
   return {
     ...content,
-    html: [previewMarkup(html)],
+    html: [previewMarkup(html, (address) => isOwnAddress(address), libraries)],
     css: content.css ? cssWithoutOutsideLoads(content.css) : content.css,
   };
 }
@@ -190,7 +257,11 @@ export function framedContent(content: Content): Content {
  * OpenBot draws one.
  */
 export function SandboxedFrame({ content }: { content: Content }) {
-  const framed = useMemo(() => framedContent(content), [content]);
+  const libraries = useContext(LibrariesContext);
+  const framed = useMemo(
+    () => framedContent(content, libraries),
+    [content, libraries],
+  );
   return (
     <OpenGenerativeUIActivityRenderer
       activityType={OpenGenerativeUIActivityType}
