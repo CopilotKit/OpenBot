@@ -17,7 +17,7 @@ import { screenLinkLooks } from "./screen-link-style";
 import { CALLS, waitingRequests } from "./settings-tool-cards-learned.calls";
 
 /**
- * Bot Admin's learned-skill cards hold their layout in a conversation and read as the learned/
+ * Bot admin's learned-skill cards hold their layout in a conversation and read as the learned/
  * folder they match, in light and dark, wide and at a phone's width, in Chromium and WebKit.
  *
  * Drawn in a real browser in the app's real frame (settings-tool-cards-learned.fixture.tsx): a

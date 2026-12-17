@@ -26,7 +26,7 @@ import { queryClient } from "@/query-client";
 import { CALLS, type Call } from "./settings-tool-cards-learned.calls";
 
 /**
- * Bot Admin's learned-skill cards in a real conversation, beside the learned/ folder they match, for
+ * Bot admin's learned-skill cards in a real conversation, beside the learned/ folder they match, for
  * settings-tool-cards-learned-layout.test.tsx to load in a browser.
  *
  * Each conversation is the app's own transcript (`ChatTranscript`) given the messages a turn leaves:

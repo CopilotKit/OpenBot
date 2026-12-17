@@ -108,7 +108,7 @@ export function learnedTree(
 /**
  * learned/ as a root of a Bot's Instructions and skills (slice 5's tab): global/ with the Bot's own
  * learned skills, for whoever may change the Bot, and per-user/ with the caller's own. Undefined
- * outside Bot Admin, and until the server has answered.
+ * outside Bot admin, and until the server has answered.
  */
 export function useLearnedRoot(botId: string): FileTreeRoot | undefined {
   const botAdmin = useBotAdmin();

@@ -82,7 +82,7 @@ Skills learned from a person's recordings are reviewed in OpenBot, so nobody has
 
 ## A Bot's learned/ folder
 
-Where Bot Admin is on, a Bot's **Instructions & skills** tab shows what the Bot has learned as a folder of its own, **learned/**, beside the instructions and skills people wrote for it. What is in it runs right away: there is no approval step here.
+Where Bot admin is on, a Bot's **Instructions & skills** tab shows what the Bot has learned as a folder of its own, **learned/**, beside the instructions and skills people wrote for it. What is in it runs right away: there is no approval step here.
 
 - **learned/global/** holds the skills the Bot learned for everyone who uses it, one folder per skill. Anyone who may change the Bot sees it; anyone else sees no global/ folder at all.
 - **learned/per-user/** holds one folder: yours, with the skills the Bot learned only for you. Nobody sees another person's, admins included.

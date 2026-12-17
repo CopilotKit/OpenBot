@@ -54,7 +54,7 @@ export const APP_SCENES: readonly AppScene[] = [
 ];
 
 /**
- * Bot Admin's learned/ folder on a Bot the person may change: a skill the Bot learned for everyone
+ * Bot admin's learned/ folder on a Bot the person may change: a skill the Bot learned for everyone
  * (global/), with its SKILL.md and a code file, and one it learned only for this person (per-user/).
  */
 function learnedScene(): AppScene {
@@ -110,7 +110,7 @@ function learnedScene(): AppScene {
   const skillAt = (scope: string) =>
     `GET /api/v2/organizations/:organizationId/bots/:botId/learned/${scope}/:skillName` as const;
   return {
-    ...view("app-bot-learned", "A Bot's learned/ folder, in Bot Admin", route),
+    ...view("app-bot-learned", "A Bot's learned/ folder, in Bot admin", route),
     start: {
       route,
       host: "desktop",

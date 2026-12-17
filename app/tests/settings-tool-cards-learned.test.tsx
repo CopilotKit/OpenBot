@@ -21,7 +21,7 @@ import {
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * Bot Admin's learned/ tools in the conversation, each by its own card: an edit waits on the person
+ * Bot admin's learned/ tools in the conversation, each by its own card: an edit waits on the person
  * with each file's diff, then shows what changed; a forget waits with what the Bot stops doing, then
  * shows it forgotten; a refusal says why. The transcript draws the same thing live and from history
  * after a reload, so a card drawn twice from the same messages is the same card.
@@ -272,6 +272,36 @@ test("moving a learned skill waits with the folder it leaves and the one it goes
   );
 });
 
+/*
+ * A refused action is never asked about. The server checks who may do it before it asks (Bot admin's
+ * check-before-asking rule, 16 Dec), so a refusal comes back at once as the call's answer, with no
+ * approval waiting: its card says why and offers nothing to allow.
+ */
+test("an edit, a forget or a move the person may not make is refused at once: no approval card, and the card says why", async () => {
+  const refusals = CALLS.filter((call) => call.state === "refused");
+  expect(new Set(refusals.map((call) => call.tool))).toEqual(
+    new Set([
+      "edit_learned_skill",
+      "forget_learned_skill",
+      "move_learned_skill",
+    ]),
+  );
+  const view = draw(refusals);
+  await view.findByText(/Rename one first/);
+  expect(
+    view.queryByRole("region", { name: "Waiting for your approval" }),
+  ).toBeNull();
+  expect(view.queryAllByRole("radio")).toEqual([]);
+  expect(view.queryAllByRole("button", { name: /allow/i })).toEqual([]);
+  const refused = cardsOf(view.container).filter(
+    (card) => card.dataset.state === "refused",
+  );
+  expect(refused).toHaveLength(refusals.length);
+  expect(refused.map((card) => card.textContent ?? "").join("\n")).toContain(
+    "Ask a Bot admin of Deal Desk",
+  );
+});
+
 // A forget (any scope), a move and an edit of a global skill ask every time: only Allow once and Deny.
 for (const name of ["forget", "edit", "move"] as const)
   test(`a waiting ${name} of a learned skill, which asks every time, offers only Allow once and Deny`, async () => {
@@ -283,7 +313,7 @@ for (const name of ["forget", "edit", "move"] as const)
   });
 
 /*
- * EXPECTED TO FAIL until the shared always-ask fix lands (Bot Admin slice 2). The shared approval card
+ * EXPECTED TO FAIL until the shared always-ask fix lands (Bot admin slice 2). The shared approval card
  * offers standing allows unless the server's approval says `closed`, so a server that leaves it off
  * an always-ask tool shows "Allow for this conversation" and "Always allow" (seen 16 Dec). When the
  * shared card knows these tools ask every time on its own, this passes and `test.failing` goes.

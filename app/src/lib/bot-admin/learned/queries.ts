@@ -13,7 +13,7 @@ import { organizationId } from "@/lib/api/request";
 import { botAdminCall } from "@/lib/bot-admin/refused";
 
 /**
- * What a Bot learned, as the `learned/` folder of its Instructions and skills in Bot Admin.
+ * What a Bot learned, as the `learned/` folder of its Instructions and skills in Bot admin.
  *
  * `global` is the Bot's own learned skills, listed only for whoever may change the Bot (the server
  * says so in `globalReadable`). `personal` is always the caller's own, used only with them: nobody is

@@ -28,12 +28,12 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * Bot Admin's learned/ folder, through the client generated from the spec and only through it: the
+ * Bot admin's learned/ folder, through the client generated from the spec and only through it: the
  * server here answers at the spec's addresses, with the generated handlers, and keeps what it is told
  * the way the real one does (an edit replaces a file's text and says who edited it; a forget takes the
  * skill out of the list). Any other address answers 404 and is recorded.
  *
- * What it proves: outside Bot Admin nothing is asked and nothing is drawn; inside it, global/ is the
+ * What it proves: outside Bot admin nothing is asked and nothing is drawn; inside it, global/ is the
  * Bot's own and per-user/ is only the caller's; a file opens with where it came from; Edit saves the
  * file and shows what was saved; Forget asks in place, then the skill leaves learned/.
  */
@@ -121,7 +121,7 @@ const server = setupServer(
   http.get("*/api/v2/organizations/:organizationId/deployment", () =>
     HttpResponse.json({ botAdmin }),
   ),
-  // Bot Admin switched off while the page is open: every learned/ address refuses, as slice 0's
+  // Bot admin switched off while the page is open: every learned/ address refuses, as slice 0's
   // BotAdminRefused does, and the deployment says no from then on.
   http.all("*/api/v2/organizations/:organizationId/bots/:botId/learned*", () =>
     botAdmin
@@ -129,9 +129,9 @@ const server = setupServer(
       : HttpResponse.json(
           {
             type: "https://open.bot/errors/bot-admin-off",
-            title: "Bot Admin is off.",
+            title: "Bot admin is off.",
             status: 403,
-            detail: "Bot Admin isn't offered in this organization.",
+            detail: "Bot admin isn't offered in this organization.",
             code: "BOT_ADMIN_OFF",
           },
           {
@@ -285,7 +285,7 @@ const paths = (container: HTMLElement) =>
     (row) => `${row.dataset.kind}:${row.dataset.path}`,
   );
 
-test("outside Bot Admin there is no learned/ root, and nothing about it is asked", async () => {
+test("outside Bot admin there is no learned/ root, and nothing about it is asked", async () => {
   botAdmin = false;
   const view = draw();
   await waitFor(() =>
@@ -296,7 +296,7 @@ test("outside Bot Admin there is no learned/ root, and nothing about it is asked
   expect(requests.some((one) => one.includes("/learned"))).toBe(false);
 });
 
-test("when Bot Admin is switched off while the page is open, a refused read asks again and learned/ goes", async () => {
+test("when Bot admin is switched off while the page is open, a refused read asks again and learned/ goes", async () => {
   const view = draw();
   await view.findByRole("navigation", { name: "learned" });
   const asked = requests.filter((one) => one.endsWith("/deployment")).length;

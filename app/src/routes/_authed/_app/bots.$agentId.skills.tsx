@@ -29,7 +29,7 @@ function SkillsPage() {
 
 /*
  * STAND-IN MOUNT, DROPPED AT THE REBASE ONTO SLICE 5: slice 5's Instructions and skills tab is where
- * learned/ lives. Until that tab is on main, the learned/ root is drawn here, only in Bot Admin, so it
+ * learned/ lives. Until that tab is on main, the learned/ root is drawn here, only in Bot admin, so it
  * can be looked at in the real app.
  */
 function LearnedStandIn({ botId }: { botId: string }) {

@@ -9,7 +9,7 @@ import {
 import type { SettingsApprovalBodies, SettingsToolCards } from "./registry";
 
 /**
- * The cards for Bot Admin's learned/ folder: `edit_learned_skill`, `forget_learned_skill` and
+ * The cards for Bot admin's learned/ folder: `edit_learned_skill`, `forget_learned_skill` and
  * `move_learned_skill`. Each acts as the person, on a skill of the Bot's (for whoever may change the
  * Bot) or, for an edit or a forget, on the person's own. An edit asks on the approval card with each
  * file's diff; a forget, a move and an edit of the Bot's own skill ask every time and never run in a

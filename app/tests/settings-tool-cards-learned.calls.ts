@@ -1,5 +1,5 @@
 /**
- * The Bot Admin learned/ settings tools' calls (`edit_learned_skill`, `forget_learned_skill`) drawn in
+ * The Bot admin learned/ settings tools' calls (`edit_learned_skill`, `forget_learned_skill`) drawn in
  * a conversation, with what the server answers for each: a call waiting on the person (an approval
  * request whose target carries the tool's preview, before and after), a call that ran (the tool's
  * structured output, as the server writes it for the model), and one refused.
@@ -163,6 +163,21 @@ export const CALLS: Call[] = [
         { label: "Preferences", before: "Learned", after: "Forgotten" },
       ],
     },
+  },
+  {
+    // Refused at once, before anything is asked: the person may not change Deal Desk.
+    id: "call-learned-forget-refused",
+    scene: "forget",
+    ask: "Forget Score deal risk on Deal Desk.",
+    tool: "forget_learned_skill",
+    args: {
+      botId: "bot-dealdesk",
+      scope: "global",
+      skillName: "Score deal risk",
+    },
+    state: "refused",
+    result:
+      "Refused. Only someone who may change Deal Desk can forget what it learned for everyone. Ask a Bot admin of Deal Desk.",
   },
   {
     id: "call-learned-forget-done",

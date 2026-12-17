@@ -31,7 +31,7 @@ import { botNamed } from "./update-bot-apps-card";
 
 /**
  * `edit_learned_skill`, `forget_learned_skill` and `move_learned_skill`, drawn: a skill a Bot learned,
- * from Bot Admin's learned/ folder, edited, forgotten or moved to determined/. The skill is shown as learned/ shows it (its name, its
+ * from Bot admin's learned/ folder, edited, forgotten or moved to determined/. The skill is shown as learned/ shows it (its name, its
  * one-liner, whose it is), an edit as a diff of each file it changes, and a forget as what the Bot
  * stops doing. The approval card shows the same before anything is saved.
  *

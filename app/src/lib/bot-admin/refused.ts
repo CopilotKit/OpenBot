@@ -5,8 +5,8 @@ import { currentOrganizationId } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
 /**
- * Whether the server refused because Bot Admin is off here (403 `BOT_ADMIN_OFF`): switched off while
- * the page was open. Then `useBotAdmin()` asks the server again at once, so every Bot Admin screen
+ * Whether the server refused because Bot admin is off here (403 `BOT_ADMIN_OFF`): switched off while
+ * the page was open. Then `useBotAdmin()` asks the server again at once, so every Bot admin screen
  * steps back to today's app together, instead of each one showing its own refusal.
  */
 export function refreshedIfBotAdminOff(error: unknown): boolean {
@@ -24,7 +24,7 @@ export function refreshedIfBotAdminOff(error: unknown): boolean {
   return true;
 }
 
-/** `fn`, and when the server answers that Bot Admin is off, the Bot Admin answer read again too. */
+/** `fn`, and when the server answers that Bot admin is off, the Bot admin answer read again too. */
 export async function botAdminCall<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
