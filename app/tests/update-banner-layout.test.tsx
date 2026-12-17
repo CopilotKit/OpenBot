@@ -402,9 +402,11 @@ describe.skipIf(!asked)("the update banner's height", () => {
           const download = await measured(page, DOWNLOAD_BAR);
           expect(download).toEqual(update);
           const link = page.getByRole("link", { name: "Download" });
-          expect(await link.getAttribute("href")).toBe("https://open.bot/");
-          expect(
-            await page.getByRole("button", { name: "Dismiss" }).isVisible(),
+          await expectSettled(() => link.getAttribute("href")).toBe(
+            "https://open.bot/",
+          );
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Dismiss" }).isVisible(),
           ).toBe(true);
           if (shots) {
             mkdirSync(shots, { recursive: true });
