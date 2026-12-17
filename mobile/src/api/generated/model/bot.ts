@@ -4,6 +4,7 @@
 import type { BotDefaultModel } from "./botDefaultModel";
 import type { BotIsolationOffReason } from "./botIsolationOffReason";
 import type { BotOwner } from "./botOwner";
+import type { BotViewerAccess } from "./botViewerAccess";
 import type { BotVisibility } from "./botVisibility";
 
 /**
@@ -55,6 +56,8 @@ export interface Bot {
   framework?: string;
   /** Whether the caller may change and delete it. */
   canManage: boolean;
+  /** The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone. */
+  viewerAccess?: BotViewerAccess;
   /** Whether the caller created it. Separate from canManage, which is also true for an administrator on everybody's Bots. */
   mine: boolean;
   /** The person who owns it, on listBots with scope=organization only, so an admin's screens can tell one person's Bot from another's of the same name (each person's own copy of a Bot OpenBot starts with, for one). Absent on a Bot nobody owns (see ownerless), on every other list and read, and from a server older than this field, where a client names the Bot alone. Never accepted when a Bot is created or changed. */
