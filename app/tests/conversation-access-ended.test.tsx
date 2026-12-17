@@ -9,6 +9,7 @@ import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
 /**
@@ -462,8 +463,17 @@ describe.skipIf(!asked)("a Bot taken away in an open conversation", () => {
         const stopped = page.getByTestId("transcript-stopped");
         await stopped.waitFor({ timeout: 15_000 });
         await expectSettled(() => stopped.textContent()).toBe(SENTENCE);
-        // Long enough for the conversation's read again to have come back, naming nobody.
-        await page.waitForTimeout(1_500);
+        // The conversation is read again after the refused turn, and that answer names nobody.
+        const sent = server.asked.findIndex((path) => path.endsWith("/run"));
+        await expectSettled(() =>
+          server.asked
+            .slice(sent)
+            .some(
+              (path) =>
+                path === `${ORGANIZATION}/conversations/pipeline-conversation`,
+            ),
+        ).toBe(true);
+        await still(page);
         await expectSettled(() =>
           page.locator('[data-slot="lost-bot"]').count(),
         ).toBe(0);
