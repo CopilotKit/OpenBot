@@ -469,6 +469,46 @@ const MORE_ANSWERS: { tool: string; result: string }[] = [
     }),
   },
   {
+    tool: "set_bot_connector_levels",
+    result: ran({
+      bot: { id: "bot-ledger", name: "Ledger" },
+      connector: {
+        appId: "gmail",
+        title: "Gmail",
+        logo: null,
+        description: "Email",
+        account: { mode: "personal", setUpBy: null },
+        counts: { total: 2, on: 1, askFirst: 0 },
+      },
+      change: {
+        summary: "Turn Send email off for Ledger.",
+        changes: [
+          { label: "gmail/GMAIL_SEND_EMAIL", before: "ask", after: "off" },
+        ],
+      },
+    }),
+  },
+  {
+    tool: "add_bot_connector",
+    result: ran({
+      bot: { id: "bot-ledger", name: "Ledger" },
+      connector: {
+        appId: "slack",
+        title: "Slack",
+        logo: null,
+        description: "Team chat",
+        account: { mode: "shared", setUpBy: { id: "u1", name: "Priya" } },
+        counts: { total: 2, on: 1, askFirst: 1 },
+      },
+      change: {
+        summary: "Add Slack to Ledger.",
+        changes: [
+          { label: "slack/SLACK_SEND_MESSAGE", before: null, after: "ask" },
+        ],
+      },
+    }),
+  },
+  {
     tool: "add_custom_mcp",
     result: ran({
       app: {

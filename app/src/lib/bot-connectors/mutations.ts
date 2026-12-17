@@ -1,4 +1,4 @@
-import { type QueryClient, mutationOptions } from "@tanstack/react-query";
+import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import {
   addBotConnector,
   updateBotConnectorLevels,

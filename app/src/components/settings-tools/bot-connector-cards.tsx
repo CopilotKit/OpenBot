@@ -1,7 +1,7 @@
 import { connectorName } from "@openbot/shared/tool-name";
 import { useQuery } from "@tanstack/react-query";
 import { AccountChip } from "@/components/bot-connectors/connectors-tab";
-import { LevelBadge, LEVELS } from "@/components/bot-connectors/levels";
+import { LEVELS, LevelBadge } from "@/components/bot-connectors/levels";
 import { IconArrowRight, IconPlug } from "@/components/icons";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { agentListQueryOptions } from "@/lib/agents/queries";
@@ -14,8 +14,8 @@ import { useDeclaredBotId } from "@/lib/copilot/active-bot";
 import type { SettingsToolCardProps } from "./registry";
 import {
   type SettingsChange,
-  type SettingsChangeRow,
   SettingsChangeCard,
+  type SettingsChangeRow,
   SettingsChangeRows,
   type SettingsChangeState,
   settingsChangeOf,
@@ -187,7 +187,10 @@ function ConnectorLead({
   title: string;
 }) {
   return (
-    <div className="flex items-start gap-2.5" data-app={connector?.appId ?? title}>
+    <div
+      className="flex items-start gap-2.5"
+      data-app={connector?.appId ?? title}
+    >
       <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-background">
         <PluginLogo logo={connector?.logo ?? null} name={title} />
       </div>
@@ -274,7 +277,8 @@ export function SetBotConnectorLevelsCard({
   const connector = connectorOf(output);
   const change = connectorChangeOf(output);
   const app = connector?.title ?? appAsked(args);
-  const appKey = connector?.appId ?? (typeof args.app === "string" ? args.app : "");
+  const appKey =
+    connector?.appId ?? (typeof args.app === "string" ? args.app : "");
   const asked = levelsAsked(args, appKey);
   return (
     <SettingsChangeCard
@@ -284,7 +288,9 @@ export function SetBotConnectorLevelsCard({
       state={state}
       title={title}
       {...(reason ? { reason } : {})}
-      {...(app ? { lead: <ConnectorLead connector={connector} title={app} /> } : {})}
+      {...(app
+        ? { lead: <ConnectorLead connector={connector} title={app} /> }
+        : {})}
       {...connectorsLink(answered, connector, state)}
     >
       {change?.changes?.length ? (
@@ -306,7 +312,8 @@ export function AddBotConnectorCard({
   const connector = connectorOf(output);
   const change = connectorChangeOf(output);
   const app = connector?.title ?? appAsked(args);
-  const appKey = connector?.appId ?? (typeof args.app === "string" ? args.app : "");
+  const appKey =
+    connector?.appId ?? (typeof args.app === "string" ? args.app : "");
   return (
     <SettingsChangeCard
       change={change ? { summary: change.summary } : null}
@@ -315,7 +322,9 @@ export function AddBotConnectorCard({
       stateLabels={{ running: "Adding", done: "Added", refused: "Not added" }}
       title={title}
       {...(reason ? { reason } : {})}
-      {...(app ? { lead: <ConnectorLead connector={connector} title={app} /> } : {})}
+      {...(app
+        ? { lead: <ConnectorLead connector={connector} title={app} /> }
+        : {})}
       {...connectorsLink(answered, connector, state)}
     >
       {change?.changes?.length ? (

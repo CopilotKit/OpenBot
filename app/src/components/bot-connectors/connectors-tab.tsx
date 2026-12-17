@@ -32,10 +32,10 @@ import type { AgentProfile } from "@/lib/agents/queries";
 import { updateBotConnectorLevelsMutationOptions } from "@/lib/bot-connectors/mutations";
 import {
   type ActionLevel,
+  accountInWords,
   type BotConnector,
   type BotConnectorAction,
   type BotConnectorSummary,
-  accountInWords,
   botConnectorQueryOptions,
   botConnectorsQueryOptions,
   countsInWords,
@@ -144,7 +144,10 @@ function PrivateComputerRow({ agent }: { agent: AgentProfile }) {
     <IsolatedRow
       agent={agent}
       onSave={(isolated) =>
-        update.mutateAsync({ agentId: agent.id, input: botChange({ isolated }) })
+        update.mutateAsync({
+          agentId: agent.id,
+          input: botChange({ isolated }),
+        })
       }
       words={PRIVATE_COMPUTER}
     />
@@ -322,7 +325,9 @@ function ActionRow({
   connector: BotConnector;
   action: BotConnectorAction;
 }) {
-  const update = useMutation(updateBotConnectorLevelsMutationOptions(queryClient));
+  const update = useMutation(
+    updateBotConnectorLevelsMutationOptions(queryClient),
+  );
   const { label, summary } = toolInWords(connector.appId, {
     name: action.action,
     description: action.description,
