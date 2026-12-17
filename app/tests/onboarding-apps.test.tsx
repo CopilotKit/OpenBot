@@ -9,10 +9,14 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { BRAND_MARK } from "@/components/onboarding/brand-marks";
+import {
+  onboardingAppsDeps,
+  onboardingAppsQueryOptions,
+} from "@/lib/onboarding/apps";
 import { readConsentHandoff } from "@/lib/plugins/consent-handoff";
 import { queryClient } from "@/query-client";
-import { popularCloudApps } from "./apps-api";
-import { serveOnboarding } from "./onboarding-api";
+import { APP_DIRECTORY_PATH, popularCloudApps } from "./apps-api";
+import { serveOnboarding, TERMS_PATH } from "./onboarding-api";
 import { atStep, type OnboardingView, openOnboarding } from "./onboarding-open";
 import { settleReactWork } from "./settle-react-work";
 
@@ -301,4 +305,88 @@ test("an app outside the ten keeps the server's logo, or its letter", async () =
   expect(await pictureOf(view, "Asana")).toBeNull();
   expect((await card(view, "Asana")).textContent).toContain("A");
   expect(await pictureOf(view, "Trello")).toBe("https://logos.test/trello.png");
+});
+
+/*
+ * ONBOARDING WAITS FOR THIS LIST: the terms screen asks for it before it moves on, and onboarding's
+ * first step before it draws. So a slow directory or a failed terms read costs the directory's
+ * offers, never the apps already added or the wait.
+ */
+const titles = (apps: { title: string }[]) => apps.map((app) => app.title);
+
+/** In front of the onboarding server: `answer` takes a request first, or passes it on (undefined). */
+function inFront(
+  answer: (path: string, url: URL) => Promise<Response> | undefined,
+) {
+  const behind = globalThis.fetch;
+  globalThis.fetch = Object.assign(
+    (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://openbot.invalid");
+      return answer(url.pathname, url) ?? behind(input, init);
+    },
+    { preconnect: behind.preconnect },
+  );
+}
+
+test("a directory that doesn't answer in time leaves the apps already added, without the wait", async () => {
+  serveOnboarding("cloud-member", {
+    user: { role: "owner" },
+    apps: {
+      servers: [
+        {
+          id: "composio-gmail",
+          title: "Gmail",
+          provenance: "composio",
+          accountMode: "personal",
+        },
+      ],
+      catalogue: [],
+      composioConfigured: true,
+      directory: popularCloudApps,
+    },
+  });
+  let release = () => {};
+  const held = new Promise<Response>((resolve) => {
+    release = () => resolve(new Response("{}", { status: 503 }));
+  });
+  inFront((path, url) =>
+    path === APP_DIRECTORY_PATH && url.searchParams.get("search")
+      ? held
+      : undefined,
+  );
+  const wait = onboardingAppsDeps.directoryWaitMs;
+  onboardingAppsDeps.directoryWaitMs = 20;
+  try {
+    const apps = await queryClient.fetchQuery(onboardingAppsQueryOptions(true));
+    expect(titles(apps)).toEqual(["Gmail"]);
+  } finally {
+    onboardingAppsDeps.directoryWaitMs = wait;
+    release();
+  }
+});
+
+test("a failed terms read leaves the apps already added, rather than failing them too", async () => {
+  serveOnboarding("cloud-member", {
+    user: { role: "owner" },
+    apps: {
+      servers: [
+        {
+          id: "composio-gmail",
+          title: "Gmail",
+          provenance: "composio",
+          accountMode: "personal",
+        },
+      ],
+      catalogue: [],
+      composioConfigured: true,
+      directory: popularCloudApps,
+    },
+  });
+  inFront((path) =>
+    path === TERMS_PATH
+      ? Promise.resolve(Response.json({ error: "down" }, { status: 503 }))
+      : undefined,
+  );
+  const apps = await queryClient.fetchQuery(onboardingAppsQueryOptions(true));
+  expect(titles(apps)).toEqual(["Gmail"]);
 });

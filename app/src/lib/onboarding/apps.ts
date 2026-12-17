@@ -177,13 +177,23 @@ export function onboardingApps({
 export const onboardingAppsKey = (canAdd: boolean) =>
   ["plugins", "apps", "onboarding", { canAdd }] as const;
 
+/**
+ * How long onboarding waits for the popular directory lookups before it goes on without them. In
+ * an object so a test can wait less.
+ */
+export const onboardingAppsDeps = { directoryWaitMs: 3_000 };
+
 /** Cloud can offer the popular apps before the organization has added them. */
 async function cloudDirectoryApps(
   client: QueryClient,
   canAdd: boolean,
 ): Promise<DirectoryApp[]> {
-  const terms = await client.ensureQueryData(serviceTermsQueryOptions());
-  if (!terms.current) return [];
+  // A failed read offers nothing from the directory, like the reads below, rather than failing
+  // the apps already added along with it.
+  const terms = await client
+    .ensureQueryData(serviceTermsQueryOptions())
+    .catch(() => null);
+  if (!terms?.current) return [];
 
   const setup = await client
     .fetchQuery(appSetupQueryOptions())
@@ -197,12 +207,24 @@ async function cloudDirectoryApps(
   }
 
   // Reuse Browse apps' cached, bounded name lookups. A broker outage can leave the apps
-  // already configured in OpenBot available to connect.
+  // already configured in OpenBot available to connect. ONBOARDING WAITS FOR THIS (the terms
+  // screen and onboarding's first step), so a lookup still out after `directoryWaitMs` offers
+  // nothing this time; it carries on into the cache for the next read.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("directory lookup too slow")),
+      onboardingAppsDeps.directoryWaitMs,
+    );
+  });
   const results = await Promise.allSettled(
     MOST_USED.map((key) =>
-      client.fetchQuery(popularAppQueryOptions(vendorName(key))),
+      Promise.race([
+        client.fetchQuery(popularAppQueryOptions(vendorName(key))),
+        deadline,
+      ]),
     ),
-  );
+  ).finally(() => clearTimeout(timer));
   return results.flatMap((result, index) => {
     if (result.status !== "fulfilled") return [];
     const match = result.value.apps.find(
