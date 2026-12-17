@@ -207,7 +207,7 @@ impl Profile {
         Ok((path, resource.sha256.clone()))
     }
 
-    #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     pub(super) fn declares_resource(&self, name: &str) -> Result<bool, Problem> {
         Ok(
             read_pinned_manifest(&self.resources, self.manifest_sha256())?

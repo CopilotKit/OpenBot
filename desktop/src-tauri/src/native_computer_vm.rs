@@ -3,6 +3,8 @@
 use crate::{
     native_intelligence::{credential, free_port, pair, random_hex, run},
     native_lifecycle::{create_private, private_record},
+    native_qemu_egress::{self, EgressCarrier},
+    native_qemu_guest_ready::GuestReadiness,
     native_vnext::Profile,
 };
 use openbot_desktop_lib::{
@@ -32,10 +34,13 @@ use zeroize::Zeroizing;
 
 const READY: &str = "/health/working";
 const QMP_SOCKET: &str = "monitor.sock";
+const GUEST_POLICY_MARKER: &str = "computer-vm/guest-policy-runtime";
+const GUEST_POLICY_VERSION: &[u8] = b"stock-qemu-egress-v1\n";
 
 pub(super) struct ManagedComputer {
     child: Arc<Mutex<OwnedChild>>,
     listener: Option<ComputerListener>,
+    egress: Option<Mutex<EgressCarrier>>,
     scratch: Scratch,
     stopped: bool,
 }
@@ -52,6 +57,23 @@ impl ManagedComputer {
         profile.verify_resource_directory("computer-vm/bin")?;
         profile.verify_resource_directory("computer-vm/lib")?;
         profile.verify_resource_directory("computer-vm/share")?;
+        let governed = profile.declares_resource(GUEST_POLICY_MARKER)?;
+        if governed != profile.declares_resource(native_qemu_egress::RESOURCE)? {
+            return Err(problem(
+                "The native bundle must pair its guest policy and QEMU egress carrier.",
+            ));
+        }
+        let carrier_executable = if governed {
+            let marker = profile.verified_resource(GUEST_POLICY_MARKER, false)?;
+            if fs::read(marker).map_err(problem)? != GUEST_POLICY_VERSION {
+                return Err(problem(
+                    "The native bundle has an unsupported QEMU guest policy.",
+                ));
+            }
+            Some(profile.verified_resource(native_qemu_egress::RESOURCE, true)?)
+        } else {
+            None
+        };
         if token.len() != 64 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(problem(
                 "The installation's Computer credential is invalid.",
@@ -81,6 +103,15 @@ impl ManagedComputer {
         }
         let initialized = state.join("initialized");
         let scratch = Scratch::new()?;
+        let pending_egress = carrier_executable
+            .as_deref()
+            .map(|executable| {
+                let readiness = GuestReadiness::listen(&scratch.0)?;
+                let carrier = EgressCarrier::launch(executable, &scratch.0)?;
+                Ok::<_, io::Error>((carrier, readiness))
+            })
+            .transpose()
+            .map_err(|error| problem(format!("Prepare governed QEMU egress: {error}")))?;
         let boot_seed = !private_file_exists(&initialized)?;
         if boot_seed {
             let instance = credential(root, "NATIVE_OPENBOT_COMPUTER_INSTANCE", random_hex)?;
@@ -133,6 +164,30 @@ impl ManagedComputer {
             format!("user,id=network,restrict=on,ipv6=off,hostfwd=tcp:127.0.0.1:{port}-:4100")
                 .into(),
         ]);
+        if let Some((_, readiness)) = &pending_egress {
+            let ready_socket = readiness
+                .socket_path()
+                .file_name()
+                .and_then(|socket| socket.to_str())
+                .ok_or_else(|| problem("Invalid QEMU guest readiness socket."))?;
+            args.extend([
+                "-netdev".into(),
+                format!(
+                    "stream,id=egress,server=off,addr.type=unix,addr.path={}",
+                    native_qemu_egress::SOCKET
+                )
+                .into(),
+                "-device".into(),
+                "virtio-net-pci,netdev=egress,mac=52:54:00:51:13:fa,romfile=".into(),
+                "-device".into(),
+                "virtio-serial-pci,id=guest-policy-bus".into(),
+                "-chardev".into(),
+                format!("socket,id=guestready,path={ready_socket},server=off").into(),
+                "-device".into(),
+                "virtserialport,bus=guest-policy-bus.0,chardev=guestready,name=openbot-vnext.ready"
+                    .into(),
+            ]);
+        }
         if boot_seed {
             args.extend([
                 "-device".into(),
@@ -146,7 +201,7 @@ impl ManagedComputer {
                 "scsi-cd,drive=seed,id=seed-device,bus=seed-bus.0".into(),
             ]);
         }
-        let child = OwnedChild::launch(Launch {
+        let spec = Launch {
             executable: &qemu,
             directory: &scratch.0,
             args: &args,
@@ -154,11 +209,25 @@ impl ManagedComputer {
             port,
             health_path: READY,
             timeout: Duration::from_secs(120),
-        })
-        .map_err(|error| problem(format!("Guest health: {error}")))?;
+        };
+        let (child, egress) = if let Some((mut carrier, readiness)) = pending_egress {
+            let (child, verified) =
+                OwnedChild::launch_with_vm_registration(spec, |pid, deadline| {
+                    carrier.expect_owned_qemu(pid)?;
+                    carrier.wait_for_link(deadline)?;
+                    readiness.verify(pid, deadline, &[])
+                })
+                .map_err(|error| problem(format!("Verify governed QEMU guest: {error}")))?;
+            (child, Some((carrier, verified)))
+        } else {
+            let child = OwnedChild::launch(spec)
+                .map_err(|error| problem(format!("Guest health: {error}")))?;
+            (child, None)
+        };
         let mut managed = Self {
             child: Arc::new(Mutex::new(child)),
             listener: None,
+            egress: None,
             scratch,
             stopped: false,
         };
@@ -198,6 +267,12 @@ impl ManagedComputer {
             private_record(&initialized)?.sync_all().map_err(problem)?;
         }
         managed.listener = Some(ComputerListener::start(Arc::clone(&managed.child))?);
+        if let Some((mut carrier, verified)) = egress {
+            carrier
+                .admit_after_guest_policy(verified.pid())
+                .map_err(|error| problem(format!("Admit governed QEMU guest: {error}")))?;
+            managed.egress = Some(Mutex::new(carrier));
+        }
         Ok(managed)
     }
 
@@ -215,6 +290,13 @@ impl ManagedComputer {
             return Err(unavailable(
                 "The managed Computer listener is no longer accepting connections.",
             ));
+        }
+        if let Some(carrier) = &self.egress {
+            carrier
+                .lock()
+                .map_err(|_| unavailable("QEMU carrier ownership was interrupted."))?
+                .prove_admitted()
+                .map_err(|error| unavailable(error.to_string()))?;
         }
         let mut child = self
             .child
@@ -235,6 +317,14 @@ impl ManagedComputer {
             return Ok(());
         }
         self.listener.take();
+        if let Some(carrier) = self.egress.take() {
+            let mut carrier = carrier
+                .into_inner()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Err(error) = carrier.stop() {
+                log::warn!("[stop] the managed QEMU egress carrier did not stop cleanly: {error}");
+            }
+        }
         let mut child = self
             .child
             .lock()

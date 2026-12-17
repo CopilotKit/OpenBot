@@ -38,6 +38,14 @@ pub struct OwnedChild {
 
 impl OwnedChild {
     pub fn launch(spec: Launch<'_>) -> io::Result<Self> {
+        Self::launch_with_vm_registration(spec, |_, _| Ok(())).map(|(owned, ())| owned)
+    }
+
+    /// Let the private VM channels register the exact child before they or guest health block.
+    pub fn launch_with_vm_registration<Registration>(
+        spec: Launch<'_>,
+        register: impl FnOnce(u32, Instant) -> io::Result<Registration>,
+    ) -> io::Result<(Self, Registration)> {
         validate_launch(&spec)?;
         let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, spec.port);
         let reservation = TcpListener::bind(address)?;
@@ -59,11 +67,12 @@ impl OwnedChild {
             child: command.spawn()?,
             address,
         };
+        let registration = register(owned.child.id(), deadline)?;
         loop {
             let mut stream = owned.open_owned_connection(deadline)?;
             if fixed_health_check(&mut stream, spec.health_path, deadline).unwrap_or(false) {
                 owned.assert_running()?;
-                return Ok(owned);
+                return Ok((owned, registration));
             }
             pause_until(deadline)?;
         }

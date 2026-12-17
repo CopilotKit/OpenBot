@@ -18,7 +18,8 @@ use std::{
 
 pub(super) const RESOURCE: &str = "computer-vm/bin/qemu-egress";
 pub(super) const SOCKET: &str = "carrier.sock";
-const READY: &[u8] = b"READY\n";
+const READY: &[u8; 6] = b"READY\n";
+const LINKED: &[u8; 7] = b"LINKED\n";
 const START_TIMEOUT: Duration = Duration::from_secs(5);
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 const INTERVAL: Duration = Duration::from_millis(25);
@@ -29,6 +30,7 @@ pub(super) struct EgressCarrier {
     child: Child,
     control: Option<ChildStdin>,
     qemu_pid: Option<u32>,
+    linked: bool,
     admitted: bool,
 }
 
@@ -68,6 +70,7 @@ impl EgressCarrier {
             child,
             control: None,
             qemu_pid: None,
+            linked: false,
             admitted: false,
         };
         carrier.control = carrier.child.stdin.take();
@@ -76,7 +79,7 @@ impl EgressCarrier {
             .stdout
             .as_mut()
             .ok_or_else(|| io::Error::other("Missing QEMU carrier readiness pipe."))?;
-        read_ready(output, Instant::now() + START_TIMEOUT)?;
+        read_frame(output, READY, Instant::now() + START_TIMEOUT)?;
         let metadata = fs::symlink_metadata(socket)?;
         if !metadata.file_type().is_socket()
             || metadata.uid() != owner
@@ -103,10 +106,35 @@ impl EgressCarrier {
         Ok(())
     }
 
+    /// The carrier reports an authenticated QEMU peer and configured network while still denying data.
+    pub(super) fn wait_for_link(&mut self, deadline: Instant) -> io::Result<()> {
+        if self.qemu_pid.is_none() || self.linked {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Invalid QEMU carrier link confirmation request.",
+            ));
+        }
+        let output = self
+            .child
+            .stdout
+            .as_mut()
+            .ok_or_else(|| io::Error::other("Missing QEMU carrier control output."))?;
+        read_frame(output, LINKED, deadline)
+            .map_err(|error| io::Error::new(error.kind(), format!("QEMU private link: {error}")))?;
+        if self.child.try_wait()?.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "The QEMU carrier exited after link confirmation.",
+            ));
+        }
+        self.linked = true;
+        Ok(())
+    }
+
     /// Call only once the current guest's policy has been independently verified over the
     /// registered QEMU child's owned channel.
     pub(super) fn admit_after_guest_policy(&mut self, verified_qemu_pid: u32) -> io::Result<()> {
-        if self.admitted || self.qemu_pid != Some(verified_qemu_pid) {
+        if !self.linked || self.admitted || self.qemu_pid != Some(verified_qemu_pid) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "QEMU guest policy admission does not match the registered child.",
@@ -115,6 +143,16 @@ impl EgressCarrier {
         self.send("{\"operation\":\"admit\"}\n")?;
         self.admitted = true;
         Ok(())
+    }
+
+    pub(super) fn prove_admitted(&mut self) -> io::Result<()> {
+        if self.admitted && self.control.is_some() && self.child.try_wait()?.is_none() {
+            return Ok(());
+        }
+        Err(io::Error::new(
+            io::ErrorKind::BrokenPipe,
+            "The admitted QEMU carrier is no longer running.",
+        ))
     }
 
     fn send(&mut self, message: &str) -> io::Result<()> {
@@ -160,15 +198,19 @@ impl Drop for EgressCarrier {
     }
 }
 
-fn read_ready(output: &mut ChildStdout, deadline: Instant) -> io::Result<()> {
-    let mut bytes = [0; READY.len()];
+fn read_frame<const N: usize>(
+    output: &mut ChildStdout,
+    expected: &[u8; N],
+    deadline: Instant,
+) -> io::Result<()> {
+    let mut bytes = [0; N];
     let mut received = 0;
     while received < bytes.len() {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
-                "The QEMU carrier did not signal readiness.",
+                "The QEMU carrier did not provide its expected response.",
             ));
         }
         let mut fd = libc::pollfd {
@@ -192,14 +234,14 @@ fn read_ready(output: &mut ChildStdout, deadline: Instant) -> io::Result<()> {
         if count == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
-                "The QEMU carrier exited before readiness.",
+                "The QEMU carrier exited before its expected response.",
             ));
         }
         received += count;
-        if bytes[..received] != READY[..received] {
+        if bytes[..received] != expected[..received] {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "Invalid QEMU carrier readiness response.",
+                "Invalid QEMU carrier control response.",
             ));
         }
     }

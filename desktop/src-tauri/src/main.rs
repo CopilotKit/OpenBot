@@ -28,6 +28,10 @@ mod native_lifecycle;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod native_openbot;
 mod native_operator_license_commands;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod native_qemu_egress;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod native_qemu_guest_ready;
 mod native_vnext;
 mod notice;
 mod outside_links;
