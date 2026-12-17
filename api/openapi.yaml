@@ -36623,7 +36623,7 @@ paths:
         - Bot routine drafts
       operationId: updateBotRoutine
       summary: Change one of a Bot's routines
-      description: 'Bot Admin. Change a routine of this Bot, whoever set it up: its name, what the Bot does, its schedule, its time zone, or where its runs post (the same conversation every run, a new conversation each run with a title made from a template, or one conversation per event key). Only the fields sent change. The routine stays the person''s who set it up and still runs as them, whoever changes it. A new schedule follows the same rules as a new routine''s. Recorded on the audit trail with who changed it, before and after. The same people as listBotRoutinesAndTriggers may ask. A repeated request with the same Idempotency-Key and body returns the first result.'
+      description: 'Bot Admin. Change a routine of this Bot, whoever set it up: its name, what the Bot does, its schedule, its time zone, where its runs post (the same conversation every run, a new conversation each run with a title made from a template, or one conversation per event key), or for a routine an app event starts its Only if condition (onlyIf). Only the fields sent change. The routine stays the person''s who set it up and still runs as them, whoever changes it. A new schedule follows the same rules as a new routine''s. Recorded on the audit trail with who changed it, before and after. The same people as listBotRoutinesAndTriggers may ask. A repeated request with the same Idempotency-Key and body returns the first result.'
       security:
         - webSession: []
         - appOAuth:
@@ -36643,6 +36643,14 @@ paths:
                   destination:
                     mode: new_each_run
                     titleTemplate: Stalled deals · {date}
+              onlyIf:
+                value:
+                  onlyIf:
+                    checkedBy: rule
+                    rules:
+                      - field: subject
+                        operator: contains
+                        value: redline
       responses:
         '200':
           description: The routine, as saved.
@@ -65218,7 +65226,7 @@ components:
           type:
             - string
             - 'null'
-          description: The condition an event must meet before it wakes the Bot, in the person's words, or null when there is none.
+          description: The condition an event must meet before it wakes the Bot, or before it starts a routine's run, in words, or null when there is none.
         does:
           type:
             - string
@@ -65465,6 +65473,62 @@ components:
           maxLength: 200
           pattern: \{[^{}]+\}
           description: Required for per_event, as BotRoutineDestination's, with at least one {field}.
+    BotRoutineOnlyIfRule:
+      type: object
+      additionalProperties: false
+      required:
+        - field
+        - operator
+      properties:
+        field:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: ^[A-Za-z0-9_$-]+(\.[A-Za-z0-9_$-]+)*$
+          description: As BotRoutineOnlyIfRuleAnswer's field.
+        operator:
+          type: string
+          enum:
+            - equals
+            - not_equals
+            - contains
+            - not_contains
+            - starts_with
+            - is_one_of
+            - is_not_one_of
+            - exists
+            - not_exists
+          description: As BotRoutineOnlyIfRuleAnswer's operator.
+        value:
+          type: string
+          maxLength: 500
+          description: As BotRoutineOnlyIfRuleAnswer's value. Required for every operator but exists and not_exists.
+    BotRoutineOnlyIfRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - checkedBy
+      description: An Only if condition to set. rule needs rules, and words are made from them when none are given. bot needs words.
+      properties:
+        words:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: \S
+          description: The condition in words. Required for bot.
+        checkedBy:
+          type: string
+          enum:
+            - rule
+            - bot
+          description: As BotRoutineOnlyIf's checkedBy.
+        rules:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: Required for rule. All of them must match.
+          items:
+            $ref: '#/components/schemas/BotRoutineOnlyIfRule'
     BotRoutineTriggerRequest:
       type: object
       additionalProperties: false
@@ -65498,6 +65562,9 @@ components:
           description: What the Bot does with each event. Left out, it summarizes the event and says what needs doing.
         destination:
           $ref: '#/components/schemas/BotRoutineDestinationRequest'
+        onlyIf:
+          $ref: '#/components/schemas/BotRoutineOnlyIfRequest'
+          description: Its Only if condition, checked on each event before its run starts. Left out, every event runs it.
     BotRoutineDestination:
       type: object
       description: Where each run of a routine posts.
@@ -65613,10 +65680,11 @@ components:
                 - 'yes'
                 - 'no'
                 - none
-              description: yes or no, or none when there is no condition, so it always runs. An app reads a value it doesn't know as none.
+                - failed
+              description: yes or no, or none when there is no condition, so it always runs. failed when the check couldn't answer, so the test didn't run, as a real run wouldn't. On no the test stops there, as a real run is skipped, with status skipped. An app reads a value it doesn't know as none.
             words:
               type: string
-              description: 'The answer in words, such as "Only if: none set, so it ran."'
+              description: 'The answer in words, such as "Only if: none set, so it ran." or "Only if: no, so a real run would stop here. The subject doesn''t contain redline."'
         conversationId:
           type:
             - string
@@ -65648,6 +65716,60 @@ components:
         eventName:
           type: string
           description: The event in a few words, such as "New email".
+    BotRoutineOnlyIfRuleAnswer:
+      type: object
+      description: One rule of an Only if condition, as an answer carries it.
+      required:
+        - field
+        - operator
+        - value
+      properties:
+        field:
+          type: string
+          description: The event's field, with a dot for a field inside another, such as "subject" or "sender.email".
+        operator:
+          type: string
+          x-extensible-enum:
+            - equals
+            - not_equals
+            - contains
+            - not_contains
+            - starts_with
+            - is_one_of
+            - is_not_one_of
+            - exists
+            - not_exists
+          description: How the field is compared with value, ignoring case. An app reads a value it doesn't know as equals.
+        value:
+          type: string
+          description: What the field is compared with. For is_one_of and is_not_one_of, the choices separated by commas. Empty for exists and not_exists.
+    BotRoutineOnlyIf:
+      type: object
+      description: A routine's Only if condition. It is checked before each run starts, against the event that started it. When the answer is no, the run is skipped, says why on the run list, and costs no run of the Bot. A check that can't answer fails the run, never runs it.
+      required:
+        - words
+        - checkedBy
+        - checkedByWords
+        - rules
+      properties:
+        words:
+          type: string
+          description: The condition in words, as Bot Admin shows it, such as "The subject contains redline". The person's own words, or words made from its rules.
+        checkedBy:
+          type: string
+          x-extensible-enum:
+            - rule
+            - bot
+          description: 'rule: its rules are checked on the event, all of them must match, and nothing else is asked. bot: the Bot decides, with one quick yes or no that reads only the words and the event, within 5 seconds, before the run and apart from it. An app reads a value it doesn''t know as rule.'
+        checkedByWords:
+          type: string
+          description: How it is checked, in words, as the Only if row says under the condition, such as "Checked by a rule. Exact, and costs nothing."
+        rules:
+          type: array
+          maxItems: 10
+          description: For rule, the rules, all of which must match. Empty for bot.
+          items:
+            $ref: '#/components/schemas/BotRoutineOnlyIfRuleAnswer'
     BotRoutineDetail:
       type: object
       description: One routine of a Bot in full, as Bot Admin shows it when it is opened. Never what anybody said in a conversation.
@@ -65685,6 +65807,11 @@ components:
             - $ref: '#/components/schemas/BotRoutineEventTrigger'
             - type: 'null'
           description: The app event that starts this routine, each time it happens, in place of a schedule (createBotRoutineTrigger). Absent or null for a routine on a schedule.
+        onlyIf:
+          oneOf:
+            - $ref: '#/components/schemas/BotRoutineOnlyIf'
+            - type: 'null'
+          description: 'The routine''s Only if condition in full: its words, how it is checked and its rules. Null when it has none, so every event runs it. Absent from a server from before Only if, read as none. item.onlyIf says the same words.'
     BotRoutineDetailResponse:
       type: object
       required:
@@ -65755,6 +65882,11 @@ components:
           $ref: '#/components/schemas/TimeZoneName'
         destination:
           $ref: '#/components/schemas/BotRoutineDestinationRequest'
+        onlyIf:
+          oneOf:
+            - $ref: '#/components/schemas/BotRoutineOnlyIfRequest'
+            - type: 'null'
+          description: 'Its Only if condition, checked before each run against the event that started it. Null takes the condition away, so every event runs it. Only for a routine an app event starts (startedBy): refused for a routine on a schedule, which runs every time it is due.'
     BotRoutineTestRequest:
       type: object
       additionalProperties: false

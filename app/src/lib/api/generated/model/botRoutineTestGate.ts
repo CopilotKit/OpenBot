@@ -11,8 +11,8 @@ export type BotRoutineTestGate = {
    * @nullable
    */
   condition: string | null;
-  /** yes or no, or none when there is no condition, so it always runs. An app reads a value it doesn't know as none. */
+  /** yes or no, or none when there is no condition, so it always runs. failed when the check couldn't answer, so the test didn't run, as a real run wouldn't. On no the test stops there, as a real run is skipped, with status skipped. An app reads a value it doesn't know as none. */
   answer: string;
-  /** The answer in words, such as "Only if: none set, so it ran." */
+  /** The answer in words, such as "Only if: none set, so it ran." or "Only if: no, so a real run would stop here. The subject doesn't contain redline." */
   words: string;
 };
