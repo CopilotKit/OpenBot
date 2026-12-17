@@ -20943,6 +20943,63 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/access/owner:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/BotId'
+    put:
+      tags:
+        - Bot access
+      operationId: transferBotOwnership
+      summary: Give a Bot a new owner
+      description: Make another person in the organization the Bot's owner. Its owner or an organization admin may; a Bot admin may not. The old owner stays on as a Bot admin, and the new owner's own grant, if they had one, goes, since the owner is never also a grant. A team can't own a Bot, and nobody outside the organization can be named. Giving a Bot to its owner changes nothing. A Bot that comes with OpenBot has no owner and can't be given away. Written to the audit trail as `bot.owner_transferred`. Answers who reaches the Bot now, as getBotAccess does.
+      security:
+        - webSession: []
+        - appOAuth:
+            - bots:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferBotOwnershipRequest'
+            examples:
+              toPriya:
+                $ref: '#/components/examples/TransferBotOwnershipRequestExample'
+      responses:
+        '200':
+          description: Who reaches the Bot now, with its new owner.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotAccess'
+              examples:
+                access:
+                  $ref: '#/components/examples/BotAccessExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotAdminRefused'
+        '404':
+          $ref: '#/components/responses/BotAccessNotFound'
+        '409':
+          $ref: '#/components/responses/BotAccessConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/computers:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -54205,6 +54262,18 @@ components:
             - allow_all_team_bots
             - skip
           description: 'allow_once: this time. allow_always: always, for this Team Bot. allow_all_team_bots: always, for every Team Bot. skip: not now, taking back an earlier answer for this Team Bot.'
+    TransferBotOwnershipRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+      description: The person to make the Bot's owner.
+      properties:
+        userId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The new owner, by their user id. A member of this organization; anybody else is not found.
     Computer:
       type: object
       description: 'One of the organization''s computers as its administrator sees it: a person''s, or an isolated Bot''s. Where every person''s Bots share one computer, one person''s seat on one Bot there.'
@@ -79331,6 +79400,10 @@ components:
           needsApproval:
             - serverId: composio-gmail
               title: Gmail
+    TransferBotOwnershipRequestExample:
+      summary: Give the Bot to Priya
+      value:
+        userId: usr_priya
     ComputerPageExample:
       summary: One person's computer and one isolated Bot's.
       value:
