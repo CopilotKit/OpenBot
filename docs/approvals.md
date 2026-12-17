@@ -197,8 +197,8 @@ sharing, posting, paying, and changing sign-in or security settings Ask first; a
 
 **Bots you already had keep what they did.** On a Bot from before Bot admin, nothing changes until
 somebody sets a level: an action the Bot was given stays Allowed, and one it wasn't stays Off. Such
-an action reads "Not set on this Bot yet, so it works as before". Where that differs from the
-default, its level menu offers **Reset to default**, which sets the level a newly added app gets.
+an action is marked **As before**. Where that differs from the default, its level menu offers
+**Reset to default**, which sets the level a newly added app gets.
 
 **The organization's setting wins.** Where an admin set an action to Ask first or Off for every Bot,
 that level holds on this Bot too. The action shows it with a lock and "Set by your admin for every

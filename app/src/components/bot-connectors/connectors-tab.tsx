@@ -244,6 +244,15 @@ function ConnectorActions({
   const writes = connector.data.actions.filter((action) => !readsOnly(action));
   return (
     <>
+      {connector.data.actions.some((action) => !action.chosen) ? (
+        <p
+          className="pr-4 text-muted-foreground text-xs"
+          data-slot="carried-over-note"
+        >
+          Actions marked "As before" do what this Bot did before Bot admin until
+          you set a level.
+        </p>
+      ) : null}
       {reads.length > 0 ? (
         <ActionGroup
           actions={reads}
@@ -347,7 +356,7 @@ function ActionRow({
             className="text-muted-foreground text-xs"
             data-slot="carried-over"
           >
-            Not set on this Bot yet, so it works as before
+            As before
           </span>
         ) : null}
         {update.error ? (
