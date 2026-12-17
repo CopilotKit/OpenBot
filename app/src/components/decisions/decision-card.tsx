@@ -201,12 +201,22 @@ export function DecisionCard({
             transition={fold}
           >
             {/*
-             * What to decide and the answers are folded to fit the chat it is drawn in (`ChatFold`):
-             * a dozen long answers stood taller than the window. The button that sends stays under
-             * the fold, always in view, and names the answer picked.
+             * The card fits the chat it is drawn in (`ChatFold`), and a card that waits on an answer
+             * never hides its answers. What to decide folds first: a long form or a long text folds
+             * to what the answers leave, and Show all opens it. The answers take their room before
+             * it (`first`), and fold only when they alone stand taller than the chat's share, as a
+             * dozen long answers did; no approval, with its four answers at most, comes near that.
+             * The button that sends stays outside both, always in view, and names the answer picked.
+             *
+             * Found on a phone: a Bot's form folded with its answers, and Don't answer sat behind
+             * Show all.
              */}
-            <ChatFold controlsClassName="px-4 pt-1.5">
-              {children ? <div className="px-4 pb-3">{children}</div> : null}
+            {children ? (
+              <ChatFold controlsClassName="px-4 pb-1.5">
+                <div className="px-4 pb-3">{children}</div>
+              </ChatFold>
+            ) : null}
+            <ChatFold controlsClassName="px-4 pt-1.5" first>
               {/*
                * Native radios, one group per card, styled as rows: the browser gives them the radio
                * group's keys (Tab to the picked row, Up and Down to move) and screen readers name

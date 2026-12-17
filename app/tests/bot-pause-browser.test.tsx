@@ -355,10 +355,128 @@ async function scrollsSideways(page: Page) {
 const cards = (page: Page) =>
   page.getByRole("region", { name: "Waiting for your approval" });
 
+/**
+ * For each card waiting on the person: whether every answer and the button that sends are drawn in
+ * full, none under a fold, and whether something in the card was folded at all. Read by role: the
+ * answers are the radios of the card's answer group, the sender the card's last button.
+ */
+async function answersInView(page: Page) {
+  return page.evaluate(() =>
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-slot="decision-card"]',
+      ),
+    ].map((card) => {
+      const hidden = (element: Element) => {
+        const box = element.getBoundingClientRect();
+        const fold = element.parentElement?.closest("[data-folded]");
+        if (!fold || !card.contains(fold)) return false;
+        return box.bottom > fold.getBoundingClientRect().bottom + 0.5;
+      };
+      const answers = [
+        ...card.querySelectorAll('fieldset > label input[type="radio"]'),
+      ].map((radio) => radio.closest("label") ?? radio);
+      const buttons = [...card.querySelectorAll("button")];
+      const sender = buttons[buttons.length - 1];
+      return {
+        answers: answers.length,
+        hidden: answers.filter(hidden).length + (sender && hidden(sender) ? 1 : 0),
+        folded: card.querySelector("[data-folded]") !== null,
+      };
+    }),
+  );
+}
+
+/** A form longer than a phone shows: a dozen fields, each with a line of help. */
+const longForm = pause("pause-long", {
+  id: "int_long",
+  reason: "input_required",
+  title: "Fill in the expense claim",
+  responseSchema: {
+    type: "object",
+    required: ["merchant"],
+    properties: Object.fromEntries(
+      [
+        "merchant",
+        "amount",
+        "currency",
+        "date",
+        "category",
+        "project",
+        "client",
+        "attendees",
+        "purpose",
+        "receipt",
+        "approver",
+        "notes",
+      ].map((name) => [
+        name,
+        {
+          type: "string",
+          maxLength: 80,
+          description: `What the claim's ${name} is, as it appears on the receipt.`,
+        },
+      ]),
+    ),
+  },
+});
+
+/** An ordinary tool approval whose arguments run longer than a phone shows. */
+const longToolApproval = {
+  ...inviteApproval,
+  id: "approval-long",
+  action: {
+    ...inviteApproval.action,
+    args: {
+      summary: "Quarterly report review with the board and the finance team",
+      attendee_emails: Array.from(
+        { length: 24 },
+        (_, index) => `person${index + 1}@example.com`,
+      ),
+      description: "Walk through the quarter. ".repeat(40),
+    },
+  },
+};
+
 const WINDOWS: Window[] = [
   { width: 1440, height: 900 },
   { width: 390, height: 844 },
 ];
+
+describe.skipIf(!asked)("a card waiting on the person", () => {
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      test(`never folds its answers away, however long, in ${engine}, ${theme}, on a phone`, async () => {
+        // A long form, and an ordinary tool approval with long arguments, at a phone's size.
+        const server: Server = {
+          messages: [ASK, INVITE_CALL, ASKING],
+          requests: [{ ...longToolApproval }, longForm],
+          decided: [],
+        };
+        const page = await open(
+          engine,
+          theme,
+          { width: 390, height: 844 },
+          server,
+        );
+        try {
+          await expectSettled(() => cards(page).count()).toBe(2);
+          await page
+            .getByRole("form", { name: "Fill in the expense claim" })
+            .waitFor({ timeout: 15_000 });
+          await styled(page);
+          // Each card was long enough to fold, and folded only what it asks about.
+          await expectSettled(() => answersInView(page)).toEqual([
+            { answers: 4, hidden: 0, folded: true },
+            { answers: 2, hidden: 0, folded: true },
+          ]);
+          await shoot(page, `pause-9-long-on-phone-${engine}-${theme}`);
+          expect(await scrollsSideways(page)).toBe(false);
+        } finally {
+          await page.close();
+        }
+      }, 120_000);
+});
 
 describe.skipIf(!asked)("a Bot's pause as an approval", () => {
   for (const engine of engines)

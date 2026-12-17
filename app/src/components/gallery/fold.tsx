@@ -165,11 +165,18 @@ export function ChatFold({
   className,
   controlsClassName,
   fade = "from-card",
+  first = false,
 }: {
   children: ReactNode;
   className?: string;
   controlsClassName?: string;
   fade?: string;
+  /**
+   * Takes its room before the card's other folds: their height is left out of what it leaves room
+   * for, so it folds only when it alone is too tall, and they fold to what it leaves. A card that
+   * waits on an answer gives its choices this, so a long body folds and the choices stay in view.
+   */
+  first?: boolean;
 }) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -198,9 +205,15 @@ export function ChatFold({
       was ? height > limit - STAY_FOLDED_PX : height > limit + 1,
     );
     const card = element.closest("[data-chat-card]");
-    if (card instanceof HTMLElement)
-      setRest(Math.max(0, card.offsetHeight - element.offsetHeight));
-  }, [limit]);
+    if (!(card instanceof HTMLElement)) return;
+    let others = 0;
+    if (first)
+      for (const fold of card.querySelectorAll<HTMLElement>(
+        '[data-slot="chat-fold"]',
+      ))
+        if (fold !== element) others += fold.offsetHeight;
+    setRest(Math.max(0, card.offsetHeight - element.offsetHeight - others));
+  }, [limit, first]);
   // After every render (what the card was given decides it), and whenever its content or its card
   // resizes: a card still being written grows, and pictures and fonts arrive late.
   useLayoutEffect(measure);
