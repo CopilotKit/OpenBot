@@ -20,7 +20,7 @@ mod downloads;
 mod first_paint;
 mod intelligence_bridge;
 mod key_menu;
-#[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod native_computer_vm;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod native_intelligence;

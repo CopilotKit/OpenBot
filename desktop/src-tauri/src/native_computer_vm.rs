@@ -10,6 +10,7 @@ use openbot_desktop_lib::{
     problem::Problem,
 };
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     ffi::OsString,
     fs,
@@ -46,7 +47,9 @@ impl ManagedComputer {
         let firmware =
             profile.verified_resource("computer-vm/share/edk2-aarch64-code.fd", false)?;
         let variables = profile.verified_resource("computer-vm/share/edk2-arm-vars.fd", false)?;
-        let base = profile.verified_resource("computer-vm/base.qcow2", false)?;
+        let (source, base_digest) =
+            profile.verified_resource_with_digest("computer-vm/base.qcow2", false)?;
+        profile.verify_resource_directory("computer-vm/bin")?;
         profile.verify_resource_directory("computer-vm/lib")?;
         profile.verify_resource_directory("computer-vm/share")?;
         if token.len() != 64 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -59,6 +62,7 @@ impl ManagedComputer {
         if !safe_directory(&state).map_err(problem)? {
             return Err(problem("Unsafe managed Computer state directory."));
         }
+        let base = prepare_base(&state, &source, &base_digest)?;
         let disk = prepare_disk(&state, &image_tool, &base)?;
         let vars = state.join("firmware-vars.fd");
         if !private_file_exists(&vars)? {
@@ -239,6 +243,43 @@ fn drive(options: &str, file: &Path) -> Result<OsString, Problem> {
         .to_str()
         .ok_or_else(|| problem("Invalid managed Computer file path."))?;
     Ok(format!("{options},file={}", path.replace(',', ",,")).into())
+}
+
+fn prepare_base(state: &Path, source: &Path, digest: &str) -> Result<PathBuf, Problem> {
+    // The backing file is part of the installation, so moving the app cannot strand an overlay.
+    let base = state.join(format!("base-{digest}.qcow2"));
+    if !private_file_exists(&base)? {
+        let scratch = Scratch::new_in(state)?;
+        let staged = scratch.0.join("base.qcow2");
+        let mut input = fs::File::open(source).map_err(problem)?;
+        let mut output = private_record(&staged)?;
+        io::copy(&mut input, &mut output).map_err(problem)?;
+        output
+            .set_permissions(fs::Permissions::from_mode(0o400))
+            .map_err(problem)?;
+        output.sync_all().map_err(problem)?;
+        verify_base(&staged, digest)?;
+        fs::rename(staged, &base).map_err(problem)?;
+    } else {
+        verify_base(&base, digest)?;
+    }
+    Ok(base)
+}
+
+fn verify_base(base: &Path, digest: &str) -> Result<(), Problem> {
+    if !private_file_exists(base)? {
+        return Err(problem("The managed Computer base image is missing."));
+    }
+    let mut file = fs::File::open(base).map_err(problem)?;
+    if file.metadata().map_err(problem)?.mode() & 0o222 != 0 {
+        return Err(problem("The managed Computer base image is writable."));
+    }
+    let mut hash = Sha256::new();
+    io::copy(&mut file, &mut hash).map_err(problem)?;
+    if format!("{:x}", hash.finalize()) != digest {
+        return Err(problem("The managed Computer base image digest changed."));
+    }
+    Ok(())
 }
 
 fn prepare_disk(state: &Path, tool: &Path, base: &Path) -> Result<PathBuf, Problem> {
@@ -547,4 +588,84 @@ fn problem(detail: impl std::fmt::Display) -> Problem {
         "OpenBot could not start its owned managed Computer.",
         detail.to_string(),
     )
+}
+
+#[cfg(test)]
+pub(super) fn prove_loss(profile: &Profile, root: &Path, token: &str) {
+    use std::net::TcpStream;
+
+    let mut computer = ManagedComputer::launch(profile, root, token).unwrap();
+    let broker = (
+        Ipv4Addr::LOCALHOST,
+        computer.listener.as_ref().unwrap().port,
+    );
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap();
+    let post = |path: &str, body: Value| -> Value {
+        client
+            .post(format!("{}{path}", computer.origin()))
+            .bearer_auth(token)
+            .header("x-openbot-bot-id", "vm-lifecycle-fixture")
+            .json(&body)
+            .send()
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .unwrap()
+    };
+    let file = "managed-vm-fixture.txt";
+    let marker = "synthetic-openbot-managed-vm";
+    post("/files/write", json!({ "path": file, "contents": marker }));
+    assert_eq!(post("/files/read", json!({ "path": file }))["text"], marker);
+    let shell = post("/exec", json!({ "command": "cat managed-vm-fixture.txt" }));
+    assert_eq!(shell["exitCode"], 0);
+    assert_eq!(shell["stdout"], marker);
+    println!("stock guest shell and files round-tripped the fixture");
+
+    let guest = {
+        let mut owned = computer.child.lock().unwrap();
+        let connection = owned
+            .open_owned_connection(Instant::now() + Duration::from_secs(3))
+            .unwrap();
+        connection.peer_addr().unwrap()
+    };
+    let mut monitor = Qmp::connect(&computer.scratch.0.join(QMP_SOCKET)).unwrap();
+    monitor.command("quit", json!({})).unwrap();
+    assert!(computer
+        .child
+        .lock()
+        .unwrap()
+        .wait_for_exit(Duration::from_secs(10))
+        .unwrap());
+
+    // The broker must still own its port and must never proxy to a replacement on QEMU's port.
+    assert_eq!(
+        TcpListener::bind(broker).unwrap_err().kind(),
+        io::ErrorKind::AddrInUse
+    );
+    let replacement = TcpListener::bind(guest).unwrap();
+    replacement.set_nonblocking(true).unwrap();
+    let mut connection = TcpStream::connect(broker).unwrap();
+    connection
+        .set_read_timeout(Some(Duration::from_secs(4)))
+        .unwrap();
+    let _ = connection.write_all(b"GET /health/working HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    match connection.read(&mut [0]) {
+        Ok(0) => {}
+        Err(error) if error.kind() == io::ErrorKind::ConnectionReset => {}
+        result => panic!("lost Computer broker did not close the connection: {result:?}"),
+    }
+    assert_eq!(
+        replacement.accept().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    computer.stop().unwrap();
+    assert!(TcpListener::bind(broker).is_ok());
+    println!(
+        "lost managed Computer refused the replacement listener and released its broker on Stop"
+    );
 }

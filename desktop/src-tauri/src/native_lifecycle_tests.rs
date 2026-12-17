@@ -310,6 +310,43 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         }
         assert!(!directory.join("postgres/postmaster.pid").exists());
         assert!(!command_log.exists());
+        if std::env::var_os("OPENBOT_TEST_NATIVE_EXPECT_VM").is_some() {
+            let (_, digest) = profile
+                .verified_resource_with_digest("computer-vm/base.qcow2", false)
+                .unwrap();
+            let state = directory.join("computer-vm");
+            let base = state.join(format!("base-{digest}.qcow2"));
+            assert_eq!(
+                fs::metadata(&base).unwrap().permissions().mode() & 0o777,
+                0o400
+            );
+            let image_tool = profile
+                .verified_resource("computer-vm/bin/qemu-img", true)
+                .unwrap();
+            let output = std::process::Command::new(image_tool)
+                .env_clear()
+                .args(["info", "--output=json", "-f", "qcow2"])
+                .arg(state.join("state.qcow2"))
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            let disk: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(
+                disk["backing-filename"].as_str().map(Path::new),
+                Some(base.as_path())
+            );
+            println!(
+                "stock guest disk kept its private verified backing file across Start and Stop"
+            );
+
+            let token = native_intelligence::credential(
+                directory,
+                "NATIVE_OPENBOT_COMPUTER_TOKEN",
+                native_intelligence::random_hex,
+            )
+            .unwrap();
+            native_computer_vm::prove_loss(profile, directory, &token);
+        }
         fs::remove_dir_all(&home).unwrap();
         return;
     }

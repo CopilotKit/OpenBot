@@ -1,8 +1,7 @@
 //! The native Personal server, with local object storage and an owned database transport.
 
-#[cfg(test)]
-use crate::native_computer_vm::ManagedComputer;
 use crate::{
+    native_computer_vm::ManagedComputer,
     native_intelligence::{credential, free_port, pair, random_hex, run, Postgres},
     native_lifecycle::create_private,
     native_vnext::Profile,
@@ -468,29 +467,21 @@ fn owned_directory(root: &Path, name: &str) -> Result<PathBuf, Problem> {
 struct Computer {
     origin: String,
     token: Zeroizing<String>,
-    #[cfg(test)]
     service: ComputerService,
 }
 
-#[cfg(test)]
 enum ComputerService {
     Managed(ManagedComputer),
+    #[cfg(test)]
     Transport(OwnedChild),
 }
 
 impl Computer {
-    #[cfg(not(test))]
-    fn launch(_: &Profile, _: &Path) -> Result<Self, Problem> {
-        Err(Problem::refusal(
-            "This native installation requires an owned managed Computer.",
-        ))
-    }
-
-    // The restricted-network VM qualifies the headless native lifecycle.
-    // Release installations still require a managed Computer with full web egress.
-    #[cfg(test)]
     fn launch(profile: &Profile, root: &Path) -> Result<Self, Problem> {
-        if std::env::var_os("OPENBOT_TEST_NATIVE_REQUIRE_MANAGED").is_none() {
+        #[cfg(test)]
+        if std::env::var_os("OPENBOT_TEST_NATIVE_REQUIRE_MANAGED").is_none()
+            && !profile.declares_resource("computer-vm/base.qcow2")?
+        {
             return Self::launch_transport(profile, root);
         }
         let token = credential(root, "NATIVE_OPENBOT_COMPUTER_TOKEN", random_hex)?;
@@ -502,8 +493,7 @@ impl Computer {
         })
     }
 
-    // Host-native local Chrome lacks shell parity. Only the BASIC transport
-    // fixture uses this process, until it opts into the full managed VM.
+    // The BASIC transport-only fixture predates the managed guest.
     #[cfg(test)]
     fn launch_transport(profile: &Profile, root: &Path) -> Result<Self, Problem> {
         let computer_program = profile.verified_resource("openbot/bin/openbot-computer", true)?;
@@ -546,11 +536,10 @@ impl Computer {
     }
 
     fn stop(&mut self) -> Result<(), Problem> {
-        #[cfg(test)]
         match &mut self.service {
-            ComputerService::Managed(computer) => computer.stop()?,
-            ComputerService::Transport(child) => child.stop().map_err(openbot_problem)?,
-        };
-        Ok(())
+            ComputerService::Managed(computer) => computer.stop(),
+            #[cfg(test)]
+            ComputerService::Transport(child) => child.stop().map_err(openbot_problem),
+        }
     }
 }
