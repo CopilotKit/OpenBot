@@ -68,7 +68,7 @@ export const RecordFirstTouchHeader = zod.object({
     .min(1)
     .max(recordFirstTouchHeaderIdempotencyKeyMax)
     .describe(
-      "Made by the page for each report, 1 to 128 characters, as on every write. Nothing is kept under it: the answer is never replayed, and the same key with another body is no conflict. A report is told from another by its installation, and the first report for an installation is the one kept, so one sent twice changes nothing.",
+      "Made by the page for each report, 1 to 128 characters, as on every write. Nothing is kept under it: the answer is never replayed, and the same key with another body is no conflict. A report is told from another by its installation, and the first report for an installation is the one kept, so one sent twice changes nothing while the first is kept: 30 days, or, once it joined, until the account is deleted. One sent after an unjoined report was deleted is kept as a new one.",
     ),
 });
 

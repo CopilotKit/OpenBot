@@ -120,6 +120,43 @@ test("the address takes only POST, with an Idempotency-Key and no sign-in, and a
   expect(operation.description).toContain("4 KiB (4,096 bytes of UTF-8 JSON)");
 });
 
+test("its own key promises nothing past the kept report, and the 429 names both limits", () => {
+  // Inline, never the shared IdempotencyKey: that one promises a replayed answer for 24 hours.
+  const keys = (operation.parameters ?? []).filter(
+    (parameter) => "$ref" in parameter || parameter.name === "Idempotency-Key",
+  );
+  expect(keys).toHaveLength(1);
+  expect("$ref" in keys[0]).toBe(false);
+  const key = keys[0] as { description?: string; schema?: Schema };
+  expect(key.schema).toMatchObject({
+    type: "string",
+    minLength: 1,
+    maxLength: 128,
+  });
+  const keyText = (key.description ?? "").replace(/\s+/g, " ");
+  expect(keyText).toContain("Nothing is kept under it");
+  expect(keyText).not.toContain("24 hours");
+  // Sent twice changes nothing only while the first is kept: 30 days, or, joined, until the
+  // account goes. After an unjoined one is deleted, the same installation is a new report.
+  expect(keyText).toContain("while the first is kept");
+  expect(keyText).toContain("until the account is deleted");
+  expect(keyText).toContain("is kept as a new one");
+  // The 429 is the operation's own, with both of the server's limits (api/first-touch.ts: 10 per
+  // address and 300 in all, a minute), never the shared one.
+  const tooMany = operation.responses["429"] as {
+    $ref?: string;
+    description?: string;
+    headers?: Record<string, { schema?: Schema }>;
+  };
+  expect(tooMany.$ref).toBeUndefined();
+  const limits = (tooMany.description ?? "").replace(/\s+/g, " ");
+  expect(limits).toContain("ten a minute from one address");
+  expect(limits).toContain("300 a minute from every address together");
+  expect(tooMany.headers?.["Retry-After"]?.schema).toMatchObject({
+    type: "integer",
+  });
+});
+
 test("each click id, the landing path and the referring host keep only the characters the website keeps", () => {
   const body = (firstTouch: Record<string, unknown>) =>
     RecordFirstTouchBody.strict().safeParse({
