@@ -122,8 +122,8 @@ team's role follows who is in the team today. Folders never give access. The Bot
 (`/api/v2/organizations/{organizationId}/bots/{botId}/access`) lists who it is shared with; its
 `check` answers what one person can do and every way it reaches them.
 
-**Share a Bot.** On the Bot's **Sharing** tab, under **Shared with**, find a person or a team in **Add
-people or teams**, choose **User** or **Bot admin**, and press **Share**. Each row's menu changes the
+**Share a Bot.** On the Bot's **Sharing** tab, under **Shared with**, choose **User** or **Bot admin** in
+**Share as**, then pick a person in **Add people or teams**, or a team. Each row's menu changes the
 role, and **Remove access** takes it away. People outside your organization never appear. The line
 under the heading counts who it's shared with ("1 team, 3 people").
 
