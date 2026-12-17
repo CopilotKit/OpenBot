@@ -594,17 +594,31 @@ test("a kept click holds only the 15 fields, within their bounds, whatever else 
     storage?.setItem("openbot-sign-up-click", broken);
     expect(keptSignUpClick(ORIGIN)).toBeUndefined();
   }
-  // Half of a character pair alone (only a hand-edited storage holds one): left out, never thrown on.
-  storage?.setItem(
-    "openbot-sign-up-click",
-    JSON.stringify({
-      returnTo: ORIGIN,
-      at: Date.now(),
-      attribution: { ft_gclid: "G", ft_utm_term: "a\uD800b" },
-    }),
-  );
-  expect(keptSignUpClick(ORIGIN)).toEqual({ ft_gclid: "G" });
-  expect(() => signInLink(ORIGIN)).not.toThrow();
+  // Half of a character pair alone (only a hand-edited storage holds one): left out, never thrown on,
+  // first, in the middle or last. A whole pair and plain text are kept.
+  for (const [term, kept] of [
+    ["a\uD800b", false],
+    ["\uDC00a", false],
+    ["a\uDC00", false],
+    ["a\uDBFF", false],
+    ["\uDE80\uD83D", false],
+    ["a🚀b", true],
+    ["plain", true],
+  ] as const) {
+    storage?.setItem(
+      "openbot-sign-up-click",
+      JSON.stringify({
+        returnTo: ORIGIN,
+        at: Date.now(),
+        attribution: { ft_gclid: "G", ft_utm_term: term },
+      }),
+    );
+    expect(keptSignUpClick(ORIGIN)).toEqual(
+      kept ? { ft_gclid: "G", ft_utm_term: term } : { ft_gclid: "G" },
+    );
+    expect(() => signInLink(ORIGIN)).not.toThrow();
+    cleanup();
+  }
   // No storage at all: nothing kept, nothing read, nothing thrown.
   const real = keptClickDeps.storage;
   try {

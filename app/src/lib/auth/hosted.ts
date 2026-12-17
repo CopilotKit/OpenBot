@@ -485,8 +485,10 @@ export function keptSignUpClickUntil(
     : undefined;
 }
 
+// No lookbehind: Safari before 16.4 can't compile one, and the whole chunk would fail to load
+// (app/tests/older-safari-build.test.ts).
 const LONE_SURROGATE =
-  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 /**
  * Whether this OpenBot signs people in through OpenBot Cloud's hosted sign-in, as `read` answers
