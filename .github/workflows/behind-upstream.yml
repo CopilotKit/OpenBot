@@ -31,6 +31,12 @@ concurrency:
   group: behind-upstream
   cancel-in-progress: false
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   check:
     name: Every pin is current with its upstream

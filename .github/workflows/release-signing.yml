@@ -31,6 +31,12 @@ concurrency:
   group: release-signing-${{ github.ref }}
   cancel-in-progress: false
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # Run anywhere else, the run signs nothing, and says so here rather than passing quietly.
   # scripts/release-build-kind.sh, in each signing job, holds package.json to the same version.
