@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { isComposing } from "@/lib/composing";
 import {
   type FieldValue,
   type FormValues,
@@ -80,15 +81,12 @@ export function BotPauseForm({
             id={`${id}-${field.name}`}
             key={field.name}
             onChange={(value) => onChange(field.name, value)}
+            onSend={onSend}
             problem={problems[field.name]}
             value={values[field.name]}
           />
         ))}
         {whole ? <FieldError>{whole}</FieldError> : null}
-        {/* A form sends on Enter only with a submit control in it; the card's own button sends. */}
-        <button className="sr-only" tabIndex={-1} type="submit">
-          Send answer
-        </button>
       </FieldGroup>
     </form>
   );
@@ -115,6 +113,7 @@ function PauseFieldControl({
   problem,
   disabled,
   onChange,
+  onSend,
 }: {
   field: PauseField;
   id: string;
@@ -122,6 +121,7 @@ function PauseFieldControl({
   problem: string | undefined;
   disabled: boolean;
   onChange: (value: FieldValue) => void;
+  onSend: () => void;
 }) {
   const helpId = field.help ? `${id}-help` : undefined;
   const problemId = problem ? `${id}-problem` : undefined;
@@ -321,6 +321,13 @@ function PauseFieldControl({
           maxLength={field.maxLength}
           min={field.min}
           onChange={(event) => onChange(event.target.value)}
+          // Enter in a one-line field sends the answer, as a form's Enter does.
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !isComposing(event)) {
+              event.preventDefault();
+              onSend();
+            }
+          }}
           step={
             field.control === "integer"
               ? 1
