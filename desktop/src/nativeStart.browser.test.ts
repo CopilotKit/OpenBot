@@ -161,6 +161,7 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
           .waitFor({ timeout: 4_000 });
         console.log("Actual renderer displayed model setup.");
         await askFromStatus();
+        expect(await statusCompletions()).toEqual([true]);
         expect(await lifecycle()).toEqual([]);
         await page
           .getByText("Anthropic", { exact: true })
@@ -281,6 +282,7 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
               .map(({ args }) => args),
           ),
         ).toEqual([calls?.[0]?.args, calls?.[0]?.args]);
+        expect((await statusCompletions()).slice(retryFrom)).toEqual([]);
         await page.evaluate(() => {
           globalThis.__workbench?.setAnswer("start_stack", {
             mode: "fail",
