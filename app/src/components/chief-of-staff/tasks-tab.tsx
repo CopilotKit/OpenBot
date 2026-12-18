@@ -335,7 +335,9 @@ export function EntryRow({
 }) {
   const paused = entry.state === "needs_you" ? pausedEntry(entry) : null;
   if (paused)
-    return <PausedEntryRow compact={compact} entry={paused} focused={focused} />;
+    return (
+      <PausedEntryRow compact={compact} entry={paused} focused={focused} />
+    );
   // A Bot is stopped on the person's answer: the row is tinted as waiting.
   const stopped = entry.state === "needs_you" && stopsOn(entry) !== null;
   return (
@@ -536,7 +538,10 @@ function OpenButton({ entry, label }: { entry: TaskListEntry; label: string }) {
     <Button
       aria-label={`${label}: ${entry.title}`}
       render={
-        <Link params={{ channelId: place.channelId }} to="/channel/$channelId" />
+        <Link
+          params={{ channelId: place.channelId }}
+          to="/channel/$channelId"
+        />
       }
       size="sm"
       variant="outline"

@@ -27,7 +27,10 @@ export type EntryPlace =
   | null;
 
 /** The entry's fields the rule reads, so a brief's recorded entry and a list row both answer it. */
-export type PlacedEntry = Pick<TaskListEntry, "id" | "conversationId" | "link"> & {
+export type PlacedEntry = Pick<
+  TaskListEntry,
+  "id" | "conversationId" | "link"
+> & {
   pausedRun?: TaskListEntry["pausedRun"];
 };
 

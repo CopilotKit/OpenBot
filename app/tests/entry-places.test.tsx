@@ -220,7 +220,8 @@ function expectEachOpensItsPlace(scope: HTMLElement) {
     const link = where.getByRole("link", { name: title });
     expect(placeOf(link)).toBe(opens);
     // A page in another app opens beside OpenBot, as every link out of it does.
-    if (/^https?:/.test(opens)) expect(link.getAttribute("target")).toBe("_blank");
+    if (/^https?:/.test(opens))
+      expect(link.getAttribute("target")).toBe("_blank");
   }
   expect(where.getByText(NOWHERE.title)).toBeTruthy();
   expect(where.queryByRole("link", { name: NOWHERE.title })).toBeNull();
@@ -254,10 +255,12 @@ test("every item a morning brief names opens its own place, and one with none is
   await within(card).findByText(QUESTION.title);
   expectEachOpensItsPlace(card);
   // A paused run with no conversation opens its row on the Tasks list, where it is answered.
-  const paused = card.querySelector(`[data-entry='${PAUSED.id}']`) as HTMLElement;
-  expect(placeOf(within(paused).getByRole("link", { name: PAUSED.title }))).toBe(
-    OPENS[PAUSED.title] as string,
-  );
+  const paused = card.querySelector(
+    `[data-entry='${PAUSED.id}']`,
+  ) as HTMLElement;
+  expect(
+    placeOf(within(paused).getByRole("link", { name: PAUSED.title })),
+  ).toBe(OPENS[PAUSED.title] as string);
   // Each row's Open goes where its words go; the row with nowhere to go offers no Open.
   const opens = Object.fromEntries(
     ENTRIES.map((one) => {
@@ -290,7 +293,9 @@ test("a link to a paused run's row opens All tasks with its card open", async ()
     <ChiefOfStaffTasks page={{ chiefOfStaff: null, off: null }} />,
     "/chief-of-staff/tasks?entry=card%3Ap1",
   );
-  const row = await view.findByRole("button", { name: `Answer: ${PAUSED.title}` });
+  const row = await view.findByRole("button", {
+    name: `Answer: ${PAUSED.title}`,
+  });
   expect(row.getAttribute("aria-expanded")).toBe("true");
 });
 
@@ -346,7 +351,7 @@ test("the Chief of Staff's conversation draws the cards of the approvals its loo
   });
   expect(cards).toHaveLength(1);
   // The card answers it: its choices are there to press.
-  expect(within(cards[0] as HTMLElement).getAllByRole("radio").length).toBeGreaterThan(
-    0,
-  );
+  expect(
+    within(cards[0] as HTMLElement).getAllByRole("radio").length,
+  ).toBeGreaterThan(0);
 });

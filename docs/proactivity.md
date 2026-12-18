@@ -275,6 +275,14 @@ the approvals and questions waiting on you, and your tasks. Each says which Bots
 - **Being handled**: what a Bot is working on, and what it is waiting on.
 - **Done**: what was finished today.
 
+**Click an item to open it**, here, in the **Needs you** panel and in your morning brief alike. It
+opens where you answer it or work on it: its conversation, or the page in the app it came from (an
+email opens in Gmail, in a new tab). A run paused at its limit with no conversation opens on its row
+here, with **Keep going** and **Stop here**. An approval your Chief of Staff asked during one of its
+looks waits in your Chief of Staff's conversation, above the message box, with **Allow once** and
+**Deny**.
+An item with nowhere to open is plain text.
+
 **Needs you** at the top of Conversations is the only count in the sidebar. Its panel lists what
 needs you from every Bot, with **All tasks** for what is being handled and done. On the Bots page,
 the Chief of Staff's row opens its conversation.
@@ -298,8 +306,9 @@ On weekdays, within half an hour after 8:00 your time, your Chief of Staff takes
 the day. It starts at the same minute every day, a minute of your own, so not every brief starts at
 once. It rebuilds your Tasks list and posts one brief in its conversation, with a notification: its
 read of the day, what needs you with Now first, and what your Bots are working on. Where it can, it drafts a
-first step for you to review, such as a reply. Nothing is sent until you say so. Open the
-conversation later and the brief shows what has been done since.
+first step for you to review, such as a reply. Nothing is sent until you say so. Click an item, or
+its **Open**, to go where you answer it, as on **All tasks**. Open the conversation later and the
+brief shows what has been done since.
 
 **On OpenBot Desktop, when your computer was asleep or the app was closed.** OpenBot Desktop works
 only while your computer is awake and the app is open. If your brief's time passed while it wasn't,
