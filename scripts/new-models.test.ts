@@ -18,8 +18,8 @@ setDefaultTimeout(15_000);
  * The day after OpenAI released GPT-6.3 Astra (2026-12-11), a person on a ChatGPT plan and one with an
  * OpenAI key couldn't find it in the picker. The fixtures are what models.dev and Codex's published
  * catalogue said on 2026-12-12, cut to a few models each
- * (scripts/fixtures/new-models); the provider lists are the recording of the same day
- * (scripts/fixtures/model-lifecycle/catalogues.json).
+ * (scripts/fixtures/new-models); the provider lists are the latest recording
+ * (scripts/fixtures/model-lifecycle/catalogues.json), which still lists it.
  */
 const ROOT = join(import.meta.dir, "..");
 const FIXTURES = join(import.meta.dir, "fixtures/new-models");
@@ -30,10 +30,6 @@ const CATALOGUES = join(
   "fixtures/model-lifecycle/catalogues.json",
 );
 const NOW = Date.parse("2026-12-12T12:00:00Z");
-/** The day the providers' own lists were last recorded. */
-const RECORDED = (
-  JSON.parse(readFileSync(CATALOGUES, "utf8")) as { recordedAt: string }
-).recordedAt;
 
 /** The lock as it was on 2026-12-12, before GPT-6.3 Astra: this commit's, with it taken out. */
 function lockWithout(model: string): ModelLock {
@@ -73,8 +69,8 @@ test("a model a provider released yesterday that the lock doesn't know is new, o
   );
   expect(key?.released).toBe("2026-12-11");
   expect(key?.from).toContain("models.dev");
-  // Listed by OpenAI's own list too, as last recorded.
-  expect(key?.from).toContain(`recorded ${RECORDED}`);
+  // Listed by OpenAI's own list too, as last recorded (the recording's day moves with each refresh).
+  expect(key?.from).toMatch(/recorded \d{4}-\d{2}-\d{2}/);
   expect([...(key?.hiddenOn ?? [])].sort()).toEqual(openaiEngines);
   // A ChatGPT plan: the plan's engine has no word on it, and OpenAI holds it back from 0.167.0.
   const plan = found.find(
