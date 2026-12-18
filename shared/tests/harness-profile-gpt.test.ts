@@ -134,7 +134,7 @@ describe("what each owner says", () => {
       "Before your final message, check what you hand over against the request",
     );
     expect(rules).toContain(
-      "tick off each part the request names, one by one (each section, each period of 'for each month', each item of a set)",
+      "tick off each part the request names (each section, each month asked for, each item of a set)",
     );
     expect(rules).toContain("nothing is cut off");
     expect(rules).toContain("formatting renders where it lands");
@@ -162,14 +162,11 @@ describe("what each owner says", () => {
   test("replies: the verdict names the set its evidence holds, a view of its own goes beside it, and an item fitting two groups is named", () => {
     const replies = section(builtInOnGpt, "replies");
     expect(replies).toContain(
-      "Their word, and the status the source itself records, say what is in the set, never a category of your own",
-    );
-    expect(replies).toContain(
-      "your verdict names exactly the items your evidence put there, never a smaller or different set ('these are carryover, not behind')",
+      "Their word and the source's own status say what is in it: your verdict names exactly the items your evidence put there, never a smaller or different set of your own ('these are carryover, not behind')",
     );
     expect(replies).toContain("a view of your own goes in a note after it");
     expect(replies).toContain(
-      "Asked to sort or group items, end with a line naming each item that fits two groups, where you put it and the other it fits.",
+      "Sorting, end with a line naming each item that fits two groups, where it went and the other it fits.",
     );
   });
 
@@ -185,14 +182,14 @@ describe("what each owner says", () => {
       "A value only they can say that a draft or a step needs (a salary, a start date",
     );
     expect(rules).toContain(
-      "is no gap. Look for it in their apps; if it is still missing, ask for all such values in one short message and end your turn there, before you write or act: never a draft with them left out, blank, a placeholder or a guess.",
+      "is no gap. Look for it in their apps; if still missing, ask for all such values in one short message and end your turn there: never a draft with them left out, a placeholder or a guess.",
     );
     expect(rules).toContain(
       "If they said to just draft it, draft, and list in your reply each value left out.",
     );
     // The gap rule is about a source it could not reach, never such a value.
     expect(rules).toContain(
-      "A source you could not find or read (a file, a record, a page)",
+      "A file, record or page you could not find or read",
     );
     // And asking's best-fit rule for a draft picks a source, never stands in for such a value.
     expect(section(builtInOnGpt, "asking")).toContain(
