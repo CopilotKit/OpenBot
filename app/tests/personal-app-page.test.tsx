@@ -20,6 +20,10 @@ import {
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type * as React from "react";
+import {
+  ASK_BEFORE_LABELS,
+  ASK_BEFORE_TITLE,
+} from "@/components/approvals/ask-first-copy";
 import { PluginBotPage } from "@/components/manage/plugin-bot-page";
 import { PluginPage } from "@/components/manage/plugin-page";
 import { PluginToolPage } from "@/components/manage/plugin-tool-page";
@@ -242,9 +246,10 @@ describe("an app's page in the personal edition", () => {
     } as TodayServer;
     const view = draw("personal", [withTools]);
     expect(await view.findByText("Search")).toBeTruthy();
-    // The setting by its name in Settings > Approvals; it was once "Ask before acting", named nowhere.
+    // The setting by its name in Settings > Approvals; it was once "Ask before acting", named nowhere,
+    // then "Extra vigilant", the onboarding switch's old name.
     expect(view.getByText(/Every Bot can use these/).textContent).toContain(
-      "While Extra vigilant is on,",
+      `While ${ASK_BEFORE_TITLE} is set to ${ASK_BEFORE_LABELS.every},`,
     );
     expect(view.container.textContent).not.toContain("Ask before acting");
     expect(view.queryByRole("button", { name: "Grant tools…" })).toBeNull();

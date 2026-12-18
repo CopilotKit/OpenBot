@@ -205,6 +205,12 @@ export type DeploymentCapabilities = {
    */
   runHistoryByReference?: boolean;
   /**
+   * Whether a new conversation's first run may go with the request that makes it (createConversation's
+   * `run`), so the Bot starts answering without a second round trip (`lib/channels/first-run.ts`).
+   * False from a server that doesn't say, which refuses `run`: the screen posts the first run itself.
+   */
+  firstRunInCreate?: boolean;
+  /**
    * Whether this OpenBot keeps the Windows computers it makes for people (`listWindowsComputers`),
    * even while it can't make one right now. False from a server that doesn't say, where those
    * operations answer 404: a screen shows nothing about them and doesn't ask.
@@ -223,6 +229,12 @@ export type DeploymentCapabilities = {
    * report, so a newer app never asks an older server for one.
    */
   tokenUsage?: boolean;
+  /**
+   * Whether an organization's admins can write instructions every Bot in it follows
+   * (`getOrganizationInstructions`): Admin's screen for them, and the person's own instructions
+   * showing them, are drawn only then. False from a server that doesn't say, which answers 404.
+   */
+  organizationInstructions?: boolean;
   /**
    * Whether a person can report a bug, which goes to CopilotKit. False only where whoever runs this
    * OpenBot switched bug reporting off: then no screen offers Report a bug. A server that doesn't
@@ -436,6 +448,8 @@ export const deploymentKeys = {
   attachmentLimits: () => ["deployment", "attachment-limits"] as const,
   sharedConversations: (organizationId: string | undefined) =>
     ["deployment", "shared-conversations", organizationId ?? null] as const,
+  botAdmin: (organizationId: string | undefined) =>
+    ["deployment", "bot-admin", organizationId ?? null] as const,
   desktopSignIns: () => ["deployment", "desktop-sign-ins"] as const,
   servedPage: () => ["deployment", "served-page"] as const,
   compatibility: (app: CompatibleApp) =>
@@ -540,6 +554,29 @@ export function sharedConversationsQueryOptions() {
  */
 export function useSharedConversations(): boolean {
   return useQuery(sharedConversationsQueryOptions()).data === true;
+}
+
+/**
+ * Whether the server offers Bot Admin to the person signed in (`botAdmin` on getDeployment): roles
+ * on a Bot, its Sharing tab and the Bot access API. Its own read for the reason shared conversations
+ * have one: it is the organization's, offered to named organizations only, and can be switched off
+ * while the tab stays open. Absent is no.
+ */
+export function botAdminQueryOptions() {
+  const organization = currentOrganizationId();
+  return queryOptions({
+    queryKey: deploymentKeys.botAdmin(organization),
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+    enabled: organization !== undefined,
+    queryFn: async ({ signal }): Promise<boolean> =>
+      (
+        await readDeployment({
+          signal,
+          fallback: "Couldn't load what OpenBot offers you.",
+        })
+      ).botAdmin === true,
+  });
 }
 
 /**
@@ -748,6 +785,7 @@ export function deploymentCapabilitiesQueryOptions() {
         runHistoryByReference:
           body.runPartsByReference === true &&
           body.runHistoryByReference === true,
+        firstRunInCreate: body.firstRunInCreate === true,
         managedWindowsComputers: body.managedWindowsComputers === true,
         windowsComputerSelfService: body.windowsComputerSelfService === true,
         windowConnections: body.windowConnections === true,
@@ -757,6 +795,7 @@ export function deploymentCapabilitiesQueryOptions() {
         auditSearch: body.auditSearch === true,
         auditFacets: body.auditFacets === true,
         tokenUsage: body.tokenUsage === true,
+        organizationInstructions: body.organizationInstructions === true,
         // Like botComputers: a server that doesn't say takes reports.
         bugReports: body.bugReports !== false,
         conversationBotChange: body.conversationBotChange === true,

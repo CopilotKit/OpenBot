@@ -18,7 +18,10 @@ import {
   DOCS_PAGE_BREAK,
   SHEETS_RULE,
 } from "../../app/tests/approval-edit-payloads";
-import { offersStandingRule as webOffersStandingRule } from "../../shared/standing-rule";
+import {
+  offersStandingRule as webOffersStandingRule,
+  standingChoices as webStandingChoices,
+} from "../../shared/standing-rule";
 import {
   approvalDetails as webApprovalDetails,
   approvalPhrase as webApprovalPhrase,
@@ -32,8 +35,10 @@ import {
   approvalChoices,
   approvalDetails,
   approvalTitle,
+  decisionLabel,
   offersStandingRule,
   ruleTitle,
+  standingChoices,
 } from "../src/approval-words";
 
 /*
@@ -560,6 +565,40 @@ test("the standing-answer rule is the web's", () => {
     const action = { ...organizationChange, policy };
     expect(offersStandingRule(action)).toBe(webOffersStandingRule(action));
   }
+});
+
+/*
+ * A link the Bot found allows its website for the conversation, never the whole tool and never always,
+ * as Claude Cowork's "Allow all for this website" (read 15 Dec 2026). The phone offered "Allow for
+ * this conversation" and "Always allow" on one, which let the Bot open any link without asking.
+ */
+test("a found link offers its website for the conversation, as the web card does, and never always", () => {
+  const link = (site?: string) => ({
+    ...organizationChange,
+    toolRef: "fetch_url",
+    policy: {
+      source: "link",
+      behaviour: "ask",
+      ...(site ? { site } : {}),
+    },
+  });
+  expect(approvalChoices(link("docs.example.com"))).toEqual([
+    "allow_once",
+    "allow_conversation",
+    "deny",
+  ]);
+  expect(decisionLabel(link("docs.example.com"), "allow_conversation")).toBe(
+    "Allow all for this website",
+  );
+  // No website named: the tool asks every time.
+  expect(approvalChoices(link())).toEqual(["allow_once", "deny"]);
+  for (const action of [
+    link("docs.example.com"),
+    link(),
+    organizationChange,
+    { ...organizationChange, policy: { source: "default", behaviour: "ask" } },
+  ])
+    expect(standingChoices(action)).toEqual(webStandingChoices(action));
 });
 
 test("another action's arguments read as labelled lines, as on the web", () => {

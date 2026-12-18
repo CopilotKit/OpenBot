@@ -1,0 +1,953 @@
+# Bot Admin: a Bot's instructions, its skills, and the models people may use with it.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+#
+# A Bot's determined/ folder holds INSTRUCTIONS.md, the instructions it follows in every
+# conversation, and one folder per skill it offers, each with its SKILL.md and any reference files.
+# Until INSTRUCTIONS.md is first edited it shows what the Bot runs on today, and the Bot keeps
+# running on that. An edit reaches the Bot's next conversation, never one that is running. An edit
+# to a skill another Bot also offers makes this Bot its own copy first, so it never changes another
+# Bot.
+#
+# Bot Admin is offered only where getDeployment's `botAdmin` is true for the caller. Everywhere else
+# every operation here answers 403 BOT_ADMIN_OFF, and nothing about a Bot changes.
+paths:
+  /api/v2/organizations/{organizationId}/bots/{botId}/determined:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './bots.yaml#/components/parameters/BotId'
+    get:
+      tags: [Bot instructions and skills]
+      operationId: getBotDetermined
+      summary: Read a Bot's instructions and skills
+      description: >-
+        Return what a Bot's determined/ folder holds: INSTRUCTIONS.md, with
+        what it says, and each skill the Bot offers, with its files (SKILL.md
+        first). Anybody who can change the Bot can read it: its owner, its
+        Bot admins and the organization's admins (BOT_ACCESS_FORBIDDEN for
+        anybody else who can use it). A Bot the caller can't see answers 404,
+        exactly as one that doesn't exist.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [bots:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The Bot's instructions and skills.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotDetermined'
+              examples:
+                dealDesk:
+                  $ref: '#/components/examples/BotDeterminedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotFilesRefused'
+        '404':
+          $ref: './bots.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/determined/instructions:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './bots.yaml#/components/parameters/BotId'
+    put:
+      tags: [Bot instructions and skills]
+      operationId: replaceBotInstructions
+      summary: Change a Bot's INSTRUCTIONS.md
+      description: >-
+        Replace what a Bot's INSTRUCTIONS.md says. From the first edit on, the
+        Bot follows INSTRUCTIONS.md, and changing its description no longer
+        changes its instructions. The change reaches the Bot's next
+        conversation; a conversation already running keeps the instructions it
+        started with until it is compacted. Its owner, its Bot admins and the
+        organization's admins can. A Bot that keeps its instructions
+        elsewhere, such as the Chief of Staff, refuses (409
+        BOT_INSTRUCTIONS_UNSUPPORTED). Recorded on the audit trail. Returns
+        INSTRUCTIONS.md as it now is.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotInstructionsInput'
+            examples:
+              short:
+                value:
+                  text: |-
+                    You are Deal Desk, the Sales team's deal assistant.
+                    Lead with the answer, then the evidence. Keep it short.
+      responses:
+        '200':
+          description: INSTRUCTIONS.md, as it now is.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotInstructionsFile'
+              examples:
+                edited:
+                  $ref: '#/components/examples/BotInstructionsFileExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotFilesRefused'
+        '404':
+          $ref: './bots.yaml#/components/responses/BotNotFound'
+        '409':
+          $ref: '#/components/responses/BotFilesConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/determined/skills:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './bots.yaml#/components/parameters/BotId'
+    post:
+      tags: [Bot instructions and skills]
+      operationId: createBotSkill
+      summary: Add a new skill to a Bot's determined/ folder
+      description: >-
+        Make a new skill that only this Bot offers, from its files: a SKILL.md
+        (required, its front matter's name and description become the skill's
+        title and summary) and any reference files beside it. Its slug is made
+        from name, and changed where another skill already has it. Nobody else
+        sees it in the skills library and no other Bot can be given it. Its
+        owner, its Bot admins and the organization's admins can. Recorded on
+        the audit trail. Returns the new skill folder.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotSkillInput'
+            examples:
+              pipelineReview:
+                value:
+                  name: pipeline-review
+                  files:
+                    - path: SKILL.md
+                      text: |-
+                        ---
+                        name: pipeline-review
+                        description: Write the weekly pipeline review.
+                        ---
+                        Group deals by owner. Put at-risk deals first.
+      responses:
+        '201':
+          description: The new skill folder.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotDeterminedSkill'
+              examples:
+                skill:
+                  $ref: '#/components/examples/BotDeterminedSkillExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotFilesRefused'
+        '404':
+          $ref: './bots.yaml#/components/responses/BotNotFound'
+        '409':
+          $ref: '#/components/responses/BotFilesConflict'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/determined/skills/{skillId}/file:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './bots.yaml#/components/parameters/BotId'
+      - $ref: './skills.yaml#/components/parameters/SkillId'
+      - $ref: '#/components/parameters/BotSkillFilePath'
+    get:
+      tags: [Bot instructions and skills]
+      operationId: downloadBotSkillFile
+      summary: Read one file of a Bot's skill
+      description: >-
+        Return the bytes of one file in a skill the Bot offers, with its type
+        (text/markdown for SKILL.md, application/pdf for a PDF, and so on).
+        A skill written in OpenBot, with no files of its own, answers a
+        SKILL.md made from its title, summary and instructions. Anybody who
+        can change the Bot can read it.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [bots:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The file's bytes.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Content-Type-Options:
+              description: Always nosniff.
+              schema:
+                type: string
+                const: nosniff
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotFilesRefused'
+        '404':
+          $ref: '#/components/responses/BotSkillFileNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    put:
+      tags: [Bot instructions and skills]
+      operationId: replaceBotSkillFile
+      summary: Write one text file of a Bot's skill
+      description: >-
+        Write one text file in a skill the Bot offers, making it when it
+        isn't there. Writing SKILL.md also changes the skill's title, summary
+        and instructions, from its front matter's name and description and
+        its body. When another Bot also offers the skill, or it is a person's
+        or the organization's own, this Bot gets its own copy first, with a
+        slug of its own, and only the copy changes: no other Bot is touched.
+        The answer says the skill's slug as it now is. A file the Bot already
+        has open in a conversation is read again the next time it loads the
+        skill. Its owner, its Bot admins and the organization's admins can.
+        Recorded on the audit trail.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotSkillFileInput'
+            examples:
+              skill:
+                value:
+                  text: |-
+                    ---
+                    name: re-engagement
+                    description: Draft a re-engagement email.
+                    ---
+                    Three sentences at most.
+      responses:
+        '200':
+          description: The skill folder, as it now is.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotDeterminedSkill'
+              examples:
+                skill:
+                  $ref: '#/components/examples/BotDeterminedSkillExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotFilesRefused'
+        '404':
+          $ref: '#/components/responses/BotSkillFileNotFound'
+        '409':
+          $ref: '#/components/responses/BotFilesConflict'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    delete:
+      tags: [Bot instructions and skills]
+      operationId: deleteBotSkillFile
+      summary: Remove one file from a Bot's skill
+      description: >-
+        Remove one reference file from a skill the Bot offers. SKILL.md can't
+        be removed (409 BOT_SKILL_FILE_REQUIRED); take the skill off the Bot
+        instead. As with a write, a skill another Bot also offers is copied
+        for this Bot first. Its owner, its Bot admins and the organization's
+        admins can. Recorded on the audit trail. Returns the skill folder as it
+        now is.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The skill folder, as it now is.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotDeterminedSkill'
+              examples:
+                skill:
+                  $ref: '#/components/examples/BotDeterminedSkillExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotFilesRefused'
+        '404':
+          $ref: '#/components/responses/BotSkillFileNotFound'
+        '409':
+          $ref: '#/components/responses/BotFilesConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/models:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './bots.yaml#/components/parameters/BotId'
+    get:
+      tags: [Bot instructions and skills]
+      operationId: getBotModels
+      summary: Read the models people may use with a Bot
+      description: >-
+        Return the Bot's default model and which models people may switch to
+        in its conversations: all the models the organization and their teams
+        allow, or only some of them. The default is always among them. Anybody
+        who can change the Bot can read it.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [bots:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The Bot's models.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotModels'
+              examples:
+                some:
+                  $ref: '#/components/examples/BotModelsExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotFilesRefused'
+        '404':
+          $ref: './bots.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    put:
+      tags: [Bot instructions and skills]
+      operationId: replaceBotModels
+      summary: Choose the models people may use with a Bot
+      description: >-
+        Set which models people may switch to in the Bot's conversations: all
+        that the organization and their teams allow, or only the ones listed.
+        The Bot's default model is always allowed, so it is added when left
+        out. The organization's and teams' rules still apply on top: a model
+        listed here that they don't allow is still refused. It holds on every
+        run of the Bot, routines, check-ins and triggers included. A
+        conversation on a model taken off the list carries on with the Bot's
+        default from its next message. Its owner, its Bot admins and the
+        organization's admins can. Recorded on the audit trail. Returns the
+        Bot's models as they now are.
+      security:
+        - webSession: []
+        - appOAuth: [bots:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotModelsInput'
+            examples:
+              some:
+                value:
+                  allowed: some
+                  models: [anthropic/claude-opus-5-5, openai/gpt-5.5]
+      responses:
+        '200':
+          description: The Bot's models, as they now are.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotModels'
+              examples:
+                some:
+                  $ref: '#/components/examples/BotModelsExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotFilesRefused'
+        '404':
+          $ref: './bots.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  parameters:
+    BotSkillFilePath:
+      name: path
+      in: query
+      required: true
+      description: >-
+        The file's path inside the skill's folder, with forward slashes, such
+        as SKILL.md or reference/msa-2026.pdf. Never starts with / and never
+        names .. as a part.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 500
+        pattern: ^[^/\\]
+      example: SKILL.md
+    ModelCatalogueConversation:
+      name: conversation
+      in: query
+      required: false
+      description: >-
+        One of the caller's conversations, by its id, for the models its
+        picker offers. Where Bot Admin is offered and the conversation's Bot
+        allows only some models (getBotModels), the models, and each
+        connection's, are narrowed to the ones it allows, and its default is
+        always kept. In a conversation of several Bots, to the ones every Bot
+        in it allows (a Bot that allows every model narrows nothing); where
+        they share none, models is empty and choosable false. Anywhere else,
+        or for a conversation that isn't the caller's, the catalogue is
+        answered as without it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+      example: 5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10
+    ModelCatalogueBot:
+      name: bot
+      in: query
+      required: false
+      description: >-
+        A Bot the caller can use, by its id, for the models a conversation
+        not started yet with it may run on, as home's picker offers them once
+        the Bot is chosen. Where Bot Admin is offered and the Bot allows only
+        some models (getBotModels), the models, and each connection's, are
+        narrowed to the ones it allows, and its default is always kept.
+        Anywhere else, or for a Bot the caller can't use, the catalogue is
+        answered as without it. With conversation as well, conversation
+        decides.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+        pattern: \S
+      example: 0b6f7c1e-3d2a-4c55-8a1f-2b7e9c4d6a10
+  schemas:
+    BotPersonRef:
+      type: object
+      description: A person, as these answers name who changed something.
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          description: The person's id.
+        name:
+          type: [string, 'null']
+          description: What OpenBot calls them. Null until they choose, or when they're gone.
+    BotInstructionsFile:
+      type: object
+      description: >-
+        A Bot's INSTRUCTIONS.md: what it follows in every conversation.
+      required: [path, supported, text, edited, editedBy, editedAt, maxLength]
+      properties:
+        path:
+          type: string
+          description: Always INSTRUCTIONS.md.
+          example: INSTRUCTIONS.md
+        supported:
+          type: boolean
+          description: >-
+            Whether this Bot follows an INSTRUCTIONS.md. False for a Bot that
+            keeps its instructions elsewhere, such as the Chief of Staff,
+            whose own screen changes them.
+        text:
+          type: string
+          description: >-
+            What it says. Until it is first edited, what the Bot runs on today:
+            its instructions where it has its own, otherwise its description.
+        edited:
+          type: boolean
+          description: >-
+            Whether anybody has edited it here. False while it still shows what
+            the Bot ran on before.
+        editedBy:
+          description: Who edited it last. Null until it is first edited.
+          oneOf:
+            - $ref: '#/components/schemas/BotPersonRef'
+            - type: 'null'
+        editedAt:
+          type: [string, 'null']
+          format: date-time
+          description: When it was edited last. Null until it is first edited.
+        maxLength:
+          type: integer
+          minimum: 1
+          description: The most characters it may hold.
+          example: 32000
+    BotDeterminedFile:
+      type: object
+      description: One file in a skill's folder.
+      required: [path, bytes, mediaType, text]
+      properties:
+        path:
+          type: string
+          description: Relative to the skill's folder, with forward slashes.
+          example: reference/msa-2026.pdf
+        bytes:
+          type: integer
+          minimum: 0
+        mediaType:
+          type: string
+          description: Its type, such as text/markdown or application/pdf.
+          example: application/pdf
+        text:
+          type: boolean
+          description: Whether it is text, which can be edited here. A PDF or a picture is shown, not edited.
+    BotDeterminedSkill:
+      type: object
+      description: One skill a Bot offers, as a folder in its determined/ folder.
+      required: [slug, title, summary, ownBot, otherBots, files, editedBy, editedAt]
+      properties:
+        slug:
+          type: string
+          description: The skill's slug, its folder's name and the command a person types after /.
+          example: pipeline-review
+        title:
+          type: string
+        summary:
+          type: string
+          description: One line saying when it is used. May be empty.
+        ownBot:
+          type: boolean
+          description: >-
+            Whether this skill belongs to this Bot alone, made in its
+            determined/ folder or copied for it on its first edit. False for a
+            person's or the organization's skill the Bot was given, which an
+            edit here copies first.
+        otherBots:
+          type: integer
+          minimum: 0
+          description: How many other Bots offer the same skill. Always 0 when ownBot is true.
+        files:
+          type: array
+          maxItems: 500
+          description: Its files, SKILL.md first, then by path.
+          items:
+            $ref: '#/components/schemas/BotDeterminedFile'
+        editedBy:
+          description: Who changed it last, where known.
+          oneOf:
+            - $ref: '#/components/schemas/BotPersonRef'
+            - type: 'null'
+        editedAt:
+          type: [string, 'null']
+          format: date-time
+          description: When it was changed last, where known.
+    BotDetermined:
+      type: object
+      description: What a Bot's determined/ folder holds.
+      required: [botId, instructions, skills]
+      properties:
+        botId:
+          type: string
+        instructions:
+          $ref: '#/components/schemas/BotInstructionsFile'
+        skills:
+          type: array
+          maxItems: 500
+          description: The skills the Bot offers, by slug.
+          items:
+            $ref: '#/components/schemas/BotDeterminedSkill'
+    BotInstructionsInput:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 32000
+          pattern: \S
+          description: What INSTRUCTIONS.md says now, 1 to 32000 characters once trimmed.
+    BotSkillFileInput:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          maxLength: 1000000
+          description: The file's text, UTF-8. SKILL.md may not be empty.
+    BotSkillNewFile:
+      type: object
+      additionalProperties: false
+      required: [path]
+      description: One file of a new skill. Give text for a text file, or contentBase64 for any other.
+      properties:
+        path:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: ^[^/\\]
+          description: Relative to the skill's folder, with forward slashes.
+        text:
+          type: string
+          maxLength: 1000000
+        contentBase64:
+          type: string
+          contentEncoding: base64
+          maxLength: 40000000
+    BotSkillInput:
+      type: object
+      additionalProperties: false
+      required: [name, files]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: \S
+          description: What to call the skill. Its slug is made from it.
+        files:
+          type: array
+          minItems: 1
+          maxItems: 500
+          description: Its files. One must be SKILL.md.
+          items:
+            $ref: '#/components/schemas/BotSkillNewFile'
+    BotModelsChoice:
+      type: string
+      description: >-
+        Which models people may switch to. all: every model the organization
+        and their teams allow. some: only the ones listed.
+      enum: [all, some]
+    BotModelsChoiceAnswer:
+      type: string
+      description: >-
+        Which models people may switch to, as an answer: all or some. A client
+        reads a value it doesn't know as some.
+      x-extensible-enum: [all, some]
+    BotModels:
+      type: object
+      description: The models people may use with a Bot.
+      required: [botId, defaultModel, allowed, models, chosenHere]
+      properties:
+        botId:
+          type: string
+        defaultModel:
+          type: [string, 'null']
+          description: >-
+            The model its new conversations, routines and triggers start on,
+            as provider/model, the way the organization's model allowlist and
+            team model lists name models (from the catalogue's provider and a
+            model's id, getModelCatalogue). Null when it follows the
+            organization's default.
+        allowed:
+          $ref: '#/components/schemas/BotModelsChoiceAnswer'
+        models:
+          type: array
+          maxItems: 200
+          description: >-
+            The models people may switch to when allowed is some, as
+            provider/model like the organization's model allowlist, the
+            default among them. Empty when allowed is all.
+          items:
+            $ref: './teams.yaml#/components/schemas/TeamModelId'
+        chosenHere:
+          type: boolean
+          description: >-
+            Whether OpenBot chooses the model this Bot runs on. False for a
+            connected Bot that brings its own model, where the list changes
+            nothing.
+    BotModelsInput:
+      type: object
+      additionalProperties: false
+      required: [allowed]
+      properties:
+        allowed:
+          $ref: '#/components/schemas/BotModelsChoice'
+        models:
+          type: array
+          maxItems: 200
+          description: >-
+            The models people may switch to when allowed is some, as
+            provider/model like the organization's model allowlist (from the
+            catalogue's provider and a model's id). Ignored when allowed is
+            all.
+          items:
+            $ref: './teams.yaml#/components/schemas/TeamModelId'
+  responses:
+    BotFilesRefused:
+      description: >-
+        Bot Admin isn't offered to the caller (BOT_ADMIN_OFF), or the caller
+        isn't the Bot's owner, one of its Bot admins or an admin of the
+        organization (BOT_ACCESS_FORBIDDEN), or holds no role here
+        (PERMISSION_DENIED), as Forbidden says.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            off:
+              value:
+                type: https://open.bot/errors/bot-admin-off
+                title: Bot Admin isn't available.
+                status: 403
+                detail: Bot Admin isn't available to you.
+                code: BOT_ADMIN_OFF
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            notAdmin:
+              value:
+                type: https://open.bot/errors/bot-access-forbidden
+                title: You can't change this Bot.
+                status: 403
+                detail: Only the Bot's owner, its Bot admins and your organization's admins can do that.
+                code: BOT_ACCESS_FORBIDDEN
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotSkillFileNotFound:
+      description: >-
+        The Bot doesn't exist or the caller can't see it (BOT_NOT_FOUND), the
+        Bot doesn't offer that skill (SKILL_NOT_FOUND), or the skill has no
+        file at that path (BOT_SKILL_FILE_NOT_FOUND).
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            file:
+              value:
+                type: https://open.bot/errors/bot-skill-file-not-found
+                title: Not found.
+                status: 404
+                detail: That skill has no file there.
+                code: BOT_SKILL_FILE_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotFilesConflict:
+      description: >-
+        The Bot keeps its instructions elsewhere
+        (BOT_INSTRUCTIONS_UNSUPPORTED), SKILL.md can't be removed or left
+        without a SKILL.md (BOT_SKILL_FILE_REQUIRED), or the Idempotency-Key
+        was used with another request, as IdempotencyConflict says.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            unsupported:
+              value:
+                type: https://open.bot/errors/bot-instructions-unsupported
+                title: This Bot keeps its instructions elsewhere.
+                status: 409
+                detail: Change the Chief of Staff's instructions on its own screen.
+                code: BOT_INSTRUCTIONS_UNSUPPORTED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            required:
+              value:
+                type: https://open.bot/errors/bot-skill-file-required
+                title: A skill needs its SKILL.md.
+                status: 409
+                detail: A skill can't be left without its SKILL.md.
+                code: BOT_SKILL_FILE_REQUIRED
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    BotDeterminedExample:
+      value:
+        botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+        instructions:
+          path: INSTRUCTIONS.md
+          supported: true
+          text: |-
+            You are Deal Desk, the Sales team's deal assistant.
+            Lead with the answer, then the evidence. Keep it short.
+          edited: true
+          editedBy:
+            id: 7hq2m4n8c1y6tq0be3s5
+            name: Maya Chen
+          editedAt: '2026-12-07T15:30:00Z'
+          maxLength: 32000
+        skills:
+          - slug: contracts-redline-review
+            title: Review a redline against our MSA
+            summary: Use when a .docx redline arrives.
+            ownBot: true
+            otherBots: 0
+            files:
+              - path: SKILL.md
+                bytes: 412
+                mediaType: text/markdown
+                text: true
+              - path: msa-2026.pdf
+                bytes: 482113
+                mediaType: application/pdf
+                text: false
+            editedBy:
+              id: 2fn8w1c6y4tq7h0mbe3s
+              name: Dev Patel
+            editedAt: '2026-11-03T09:12:00Z'
+    BotInstructionsFileExample:
+      value:
+        path: INSTRUCTIONS.md
+        supported: true
+        text: |-
+          You are Deal Desk, the Sales team's deal assistant.
+          Lead with the answer, then the evidence. Keep it short.
+        edited: true
+        editedBy:
+          id: 7hq2m4n8c1y6tq0be3s5
+          name: Maya Chen
+        editedAt: '2026-12-07T15:30:00Z'
+        maxLength: 32000
+    BotDeterminedSkillExample:
+      value:
+        slug: contracts-redline-review
+        title: Review a redline against our MSA
+        summary: Use when a .docx redline arrives.
+        ownBot: true
+        otherBots: 0
+        files:
+          - path: SKILL.md
+            bytes: 412
+            mediaType: text/markdown
+            text: true
+          - path: msa-2026.pdf
+            bytes: 482113
+            mediaType: application/pdf
+            text: false
+        editedBy:
+          id: 2fn8w1c6y4tq7h0mbe3s
+          name: Dev Patel
+        editedAt: '2026-11-03T09:12:00Z'
+    BotModelsExample:
+      value:
+        botId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+        defaultModel: anthropic/claude-opus-5-5
+        allowed: some
+        models: [anthropic/claude-opus-5-5, openai/gpt-5.5]
+        chosenHere: true

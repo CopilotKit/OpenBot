@@ -1,4 +1,11 @@
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type { Message, RunAgentInput } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider, useFrontendTool } from "@copilotkit/react-core/v2";
@@ -21,6 +28,7 @@ import {
   RUN_ENDING_RETRY_MS,
   UNANSWERED_RETRY_MS,
 } from "@/lib/copilot/quiet-run";
+import { clockAt } from "@/lib/copilot/reconnecting";
 import {
   BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
   CONNECTION_CUT_OFF,
@@ -72,6 +80,12 @@ const REJECTED = "invalid x-api-key";
 /** How the next `/run` goes. A fresh one per test. */
 type RunPlan =
   | { kind: "fails"; message: string }
+  /**
+   * The plan's usage limit, which says when it resets, as OpenBot's server ends such a run: the
+   * RUN_ERROR says when the turn goes on by itself (`metadata.resumesAt`, api/asyncapi.yaml), and
+   * the server takes the turn up again then.
+   */
+  | { kind: "limited"; message: string; resumesAt: number }
   /**
    * The Bot's engine can't take the run (it isn't answering), as OpenBot's server ends one: the run
    * starts and ends in a RUN_ERROR coded BOT_ENGINE_UNAVAILABLE, and the turn is kept as a refused
@@ -266,6 +280,30 @@ function run(input: RunAgentInput): Response {
     const events = [
       started,
       { type: "RUN_ERROR", message: plan.message, code: "agent_error" },
+    ];
+    record(input.threadId, events);
+    return sse(events);
+  }
+  if (plan.kind === "limited") {
+    const events = [
+      started,
+      {
+        type: "CUSTOM",
+        name: "openbot.reconnecting",
+        value: {
+          reason: "usage_limit",
+          retryInMs: plan.resumesAt - Date.now(),
+        },
+      },
+      {
+        type: "RUN_ERROR",
+        message: plan.message,
+        code: "rate_limit",
+        metadata: {
+          refusalKind: "usage_limit",
+          resumesAt: new Date(plan.resumesAt).toISOString(),
+        },
+      },
     ];
     record(input.threadId, events);
     return sse(events);
@@ -1036,6 +1074,81 @@ test("a run the person stopped is said once as stopped, never as a failure, live
   expect(again.getAttribute("data-ending")).toBe("stopped");
   expect(within(again).queryByRole("alert")).toBeNull();
   expect(back.getAllByTestId("transcript-stopped")).toHaveLength(1);
+});
+
+/*
+ * A USAGE LIMIT THAT SAYS WHEN IT RESETS: THE TURN GOES ON BY ITSELF THEN. As Claude Code says
+ * "Continuing automatically at 3:45pm" and goes on at the reset (code.claude.com/docs/en/
+ * interactive-mode, "Wait for a usage limit to reset"), the turn's notice says when, with Stop and no
+ * Carry on, live and after a reload; Stop takes the turn off the server's queue.
+ */
+const LIMITED = "You've hit your usage limit. It resets soon.";
+
+// A test that sets the clock gives it back.
+afterEach(() => setSystemTime());
+
+test("a turn stopped by a usage limit that says when it resets says when it goes on, with Stop and no Carry on, live and after a reload", async () => {
+  // The test's own clock, 1:00 PM in the zone it runs in: the turn goes on at 2:00 PM the same day,
+  // whatever the hour or zone it runs at.
+  const setAt = new Date(2026, 11, 15, 13, 0, 0).getTime();
+  setSystemTime(setAt);
+  const resumesAt = setAt + 60 * 60 * 1000;
+  const clock = clockAt(resumesAt, setAt);
+  plans = [{ kind: "limited", message: LIMITED, resumesAt }];
+  const live = open();
+  await send(live, "Summarise my inbox");
+  const said = await live.findByRole("group", { name: "How the turn ended" });
+  await waitFor(() => expect(said.getAttribute("data-ending")).toBe("resumes"));
+  expect(within(said).getByRole("status").textContent).toBe(
+    `Usage limit · continuing at ${clock}`,
+  );
+  expect(within(said).queryByRole("alert")).toBeNull();
+  within(said).getByRole("button", { name: "Stop" });
+  expect(within(said).queryByRole("button", { name: "Carry on" })).toBeNull();
+
+  live.unmount();
+  const back = open();
+  await settled(back, "Summarise my inbox");
+  const again = await back.findByRole("group", { name: "How the turn ended" });
+  await waitFor(() =>
+    expect(again.getAttribute("data-ending")).toBe("resumes"),
+  );
+  expect(within(again).getByRole("status").textContent).toBe(
+    `Usage limit · continuing at ${clock}`,
+  );
+  expect(within(again).queryByRole("button", { name: "Carry on" })).toBeNull();
+
+  // Stop: the server's stop for the thread, and the turn is said as stopped.
+  const user = userEvent.setup({ document: back.container.ownerDocument });
+  await user.click(within(again).getByRole("button", { name: "Stop" }));
+  await waitFor(() => expect(stopRequests).toEqual([channel.threadId]));
+  await waitFor(() =>
+    expect(
+      back
+        .getByRole("group", { name: "How the turn ended" })
+        .getAttribute("data-ending"),
+    ).toBe("stopped"),
+  );
+});
+
+test("a usage limit whose time to go on has passed is said as the limit it was", async () => {
+  const resumesAt = Date.now() + 1_500;
+  plans = [{ kind: "limited", message: LIMITED, resumesAt }];
+  const live = open();
+  await send(live, "Summarise my inbox");
+  const said = await live.findByRole("group", { name: "How the turn ended" });
+  await waitFor(() => expect(said.getAttribute("data-ending")).toBe("resumes"));
+  await waitFor(
+    () =>
+      expect(
+        live
+          .getByRole("group", { name: "How the turn ended" })
+          .getAttribute("data-ending"),
+      ).toBe("failed"),
+    { timeout: 5_000 },
+  );
+  expect(live.getByTestId("transcript-stopped").textContent).toBe(LIMITED);
+  expect(live.queryByRole("button", { name: "Stop" })).toBeNull();
 });
 
 const UNREACHABLE =

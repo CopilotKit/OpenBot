@@ -1,16 +1,16 @@
 /*
- * The words for what always asks and for the "Extra vigilant" switch, shared by
- * onboarding's Welcome and Settings → Approvals so the two never say different things.
+ * The words for what always asks and for the Ask before setting, shared by
+ * onboarding and Settings → Approvals so the two never say different things.
  *
  * Each sentence is what the server does:
  * - Deleting, sending, sharing, posting and paying in an app or on a website ask with the switch
  *   off. Open by default: the person can allow each once, for a conversation, or always, unless the
  *   admin set that kind to ask every time.
  * - A password or other sign-in detail changed on a website is a hand-off: only the person has it.
- * - The switch asks before every change that isn't a read, a Bot's own workspace included, unless a
- *   rule allows it.
+ * - Ask before at Every change asks before every change that isn't a read, a Bot's own workspace
+ *   included, unless a rule allows it.
  * - A Bot's own workspace (`computer_write_file`, `computer_run_command`) is left out of the safety
- *   asks, so deleting a file there asks only when the switch, Auto-review or a rule says so.
+ *   asks, so deleting a file there asks only when Ask before, Auto-review or a rule says so.
  */
 
 export const ALWAYS_ASKS =
@@ -28,23 +28,37 @@ export const ALWAYS_ASKS_SHORT =
 export const HANDED_TO_YOU =
   "Bots leave changing a password on a website for you to do yourself.";
 
-export const ASK_FIRST_TITLE = "Extra vigilant";
-
-export const ASK_FIRST_DESCRIPTION =
-  "Require your approval for every change to your apps, websites, and files, including routine edits and updates.";
+/*
+ * Which changes a Bot asks before, as Settings → Approvals, onboarding's preferences and the card a
+ * Bot draws all name it: "Ask before: Risky changes / Every change" (AskBeforeRow). It was once a
+ * switch called "Extra vigilant" on onboarding, and a person met one setting under two names.
+ */
+export {
+  ASK_BEFORE_LABELS,
+  ASK_BEFORE_TITLE,
+  MODE_LABELS,
+  MODE_TITLE,
+} from "@openbot/shared/approval-settings-words";
 
 /*
- * The same setting on Settings → Approvals, asked as the question it answers: which changes a Bot
- * asks before. Onboarding offers it as one switch, Extra vigilant, and the words above stay its own.
- * Here it is a select beside the other "when does a Bot ask" rows, and "Extra vigilant: Risky
- * changes" read as a contradiction.
+ * Ask before sets what would ask; the approval mode decides who answers (the server,
+ * approvals/auto-mode.ts `liftable`). FOUND IN TESTING (16 Dec 2026): "Choose Every change to
+ * approve routine edits" read as if the person answers them, and with Auto on the safety check
+ * does, so a tester read Auto as a way round Every change. So the row says who answers in each mode,
+ * as Cowork's own table does ("Needs approval": asks in Manual; in Auto "runs without asking you,
+ * unless an automated check flags the action", https://claude.com/docs/cowork/safety.md).
  */
-export const ASK_BEFORE_TITLE = "Ask before";
-
 export const ASK_BEFORE_DESCRIPTION =
-  "Bots always ask before risky changes. Choose Every change to approve routine edits and updates to your apps, websites, and files too.";
+  "Choose which changes need a go-ahead. Risky changes means deleting, sending, sharing, posting, and paying. Every change adds routine edits to your apps, websites, and files. Your approval mode decides who answers: you in Manual, OpenBot's safety check in Auto.";
 
-export const ASK_BEFORE_LABELS = {
-  risky: "Risky changes",
-  every: "Every change",
-} as const;
+/*
+ * Approval mode, as Claude Cowork and Claude Code name theirs: Manual asks on a card, Auto has a
+ * safety check decide instead. What auto may decide is what the server lets it lift
+ * (approvals/auto-mode.ts `liftable`): sending and posting, and the ordinary changes Ask before or
+ * Auto-review would ask about. Deleting, sharing, paying, sign-in details, security settings, a
+ * rule that asks and a tool set to Always ask come to the person in every mode.
+ */
+export const MODE_DESCRIPTION =
+  "In Manual, Bots ask you. In Auto, OpenBot's safety check answers instead, for sending, posting, and routine edits. Deleting, sharing, paying, sign-in details, rules that ask, and tools set to Always ask still come to you.";
+
+export const MODE_OFF = "An admin has turned off Auto, so your Bots ask you.";

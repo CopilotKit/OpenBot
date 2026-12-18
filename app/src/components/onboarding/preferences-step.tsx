@@ -19,7 +19,7 @@ import { Switch } from "@/components/ui/switch";
 import { failureSaid } from "@/lib/load-failure";
 import { useNotificationPermission } from "@/lib/notifications/permission";
 import { NOT_ALLOWED } from "@/lib/web-push/mutations";
-import { AskFirstSwitch } from "./ask-first-switch";
+import { AskBeforePreference } from "./ask-before-preference";
 import { Part, Reveal, Stage, useSequence } from "./stage";
 import type { StepProps } from "./step-props";
 import { TextEffect } from "./text-effect";
@@ -29,10 +29,10 @@ const BLOCKED =
   "This browser blocked notifications. Allow them in its site settings, then turn them on in Settings.";
 
 /**
- * Your preferences. "What about your preferences?", then a switch for each of: Extra vigilant, the
- * same switch as Settings → Approvals, where the person may set their own rules (`vigilant`); and
- * notifications, where this browser can show them (`notifications`). Both off at first. Then
- * Continue. The route skips the step when neither is there.
+ * Your preferences. "What about your preferences?", then: Ask before (Risky changes or Every
+ * change), the same row as Settings → Approvals, where the person may set their own rules
+ * (`vigilant`); and a switch for notifications, where this browser can show them (`notifications`).
+ * Risky changes and off at first. Then Continue. The route skips the step when neither is there.
  */
 export function PreferencesStep({
   next,
@@ -51,7 +51,7 @@ export function PreferencesStep({
         />
         <Part shown={shown(1)}>
           <Reveal after={600} className="flex flex-col gap-3" onShown={then}>
-            {vigilant ? <AskFirstSwitch /> : null}
+            {vigilant ? <AskBeforePreference /> : null}
             {notifications ? <NotificationsSwitch /> : null}
           </Reveal>
         </Part>

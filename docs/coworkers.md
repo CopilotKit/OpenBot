@@ -139,6 +139,120 @@ the Bot is published yet, and the Bot's **Sharing** page names those apps to its
 administrator, in the web app, OpenBot Desktop and OpenBot Mobile. Older servers answered `owner` for
 an app an administrator gave the Bot that its owner had connected; the screens say nothing for it.
 
+### Roles on a Bot (Bot Admin)
+
+Where the server offers Bot Admin (`botAdmin` on getDeployment: only to organizations it names for
+testing, off everywhere else), every Bot has one **owner**, a person, and can be shared with people
+and teams in one of two roles:
+
+| Who           | Chats with it | Changes it (instructions, apps, routines, model, sharing) | Deletes it | Gives it to a new owner |
+| ------------- | ------------- | --------------------------------------------------------- | ---------- | ----------------------- |
+| **User**      | Yes           | No                                                        | No         | No                      |
+| **Bot admin** | Yes           | Yes                                                       | No         | No                      |
+| Owner         | Yes           | Yes                                                       | Yes        | Yes                     |
+| An admin of the organization | Yes | Yes                                                | Yes        | Yes                     |
+
+The owner keeps full access, and their row is locked. A Bot that comes with OpenBot can't be changed,
+deleted or given away by anybody.
+
+A person's role is the highest that reaches them: owning the Bot, being named, a team they're in, a
+Team Bot publication or assignment, or a Bot open to everyone (each of the last three gives User). A
+team's role follows who is in the team today. Folders never give access. The Bot's access
+(`/api/v2/organizations/{organizationId}/bots/{botId}/access`) lists who it is shared with; its
+`check` answers what one person can do and every way it reaches them.
+
+**Share a Bot.** On the Bot's **Sharing** tab, under **Shared with**, choose **User** or **Bot admin** in
+**Share as**, then pick a person in **Add people or teams**, or a team. Each row's menu changes the
+role, and **Remove access** takes it away. People outside your organization never appear. The line
+under the heading counts who it's shared with ("1 team, 3 people").
+
+**Check someone's access.** Under **Check someone's access**, pick a person. Each way they reach the
+Bot is listed with where it comes from (**Owner**, **Team member** or **Shared directly**) and what it
+gives them, then the result, where the most permissive wins. If nothing reaches them, it says "This
+Bot isn't shared with them."
+
+**Give a Bot a new owner.** On the owner's row, **Change owner** makes someone else in the
+organization the owner. Only the owner or an admin can. The old owner stays on as a Bot admin. A team
+can't own a Bot.
+
+**When an owner leaves.** When an owner is removed from the organization, the Bots of theirs that
+other people use pass to the admin who removed them (for a removal by the directory, the
+organization's owner, otherwise its first admin). A Bot only they used stays theirs, and comes back
+with them if they are restored.
+
+**Duplicating and moving a Bot.** A copy made with **Duplicate** is yours alone: you own it, it's
+private, and it's shared with nobody, whoever the original was shared with. When you move your
+OpenBot to another organization, each Bot is shared again with the people it was shared with who are
+members there, if Bot Admin is on there. Teams, and anyone who isn't a member there, aren't carried:
+the import names each Bot that came without someone, so you can share it again from its **Sharing**
+page.
+
+Every change of who a Bot is shared with and every change of owner is on the audit log
+(`bot.access_granted`, `bot.access_revoked`, `bot.owner_transferred`).
+
+Ask any Bot to share a Bot, to stop sharing it, who has it, or to give it a new owner
+(`manage_bot_access`). Each change shows a card with the role or owner before and after and asks every
+time, and a routine can't make one. A Bot connected over AG-UI is shared and answered exactly as a
+built-in one. Where Bot Admin isn't offered, every one of these answers 403 `BOT_ADMIN_OFF`, and Bots
+are shared as above.
+
+## Organizing Bots in folders
+
+Where the server offers Bot Admin to you, its sidebar sorts every Bot you can use into three sections:
+
+- **Org library**: the Bots your organization's admins curate for everyone. Everybody sees it; only
+  an admin adds Bots or folders to it, or moves things around in it.
+- **My bots**: your own Bots, private until you share one. Any Bot you made that you haven't put in a
+  folder sits at the top here.
+- **Shared with me**: Bots somebody else shared with you that aren't in the Org library. This section
+  has no folders.
+
+Folders can sit inside folders, up to 8 deep. Each one shows how many Bots it holds, counting the
+folders inside it, and opens or closes with a click.
+
+- **Add something in place.** Press **+** on a section or on a folder, then **New bot here** or **New
+  folder here**. A new Bot is called "Untitled bot", is private to you, and opens on its **Sharing**
+  tab, so you choose who can use it. It uses the default model until you pick one. A new folder is
+  called "New folder" and opens for renaming. The **+** on the Org library and its folders shows
+  only for admins.
+- **Rename, move or delete a folder** from its **…** menu. **Move to** lists the other folders in the
+  same section, and the top of it. **Delete** asks first. Nothing inside is deleted: its Bots and
+  folders move up into the folder above it, or to the top of the section.
+- **Move a Bot** from its **…** menu, with **Move to**. Admins can move any Bot into, around or out
+  of the Org library. You can move your own Bots between your folders in My bots.
+
+Folders only organize. A folder never shares a Bot with anyone: putting a Bot in the Org library
+doesn't change who can see or use it, and nor does making a Bot in a folder there. To share a Bot,
+use its **Sharing** tab.
+
+You can also ask your Bot to do any of this ("Make a Sales folder in the Org library", "Move Pipeline
+Coach into Sales"). It shows what it changed on a card in the conversation, with the folder's path
+and where things moved from and to.
+
+### A Bot's monthly spend limit (Bot Admin)
+
+Where Bot Admin is offered, an organization's administrators can give a Bot a monthly spend limit, in
+US dollars (`/api/v2/organizations/{organizationId}/bots/{botId}/spend-limit`). Its owner and its
+Bot admins read it and can't change it. Spend is estimated as Bot Admin's usage estimates it, over the
+calendar month in UTC. The answer's `state` says where it stands: `near` past 85% (`warnAt`), where
+the app draws the bar amber, and `reached` at the limit.
+
+At the limit the Bot starts no new run of its own until the first of next month or until an
+administrator raises the limit, whoever or whatever starts it: a person in the app, a message from
+Slack, Teams, email or text, a shared conversation, a voice call, a routine, a trigger, a proactive
+check, another Bot's hand-off or helper, or a Bot connected over AG-UI calling OpenBot's model gateway
+outside a run. Each is refused with `BOT_SPEND_LIMIT_REACHED` (429, with `resetsAt`; 402 from the
+model gateway) and the sentence "This Bot has reached its monthly spend limit, so it can't start
+anything new until {date}. An admin in your organization can raise the limit." A refused turn is kept,
+so it shows again after a reload. What continues a run already started rides: an approval answered,
+an answer to the Bot's question, a hand-back, a carry-on, a tool result, and a connected Bot's model
+calls inside its run. So a reply under way finishes.
+
+Ask any Bot to read a Bot's limit, or as an administrator to set, change or remove it
+(`manage_bot_spend_limit`). A change asks on a card every time, showing the limit before and after,
+and never runs in a routine. Anybody else is refused before any card. The limit moves and duplicates
+with the Bot.
+
 ## Conversations
 
 Starting a conversation creates a new channel and Intelligence thread. Two conversations with the

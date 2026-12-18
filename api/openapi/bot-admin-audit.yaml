@@ -1,0 +1,980 @@
+# Bot Admin audit log and traces: one Bot's audit log (its conversation events and the changes made
+# to it), the trace of any one run (a timeline of its steps: the message that started it, each model
+# call, each tool call, skill and code run, and its reply), the trace's exports (JSON, OpenTelemetry
+# and a readable transcript), and the Bot's compliance export. Only for the organization's admins
+# (Bot Admin's super admins), as Claude's, ChatGPT's and Microsoft's admin audit tools are.
+#
+# NO CONTENT IN THE PRODUCT. An entry and a trace carry who, what, when, which model and tool, how long
+# and how many tokens, never what a person wrote, what a Bot answered, or a tool's arguments and
+# results, as Claude's audit log and Compliance API activity feed, Microsoft Purview's Copilot audit
+# records and OpenTelemetry's GenAI conventions (content off unless opted in) keep it. What people and
+# a Bot learned about a person is only ever in the compliance export, a file an admin downloads, and
+# every export is recorded on the audit trail.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+paths:
+  /api/v2/organizations/{organizationId}/bots/{botId}/audit-log:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './bots.yaml#/components/parameters/BotId'
+    get:
+      tags: [Bot Admin audit]
+      operationId: listBotAuditLog
+      summary: List a Bot's audit log
+      description: >-
+        Return one page of a Bot's audit log, newest first: its conversation
+        events (a person started a conversation with it, a person replied in
+        somebody else's shared conversation, a routine or trigger started
+        one) and the changes made to it (its settings, who it is shared with
+        and their roles, its sharing switches, what it learned, its
+        exports). Each conversation event names the run that started it, so
+        its trace can be read (getBotRunTrace).
+
+
+        No entry holds what anybody wrote: not a message, not a
+        conversation's title, not a tool's arguments or results.
+        Conversation events go back conversationDays (retention); changes
+        are kept as long as the organization's audit trail keeps them
+        (auditDays, null where nothing removes them). A missing cursor starts
+        at the newest entry and nextCursor null ends the list; a cursor
+        belongs to the kind that made it. total counts the entries of this
+        kind up to 1,000; totalIsAtLeast says there are more.
+
+
+        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF
+        otherwise), and only for an administrator of the organization: a
+        Bot's owner and its Bot admins are refused, as a Bot's audit log is
+        only visible to super admins.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [audit-events:read]
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/BotAuditKind'
+        - $ref: '#/components/parameters/BotAuditLimit'
+        - $ref: '#/components/parameters/BotAuditCursor'
+      responses:
+        '200':
+          description: One page of the Bot's audit log.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotAuditLogPage'
+              examples:
+                firstPage:
+                  $ref: '#/components/examples/BotAuditLogPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotAuditRefused'
+        '404':
+          $ref: './bots.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/runs/{runId}/timeline:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './bots.yaml#/components/parameters/BotId'
+      - $ref: '#/components/parameters/BotRunId'
+    get:
+      tags: [Bot Admin audit]
+      operationId: getBotRunTrace
+      summary: Read a run's trace
+      description: >-
+        Return the trace of one run of the Bot: who or what started it, when,
+        how long it took and how it ended, its totals (tokens, estimated
+        spend, tool calls, skills, code runs), and a timeline of its steps,
+        oldest first: the message or routine that started it, each model call
+        with its model, tokens and time to first token, each tool call, skill
+        and code run with its tool and how it ended, and the reply.
+
+
+        Each step's input and output say what went in and came out without
+        the content itself: a model call's tokens, a tool's name and call id,
+        never a prompt, an answer, or a tool's arguments or results
+        (OpenTelemetry's GenAI conventions record no content unless opted
+        in). toolSteps says whether the run's tool steps could be read:
+        unavailable where the conversation store couldn't say, and the trace
+        then holds the run's model calls alone.
+
+
+        Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF
+        otherwise), and only for an administrator of the organization. A run
+        that isn't this Bot's is not found.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [audit-events:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The run's trace.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotRunTrace'
+              examples:
+                trace:
+                  $ref: '#/components/examples/BotRunTraceExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotAuditRefused'
+        '404':
+          $ref: '#/components/responses/BotRunNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/runs/{runId}/timeline/export:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './bots.yaml#/components/parameters/BotId'
+      - $ref: '#/components/parameters/BotRunId'
+    get:
+      tags: [Bot Admin audit]
+      operationId: exportBotRunTrace
+      summary: Export a run's trace
+      description: >-
+        Return a run's trace as one file. json is the trace exactly as
+        getBotRunTrace answers it. opentelemetry is an OTLP/JSON
+        ExportTraceServiceRequest (OTLP 1.x) with one span for the run
+        (invoke_agent), one per model call (chat) and one per tool call
+        (execute_tool), named and attributed by OpenTelemetry's GenAI
+        semantic conventions (gen_ai.*). Those conventions are still in
+        development, so this format is experimental: its attributes follow
+        the conventions as they change, and the file says so
+        (openbot.export.experimental on its resource, and the
+        OpenBot-Experimental header). transcript is the timeline as plain
+        text a person reads. None holds what anybody wrote, as the trace
+        doesn't.
+
+
+        Every export is recorded on the audit trail (bot.trace_exported),
+        and shows in the Bot's audit log. Only for an organization Bot Admin
+        is offered to (BOT_ADMIN_OFF otherwise), and only for an
+        administrator of the organization.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [audit-events:read]
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/BotTraceExportFormat'
+      responses:
+        '200':
+          description: >-
+            The trace as a file: application/json for json and opentelemetry,
+            text/plain for transcript.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            Content-Disposition:
+              description: An attachment named after the run and the format.
+              schema:
+                type: string
+              example: attachment; filename="trace-run_8f2c.otlp.json"
+            OpenBot-Experimental:
+              description: >-
+                Present only on an opentelemetry export: the format it follows
+                is still in development.
+              schema:
+                type: string
+              example: opentelemetry-genai
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+                description: >-
+                  For json, a BotRunTrace. For opentelemetry, an OTLP/JSON
+                  ExportTraceServiceRequest: resourceSpans, each with its
+                  resource and scopeSpans.
+            text/plain:
+              schema:
+                type: string
+              example: |
+                Agent trace: Deal Desk
+                Started by Omar Haddad, Dec 16, 2026, 12:41:03 UTC. 7.6 s. Succeeded.
+                What people and the Bot wrote isn't in this file.
+
+                +0.0 s  Message from Omar Haddad
+                +0.2 s  Model call, claude-sonnet-5-5: 1,840 in, 212 out tokens (2.1 s)
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotAuditRefused'
+        '404':
+          $ref: '#/components/responses/BotRunNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/compliance-export:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './bots.yaml#/components/parameters/BotId'
+    get:
+      tags: [Bot Admin audit]
+      operationId: exportBotCompliance
+      summary: Export a Bot's compliance file
+      description: >-
+        Return one JSON file for a compliance review of the Bot: the Bot, its
+        audit log as listBotAuditLog has it (up to 5,000 entries, newest
+        first; truncated says there were more), and what the Bot learned
+        about each person: their personal learned items, with their text.
+        Personal learned items are private in the product, where only that
+        person sees, edits or forgets them; this file is the one place an
+        admin gets them, as Claude's and ChatGPT's compliance exports carry
+        a person's memories. It also holds what the Bot itself learned
+        (botLearned): its learned skills as they reach it now, and every skill
+        people forgot or edited there, with who and when.
+
+
+        Every export is recorded on the audit trail
+        (bot.compliance_exported) with whose items it held, and shows in the
+        Bot's audit log. Only for an organization Bot Admin is offered to
+        (BOT_ADMIN_OFF otherwise), and only for an administrator of the
+        organization.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [audit-events:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The compliance file.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            Content-Disposition:
+              description: An attachment named after the Bot and the day.
+              schema:
+                type: string
+              example: attachment; filename="compliance-deal-desk-2026-12-16.json"
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotComplianceExport'
+              examples:
+                file:
+                  $ref: '#/components/examples/BotComplianceExportExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotAuditRefused'
+        '404':
+          $ref: './bots.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  parameters:
+    BotRunId:
+      name: runId
+      in: path
+      required: true
+      description: The run, as an audit log entry names it (runId).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+      example: run_8f2c
+    BotAuditKind:
+      name: kind
+      in: query
+      description: >-
+        Which entries: all, conversations (conversation events only) or
+        changes (changes only).
+      schema:
+        type: string
+        enum: [all, conversations, changes]
+        default: all
+    BotAuditLimit:
+      name: limit
+      in: query
+      description: How many entries a page holds.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 5
+    BotAuditCursor:
+      name: cursor
+      in: query
+      description: Where the next, older page starts, as nextCursor gave it.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 500
+    BotTraceExportFormat:
+      name: format
+      in: query
+      description: >-
+        json (the trace as getBotRunTrace answers it), opentelemetry
+        (OTLP/JSON with OpenTelemetry's GenAI conventions, experimental) or
+        transcript (plain text).
+      schema:
+        type: string
+        enum: [json, opentelemetry, transcript]
+        default: json
+  responses:
+    BotAuditRefused:
+      description: >-
+        Bot Admin is not offered to this organization (BOT_ADMIN_OFF), or the
+        caller isn't one of the organization's admins (PERMISSION_DENIED): a
+        Bot's audit log and traces are only for super admins.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            off:
+              value:
+                type: https://open.bot/errors/bot-admin-off
+                title: Bot Admin isn't available.
+                status: 403
+                detail: Bot Admin isn't available to you.
+                code: BOT_ADMIN_OFF
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            notAllowed:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only your organization's admins can see a Bot's audit log and traces.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotRunNotFound:
+      description: >-
+        The Bot doesn't exist (BOT_NOT_FOUND), or it has no run by that id
+        that OpenBot still keeps (BOT_RUN_NOT_FOUND).
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            run:
+              value:
+                type: https://open.bot/errors/bot-run-not-found
+                title: Run not found.
+                status: 404
+                detail: This Bot has no run by that id.
+                code: BOT_RUN_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+  schemas:
+    BotAuditActor:
+      type: object
+      description: Who or what an entry is about doing it.
+      required: [type, id, name]
+      properties:
+        type:
+          type: string
+          x-extensible-enum: [person, bot, routine, deployment]
+          description: >-
+            person, the Bot itself (bot), one of its routines, check-ins,
+            goals or triggers (routine), or OpenBot itself (deployment). Read
+            a type you don't know as somebody.
+        id:
+          type: [string, 'null']
+          description: The person's, Bot's or routine's id, where there is one.
+        name:
+          type: string
+          description: Their name as it is now, or as the trail kept it.
+    BotAuditConversation:
+      type: object
+      description: The conversation a conversation event happened in. Never its title or a message.
+      required: [threadId, shared, ownerName]
+      properties:
+        threadId:
+          type: string
+          description: The conversation's thread.
+        shared:
+          type: boolean
+          description: Whether it is a shared conversation, which several people read.
+        ownerName:
+          type: [string, 'null']
+          description: >-
+            Whose conversation it is, for a reply in somebody else's shared
+            conversation. Null otherwise.
+    BotAuditEntry:
+      type: object
+      description: One entry of a Bot's audit log.
+      required: [id, kind, eventType, at, actor, runId, conversation, details]
+      properties:
+        id:
+          type: string
+          description: The entry's id, unique in the Bot's audit log.
+        kind:
+          type: string
+          x-extensible-enum: [conversation, change]
+          description: A conversation event, or a change made to the Bot.
+        eventType:
+          type: string
+          description: >-
+            What happened. A conversation event is bot_conversation.started,
+            bot_conversation.replied or bot_conversation.routine_started; a
+            change is the type the organization's audit trail keeps it under,
+            such as bot.updated or bot.access_granted. Words for each are in
+            the app; show an unknown type by its kind.
+        at:
+          type: string
+          format: date-time
+          description: When it happened.
+        actor:
+          $ref: '#/components/schemas/BotAuditActor'
+        runId:
+          type: [string, 'null']
+          description: >-
+            For a conversation event, the run that started it, whose trace
+            getBotRunTrace reads. Null for a change.
+        conversation:
+          oneOf:
+            - $ref: '#/components/schemas/BotAuditConversation'
+            - type: 'null'
+        details:
+          type: object
+          additionalProperties: true
+          description: >-
+            What the change said, as the audit trail keeps it, with nothing
+            secret and nothing anybody wrote: before and after for a role or
+            a setting, whom it was shared with (principalName), the export's
+            format. Empty for a conversation event.
+    BotAuditRetention:
+      type: object
+      description: How long a Bot's audit log and traces are kept.
+      required: [auditDays, conversationDays]
+      properties:
+        auditDays:
+          type: [integer, 'null']
+          minimum: 1
+          description: >-
+            How many days the organization's audit trail, and so the Bot's
+            changes, are kept. Null where nothing removes them.
+        conversationDays:
+          type: integer
+          minimum: 1
+          description: How many days of conversation events and traces the audit log reaches back.
+    BotAuditLogPage:
+      type: object
+      description: One page of a Bot's audit log.
+      required: [entries, nextCursor, total, totalIsAtLeast, retention]
+      properties:
+        entries:
+          type: array
+          description: Newest first.
+          items:
+            $ref: '#/components/schemas/BotAuditEntry'
+        nextCursor:
+          type: [string, 'null']
+          description: Where the next, older page starts. Null on the last page.
+        total:
+          type: integer
+          minimum: 0
+          description: How many entries of this kind there are, up to 1,000.
+        totalIsAtLeast:
+          type: boolean
+          description: True when there are more than total.
+        retention:
+          $ref: '#/components/schemas/BotAuditRetention'
+    BotRunTracePerson:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+    BotRunTraceRoutine:
+      type: object
+      description: The routine, check-in, goal or trigger that started the run.
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+    BotRunTraceTokens:
+      type: object
+      description: >-
+        A model call's tokens, as its provider reported them. input is what
+        was neither read from nor written to a prompt cache. A count the
+        provider didn't report is null.
+      required: [input, output, cacheRead, cacheWrite, reasoning]
+      properties:
+        input:
+          type: [integer, 'null']
+        output:
+          type: [integer, 'null']
+        cacheRead:
+          type: [integer, 'null']
+        cacheWrite:
+          type: [integer, 'null']
+        reasoning:
+          type: [integer, 'null']
+    BotRunTraceStep:
+      type: object
+      description: One step of a run.
+      required: [id, kind, title, at, offsetMs, durationMs, status, model, tokens, firstTokenMs, tool, toolCallId, input, output]
+      properties:
+        id:
+          type: string
+          description: The step's id in this trace.
+        kind:
+          type: string
+          x-extensible-enum: [message, routine, model, tool, skill, code, reply]
+          description: >-
+            message (the person's message that started the run), routine (the
+            routine or trigger that started it), model (a model call), tool (a
+            tool call), skill (a skill the Bot loaded), code (code the Bot
+            ran), reply (the run's end). Read a kind you don't know as a step.
+        title:
+          type: string
+          description: The person's, model's, tool's or Bot's name.
+        at:
+          type: string
+          format: date-time
+          description: When it started.
+        offsetMs:
+          type: integer
+          minimum: 0
+          description: How long after the run's start it started.
+        durationMs:
+          type: [integer, 'null']
+          minimum: 0
+          description: How long it took, where that is known.
+        status:
+          type: string
+          x-extensible-enum: [ok, failed, refused, unknown]
+          description: How it ended.
+        model:
+          type: [string, 'null']
+          description: For a model call, the model as the provider named it.
+        tokens:
+          oneOf:
+            - $ref: '#/components/schemas/BotRunTraceTokens'
+            - type: 'null'
+        firstTokenMs:
+          type: [integer, 'null']
+          description: For a model call, its time to first token.
+        tool:
+          type: [string, 'null']
+          description: For a tool call, skill or code run, the tool's name.
+        toolCallId:
+          type: [string, 'null']
+          description: For a tool call, its call id.
+        input:
+          type: object
+          additionalProperties: true
+          description: >-
+            What went in, without content: counts, names and ids. Where there
+            was content, its key says "hidden".
+        output:
+          type: object
+          additionalProperties: true
+          description: What came out, without content, as input.
+    BotRunTraceTotals:
+      type: object
+      required: [tokens, estimatedUsd, modelCalls, toolCalls, skills, codeRuns]
+      properties:
+        tokens:
+          type: integer
+          minimum: 0
+          description: Every token of every model call, input (cache included) and output.
+        estimatedUsd:
+          type: [number, 'null']
+          minimum: 0
+          description: >-
+            Estimated spend at each model's public list price, as a Bot's
+            usage prices it. Null where no model call has a known price.
+        modelCalls:
+          type: integer
+          minimum: 0
+        toolCalls:
+          type: integer
+          minimum: 0
+        skills:
+          type: integer
+          minimum: 0
+        codeRuns:
+          type: integer
+          minimum: 0
+    BotRunTrace:
+      type: object
+      description: One run of a Bot, step by step, without what anybody wrote.
+      required: [runId, botId, botName, threadId, startedBy, person, routine, shared, startedAt, endedAt, durationMs, ending, totals, steps, toolSteps, retentionDays]
+      properties:
+        runId:
+          type: string
+        botId:
+          type: string
+        botName:
+          type: string
+        threadId:
+          type: [string, 'null']
+          description: The conversation the run ran in.
+        startedBy:
+          type: string
+          x-extensible-enum: [person, routine, bot, unknown]
+          description: Who or what started the run.
+        person:
+          oneOf:
+            - $ref: '#/components/schemas/BotRunTracePerson'
+            - type: 'null'
+        routine:
+          oneOf:
+            - $ref: '#/components/schemas/BotRunTraceRoutine'
+            - type: 'null'
+        shared:
+          type: boolean
+          description: Whether it ran in a shared conversation.
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Null for a run still going.
+        durationMs:
+          type: [integer, 'null']
+          minimum: 0
+        ending:
+          type: [string, 'null']
+          x-extensible-enum: [succeeded, interrupted, cancelled, failed, stopped_short, refused]
+          description: How it ended. Null for a run still going.
+        totals:
+          $ref: '#/components/schemas/BotRunTraceTotals'
+        steps:
+          type: array
+          description: Oldest first.
+          items:
+            $ref: '#/components/schemas/BotRunTraceStep'
+        toolSteps:
+          type: string
+          x-extensible-enum: [complete, unavailable]
+          description: >-
+            Whether the run's tool calls, skills and code runs could be read.
+            unavailable: the trace holds its model calls alone.
+        retentionDays:
+          type: integer
+          minimum: 1
+          description: How many days traces are kept.
+    BotComplianceLearnedItem:
+      type: object
+      required: [id, kind, text, createdAt, updatedAt, enabled]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          x-extensible-enum: [memory, skill]
+          description: What it is.
+        text:
+          type: string
+          description: What the Bot learned, in full.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        enabled:
+          type: boolean
+          description: Whether the Bot still uses it.
+    BotCompliancePersonLearned:
+      type: object
+      required: [person, items]
+      properties:
+        person:
+          $ref: '#/components/schemas/BotRunTracePerson'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BotComplianceLearnedItem'
+    BotComplianceExport:
+      type: object
+      description: A compliance file for one Bot.
+      required: [kind, version, exportedAt, exportedBy, organizationId, bot, retention, auditLog, truncated, personalLearned]
+      properties:
+        kind:
+          type: string
+          const: openbot.bot_compliance_export
+        version:
+          type: integer
+          const: 1
+        exportedAt:
+          type: string
+          format: date-time
+        exportedBy:
+          $ref: '#/components/schemas/BotRunTracePerson'
+        organizationId:
+          type: string
+        bot:
+          type: object
+          required: [id, name, ownerId]
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            ownerId:
+              type: [string, 'null']
+        retention:
+          $ref: '#/components/schemas/BotAuditRetention'
+        auditLog:
+          type: array
+          items:
+            $ref: '#/components/schemas/BotAuditEntry'
+        truncated:
+          type: boolean
+          description: True when the audit log held more than the file does.
+        personalLearned:
+          type: array
+          description: Each person the Bot learned about, and what it learned.
+          items:
+            $ref: '#/components/schemas/BotCompliancePersonLearned'
+        botLearned:
+          $ref: '#/components/schemas/BotComplianceBotLearned'
+    BotComplianceBotLearned:
+      type: object
+      description: >-
+        What the Bot itself learned: its learned/ folder in Instructions &
+        skills, as it reaches the Bot now (with every edit laid over and
+        forgotten skills left out), and every change people made to it, with
+        who and when. Absent from a server from before it.
+      required: [readable, revision, skills, changes]
+      properties:
+        readable:
+          type: boolean
+          description: >-
+            False when Learning couldn't be read just now: skills is then empty,
+            and changes are still all here.
+        revision:
+          type: [string, 'null']
+          description: The revision of what Learning published that skills were read at.
+        skills:
+          type: array
+          items:
+            $ref: '#/components/schemas/BotComplianceLearnedSkill'
+        changes:
+          type: array
+          description: Every skill people forgot or edited, oldest first.
+          items:
+            $ref: '#/components/schemas/BotComplianceLearnedChange'
+    BotComplianceLearnedSkill:
+      type: object
+      required: [name, description, files]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        files:
+          type: array
+          description: SKILL.md first, then the rest by path.
+          items:
+            type: object
+            required: [path, text]
+            properties:
+              path:
+                type: string
+              text:
+                type: [string, 'null']
+                description: Its text, or null for a file that isn't text.
+    BotComplianceLearnedChange:
+      type: object
+      required: [skillName, forgottenAt, forgottenBy, editedAt, editedBy, files]
+      properties:
+        skillName:
+          type: string
+        forgottenAt:
+          type: [string, 'null']
+          format: date-time
+        forgottenBy:
+          oneOf:
+            - $ref: '#/components/schemas/BotRunTracePerson'
+            - type: 'null'
+        editedAt:
+          type: [string, 'null']
+          format: date-time
+        editedBy:
+          oneOf:
+            - $ref: '#/components/schemas/BotRunTracePerson'
+            - type: 'null'
+        files:
+          type: [array, 'null']
+          description: Each file edited, with its whole new text; null when never edited.
+          items:
+            type: object
+            required: [path, text]
+            properties:
+              path:
+                type: string
+              text:
+                type: string
+  examples:
+    BotAuditLogPageExample:
+      value:
+        entries:
+          - id: conv_run_8f2c
+            kind: conversation
+            eventType: bot_conversation.started
+            at: '2026-12-16T12:41:03.000Z'
+            actor: { type: person, id: user_omar, name: Omar Haddad }
+            runId: run_8f2c
+            conversation: { threadId: thread_19ab, shared: false, ownerName: null }
+            details: {}
+          - id: 0b8f3a52-5d0e-4f5c-9a43-1c2b6c3e9f10
+            kind: change
+            eventType: bot.access_granted
+            at: '2026-12-16T11:52:44.501Z'
+            actor: { type: person, id: user_maya, name: Maya Chen }
+            runId: null
+            conversation: null
+            details: { principalType: team, principalId: team_revops, principalName: RevOps, before: user, after: bot_admin }
+        nextCursor: eyJhdCI6IjIwMjYtMTItMTZUMTE6NTI6NDQuNTAxWiJ9
+        total: 9
+        totalIsAtLeast: false
+        retention: { auditDays: 365, conversationDays: 90 }
+    BotRunTraceExample:
+      value:
+        runId: run_8f2c
+        botId: deal-desk
+        botName: Deal Desk
+        threadId: thread_19ab
+        startedBy: person
+        person: { id: user_omar, name: Omar Haddad }
+        routine: null
+        shared: false
+        startedAt: '2026-12-16T12:41:03.000Z'
+        endedAt: '2026-12-16T12:41:10.600Z'
+        durationMs: 7600
+        ending: succeeded
+        totals: { tokens: 6658, estimatedUsd: 0.04, modelCalls: 2, toolCalls: 2, skills: 0, codeRuns: 0 }
+        toolSteps: complete
+        retentionDays: 90
+        steps:
+          - id: message
+            kind: message
+            title: Omar Haddad
+            at: '2026-12-16T12:41:03.000Z'
+            offsetMs: 0
+            durationMs: null
+            status: ok
+            model: null
+            tokens: null
+            firstTokenMs: null
+            tool: null
+            toolCallId: null
+            input: { role: user, text: hidden }
+            output: {}
+          - id: model_1
+            kind: model
+            title: claude-sonnet-5-5
+            at: '2026-12-16T12:41:03.200Z'
+            offsetMs: 200
+            durationMs: 2100
+            status: ok
+            model: claude-sonnet-5-5
+            tokens: { input: 1840, output: 212, cacheRead: 0, cacheWrite: 0, reasoning: null }
+            firstTokenMs: 640
+            tool: null
+            toolCallId: null
+            input: { provider: anthropic, model: claude-sonnet-5-5, inputTokens: 1840, prompt: hidden }
+            output: { outputTokens: 212, firstTokenMs: 640, answer: hidden }
+    BotComplianceExportExample:
+      value:
+        kind: openbot.bot_compliance_export
+        version: 1
+        exportedAt: '2026-12-16T13:02:11.000Z'
+        exportedBy: { id: user_maya, name: Maya Chen }
+        organizationId: org_acme
+        bot: { id: deal-desk, name: Deal Desk, ownerId: user_maya }
+        retention: { auditDays: 365, conversationDays: 90 }
+        auditLog:
+          - id: conv_run_8f2c
+            kind: conversation
+            eventType: bot_conversation.started
+            at: '2026-12-16T12:41:03.000Z'
+            actor: { type: person, id: user_omar, name: Omar Haddad }
+            runId: run_8f2c
+            conversation: { threadId: thread_19ab, shared: false, ownerName: null }
+            details: {}
+        truncated: false
+        personalLearned:
+          - person: { id: user_omar, name: Omar Haddad }
+            items:
+              - id: mem_41c2
+                kind: memory
+                text: Prefers renewal quotes in euros.
+                createdAt: '2026-12-02T09:14:00.000Z'
+                updatedAt: '2026-12-02T09:14:00.000Z'
+                enabled: true
+        botLearned:
+          readable: true
+          revision: rev_7d1e
+          skills:
+            - name: renewal-quotes
+              description: How this team words a renewal quote.
+              files:
+                - path: SKILL.md
+                  text: "---\nname: renewal-quotes\ndescription: How this team words a renewal quote.\n---\nQuote in the customer's currency."
+          changes:
+            - skillName: renewal-quotes
+              forgottenAt: null
+              forgottenBy: null
+              editedAt: '2026-12-10T16:20:00.000Z'
+              editedBy: { id: user_maya, name: Maya Chen }
+              files:
+                - path: SKILL.md
+                  text: "---\nname: renewal-quotes\ndescription: How this team words a renewal quote.\n---\nQuote in the customer's currency."

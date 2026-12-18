@@ -331,6 +331,19 @@ export function NeedsYouCount({
   );
 }
 
+/**
+ * The browser's notices about what waits on the person, with nothing drawn: OpenBot's own sidebar
+ * shows one number, the Chief of Staff's (`ChiefOfStaffRow`), and no count on Bots, but its notices
+ * still go out once, from here. A skin that draws `BotsNavBadge` gets them from the badge instead.
+ */
+export function AttentionNotices() {
+  const attention = useQuery(botAttentionQueryOptions());
+  const lastPing = useQuery(lastPingQueryOptions());
+  useAttentionNotifications(attention.data);
+  usePingNotifications(lastPing.data, attention.data);
+  return null;
+}
+
 export function BotsNavBadge({ onIcon = false }: { onIcon?: boolean } = {}) {
   /*
    * Each Bot's unread as its row in the Bots panel draws it (`useBotAttention`): the dot goes the

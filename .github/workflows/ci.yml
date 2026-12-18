@@ -79,6 +79,12 @@ concurrency:
 # GitHub's free standard runners.
 # Every run, a release's included, takes these labels: no repository variable picks another runner
 # (scripts/ci-runners.test.ts, scripts/runner-class.test.ts).
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # What this push has to run (scripts/ci-changes.ts). On a pull request, a job whose inputs are
   # unchanged since a commit where it passed is skipped, and `verify` reads the skip as a pass: test
@@ -1543,6 +1549,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.startup == 'true' && needs.changes.outputs.draft != 'true'
     runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025') || 'macos-latest' }}
+    # Windows' own shell there, bash with pipefail on macOS (scripts/shell-parse.test.ts).
+    defaults:
+      run:
+        shell: ${{ matrix.os == 'windows-latest' && 'pwsh' || 'bash' }}
     timeout-minutes: 15 # usually about a minute; room for a macOS runner to arrive
     permissions:
       contents: read
@@ -2097,6 +2107,7 @@ jobs:
             .github/actions/stop-on-failure
             scripts/watched-on-pull.ts
             scripts/main-is-green.ts
+            scripts/run-order.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false

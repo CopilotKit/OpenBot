@@ -24,6 +24,7 @@ import {
   SEVERAL,
   SEVERAL_FOR_THE_ORGANIZATION,
 } from "@/components/settings/ai-connection-list";
+import { PersonalPlanNotice } from "@/components/settings/personal-plan-notice";
 import { teamPaths } from "@/components/teams/team-paths";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -149,6 +150,14 @@ export function ProviderSection() {
         }${listed && listed.connections.length > 1 ? ` ${cloud ? SEVERAL_FOR_THE_ORGANIZATION : SEVERAL}` : ""}`}
         title={cloud ? "Organization's AI" : "AI provider"}
       >
+        {list.data && connection.data ? (
+          <PersonalPlanNotice
+            editable={
+              connection.data.editable === true && support.data !== "older"
+            }
+            list={list.data}
+          />
+        ) : null}
         {connection.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {loadFailure(
