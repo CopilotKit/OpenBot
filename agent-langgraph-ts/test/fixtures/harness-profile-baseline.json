@@ -114,7 +114,9 @@
             "strict": null
           }
         ],
-        "text": {},
+        "text": {
+          "verbosity": "low"
+        },
         "store": false,
         "prompt_cache_key": "openbot-f0616550f3805ebb22de747e2043fd5f",
         "reasoning": {

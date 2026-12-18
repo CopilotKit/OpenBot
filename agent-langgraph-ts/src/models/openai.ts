@@ -7,6 +7,7 @@
  */
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { ChatOpenAI } from "@langchain/openai";
+import { gptTextVerbosity } from "../../../shared/harness-profile/gpt-verbosity.ts";
 import { requiresResponsesApi } from "../../../shared/model-providers.ts";
 import {
   openAIApiOn,
@@ -23,6 +24,21 @@ import {
   type RunModel,
   sessionHeadersFetch,
 } from "./shared.ts";
+
+/**
+ * GPT's verbosity on a Responses call of GPT's profile (shared/harness-profile/gpt-verbosity.ts:
+ * `low`, measured live, and why), as a model field. LangChain's Responses client reads verbosity only
+ * from a call's own options, never from the model's (@langchain/openai 1.8.4), so it goes in
+ * `modelKwargs`, which replaces `text` whole: right while the engine asks for no structured output,
+ * which it never does.
+ */
+function verbosityKwargs(
+  model: string,
+  run: Pick<RunModel, "profile">,
+): { text?: { verbosity: string } } {
+  const verbosity = gptTextVerbosity(run.profile, model);
+  return verbosity ? { text: { verbosity } } : {};
+}
 
 export function openAIModel(
   model: string,
@@ -65,6 +81,7 @@ export function openAIModel(
         modelKwargs: {
           ...(stateless.include ? { include: [...stateless.include] } : {}),
           ...(run.effort ? { reasoning: { effort: run.effort } } : {}),
+          ...verbosityKwargs(model, run),
         },
       }),
       route,
@@ -85,6 +102,10 @@ export function openAIModel(
       (route.reasoning.field === "encrypted_content"
         ? ["reasoning.encrypted_content"]
         : []);
+    const modelKwargs = {
+      ...(carried && include.length ? { include: [...include] } : {}),
+      ...verbosityKwargs(model, run),
+    };
     return onRoute(
       new ChatOpenAI({
         ...fields,
@@ -92,9 +113,7 @@ export function openAIModel(
         ...(carried && route.reasoning.store === false
           ? { zdrEnabled: true }
           : {}),
-        ...(carried && include.length
-          ? { modelKwargs: { include: [...include] } }
-          : {}),
+        ...(Object.keys(modelKwargs).length ? { modelKwargs } : {}),
         ...(run.effort ? { reasoning: { effort: run.effort as never } } : {}),
       }),
       route,
@@ -111,6 +130,10 @@ export function openAIModel(
   //
   // A model that writes its reasoning into its answer text, as Gemma 4 does on Google's endpoint,
   // is answered here without it (shared/reasoning-tags.ts), on a key and through the gateway alike.
+  //
+  // GPT's verbosity rides here too, as Chat Completions' own top-level `verbosity` (LangChain's own
+  // field, which it writes last), for a GPT model OpenAI serves there (GPT-5.2 and before on a key).
+  const verbosity = gptTextVerbosity(run.profile, model);
   return onRoute(
     new ChatCompletionsWithSignatures({
       ...fields,
@@ -119,6 +142,7 @@ export function openAIModel(
         fetch: reasoningTagsFetch(fetch),
       },
       ...(run.effort ? { modelKwargs: { reasoning_effort: run.effort } } : {}),
+      ...(verbosity ? { verbosity } : {}),
     }),
     route,
   );

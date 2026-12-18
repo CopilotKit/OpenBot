@@ -82,6 +82,7 @@
         "include_usage": true
       },
       "reasoning_effort": "low",
+      "verbosity": "low",
       "messages": [
         {
           "role": "developer",
@@ -185,6 +186,7 @@
         "include_usage": true
       },
       "reasoning_effort": "low",
+      "verbosity": "low",
       "messages": [
         {
           "role": "developer",
@@ -307,6 +309,7 @@
         "include_usage": true
       },
       "reasoning_effort": "low",
+      "verbosity": "low",
       "messages": [
         {
           "role": "developer",
@@ -461,6 +464,7 @@
         "include_usage": true
       },
       "reasoning_effort": "low",
+      "verbosity": "low",
       "messages": [
         {
           "role": "developer",
@@ -634,6 +638,7 @@
         "include_usage": true
       },
       "reasoning_effort": "low",
+      "verbosity": "low",
       "messages": [
         {
           "role": "developer",
@@ -826,6 +831,7 @@
         "include_usage": true
       },
       "reasoning_effort": "low",
+      "verbosity": "low",
       "messages": [
         {
           "role": "developer",
@@ -1041,6 +1047,7 @@
         "include_usage": true
       },
       "reasoning_effort": "low",
+      "verbosity": "low",
       "messages": [
         {
           "role": "developer",
@@ -1275,6 +1282,7 @@
         "include_usage": true
       },
       "reasoning_effort": "low",
+      "verbosity": "low",
       "messages": [
         {
           "role": "developer",
@@ -1517,6 +1525,7 @@
         "include_usage": true
       },
       "reasoning_effort": "low",
+      "verbosity": "low",
       "messages": [
         {
           "role": "developer",
