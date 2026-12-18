@@ -1,3 +1,5 @@
+import type { AiConnectionEntry } from "@/lib/api/generated/model";
+import { RecordOnboardingEventBody } from "@/lib/api/generated/product-events/product-events.zod";
 import {
   ME_PATH,
   meResponse,
@@ -6,6 +8,7 @@ import {
   personBody,
 } from "./accounts-api";
 import {
+  APPS_SETTING_PATH,
   CAPABILITIES_PATH,
   DEPLOYMENT_PATH,
   deploymentResponse,
@@ -17,7 +20,13 @@ import {
   approvalInboxResponse,
   approvalPreferencesBody,
 } from "./approvals-api";
-import { type AppsFixture, answerAppsApi, type TodayServer } from "./apps-api";
+import {
+  APPS_PATH,
+  type AppsFixture,
+  answerAppsApi,
+  appBody,
+  type TodayServer,
+} from "./apps-api";
 import { answerBotsList } from "./bots-api";
 import {
   confirmationResponse,
@@ -57,6 +66,7 @@ export type OnboardingState = {
   user: {
     email: string;
     name: string | null;
+    image?: string;
     needsName: boolean;
     role: "owner" | "admin" | "member";
     step: number;
@@ -83,6 +93,9 @@ export type OnboardingState = {
   };
   capabilities: Record<string, boolean>;
   apps: AppsFixture;
+  appsLockedDown: boolean;
+  /** Scoped multi-provider support. Undefined simulates an older server. */
+  personalConnections?: AiConnectionEntry[];
   /** The ids of the apps this person has connected. */
   connected: string[];
   bots: unknown[];
@@ -93,6 +106,7 @@ export type OnboardingServer = {
   state: OnboardingState;
   saves: number[];
   completions: number;
+  completionReports: { attemptId: string | null; version: string | null }[];
   names: string[];
   renames: string[];
   askFirstChanges: unknown[];
@@ -102,11 +116,20 @@ export type OnboardingServer = {
   /** While set, the Bots list is not answered until it settles: a slow server. */
   botsHeld: Promise<void> | null;
   /** Make a read or a write fail with a 503 until set back. */
-  failing: Set<"deployment" | "complete" | "apps" | "personal-ai" | "sign-out">;
+  failing: Set<
+    | "deployment"
+    | "complete"
+    | "apps"
+    | "personal-ai"
+    | "personal-ai-write"
+    | "sign-out"
+  >;
   /** Every request, as `METHOD path`. */
   requests: string[];
   /** The app of each sign-in started, which answers `https://<app>.test/consent`. */
   connects: string[];
+  /** App directory entries added through the Apps step. */
+  addedApps: string[];
   /** The app of each confirm asked after a sign-in, which records it as connected. */
   confirms: string[];
   /** What each onboarding report said (recordOnboardingEvent), with its Idempotency-Key. */
@@ -175,6 +198,7 @@ function base(): OnboardingState {
     organizationAi: { ready: false, editable: true, source: "none" },
     capabilities: { customRules: true, proactive: true },
     apps: { servers: [GMAIL, SLACK], catalogue: [] },
+    appsLockedDown: true,
     connected: [],
     bots: [GENERAL_ASSISTANT],
     askFirst: false,
@@ -233,7 +257,7 @@ type Overrides = Partial<Omit<OnboardingState, "user">> & {
 
 function aiConnectionBody(ai: OnboardingState["organizationAi"]) {
   return {
-    provider: ai.ready ? { id: "openai", name: "OpenAI" } : null,
+    provider: ai.ready ? "openai" : null,
     login: ai.ready ? "api-key" : null,
     model: null,
     endpointHost: null,
@@ -263,10 +287,12 @@ export function serveOnboarding(
     state,
     saves: [],
     completions: 0,
+    completionReports: [],
     names: [],
     renames: [],
     askFirstChanges: [],
     connects: [],
+    addedApps: [],
     confirms: [],
     onboardingEvents: [],
     accepted: 0,
@@ -288,6 +314,7 @@ export function serveOnboarding(
         id: "person-1",
         email: state.user.email,
         name: state.user.name,
+        image: state.user.image,
         needsName: state.user.needsName,
         role: state.user.role,
         onboarding: {
@@ -311,6 +338,11 @@ export function serveOnboarding(
         return NativeResponse.json({ onboarding: { step, completedAt: null } });
       }
       if (path === ONBOARDING_COMPLETE_PATH && method === "POST") {
+        const headers = new Headers(init?.headers);
+        server.completionReports.push({
+          attemptId: headers.get("OpenBot-Onboarding-Attempt-Id"),
+          version: headers.get("OpenBot-Onboarding-Version"),
+        });
         if (server.failing.has("complete")) return unavailable();
         server.completions += 1;
         state.user.completedAt = "2026-12-10T00:00:00Z";
@@ -364,16 +396,54 @@ export function serveOnboarding(
         return myCapabilitiesResponse({ capabilities: state.capabilities });
       if (path === CAPABILITIES_PATH)
         return NativeResponse.json({ capabilities: [] });
-      if (path === PERSONAL_AI_PATH && method === "GET") {
+      if (path === PERSONAL_AI_PATH || path === `${PERSONAL_AI_PATH}s`) {
         if (server.failing.has("personal-ai")) return unavailable();
         if (!state.personalAi)
           return NativeResponse.json({ code: "NOT_FOUND" }, { status: 404 });
+        const entries = state.personalConnections;
+        if (path !== PERSONAL_AI_PATH && !entries)
+          return NativeResponse.json({ code: "NOT_FOUND" }, { status: 404 });
+        if (entries && (method === "POST" || method === "PUT")) {
+          const input = body();
+          if (server.failing.has("personal-ai-write")) return unavailable();
+          const provider = String(
+            input.provider,
+          ) as AiConnectionEntry["provider"];
+          const old = entries.find((entry) => entry.provider === provider);
+          const entry: AiConnectionEntry = {
+            id: provider,
+            provider,
+            login: "api-key",
+            ready: true,
+            isDefault: old?.isDefault ?? entries.length === 0,
+            problem: null,
+            model: null,
+            endpointHost: null,
+            connectedAt: "2026-12-16T00:00:00Z",
+          };
+          if (old) entries.splice(entries.indexOf(old), 1, entry);
+          else entries.push(entry);
+          state.personalAi.uses = "personal";
+          if (method === "POST")
+            return NativeResponse.json(entry, { status: 201 });
+        }
+        if (path !== PERSONAL_AI_PATH)
+          return NativeResponse.json({
+            connections: entries,
+            signIns: [],
+            nextCursor: null,
+          });
+        const defaultEntry = entries?.find((entry) => entry.isDefault);
+        const connection = aiConnectionBody({
+          ready: state.personalAi.uses === "personal",
+          editable: true,
+          source: "stored",
+        });
         return NativeResponse.json({
-          connection: aiConnectionBody({
-            ready: state.personalAi.uses === "personal",
-            editable: true,
-            source: "stored",
-          }),
+          connection: {
+            ...connection,
+            provider: defaultEntry?.provider ?? connection.provider,
+          },
           organization: { ready: state.organizationAi.ready, provider: null },
           uses: state.personalAi.uses,
           required: state.personalAi.required,
@@ -382,6 +452,13 @@ export function serveOnboarding(
         });
       }
       if (path === ONBOARDING_EVENTS_PATH && method === "POST") {
+        // As the server takes it (api/product-events.ts): the spec's body, strict, or a 400. A
+        // report the server would refuse never counts here either.
+        if (!RecordOnboardingEventBody.strict().safeParse(body()).success)
+          return NativeResponse.json(
+            { code: "INVALID_REQUEST" },
+            { status: 400 },
+          );
         server.onboardingEvents.push({
           body: body(),
           key: new Headers(init?.headers).get("idempotency-key"),
@@ -457,9 +534,38 @@ export function serveOnboarding(
         path.startsWith(`${ORGANIZATION}/app-`)
       ) {
         if (server.failing.has("apps")) return unavailable();
+        if (path === APPS_PATH && method === "POST") {
+          if (state.user.role === "member" && state.appsLockedDown)
+            return NativeResponse.json(
+              { detail: "Apps are locked down." },
+              { status: 403 },
+            );
+          const entryId = body().directoryEntryId;
+          const entry = state.apps.directory?.find(
+            (app) => entryId === `directory:${app.slug}`,
+          );
+          if (!entry)
+            return NativeResponse.json(
+              { detail: "No such app." },
+              { status: 404 },
+            );
+          const provider = state.apps.provider ?? "composio";
+          const app: TodayServer = {
+            id: `${provider}-${entry.slug}`,
+            title: entry.name,
+            provenance: provider,
+            accountMode: "personal",
+            authScheme: "OAUTH2",
+          };
+          server.addedApps.push(`directory:${entry.slug}`);
+          state.apps.servers = [...(state.apps.servers ?? []), app];
+          return NativeResponse.json(appBody(app), { status: 201 });
+        }
         const apps = answerAppsApi(input, init, state.apps);
         if (apps) return apps;
       }
+      if (path === APPS_SETTING_PATH && method === "GET")
+        return NativeResponse.json({ lockedDown: state.appsLockedDown });
       const bots = answerBotsList(input, init, { visible: state.bots });
       if (bots) {
         if (server.botsHeld) await server.botsHeld;

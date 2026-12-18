@@ -16,6 +16,7 @@ import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
 import { type AgentChannel, channelKeys } from "@/lib/channels/queries";
 import { useStartChannel } from "@/lib/channels/start";
 import { CopilotProvider } from "@/lib/copilot/provider";
+import type { FirstTaskRun } from "@/lib/onboarding/first-task";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
@@ -66,16 +67,37 @@ const conversationRoute = createRoute({
   component: Conversation,
 });
 
+/**
+ * Onboarding's first task, as its step hands it to Home (`FirstTaskRun`): its run's id and the
+ * attempt it belongs to. Sent with the message when the page is opened with `?onboarding`; the
+ * test holds the same values.
+ */
+const FIRST_TASK_RUN: FirstTaskRun = {
+  runId: "4c50498e-fa83-4d97-8573-2979ec41318d",
+  onboardingAttemptId: "8ed526aa-3c6e-4932-929f-82ebdd655072",
+  onboardingVersion: "split_v1",
+};
+
 /** Home's box, with the Bot already chosen: Send starts the conversation with it. */
 function HomePage() {
   const { start } = useStartChannel("home");
+  const onboarding = new URLSearchParams(window.location.search).has(
+    "onboarding",
+  );
   return (
     <div className="flex flex-1 items-center justify-center p-4">
       <Composer
         className="w-full max-w-3xl"
         draftKey="home"
         onSubmit={async (draft) => {
-          await start(BOT_ID, draft.text);
+          await start(
+            BOT_ID,
+            draft.text,
+            undefined,
+            undefined,
+            undefined,
+            onboarding ? FIRST_TASK_RUN : undefined,
+          );
         }}
       />
     </div>

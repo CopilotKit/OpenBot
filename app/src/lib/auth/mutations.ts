@@ -20,6 +20,7 @@ import {
   markEmbeddedSignedOut,
 } from "@/lib/embed/session";
 import { inBackground } from "@/lib/in-background";
+import { clearOnboardingAttempts } from "@/lib/onboarding/attempt";
 import { forgetPersistedReads } from "@/lib/persisted-reads";
 import { forgetThisBrowser } from "@/lib/web-push/mutations";
 import { clearSkin } from "@/skins/store";
@@ -214,6 +215,7 @@ export function signOutMutationOptions(queryClient: QueryClient) {
       return { leaving: true };
     },
     onSuccess: () => {
+      clearOnboardingAttempts();
       clearSkin();
       forgetSignedIn();
       // What was on screen of each conversation, kept in memory, goes with the person.

@@ -38,6 +38,8 @@ import {
 import { saveConversationModel } from "@/lib/models/mutations";
 import type { ConversationModelInput } from "@/lib/models/queries";
 import { newId } from "@/lib/new-id";
+import type { FirstTaskRun } from "@/lib/onboarding/first-task";
+import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
 import {
   createChannelMutationOptions,
   deleteChannelMutationOptions,
@@ -280,13 +282,33 @@ export function useStartChannel(
     from: () => FirstRunSource,
     botId: string,
     message: Message,
+    firstTaskRun?: FirstTaskRun,
   ) => {
-    const run = await buildFirstRun({
+    const built = await buildFirstRun({
       ...from(),
       queries: queryClient,
       botId,
       message,
     });
+    /*
+     * Onboarding's first task goes as the screen's own run marks it (`deliver`): its id, and, where
+     * the person shares onboarding data, the marker the server joins the run to the onboarding
+     * attempt by. Without them the run the server starts here is never joined.
+     */
+    const run = firstTaskRun
+      ? {
+          ...built,
+          runId: firstTaskRun.runId,
+          ...((await sharesOnboardingData())
+            ? {
+                forwardedProps: {
+                  ...built.forwardedProps,
+                  openbotOnboarding: firstTaskRun,
+                },
+              }
+            : {}),
+        }
+      : built;
     const { body, carried } = await firstRunBody(run, queryClient);
     // The server sets the thread: the conversation's, made in the same request.
     const { threadId: _setByTheServer, ...sendable } = body;
@@ -302,6 +324,7 @@ export function useStartChannel(
     pendingId?: string,
     /** Files a held composer kept for the first message (`holdsFilesUntilSent`), not yet uploaded. */
     files: readonly Attachment[] = [],
+    firstTaskRun?: FirstTaskRun,
   ) => {
     let attachments: readonly Attachment[] = [];
     /*
@@ -332,9 +355,12 @@ export function useStartChannel(
         // A run that can't be built goes as before: the screen sends its own.
         const first =
           withRun && source
-            ? await firstRunFor(source, agentId, seedMessage(text, id)).catch(
-                () => undefined,
-              )
+            ? await firstRunFor(
+                source,
+                agentId,
+                seedMessage(text, id),
+                firstTaskRun,
+              ).catch(() => undefined)
             : undefined;
         const { firstRun, ...channel } = await createChannel.mutateAsync(
           first ? { agentIds: [agentId], run: first.body } : [agentId],
@@ -364,7 +390,7 @@ export function useStartChannel(
       open: async (channelId) => {
         // Kept with its conversation from here until the server has it (`kept-first-message.ts`),
         // so the box it was typed in lets it go.
-        stashFirstMessage(channelId, text, attachments, firstId);
+        stashFirstMessage(channelId, text, attachments, firstId, firstTaskRun);
         // Its row in the lists says these words until the server's own line for it arrives.
         noteStartedOpening(channelId, text);
         if (sentFrom) forgetSavedDraft(sentFrom);
@@ -485,12 +511,14 @@ export function useStartChannel(
       pick?: ConversationModelInput | null,
       pendingId?: string,
       files?: readonly Attachment[],
+      firstTaskRun?: FirstTaskRun,
     ) =>
       startWithChosen({
         agentId,
         text,
         record: routeMessage,
-        start: (id, message) => start(id, message, pick, pendingId, files),
+        start: (id, message) =>
+          start(id, message, pick, pendingId, files, firstTaskRun),
       }),
     /**
      * The Bot a message nobody was named for goes to, as `startPicked` picks it (the default Bot, no
