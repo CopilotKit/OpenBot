@@ -28,6 +28,7 @@ import {
   sameMaker,
   samplingTaken,
   samplingToDrop,
+  stallPolicyOf,
   type ReadShape,
   type RouteId,
   usageCounts,
@@ -352,6 +353,27 @@ describe("what every route says, once its extends are merged", () => {
     expect(continuation?.verified).toBe(true);
     // No named lanes on the Codex backend: lanes lost the socket on 2,448 of 3,226 staging calls.
     expect(continuation?.max_in_flight).toBe(1);
+  });
+
+  /**
+   * A REQUEST THAT NEVER STARTS ANSWERING. FOUND ON STAGING, 18 Dec 2026: one GPT-6.2 request got
+   * nothing for 300 s, was sent once more on the same socket, got nothing for another 300 s, and the
+   * run failed. Every OpenAI route (its API key, a ChatGPT plan, Sign in with ChatGPT) abandons a
+   * request whose first event hasn't come in a short window and sends it again on a fresh
+   * connection; no other route changes, Claude's above all.
+   */
+  test("every OpenAI route abandons a request that never starts, well before its silence limit; no other route opts in", () => {
+    const openai = ["openai-api", "chatgpt-plan", "chatgpt-sign-in"] as const;
+    for (const id of openai) {
+      const stall = stallPolicyOf(MODEL_CALL_ROUTES[id]);
+      expect(stall?.fresh_connection).toBe(true);
+      expect(stall!.first_event_seconds).toBeLessThanOrEqual(60);
+      expect(stall!.first_event_seconds).toBeLessThan(stall!.idle_seconds);
+      expect(stall!.retries).toBeGreaterThan(0);
+    }
+    for (const id of ROUTE_IDS)
+      if (!(openai as readonly string[]).includes(id))
+        expect(stallPolicyOf(MODEL_CALL_ROUTES[id])).toBeUndefined();
   });
 
   /**
