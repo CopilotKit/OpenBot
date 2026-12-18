@@ -1,9 +1,10 @@
-/* Linux arm64 guest entry point. This runs outside the stock chroot and only
+/* Linux guest entry point. This runs outside the stock chroot and only
  * speaks over the boot supervisor's private virtio-serial port.
  */
 typedef unsigned long size_t;
 
 enum {
+#if defined(__aarch64__)
     SYS_DUP3 = 24,
     SYS_OPENAT = 56,
     SYS_READ = 63,
@@ -14,6 +15,20 @@ enum {
     SYS_CLONE = 220,
     SYS_EXECVE = 221,
     SYS_WAIT4 = 260,
+#elif defined(__x86_64__) && defined(__LP64__)
+    SYS_READ = 0,
+    SYS_WRITE = 1,
+    SYS_CLONE = 56,
+    SYS_EXECVE = 59,
+    SYS_EXIT = 60,
+    SYS_WAIT4 = 61,
+    SYS_CLOCK_GETTIME = 228,
+    SYS_OPENAT = 257,
+    SYS_PPOLL = 271,
+    SYS_DUP3 = 292,
+#else
+#error Unsupported Linux guest architecture
+#endif
     AT_FDCWD = -100,
     O_RDWR = 2,
     O_CLOEXEC = 02000000,
@@ -38,6 +53,7 @@ struct pollfd {
 
 static long linux_call(long number, long first, long second, long third, long fourth, long fifth)
 {
+#if defined(__aarch64__)
     register long x0 __asm__("x0") = first;
     register long x1 __asm__("x1") = second;
     register long x2 __asm__("x2") = third;
@@ -48,6 +64,19 @@ static long linux_call(long number, long first, long second, long third, long fo
 
     __asm__ volatile("svc #0" : "+r"(x0) : "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x5), "r"(x8) : "memory", "cc");
     return x0;
+#elif defined(__x86_64__) && defined(__LP64__)
+    register long r10 __asm__("r10") = fourth;
+    register long r8 __asm__("r8") = fifth;
+    register long r9 __asm__("r9") = 0;
+
+    __asm__ volatile(
+        "syscall"
+        : "+a"(number)
+        : "D"(first), "S"(second), "d"(third), "r"(r10), "r"(r8), "r"(r9)
+        : "rcx", "r11", "memory", "cc"
+    );
+    return number;
+#endif
 }
 
 static void __attribute__((noreturn)) quit(int status)
@@ -154,6 +183,10 @@ static int report(long output, const char *const arguments[])
     return waited == child && status == 0;
 }
 
+#if defined(__x86_64__)
+/* The kernel enters _start without a C call frame. */
+__attribute__((force_align_arg_pointer))
+#endif
 void __attribute__((noreturn)) _start(void)
 {
     static const char device[] = "/dev/virtio-ports/openbot-vnext.ready";
