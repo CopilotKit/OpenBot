@@ -38,6 +38,7 @@ import {
 } from "bun:test";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -122,7 +123,8 @@ export const ACTIONS: Record<string, string> = {
     "@actions/tool-cache downloadTool: 3 tries (tool-cache.ts maxAttempts)",
   "actions/setup-python":
     "@actions/tool-cache downloadTool: 3 tries (tool-cache.ts maxAttempts)",
-  "actions/github-script": "downloads nothing",
+  "actions/github-script":
+    "downloads nothing, and may not call GitHub's API (githubScriptProblems): its client tries nothing again",
   "oven-sh/setup-bun":
     "@actions/tool-cache downloadTool: 3 tries (src/action.ts)",
   "azure/login": "downloads nothing (signs in to Azure)",
@@ -165,6 +167,7 @@ const REFUSED: Record<string, string> = {
  *   workflow): gh refuses to run in Actions without one, and an unauthenticated call has the
  *   smallest rate limit;
  * - a curl to GitHub's API sends a token (an Authorization header);
+ * - an actions/github-script step calls no API (githubScriptProblems, below);
  * - zizmor runs through scripts/zizmor.sh, or with its online audits off.
  */
 const GH_API = String.raw`gh (api|pr|issue|run|workflow|search|cache|variable|secret|label|repo|release|attestation|gist|ruleset|project)\b`;
@@ -228,6 +231,119 @@ function tokenProblems(path: string, text: string): string[] {
           `${path}: step "${String(step.name ?? run.split("\n")[0])}" calls gh with no GH_TOKEN or GITHUB_TOKEN on the step, its job or the workflow`,
         );
     }
+  return found;
+}
+
+/**
+ * actions/github-script's client (`github`, or one from `getOctokit`) tries no request again unless
+ * a step sets `retries`, and then through @octokit/plugin-retry: a fixed 1, 4, 9 s with no jitter,
+ * no wait for `retry-after`, and never a 403, so a secondary rate limit fails at once
+ * (https://github.com/actions/github-script, @octokit/plugin-retry 8.1.1, read 17 Dec 2026). On
+ * 17 Dec 2026 Publish release's classify (run 50128164068) died on one connect timeout in such a
+ * step. So no github-script step calls GitHub's API: it runs as a step through scripts/gh.sh, or a
+ * script on scripts/fetch-retry.ts. A file of this repository a step requires is read as a call
+ * too, since what it does with `github` can't be seen from here. A github-script step may still do
+ * what needs no request (ci.yml copies the runner's ACTIONS_* values into the job's environment,
+ * and a step may require node's own modules).
+ */
+const GITHUB_SCRIPT_CALL =
+  /\bgithub\s*\.\s*(rest|request|graphql|paginate|hook)\b|\bgetOctokit\b|\boctokit\b|(^|[^.\w])fetch\(|\brequire\(\s*["'`]\.\.?\//i;
+
+function githubScriptProblems(path: string, text: string): string[] {
+  if (!/^\.github\/.+\.ya?ml$/.test(path)) return [];
+  let parsed: { jobs?: Record<string, Job>; runs?: { steps?: Step[] } };
+  try {
+    parsed = Bun.YAML.parse(text) as typeof parsed;
+  } catch {
+    return [];
+  }
+  if (!parsed || typeof parsed !== "object") return [];
+  type ScriptStep = Step & { uses?: unknown; with?: Record<string, unknown> };
+  const steps: ScriptStep[] = [
+    ...Object.values(parsed.jobs ?? {}).flatMap((job) => job?.steps ?? []),
+    ...(parsed.runs?.steps ?? []),
+  ];
+  return steps
+    .filter(
+      (step) =>
+        typeof step?.uses === "string" &&
+        step.uses.startsWith("actions/github-script@") &&
+        GITHUB_SCRIPT_CALL.test(String(step.with?.script ?? "")),
+    )
+    .map(
+      (step) =>
+        `${path}: github-script step "${String(step.name ?? step.uses)}" calls GitHub's API with a client that tries nothing again; call it from a step through scripts/gh.sh, or a script on scripts/fetch-retry.ts`,
+    );
+}
+
+/**
+ * EVERY GITHUB API CALL GOES THROUGH ONE OF THE TWO RETRIES: scripts/gh.sh (GH in scripts/gh.ts)
+ * for `gh`, scripts/fetch-retry.ts for HTTP. On 17 Dec 2026 a Guards sweep that shares these rules
+ * died on "gh api graphql failed: unexpected end of JSON input": GitHub cut a GraphQL answer short,
+ * and the sweep's own loop around gh.sh tried only a 5xx or a timeout. The rules above
+ * let a gh call pass on a `# retried:` or `# not a download:` line, or a generic `retry`, none of
+ * which knows a rate limit's wait or an answer cut short; and they read only CI's own folders. So,
+ * in every workflow, action and script outside the product's sources (tests and their fakes
+ * excepted), with no mark excusing it:
+ * - a gh call to the API runs through scripts/gh.sh, never `gh` itself (not as a fallback either);
+ * - no curl, wget or PowerShell request goes to api.github.com: `bash scripts/gh.sh api` instead;
+ * - no fetch() goes to api.github.com: fetchWithRetry;
+ * - no Octokit client outside github-script (whose steps githubScriptProblems holds to no call).
+ * The only gh calls written out by hand are the marked copies of gh.sh, where it can't run (a job
+ * with no checkout, the Windows signing runner), each held to its words below.
+ */
+const API_SCANNED =
+  /^(\.github\/|scripts\/|desktop\/scripts\/|server\/scripts\/|e2e\/|tests\/|[^/]+$).*\.(sh|[cm]?[jt]s|ya?ml|ps1)$/;
+const API_NOT_SCANNED =
+  /\.test\.[cm]?[jt]s$|(^|\/)fixtures?\/|\.fixtures?\b|fakes?\.ts$|(^|\/)fake-|stand-in|(^|\/)node_modules\//;
+const GH_COPY = "scripts/ci-downloads.test.ts holds this copy to its words";
+const GH_SHELL_CALL = new RegExp(String.raw`(^|[\s"'\`(|;&$/[])${GH_API}`);
+const GH_TS_CALL =
+  /(^|[[(,\s])["'`]gh["'`]\s*(,|\])(?!\s*["'`]auth["'`])|\$`gh\s/;
+const VIA_GH_SH = /gh\.sh\b|\$\{?GH_SH\b|\.\.\.GH\b/;
+const GITHUB_API =
+  /api\.github\.com|\$\{?GITHUB_API_URL\b|env\.GITHUB_API_URL\b/;
+
+export function githubApiProblems(path: string, text: string): string[] {
+  if (text.includes(GH_COPY)) return [];
+  const found: string[] = [];
+  const isScript = /\.[cm]?[jt]s$/.test(path);
+  for (const { text: line, at } of commands(text)) {
+    if (comment(line)) continue;
+    const where = `${path}:${at}`;
+    if (PERSON_RUN.test(where)) continue;
+    const gh = isScript ? GH_TS_CALL.test(line) : GH_SHELL_CALL.test(line);
+    if (
+      gh &&
+      !VIA_GH_SH.test(line) &&
+      !/\bgh release (download|list)\b/.test(line)
+    )
+      found.push(
+        `${where}: a GitHub API call that goes around scripts/gh.sh (GH in scripts/gh.ts), the one retry that rides out a 5xx, a cut-short answer and a rate limit`,
+      );
+    if (
+      GITHUB_API.test(line) &&
+      /(^|[\s"'`(|;&$])(curl|wget)\s|Invoke-(WebRequest|RestMethod)\b/.test(
+        line,
+      )
+    )
+      found.push(
+        `${where}: a request to GitHub's API by hand; call it through scripts/gh.sh api`,
+      );
+    if (isScript && GITHUB_API.test(line) && /(^|[^.\w])fetch\(/.test(line))
+      found.push(
+        `${where}: a fetch() of GitHub's API; use fetchWithRetry (scripts/fetch-retry.ts)`,
+      );
+    if (
+      !/\.ya?ml$/.test(path) &&
+      /\bnew Octokit\b|\bgetOctokit\(|["']@octokit\/(rest|core|request|graphql)["']/.test(
+        line,
+      )
+    )
+      found.push(
+        `${where}: an Octokit client; call GitHub through scripts/gh.sh or fetchWithRetry`,
+      );
+  }
   return found;
 }
 
@@ -444,7 +560,12 @@ export function problems(path: string, text: string): string[] {
         `${where}: a bare fetch(); use fetchWithRetry (scripts/fetch-retry.ts)`,
       );
   }
-  return [...found, ...fileProblems(path, text), ...tokenProblems(path, text)];
+  return [
+    ...found,
+    ...fileProblems(path, text),
+    ...tokenProblems(path, text),
+    ...githubScriptProblems(path, text),
+  ];
 }
 
 describe("a release's file, read from git (scripts/git-file.ts)", () => {
@@ -609,7 +730,8 @@ esac`,
     } finally {
       server.stop(true);
     }
-    // A port nothing listens on refuses every connection: five tries, then the error.
+    // A port nothing listens on refuses every connection: five tries, each said, then the error
+    // itself (scripts/release-classify.test.ts holds the rest of the policy to GitHub's answers).
     const closed = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -618,20 +740,23 @@ esac`,
     const port = closed.port;
     closed.stop(true);
     let tries = 0;
+    const said: string[] = [];
     await expect(
       fetchWithRetry(
         `http://127.0.0.1:${port}/`,
         {},
         {
           wait: noWait,
+          log: (line) => said.push(line),
           fetcher: (input, init) => {
             tries++;
             return fetch(input, init);
           },
         },
       ),
-    ).rejects.toThrow(/5 times in a row/);
+    ).rejects.toThrow();
     expect(tries).toBe(5);
+    expect(said.at(-1)).toContain("5 times in a row");
   });
 });
 
@@ -852,6 +977,150 @@ ${env}        run: bash scripts/gh.sh api repos/x/y
         workflow(`        env:\n          GH_TOKEN: \${{ github.token }}\n`),
       ),
     ).toEqual([]);
+  });
+
+  test("the rule catches a github-script step that calls GitHub's API: Publish release's classify, and its kin", () => {
+    const step = (script: string, name = "Decide") => `name: x
+on: push
+jobs:
+  metadata:
+    runs-on: depot-ubuntu-24.04-4
+    steps:
+      - id: release
+        name: ${name}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+${script
+  .split("\n")
+  .map((line) => `            ${line}`)
+  .join("\n")}
+`;
+    // publish-release.yml's classify as it was on main when run 50128164068 died in it.
+    const classify = `const { owner, repo } = context.repo;
+const { data: pulls } =
+  await github.rest.repos.listPullRequestsAssociatedWithCommit({
+    owner, repo, commit_sha: context.sha,
+  });`;
+    expect(
+      problems(".github/workflows/publish-release.yml", step(classify)),
+    ).toEqual([
+      `.github/workflows/publish-release.yml: github-script step "Decide" calls GitHub's API with a client that tries nothing again; call it from a step through scripts/gh.sh, or a script on scripts/fetch-retry.ts`,
+    ]);
+    for (const script of [
+      'const { data: pulls } = await github.rest.pulls.list({ owner, repo, state: "open" });',
+      "await github.request('GET /repos/{owner}/{repo}', context.repo);",
+      "const all = await github.paginate(github.rest.issues.listLabelsForRepo, context.repo);",
+      'await github.graphql("query { viewer { login } }");',
+      "const gh = getOctokit(process.env.TOKEN);",
+      "const r = await fetch('https://api.github.com/repos/x/y');",
+      "const run = require('./scripts/ask-github.js');",
+    ])
+      expect(
+        problems(".github/actions/x/action.yml", step(script)),
+      ).toHaveLength(1);
+    // ci.yml's step copies the runner's values into the job's environment: no request.
+    const exports = `for (const [name, value] of Object.entries(process.env)) {
+  if (!name.startsWith("ACTIONS_") || !value) continue;
+  if (name.endsWith("_TOKEN")) core.setSecret(value);
+  core.exportVariable(name, value);
+}`;
+    expect(problems(".github/workflows/ci.yml", step(exports))).toEqual([]);
+    // Node's own modules ask nothing of GitHub.
+    const local = `const fs = require("node:fs");
+fs.writeFileSync(process.env.RUNNER_TEMP + "/x.env", "x=1\\n");`;
+    expect(problems(".github/workflows/ci.yml", step(local))).toEqual([]);
+  });
+
+  test("every GitHub API call goes through scripts/gh.sh or fetchWithRetry, with no mark excusing one", () => {
+    const found = files
+      .filter((path) => API_SCANNED.test(path) && !API_NOT_SCANNED.test(path))
+      .filter((path) => existsSync(join(ROOT, path)))
+      .flatMap((path) =>
+        githubApiProblems(path, readFileSync(join(ROOT, path), "utf8")),
+      );
+    expect(found).toEqual([]);
+  });
+
+  test("the GitHub API rule catches the calls that went around the retries on main, 17 Dec 2026, and their kin", () => {
+    const red: [string, string][] = [
+      // scripts/guards-on-tip.ts, the gh it fell back to.
+      ["scripts/guards-on-tip.ts", '  : ["gh"];'],
+      // .github/workflows/internal-build.yml: a generic retry around a bare gh, excused by a mark.
+      // (It listed the run's artifacts; the path is $LIST here, since scripts/ci-diagnostic-steps.test.ts
+      // reads this file for workflows that name it, and would take the path for theirs.)
+      [
+        ".github/workflows/internal-build.yml",
+        `          # retried: scripts/ci-diagnostic.sh's --tries 5
+          bash scripts/ci-diagnostic.sh --tries 5 --within 60 "Installer links" -- \\
+            bash -c 'gh api "$LIST" --paginate \\
+              > "$RUNNER_TEMP/installers.tsv"'`,
+      ],
+      // gh in a loop of its own, excused by a mark.
+      [
+        "scripts/x.ts",
+        `    // retried: this loop, a 5xx three times and a rate limit waited out within its budget.
+    const result = Bun.spawnSync(["gh", "api", path], {`,
+      ],
+      // A live check's own fetch of GitHub's API.
+      [
+        "scripts/x.ts",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: a line of TypeScript, as the rule reads it.
+        "  const response = await fetch(`https://api.github.com${path}`, {",
+      ],
+      [
+        "scripts/x.sh",
+        'curl -fsSL --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/advisories"',
+      ],
+      [
+        "scripts/x.sh",
+        'retry gh api "repos/$REPOSITORY/actions/runs" --jq .total_count',
+      ],
+      ["scripts/x.ts", 'import { Octokit } from "@octokit/rest";'],
+      [
+        "scripts/x.ps1",
+        'Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases"',
+      ],
+    ];
+    for (const [path, text] of red)
+      expect([text, githubApiProblems(path, text).length]).toEqual([text, 1]);
+    const fine: [string, string][] = [
+      [
+        "scripts/x.ts",
+        '  const result = Bun.spawnSync([...GH, "api", path], {',
+      ],
+      [
+        "scripts/x.ts",
+        '  Bun.spawnSync(["gh", "auth", "token"]).stdout.toString().trim();',
+      ],
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a line of TypeScript, as the rule reads it.
+      ["scripts/x.ts", "throw new Error(`gh api ${path} failed`);"],
+      [
+        "scripts/x.ts",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: a line of TypeScript, as the rule reads it.
+        "const response = await fetchWithRetry(`${api}/repos/${repo}/pulls`);",
+      ],
+      [
+        "scripts/x.ts",
+        'const api = process.env.GITHUB_API_URL ?? "https://api.github.com";',
+      ],
+      [
+        "scripts/x.sh",
+        'bash scripts/gh.sh api "repos/$GITHUB_REPOSITORY/actions/runs" --paginate',
+      ],
+      [
+        "scripts/x.sh",
+        'bash scripts/retry.sh gh release download "$tag" --dir d',
+      ],
+      // A copy of gh.sh's loop where gh.sh can't run, held to its words by the test below.
+      [
+        ".github/workflows/stop-run.yml",
+        `# scripts/ci-downloads.test.ts holds this copy to its words
+info=$(retry gh api "repos/$REPOSITORY/actions/runs/$RUN_ID")`,
+      ],
+    ];
+    for (const [path, text] of fine)
+      expect([text, githubApiProblems(path, text)]).toEqual([text, []]);
   });
 
   test("every copy of scripts/gh.sh's words for a blip is the script's own", () => {

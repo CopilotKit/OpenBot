@@ -1,7 +1,6 @@
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
 import { Button } from "@/components/ui/button";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
-import { cn } from "@/lib/utils";
 
 /**
  * SIGN OUT, AT THE TOP RIGHT OF THE PAGE. The way out of onboarding and the terms for somebody on
@@ -16,13 +15,13 @@ import { cn } from "@/lib/utils";
  * not dragged; the Mac window's buttons are at the other corner. Placed after the step in the page,
  * so the keyboard reaches the step first.
  */
-export function PageSignOut({ className }: { className?: string }) {
+export function PageSignOut() {
   const offered = useSignOutOffered();
   const signOut = useSignOut();
   if (!offered) return null;
   return (
     <Button
-      className={cn("absolute top-3 right-3 z-20", className)}
+      className="absolute top-3 right-3 z-20"
       data-onboarding-sign-out=""
       disabled={signOut.pending}
       onClick={signOut.run}

@@ -27,7 +27,8 @@
 #   without calling, so the checks people wait on keep the rest. Percent of the reported limit, so a
 #   bigger plan scales. The count is read from `rate_limit` at most every 30 seconds per job
 #   (a file in RUNNER_TEMP) and counted down by each call in between.
-# - A 5xx, a 408 or a request that never got an answer is tried again GH_ATTEMPTS times in all (4),
+# - A 5xx, a 408, a request that never got an answer, or an answer whose JSON is cut short (gh's
+#   "unexpected end of JSON input", or a body that opens as JSON and doesn't parse) is tried again GH_ATTEMPTS times in all (4),
 #   after a random wait of up to GH_FIRST_DELAY seconds (5), doubling (full jitter). Anything else (a 404 a caller reads as "absent", a
 #   401, a 422) fails at once, with gh's own status and words.
 # Output is held until the last try, so a half-read page never reaches the caller twice.
@@ -130,8 +131,36 @@ done
 
 # A blip: gh's words when GitHub's API failed for a moment. scripts/gh.ts, and the steps that cannot
 # run this script, keep copies of exactly these words (scripts/ci-downloads.test.ts).
+# An answer cut short is one too: GitHub's server closed the connection before the body ended, and
+# gh, reading it as JSON (always for `api graphql`, and for --jq), says "unexpected end of JSON
+# input", or "invalid character ... looking for beginning of value" for a proxy's HTML page. GitHub's
+# status page on such a cut (GraphQL, 26 Jul 2026): "Requests that failed generally succeeded when
+# retried". A Guards sweep that shares these rules died on the first of those words, unretried, on
+# 17 Dec 2026.
 transient() {
-  grep -qiE 'HTTP (5[0-9][0-9]|408|429)|rate limit|abuse detection|error connecting to|connection (reset|refused)|i/o timeout|TLS handshake timeout|no such host|unexpected EOF|context deadline exceeded|timed out|server error' "$err"
+  grep -qiE 'HTTP (5[0-9][0-9]|408|429)|rate limit|abuse detection|error connecting to|connection (reset|refused)|i/o timeout|TLS handshake timeout|no such host|unexpected EOF|unexpected end of JSON input|looking for beginning of value|context deadline exceeded|timed out|server error' "$err"
+}
+# Whether a call gh answered without an error printed a body that opens as JSON and is cut short.
+# gh passes a REST body through as it came, so this is the one place that can see it. Only for
+# `gh api` with no --jq, --template or --include (gh parses those itself, or prints headers first),
+# no Accept header asking for something other than JSON, and jq on the machine (every runner has it).
+cut_short() {
+  [ "${1:-}" = api ] && command -v jq >/dev/null 2>&1 || return 1
+  local arg previous=""
+  for arg in "$@"; do
+    case "$arg" in
+      --jq | --jq=* | -q | --template | --template=* | -t | --include | -i | --silent) return 1 ;;
+    esac
+    if [ "$previous" = -H ] || [ "$previous" = --header ]; then
+      if [[ "$arg" =~ ^[Aa]ccept: ]] && [[ "$arg" != *json* ]]; then return 1; fi
+    fi
+    previous="$arg"
+  done
+  case "$(LC_ALL=C tr -d ' \t\r\n' <"$out" | head -c 1)" in
+    "{" | "[") ;;
+    *) return 1 ;;
+  esac
+  ! jq empty <"$out" >/dev/null 2>&1
 }
 # Of those, a rate limit, checked first: it is waited out, not tried again a few seconds later.
 rate_limited() { grep -qiE 'rate limit|HTTP 429|abuse detection' "$err"; }
@@ -147,6 +176,10 @@ for ((attempt = 1; ; attempt++)); do
   if [ -n "$held" ]; then "$real" "$@" <"$held" >"$out" 2>"$err"; else "$real" "$@" >"$out" 2>"$err"; fi
   status=$?
   spent
+  if [ "$status" = 0 ] && cut_short "$@"; then
+    echo "gh $1: GitHub's answer ended before its JSON did (unexpected end of JSON input), $(wc -c <"$out" | tr -d ' ') bytes, ending: $(tail -c 80 "$out" | tr '\n' ' ')" >>"$err"
+    status=1
+  fi
   [ "$status" = 0 ] && finish 0
   if rate_limited; then
     wait=""

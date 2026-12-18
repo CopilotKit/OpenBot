@@ -402,8 +402,8 @@ keptByThePage(forgetHeldFilesInMemory);
 /*
  * WHAT WAS TYPED WHILE A CONVERSATION WAS BEING MADE, HANDED ON TO THAT CONVERSATION'S BOX.
  *
- * A message sent from home opens the "Picking a Bot" placeholder, and a message sent from a new
- * conversation keeps that screen up, while OpenBot picks the Bot and makes the conversation. Both
+ * A message sent from home opens the placeholder (`/start`), and a message sent from a new
+ * conversation keeps that screen up, while the conversation is made. Both
  * boxes used to drop what was typed in that moment: the placeholder's was switched off, and the new
  * conversation's kept its words only in the box, which went with the screen. ChatGPT and Claude Code
  * keep the box live while the answer comes, and a message typed there waits in the box until the

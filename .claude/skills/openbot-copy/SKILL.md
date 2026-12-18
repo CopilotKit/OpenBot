@@ -130,7 +130,8 @@ because the admin is the one who sets them. A page anybody can open may not.
 | The apps and accounts your Bots use as you. Open one to connect it or change it. | Connect your accounts so Bots can use apps on your behalf. |
 | Your connected accounts could not be loaded, so nothing is listed here rather than a list that may be wrong. Reload the page, and tell an administrator if it persists. | Couldn't load your connections. Try again in a moment, or ask an admin if it keeps happening. |
 | Sent to the coworker it is for. Type @ to choose one yourself. | General Assistant answers. Type @ to choose. |
-| Gmail is a Composio app, and this deployment has no Composio key. (to a non-admin) | Gmail isn't set up yet. An admin has to turn it on. |
+| Gmail is a Composio app, and this deployment has no Composio key. (to a non-admin) | Connecting Gmail isn't available on this OpenBot yet. |
+| Not set up yet. An admin has to turn on Slack and Teams first. (OpenBot Cloud, which has no Slack) | Slack isn't available on this OpenBot yet. |
 | The agent is still working on another request. Please wait or stop that task first. | This Bot is still working on something. Wait for it, or stop it first. |
 
 ## Red Flags
@@ -150,3 +151,4 @@ because the admin is the one who sets them. A page anybody can open may not.
 | "check-in", "Check-ins" or "checks in" anywhere a person reads | Proactivity, a proactive check, or a check. API names keep `checkIn`; `app/tests/no-check-in-on-screens.test.tsx` walks the screens |
 | A test asserting long explanatory copy | Assert the short sentence, or the role and the key words |
 | "CopilotKit Intelligence" on OpenBot Desktop's Account step | Allowed there only, in the one lede `SHOWN_BY_DECISION` lists (above) |
+| "Ask an admin" or "an admin has to turn it on" for something not set up where OpenBot runs | "X isn't available on this OpenBot yet." through `shared/feature-gates.ts` (`useFeatureGate` on a screen). No admin's switch turns it on, and on OpenBot Cloud nobody in the organization can. Point at an admin only for what an admin's switch turned off for the person |

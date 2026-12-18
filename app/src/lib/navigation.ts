@@ -5,12 +5,14 @@ import {
   IconBolt,
   IconCompass,
   IconLayoutCollage,
+  IconLayoutDashboard,
   IconPlug,
   IconSettings,
   IconShieldLock,
 } from "@/components/icons";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import {
   deploymentCapabilitiesQueryOptions,
   offersMemory,
@@ -47,6 +49,7 @@ export type NavigationItem =
         | "chief-of-staff"
         | "artifacts"
         | "bots"
+        | "bot-admin"
         | "routines"
         | "memory"
         | "skills"
@@ -58,6 +61,7 @@ export type NavigationItem =
         | "/chief-of-staff"
         | "/artifacts"
         | "/bots"
+        | "/bot-admin"
         | "/routines"
         | "/memory"
         | "/skills"
@@ -70,6 +74,14 @@ export type NavigationItem =
       adminOnly?: boolean;
       /** Shown only where OpenBot offers memory (see `offersMemory`). */
       memoryOnly?: boolean;
+      /**
+       * Not an icon on OpenBot's strip: a fixed row at the top of the Conversations panel
+       * (`ChiefOfStaffRow`), and its pages keep Conversations open (`sectionForPath`). The command
+       * menu and the skins still list it as a destination.
+       */
+      inConversations?: boolean;
+      /** Shown only where Bot Admin is offered (getDeployment's `botAdmin`, `useBotAdmin`). */
+      botAdminOnly?: boolean;
     }
   | {
       /**
@@ -83,6 +95,18 @@ export type NavigationItem =
       icon: Icon;
       section: "account";
     };
+
+/**
+ * Whether OpenBot's own strip draws the entry as an icon: a primary destination that doesn't live in
+ * the Conversations panel instead.
+ */
+export function onTheStrip(item: NavigationItem): item is NavigationLink {
+  return (
+    item.kind !== "dialog" &&
+    item.section === "primary" &&
+    !item.inConversations
+  );
+}
 
 /** An entry that is a page. All but the team features list are. */
 export type NavigationLink = Extract<NavigationItem, { to: string }>;
@@ -106,6 +130,7 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: "/chief-of-staff",
     icon: IconCompass,
     section: "primary",
+    inConversations: true,
   },
   {
     id: "bots",
@@ -113,6 +138,19 @@ export const NAVIGATION: readonly NavigationItem[] = [
     to: "/bots",
     icon: IconBolt,
     section: "primary",
+  },
+  /*
+   * Bot Admin: where the people who look after Bots set them up, share them and see how they are
+   * used. Next to Bots, as ChatGPT's workspace and Copilot Studio put their agent admin beside the
+   * agents. Only where the organization has it.
+   */
+  {
+    id: "bot-admin",
+    label: "Bot admin",
+    to: "/bot-admin",
+    icon: IconLayoutDashboard,
+    section: "primary",
+    botAdminOnly: true,
   },
   {
     id: "routines",
@@ -181,14 +219,17 @@ export function navigationFor(
   role: string | undefined,
   edition: "team" | "personal" = "team",
   cloud = false,
+  botAdmin = false,
 ): readonly NavigationItem[] {
   const offered = NAVIGATION.filter(
     (item) =>
       item.kind === "dialog" || !item.memoryOnly || offersMemory({ edition }),
-  ).filter(
-    (item) =>
-      item.kind === "dialog" || !item.adminOnly || isOrganizationAdmin(role),
-  );
+  )
+    .filter(
+      (item) =>
+        item.kind === "dialog" || !item.adminOnly || isOrganizationAdmin(role),
+    )
+    .filter((item) => item.kind === "dialog" || !item.botAdminOnly || botAdmin);
   if (edition !== "personal" && !cloud) return offered;
   const settings = offered.findIndex((item) => item.id === "settings");
   return [
@@ -205,10 +246,12 @@ export function navigationFor(
 export function useNavigationItems(): readonly NavigationItem[] {
   const { data: user } = useQuery(currentUserQueryOptions());
   const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
+  const botAdmin = useBotAdmin();
   const items = navigationFor(
     user?.role,
     capabilities?.edition ?? "team",
     capabilities?.hostedSignIn === true,
+    botAdmin,
   );
   return capabilities ? items : beforeCapabilities(items);
 }

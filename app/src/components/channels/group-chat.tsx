@@ -13,7 +13,9 @@ import {
   QuestionNotice,
   type WaitingQuestion,
 } from "@/components/approvals/question-notice";
+import { ReadOnlyComposerLine } from "@/components/bot-admin/sharing/read-only";
 import { SharedWaits } from "@/components/channels/shared-waits";
+import { IconLock } from "@/components/icons";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,6 +37,7 @@ import {
   approvalQueueOptions,
 } from "@/lib/approvals";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { refreshConversationFiles } from "@/lib/channels/conversation-files";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useOpenedUnread } from "@/lib/channels/mark-read";
@@ -51,10 +54,12 @@ import {
   groupKeys,
   groupQueryOptions,
   loadOlderGroupLinesMutationOptions,
+  readOnlyMember,
   respondSharedQuestionMutationOptions,
   sendGroupMessageMutationOptions,
   sharedFailureSaid,
   sharedWaitsQueryOptions,
+  sharePrivateAnswerMutationOptions,
   stopTurnMutationOptions,
 } from "@/lib/groups";
 import type { RunReply } from "@/lib/live/run-reply";
@@ -71,6 +76,7 @@ import type { MembershipEvent } from "@/lib/shared-conversations/wire";
 import { cn } from "@/lib/utils";
 import { AccessLost } from "./access-lost";
 import { ChannelAvatar } from "./avatar";
+import { ConnectAppCard } from "./connect-app-card";
 import { RestoringTranscript } from "./chat-transcript";
 import { Composer, toAgentOptions } from "./composer";
 import { ComposerColumn, transcriptColumn } from "./conversation-columns";
@@ -119,11 +125,25 @@ export function GroupChat({
     groupQueryOptions(channelId, { shared, streamed: () => streamed.current }),
   );
   const stop = useMutation(stopTurnMutationOptions(queryClient, channelId));
+  const decide = useMutation(
+    sharePrivateAnswerMutationOptions(queryClient, channelId),
+  );
   const me = useQuery(currentUserQueryOptions()).data;
   const send = useMutation(
     sendGroupMessageMutationOptions(queryClient, channelId),
   );
   const bots = group.data?.bots ?? [];
+  /*
+   * READ ONLY, from its Bot's sharing (Bot Admin): this person reads along live but may not post,
+   * reply, add anyone or answer a Bot, so a plain line takes the box's place.
+   */
+  const botAdmin = useBotAdmin();
+  const readOnly =
+    botAdmin &&
+    shared &&
+    readOnlyMember(
+      group.data?.people.find((person) => person.userId === me?.id),
+    );
   const names = new Map(bots.map((bot) => [bot.id, bot.name]));
   // The people in it, as its members list names them: a person's line is headed with who sent it.
   const people = new Map(
@@ -576,6 +596,13 @@ export function GroupChat({
                         stopping={
                           stop.isPending && stop.variables === message.id
                         }
+                        onDecide={(decision) =>
+                          decide.mutate({ messageId: message.id, decision })
+                        }
+                        deciding={
+                          decide.isPending &&
+                          decide.variables?.messageId === message.id
+                        }
                       />
                     ) : (
                       <GroupLine
@@ -627,9 +654,9 @@ export function GroupChat({
       </MessageScrollerProvider>
       {/* The same column and the same compact composer as a conversation with one Bot. */}
       <ComposerColumn>
-        {send.error ? (
+        {send.error && !readOnly ? (
           <p className="pb-2 text-sm text-destructive" role="alert">
-            {failureSaid(send.error)}
+            {shared ? sharedFailureSaid(send.error) : failureSaid(send.error)}
           </p>
         ) : null}
         {answer.error ? (
@@ -661,7 +688,7 @@ export function GroupChat({
           </div>
         ) : null}
         {/* The same drawer a conversation with one Bot draws its question in. */}
-        {question ? (
+        {question && !readOnly ? (
           <div
             className="mx-5 -mb-4 rounded-t-2xl border border-border border-b-0 bg-muted pb-4"
             data-slot="composer-drawer"
@@ -685,39 +712,43 @@ export function GroupChat({
             {typing}
           </p>
         ) : null}
-        <Composer
-          agents={mentionable}
-          className="relative mt-auto w-full"
-          commands={[]}
-          compact
-          disabled={bots.length === 0}
-          // In a shared conversation others keep talking while a Bot works: only a send in flight waits.
-          pending={
-            send.isPending ||
-            answer.isPending ||
-            answerShared.isPending ||
-            (!shared && working)
-          }
-          autoFocus
-          // Typing anywhere in the conversation writes here, as ChatGPT's does.
-          takesPageTyping
-          draftKey={`conversation:${channelId}`}
-          // While it waits, what is sent next answers it (below), and the box says so.
-          {...(question ? ANSWER_PROMPT : {})}
-          severalAgents={shared}
-          {...(shared ? { onTyping: sayTyping } : {})}
-          onSubmit={async (draft) => {
-            if (!draft.text) return;
-            if (
-              question &&
-              answersQuestion(shared, { asker: askerId }, draft)
-            ) {
-              await answerTo(draft.text, question);
-              return;
+        {readOnly ? (
+          <ReadOnlyComposerLine className="relative mt-auto w-full" />
+        ) : (
+          <Composer
+            agents={mentionable}
+            className="relative mt-auto w-full"
+            commands={[]}
+            compact
+            disabled={bots.length === 0}
+            // In a shared conversation others keep talking while a Bot works: only a send in flight waits.
+            pending={
+              send.isPending ||
+              answer.isPending ||
+              answerShared.isPending ||
+              (!shared && working)
             }
-            await send.mutateAsync(sendInputOf(shared, newId(), draft));
-          }}
-        />
+            autoFocus
+            // Typing anywhere in the conversation writes here, as ChatGPT's does.
+            takesPageTyping
+            draftKey={`conversation:${channelId}`}
+            // While it waits, what is sent next answers it (below), and the box says so.
+            {...(question ? ANSWER_PROMPT : {})}
+            severalAgents={shared}
+            {...(shared ? { onTyping: sayTyping } : {})}
+            onSubmit={async (draft) => {
+              if (!draft.text) return;
+              if (
+                question &&
+                answersQuestion(shared, { asker: askerId }, draft)
+              ) {
+                await answerTo(draft.text, question);
+                return;
+              }
+              await send.mutateAsync(sendInputOf(shared, newId(), draft));
+            }}
+          />
+        )}
       </ComposerColumn>
     </div>
   );
@@ -969,6 +1000,8 @@ function SharedBotLine({
   live,
   onStop,
   stopping,
+  onDecide,
+  deciding,
 }: {
   message: GroupMessage;
   name: string;
@@ -979,8 +1012,22 @@ function SharedBotLine({
   live?: RunReply;
   onStop: () => void;
   stopping: boolean;
+  /** Share with the chat or Keep to me, on an answer from the asker's own apps. */
+  onDecide: (decision: "share" | "keep") => void;
+  deciding: boolean;
 }) {
   const agentId = message.agentId ?? "";
+  if (message.private && message.private.state !== "shared")
+    return (
+      <PrivateBotLine
+        message={message}
+        name={name}
+        askedBy={askedBy}
+        mine={mine}
+        onDecide={onDecide}
+        deciding={deciding}
+      />
+    );
   const running = message.status === "running";
   // Running and followed, the stream's words: from the run's own start, so they outgrow the saved
   // ones. While the stream is down the refresh may bring more: the longer of the two is drawn.
@@ -1074,6 +1121,135 @@ function SharedBotLine({
                 files={message.files}
               />
             )}
+            {message.private ? (
+              <p className="text-xs text-muted-foreground">
+                {mine ? "You shared this" : `Shared by ${askedBy}`}, from{" "}
+                {appsSaid(message.private.apps, mine ? "your" : "their")}.
+              </p>
+            ) : null}
+          </>
+        )}
+      </MessageContent>
+    </MessageRow>
+  );
+}
+
+/** The apps a private answer used, in words: "their own Gmail", or "their own apps". */
+function appsSaid(apps: readonly string[] | undefined, whose: string) {
+  const named = apps?.filter(Boolean) ?? [];
+  return named.length === 0
+    ? `${whose} own apps`
+    : `${whose} own ${named.length === 1 ? named[0] : `${named.slice(0, -1).join(", ")} and ${named.at(-1)}`}`;
+}
+
+/**
+ * A BOT'S ANSWER FROM ONE PERSON'S OWN APPS, BEFORE THEY SHARE IT (Bot Admin): theirs alone, as
+ * Copilot in Teams and Claude in Slack show such an answer to its asker first. The asker reads it,
+ * with Share with the chat and Keep to me, or the card to connect the app it needed; everybody else
+ * reads only that the Bot is working with that person's own apps, or that they kept the answer.
+ */
+function PrivateBotLine({
+  message,
+  name,
+  askedBy,
+  mine,
+  onDecide,
+  deciding,
+}: {
+  message: GroupMessage;
+  name: string;
+  askedBy: string;
+  mine: boolean;
+  onDecide: (decision: "share" | "keep") => void;
+  deciding: boolean;
+}) {
+  const agentId = message.agentId ?? "";
+  const privately = message.private;
+  const kept = privately?.state === "kept";
+  const working =
+    message.status === "queued" ||
+    message.status === "running" ||
+    message.status === "waiting";
+  const finished = message.status === "completed";
+  return (
+    <MessageRow align="start" data-speaker={agentId} data-private-answer>
+      <div className="shrink-0 pt-0.5">
+        <ChannelAvatar participantIds={[agentId]} size={24} />
+      </div>
+      <MessageContent>
+        <BotLineHeader className="gap-1.5">
+          <IconLock aria-hidden className="size-3" />
+          <span>
+            {name} · {mine ? "only you can see this" : `private to ${askedBy}`}
+          </span>
+        </BotLineHeader>
+        {!mine ? (
+          <p className="text-sm text-muted-foreground" role="status">
+            {kept
+              ? `${askedBy} kept this answer to themselves.`
+              : working
+                ? `Checking ${appsSaid(privately?.apps, `${askedBy}'s`)} for them. Only ${askedBy} sees the answer.`
+                : `${name} answered ${askedBy} from ${appsSaid(privately?.apps, "their")}. Only ${askedBy} sees it.`}
+          </p>
+        ) : working ? (
+          <p
+            className="tool-line-running text-sm text-muted-foreground"
+            role="status"
+          >
+            {message.status === "waiting"
+              ? (message.reason ?? "Waiting for your answer.")
+              : `Checking ${appsSaid(privately?.apps, "your")}`}
+          </p>
+        ) : (
+          <>
+            {message.status === "failed" ? (
+              <p className="text-sm text-destructive" role="alert">
+                {message.text || "This Bot couldn't answer."}
+              </p>
+            ) : message.text ? (
+              <Bubble align="start" variant="ghost" className="w-full">
+                <BubbleContent className="w-full">
+                  <BotMarkdown
+                    components={markdownComponents}
+                    files={message.files}
+                    plugins={markdownPlugins}
+                    remarkPlugins={replyRemarkPlugins}
+                  >
+                    {message.text}
+                  </BotMarkdown>
+                </BubbleContent>
+              </Bubble>
+            ) : null}
+            {privately?.connectApp ? (
+              <ConnectAppCard
+                serverId={privately.connectApp.appId}
+                title={privately.connectApp.title}
+                message={`Connect your own ${privately.connectApp.title} account, then ask again. Nobody else's is used for you.`}
+              />
+            ) : null}
+            {kept ? (
+              <p className="text-xs text-muted-foreground">
+                You kept this to yourself.
+              </p>
+            ) : finished && message.text && !privately?.connectApp ? (
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Button
+                  disabled={deciding}
+                  onClick={() => onDecide("share")}
+                  size="sm"
+                >
+                  Share with the chat
+                </Button>
+                <Button
+                  disabled={deciding}
+                  onClick={() => onDecide("keep")}
+                  size="sm"
+                  variant="outline"
+                >
+                  Keep to me
+                </Button>
+              </div>
+            ) : null}
           </>
         )}
       </MessageContent>
@@ -1156,6 +1332,23 @@ function GroupLine({
   answeredBy?: string;
   mine: boolean;
 }) {
+  // A person's answer to a Bot working privately with their own apps: theirs alone, until shared.
+  if (
+    message.agentId === null &&
+    message.private &&
+    message.private.state !== "shared" &&
+    !mine
+  )
+    return (
+      <MessageRow align="start" data-private-answer>
+        <MessageContent>
+          <p className="text-xs text-muted-foreground" role="status">
+            <IconLock aria-hidden className="mr-1 inline size-3" />
+            {name} answered a Bot privately.
+          </p>
+        </MessageContent>
+      </MessageRow>
+    );
   if (message.agentId === null)
     return (
       <MessageRow align={mine ? "end" : "start"}>

@@ -1,7 +1,7 @@
 import { useRenderTool } from "@copilotkit/react-core/v2";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { z } from "zod";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import {
@@ -12,6 +12,7 @@ import {
 } from "@/components/icons";
 import { MetaTag } from "@/components/needs-you/board-row";
 import { OriginBots } from "@/components/suggestions/origin-bots";
+import { MetaLine } from "@/components/meta-line";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardFooter, CardTitle } from "@/components/ui/card";
@@ -296,48 +297,24 @@ export function NextStepCard({
             {rest.trim()}
           </p>
         ) : null}
-        {known?.originBots?.length || known?.sourceApp || site ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-muted-foreground text-xs">
-            {(
-              [
-                [
-                  "from",
-                  known?.originBots?.length ? (
-                    <OriginBots bots={known.originBots} key="from" />
-                  ) : null,
-                ],
-                [
-                  "app",
-                  known?.sourceApp ? (
-                    <MetaTag key="app">{known.sourceApp}</MetaTag>
-                  ) : null,
-                ],
-                [
-                  "open",
-                  link && site ? (
-                    <a
-                      className="inline-flex items-center gap-0.5 hover:text-foreground"
-                      key="open"
-                      href={link}
-                      rel="noreferrer"
-                      target="_blank"
-                    >
-                      {`Open ${site}`}
-                      <IconArrowUpRight aria-hidden className="size-3" />
-                    </a>
-                  ) : null,
-                ],
-              ] as const
-            )
-              .filter(([, piece]) => piece !== null)
-              .map(([key, piece], index) => (
-                <Fragment key={key}>
-                  {index > 0 ? <span aria-hidden>·</span> : null}
-                  {piece}
-                </Fragment>
-              ))}
-          </div>
-        ) : null}
+        {/* Joined by MetaLine, so a wrapped line never starts or ends with a "·". */}
+        <MetaLine className="text-xs">
+          {known?.originBots?.length ? (
+            <OriginBots bots={known.originBots} />
+          ) : null}
+          {known?.sourceApp ? <MetaTag>{known.sourceApp}</MetaTag> : null}
+          {link && site ? (
+            <a
+              className="inline-flex items-center gap-0.5 hover:text-foreground"
+              href={link}
+              rel="noreferrer"
+              target="_blank"
+            >
+              {`Open ${site}`}
+              <IconArrowUpRight aria-hidden className="size-3" />
+            </a>
+          ) : null}
+        </MetaLine>
       </div>
       {footer ? (
         <CardFooter className="border-border border-t px-4 py-3">

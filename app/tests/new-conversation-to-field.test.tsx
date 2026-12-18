@@ -332,8 +332,8 @@ async function write(view: View, text: string) {
 test("To: says it takes Bots and people, and nothing is in it at first", async () => {
   const view = renderApp();
   await waitFor(async () =>
-    expect((await to(view)).placeholder).toBe(
-      "OpenBot picks the right Bot, or choose Bots and people…",
+    expect((await to(view)).placeholder).toMatch(
+      /^.+ answers, or choose Bots and people…$/,
     ),
   );
   expect(view.queryByRole("button", { name: /^Remove / })).toBeNull();
@@ -414,8 +414,8 @@ test("without shared conversations, To: offers Bots only", async () => {
   offered = false;
   const view = renderApp();
   await waitFor(async () =>
-    expect((await to(view)).placeholder).toBe(
-      "OpenBot picks the right Bot, or choose one…",
+    expect((await to(view)).placeholder).toMatch(
+      /^.+ answers, or choose a Bot…$/,
     ),
   );
   const user = userEvent.setup({ document });

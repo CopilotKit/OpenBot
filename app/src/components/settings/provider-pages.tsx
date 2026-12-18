@@ -51,7 +51,9 @@ import {
   AI_PROVIDERS,
   GOOGLE_SIGN_IN_ENDED,
   isSignIn,
+  PERSONAL_PLAN,
   PROVIDER_RETIRED,
+  personalPlan,
   providerById,
   providerRetired,
   signInRetired,
@@ -312,11 +314,15 @@ function ProviderDetails({
     desktop && entry.login === "plan" && entry.problem?.code === "unreachable";
   const canMakeDefault = entry.ready || waitsForDefault;
   // The way to fix a connection that can't run, as the Change row names it.
+  // A plan that runs only for the person who signed in: its fix is an API key, never signing in again.
+  const onePersons = personalPlan(entry);
   const fixLabel = retired
     ? GOOGLE_SIGN_IN_ENDED.action
-    : isSignIn(entry.login)
-      ? "Sign in again"
-      : "Replace key";
+    : onePersons
+      ? PERSONAL_PLAN.connect
+      : isSignIn(entry.login)
+        ? "Sign in again"
+        : "Replace key";
   // What disconnecting does, said beside the button and again in the dialog that asks first.
   const disconnectSays = !entry.isDefault
     ? "Its models are no longer offered in conversations. The default stays as it is."
@@ -423,6 +429,37 @@ function ProviderDetails({
             </ItemActions>
           </Item>
         </PageRows>
+      ) : onePersons ? (
+        /*
+         * The organization's Claude or ChatGPT plan where several people use OpenBot: it runs only
+         * for the person who signed in. The server's words, and the way on, an API key: in place for
+         * the default, as Change does, or beside it for any other.
+         */
+        <PageRows>
+          <Item role="alert" size="sm">
+            <ItemContent>
+              <ItemTitle>{PERSONAL_PLAN.title}</ItemTitle>
+              <ItemDescription className="line-clamp-none">
+                {entry.problem?.detail}
+              </ItemDescription>
+            </ItemContent>
+            <ItemActions>
+              <Button
+                render={(props) => (
+                  <Link
+                    {...(changesInPlace
+                      ? paths.change(entry.id, scope)
+                      : paths.connect(scope))}
+                    {...props}
+                  />
+                )}
+                size="sm"
+              >
+                {PERSONAL_PLAN.connect}
+              </Button>
+            </ItemActions>
+          </Item>
+        </PageRows>
       ) : entry.ready ? null : (
         <p className="text-destructive text-sm" role="alert">
           {entry.problem?.detail}
@@ -453,10 +490,10 @@ function ProviderDetails({
             </>
           ) : null}
           {/*
-           * A retired sign-in's way on is the notice's button above: it is the change. A retired
-           * provider has no change at all.
+           * A retired sign-in's way on is the notice's button above: it is the change, and so is a
+           * plan that runs only for the person who signed in. A retired provider has no change at all.
            */}
-          {retired || gone ? null : (
+          {retired || gone || onePersons ? null : (
             <>
               {described?.details.length || entry.ready ? <Separator /> : null}
               <Item
@@ -780,13 +817,15 @@ export function ChangeProviderPage({
     ? `Change ${name}`
     : retired
       ? GOOGLE_SIGN_IN_ENDED.action
-      : changesInPlace
-        ? providers.organizationWide
-          ? "Change your organization's AI"
-          : "Change AI connection"
-        : entry.ready
-          ? `Change ${name}`
-          : `Reconnect ${name}`;
+      : personalPlan(entry)
+        ? PERSONAL_PLAN.connect
+        : changesInPlace
+          ? providers.organizationWide
+            ? "Change your organization's AI"
+            : "Change AI connection"
+          : entry.ready
+            ? `Change ${name}`
+            : `Reconnect ${name}`;
   if (done)
     return (
       <PageShell
@@ -853,7 +892,10 @@ export function ChangeProviderPage({
                   kind: "organization",
                   inDesktop: providers.inDesktop,
                   organizationWide: providers.organizationWide,
-                  ...(retired ? { provider: entry.provider } : {}),
+                  // Opened on the provider's API key, where its sign-in can't be kept.
+                  ...(retired || personalPlan(entry)
+                    ? { provider: entry.provider }
+                    : {}),
                 }
               : {
                   kind: "adding",

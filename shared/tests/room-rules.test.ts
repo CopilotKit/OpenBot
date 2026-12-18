@@ -9,6 +9,7 @@ import {
 } from "../context-room";
 import { clearTriggerFor } from "../context-window";
 import {
+  gatewayCompactionOn,
   gatewayCompactsOn,
   MODEL_CALL_ROUTES,
   MODEL_ROOM_RULES,
@@ -213,6 +214,104 @@ describe("the rule each route keeps a long run's history by", () => {
     expect(
       gatewayCompactsOn(openrouter, "anthropic.messages", "openai/gpt-6.2-sol"),
     ).toBe(false);
+  });
+
+  /*
+   * EVERY BOT ON CHAT COMPLETIONS IS COMPACTED TOO (harness round, 17 Dec 2026): the gateway
+   * compacted only on the Messages and Responses APIs, so Gemini, Grok, Groq, Mistral and any stock
+   * AG-UI Bot whose framework speaks Chat Completions had no compaction near the window and none on a
+   * "too long" refusal. On Chat Completions every compact rule compacts with Claude Code's summary on
+   * the same prefix; a GPT there too, as Codex summarizes on a provider without OpenAI's compaction.
+   */
+  test("on Chat Completions the gateway compacts every compact rule with a summary on the same prefix", () => {
+    const cases = [
+      [
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        "gemini-3.8-flash",
+      ],
+      ["https://api.x.ai/v1", "grok-4"],
+      ["https://api.groq.com/openai/v1", "moonshotai/kimi-k3"],
+      ["https://llm.example.com/v1", "mistral-large-3"],
+      ["https://api.anthropic.com/v1", "claude-sonnet-5-5"],
+      ["https://api.openai.com/v1", "gpt-6.1-sol"],
+      ["https://openrouter.ai/api/v1", "openai/gpt-6.2-sol"],
+    ] as const;
+    for (const [baseUrl, model] of cases) {
+      const route = routeFor({ baseUrl, model });
+      expect({
+        model,
+        on: gatewayCompactionOn(route, "openai.chat", model),
+      }).toEqual({
+        model,
+        on: "same_prefix_summary",
+      });
+      expect(gatewayCompactsOn(route, "openai.chat", model)).toBe(true);
+    }
+    // Each way still on its own wire, and nowhere the gateway doesn't compact.
+    const claude = routeFor({
+      baseUrl: "https://api.anthropic.com/v1",
+      model: "claude-sonnet-5-5",
+    });
+    expect(
+      gatewayCompactionOn(claude, "anthropic.messages", "claude-sonnet-5-5"),
+    ).toBe("same_prefix_summary");
+    const gpt = routeFor({
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-6.1-sol",
+    });
+    expect(gatewayCompactionOn(gpt, "openai.responses", "gpt-6.1-sol")).toBe(
+      "openai_server",
+    );
+    expect(
+      gatewayCompactionOn(gpt, "gemini.generate_content", "gpt-6.1-sol"),
+    ).toBeUndefined();
+    expect(gatewayCompactionOn(gpt, "toString", "gpt-6.1-sol")).toBeUndefined();
+    // A route whose rule clears is never compacted by the gateway, on any wire.
+    expect(gatewayCompactionOn(undefined, "openai.chat")).toBeUndefined();
+  });
+
+  /*
+   * GROK ON XAI'S RESPONSES API IS COMPACTED TOO (harness round, 17 Dec 2026): the last route the
+   * gateway didn't compact. A rule that summarizes compacts with the same summary on the Responses
+   * API, as Codex summarizes on every provider but OpenAI and Azure; GPT keeps OpenAI's own there.
+   */
+  test("on the Responses API the gateway compacts a summarizing rule with the same summary, Grok's on xAI first", () => {
+    const grok = routeFor({ baseUrl: "https://api.x.ai/v1", model: "grok-4" });
+    expect(grok?.id).toBe("xai-api");
+    expect(grok?.wire).toBe("openai.responses");
+    expect(gatewayCompactionOn(grok, "openai.responses", "grok-4")).toBe(
+      "same_prefix_summary",
+    );
+    expect(gatewayCompactsOn(grok, grok?.wire ?? "", "grok-4")).toBe(true);
+    const claude = routeFor({
+      baseUrl: "https://api.anthropic.com/v1",
+      model: "claude-sonnet-5-5",
+    });
+    expect(
+      gatewayCompactionOn(claude, "openai.responses", "claude-sonnet-5-5"),
+    ).toBe("same_prefix_summary");
+    const gpt = routeFor({
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-6.1-sol",
+    });
+    expect(gatewayCompactionOn(gpt, "openai.responses", "gpt-6.1-sol")).toBe(
+      "openai_server",
+    );
+    // Every row's own wire is compacted where its rule compacts: no route left keeping a hard cap.
+    for (const id of ROUTE_IDS) {
+      const route = MODEL_CALL_ROUTES[id];
+      if (roomRuleOf(route).kind !== "compact") continue;
+      if (
+        !["anthropic.messages", "openai.chat", "openai.responses"].includes(
+          route.wire,
+        )
+      )
+        continue;
+      expect({ id, on: gatewayCompactsOn(route, route.wire) }).toEqual({
+        id,
+        on: true,
+      });
+    }
   });
 
   test("on every route a run of 200,000 tokens is sent whole: nothing cleared mid-run", () => {

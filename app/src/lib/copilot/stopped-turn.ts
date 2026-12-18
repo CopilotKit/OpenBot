@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { botNoLongerUsable } from "@/lib/agents/queries";
 import { ClientError } from "@/lib/client";
 import { startedRunId, TURN_STOPPED } from "@/lib/copilot/quiet-run";
+import { resumesAtOf } from "@/lib/copilot/reconnecting";
 import { problemRequestId, recordProblem } from "@/lib/desktop/problems";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import {
@@ -624,7 +625,31 @@ export const BOT_ENGINE_UNAVAILABLE = "BOT_ENGINE_UNAVAILABLE";
  * the RUN_ERROR that ended it carried, where one says what the person can do about it
  * (`BOT_KEY_REFUSED`: the Bot's agent refused its key, and the way on is the Bot's Key setting).
  */
-export type RunFailure = Failure & { readonly code?: string };
+export type RunFailure = Failure & {
+  readonly code?: string;
+  /**
+   * What the Bot itself said when it failed, drawn under the sentence behind a collapsed "Details"
+   * (`runErrorDetails`). The sentence is OpenBot's, naming the Bot; these are the Bot's own words.
+   */
+  readonly details?: string;
+};
+
+/**
+ * The Bot's own words a RUN_ERROR carries under OpenBot's sentence, if any: `metadata.botSaid`,
+ * which OpenBot's server puts there when a connected Bot fails on its own side. A Bot's message may
+ * be the Bot talking to the person, so it is kept, collapsed, rather than dropped.
+ */
+export function runErrorDetails(event: unknown): string | undefined {
+  const metadata =
+    event && typeof event === "object"
+      ? (event as { metadata?: unknown }).metadata
+      : undefined;
+  const said =
+    metadata && typeof metadata === "object"
+      ? (metadata as { botSaid?: unknown }).botSaid
+      : undefined;
+  return typeof said === "string" && said.trim() ? said.trim() : undefined;
+}
 
 /** The code a RUN_ERROR carries, if it carries one. */
 export function runErrorCode(event: unknown): string | undefined {
@@ -703,7 +728,11 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
 } {
   let failure: string | null = null;
   let code: string | undefined;
+  // The Bot's own words under the sentence (`RunFailure.details`).
+  let details: string | undefined;
   let kind: EndingKind | null = null;
+  // When the turn goes on by itself, as the RUN_ERROR said (`TurnEnding.resumesAt`).
+  let resumes: number | undefined;
   // The words of the RUN_ERROR that ended the last run, as it came: see `onRunFailed` below.
   let said: string | null = null;
   let broken = false;
@@ -735,7 +764,9 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       broken = false;
       failure = null;
       code = undefined;
+      details = undefined;
       kind = null;
+      resumes = undefined;
       said = null;
       after = null;
       on = null;
@@ -743,7 +774,9 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
     onRunStartedEvent: ({ event }) => {
       failure = null;
       code = undefined;
+      details = undefined;
       kind = null;
+      resumes = undefined;
       said = null;
       running = true;
       runId = startedRunId(event) ?? runId;
@@ -751,6 +784,8 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
     onRunFinishedEvent: ({ event, messages }) => {
       failure = null;
       code = undefined;
+      details = undefined;
+      resumes = undefined;
       said = null;
       // Stopped on the server, by the person or by anybody else: the runtime ends it so.
       kind = cancelled(event) ? "stopped" : null;
@@ -762,7 +797,9 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
       const refused = refusedRun(event);
       failure = refused ? null : stoppedReason(event?.message);
       code = refused ? undefined : runErrorCode(event);
+      details = refused ? undefined : runErrorDetails(event);
       kind = refused ? null : runErrorEnding(event);
+      resumes = refused ? undefined : resumesAtOf(event, Date.now());
       said = typeof event?.message === "string" ? event.message : "";
       after = asked(messages);
       on = lastOf(messages);
@@ -786,7 +823,13 @@ export function followLastRun(agent: Pick<AbstractAgent, "subscribe">): {
     if (broken || kind === null) return null;
     if (kind === "stopped") return { message: TURN_STOPPED, ending: "stopped" };
     if (failure === null) return null;
-    return { message: failure, ending: kind, ...(code ? { code } : {}) };
+    return {
+      message: failure,
+      ending: kind,
+      ...(code ? { code } : {}),
+      ...(details ? { details } : {}),
+      ...(resumes !== undefined ? { resumesAt: resumes } : {}),
+    };
   };
   return {
     failure: () => (broken ? null : failure),
@@ -810,7 +853,15 @@ export type EndingKind = "failed" | "declined" | "stopped";
  * How a turn ended, as the notice under it says: the sentence, the RUN_ERROR's code where it carried
  * one, and the kind of ending. A failure with no kind is a failure.
  */
-export type TurnEnding = RunFailure & { readonly ending?: EndingKind };
+export type TurnEnding = RunFailure & {
+  readonly ending?: EndingKind;
+  /**
+   * When the turn goes on by itself (`Date.now()` time): a usage limit that said when it resets,
+   * whose turn the server takes up again then (`resumesAtOf`). The notice says when, with Stop, and
+   * no Carry on.
+   */
+  readonly resumesAt?: number;
+};
 
 // Said under a turn stopped before the Bot finished (`quiet-run.ts`, which asks the server too).
 export { TURN_STOPPED };
