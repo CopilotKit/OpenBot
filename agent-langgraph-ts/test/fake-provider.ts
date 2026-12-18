@@ -55,6 +55,13 @@ export type Turn =
        */
       cut?: Cut;
       /**
+       * Where the stream is cut, the provider's own error in its place, as its wire sends one part
+       * way through an answer that began with a 200 (`streamedError` says how), and the stream ends
+       * cleanly after it: an overload or a 5xx mid-answer rather than a reset. This is the frame's
+       * payload as the provider sends it.
+       */
+      cutWith?: unknown;
+      /**
        * Anthropic: tool searches run on Anthropic's side before the step's words and calls, each a
        * `server_tool_use` block and its `tool_search_tool_result`, as Anthropic streams them.
        */
@@ -121,17 +128,28 @@ function sse(
   frames: string[],
   cut?: Cut,
   afterFirstCall?: number,
+  /** Sent where the stream is cut, and the stream ended cleanly, in place of a reset. */
+  failure?: string,
 ) {
   response.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
   });
+  const end = () => {
+    if (failure !== undefined) {
+      response.write(failure);
+      response.end();
+      return;
+    }
+    // Let what was sent reach the reader before the reset, which would throw away anything unsent.
+    setTimeout(() => response.socket?.resetAndDestroy(), 50);
+  };
   if (cut === "after-first-call") {
     if (afterFirstCall === undefined)
       throw new Error("This wire has no first call to cut after.");
     for (const frame of frames.slice(0, afterFirstCall + 1))
       response.write(frame);
-    setTimeout(() => response.socket?.resetAndDestroy(), 50);
+    end();
     return;
   }
   if (cut) {
@@ -141,8 +159,7 @@ function sse(
       at >= 0 ? at + 1 : Math.ceil(frames.length / 2),
     );
     for (const frame of sent) response.write(frame);
-    // Let what was sent reach the reader before the reset, which would throw away anything unsent.
-    setTimeout(() => response.socket?.resetAndDestroy(), 50);
+    end();
     return;
   }
   for (const frame of frames) response.write(frame);
@@ -156,7 +173,7 @@ const named = (name: string, value: unknown) =>
 function chatCompletions(
   response: ServerResponse,
   body: Record<string, unknown>,
-  turn: { text?: string; calls?: Call[]; cut?: Cut },
+  turn: { text?: string; calls?: Call[]; cut?: Cut; cutWith?: unknown },
 ) {
   const model = String(body.model ?? "model");
   const base = {
@@ -272,13 +289,25 @@ function chatCompletions(
     }),
   );
   frames.push("data: [DONE]\n\n");
-  sse(response, frames, turn.cut);
+  sse(
+    response,
+    frames,
+    turn.cut,
+    undefined,
+    turn.cutWith === undefined ? undefined : data(turn.cutWith),
+  );
 }
 
 function responses(
   response: ServerResponse,
   body: Record<string, unknown>,
-  turn: { text?: string; calls?: Call[]; reasoning?: Reasoning[]; cut?: Cut },
+  turn: {
+    text?: string;
+    calls?: Call[];
+    reasoning?: Reasoning[];
+    cut?: Cut;
+    cutWith?: unknown;
+  },
 ) {
   const model = String(body.model ?? "model");
   const output: Record<string, unknown>[] = [];
@@ -382,12 +411,14 @@ function responses(
       output_index: index,
       item: { ...item, status: "in_progress", arguments: "" },
     });
-    events.push({
-      type: "response.function_call_arguments.delta",
-      output_index: index,
-      item_id: id,
-      delta: args,
-    });
+    // In pieces, as OpenAI streams a call's arguments: a cut after the first is a call half written.
+    for (const piece of args.match(/.{1,12}/gs) ?? [""])
+      events.push({
+        type: "response.function_call_arguments.delta",
+        output_index: index,
+        item_id: id,
+        delta: piece,
+      });
     events.push({
       type: "response.function_call_arguments.done",
       output_index: index,
@@ -419,6 +450,8 @@ function responses(
     ),
     turn.cut,
     afterFirstCall,
+    // The Responses API's own `event: error` part way through an answer.
+    turn.cutWith === undefined ? undefined : named("error", turn.cutWith),
   );
 }
 
@@ -431,6 +464,7 @@ function anthropic(
     stop?: string;
     thinking?: Thinking[];
     cut?: Cut;
+    cutWith?: unknown;
     serverSearches?: number;
     usage?: {
       start?: Record<string, unknown>;
@@ -589,7 +623,14 @@ function anthropic(
     }),
   );
   frames.push(named("message_stop", { type: "message_stop" }));
-  sse(response, frames, turn.cut, afterFirstCall);
+  sse(
+    response,
+    frames,
+    turn.cut,
+    afterFirstCall,
+    // Anthropic's own `event: error` part way through a message (an `overloaded_error`).
+    turn.cutWith === undefined ? undefined : named("error", turn.cutWith),
+  );
 }
 
 function gemini(
