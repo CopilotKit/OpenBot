@@ -141,6 +141,19 @@ describe("Claude's profile", () => {
       expect([line.source, line.test(text)]).toEqual([line.source, false]);
   });
 
+  /*
+   * What only the person knows or decides (a salary, a start date) is asked for once, before the
+   * draft, never left as a blank in it: Opus 5 "completes full tasks rather than leaving stubs or
+   * placeholders" and Anthropic's guidance is "Never use placeholders or guess missing parameters"
+   * (Prompting Claude Opus 5; Prompting best practices; read 18 Dec 2026). The shared text told
+   * Claude to leave a marked gap in a draft, and Claude drafted offer letters full of them.
+   */
+  test("never tells Claude to stand a placeholder in for what only the person can say", () => {
+    const text = rules(claude).join("\n\n");
+    for (const line of [/leave a placeholder/i, /as a marked gap/i])
+      expect([line.source, line.test(text)]).toEqual([line.source, false]);
+  });
+
   test("is at least a sixth shorter than the shared rules", () => {
     const size = (texts: string[]) => texts.join("\n\n").length;
     expect(size(rules(claude))).toBeLessThan(size(rules()) * (5 / 6));
