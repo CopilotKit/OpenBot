@@ -39,22 +39,22 @@ describe("a built-in Bot on GPT", () => {
   test("carries a cleared step through, delivers with the gap named, and decides from its records", () => {
     const rules = section(builtInOnGpt, "task_completion");
     expect(rules).toContain(
-      "Never end on a plan, an offer, or a question about a step you are already cleared to take: take it.",
+      "never end on a plan, an offer or a question about a step you are cleared to take.",
     );
-    expect(rules).toContain("do it, and do not ask them again whether to.");
+    expect(rules).toContain("do it without asking again.");
     expect(rules).toContain("mark the result provisional where it lands");
     expect(rules).toContain("name what is missing and why");
     expect(rules).toContain(
       "Ask only for the smallest missing fact, and only when nothing can move without it.",
     );
     expect(rules).toContain(
-      "Before you ask which item someone meant, check the records you hold",
+      "Before asking which item they meant, check your records",
     );
   });
 
   test("changes only what breaks the rule it was given, and leaves the rest as found", () => {
     expect(section(builtInOnGpt, "task_completion")).toContain(
-      "change only what breaks that rule or what was asked, and leave every other line, word and value as you found it",
+      "change only what breaks it or was asked, and leave every other line, word and value as you found it",
     );
   });
 
@@ -63,13 +63,11 @@ describe("a built-in Bot on GPT", () => {
     // The GPT form's unscoped stop is gone: it stops early only on a fact, a status or one record.
     expect(gathering).not.toContain("stop looking as soon as you can answer");
     expect(gathering).toContain(
-      "A fact, a status or one record in the person's own apps: read the top results, and stop as soon as they answer it.",
+      "For a fact, a status or one record of theirs, stop as soon as the top results answer it.",
     );
     expect(gathering).toContain("read several independent sources");
-    expect(gathering).toContain("say where the sources disagree");
-    expect(gathering).toContain(
-      "name each one in your answer with what puts it in the set",
-    );
+    expect(gathering).toContain("say where they disagree");
+    expect(gathering).toContain("name each item with what puts it there");
     expect(gathering).toContain("never only a count");
     // The less eager rules stay.
     expect(gathering).toContain(
