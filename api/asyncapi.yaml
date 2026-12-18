@@ -2561,11 +2561,25 @@ components:
             the rest of the turn moves to a fallback model; the app says
             "Claude Opus 5.5 is in high demand right now, so Claude Sonnet
             5.5 answered instead.", and the next message goes back to the
-            person's model. Never sent for a rate limit.
+            person's model. Never sent for a rate limit. And
+            `openbot.parts-not-loaded`, sent when a
+            part of the Bot it usually has (its standing instructions, the
+            person's memory, its skills, its apps, its computer, what it
+            knows about the person, or another of its tools) failed to load,
+            or took too long, as the run started, and the run went on without
+            it. The app draws a note above what the Bot says next, naming
+            each part and why ("Your apps didn't load, so the Bot answered
+            without them."), with a way to the screen that sets that part up,
+            and draws it again when the conversation's events are replayed.
+            Said once per part per run, before anything the Bot says; a part
+            that fails later in the same run is said in another one, such as
+            an app whose server didn't answer when the Bot called it ("The
+            Bot couldn't reach Notion, so it went on without it.").
           examples:
             - openbot.reconnecting
             - openbot.reconnected
             - openbot.model-fallback
+            - openbot.parts-not-loaded
         value:
           description: >-
             A CUSTOM event's value. For `openbot.reconnecting`, an object with
@@ -2586,7 +2600,20 @@ components:
             turn went on `to`), and
             `forConversation` (true when the conversation's later messages
             stay on `to` until the person picks a model; absent from an
-            OpenBot that moves only the one turn).
+            OpenBot that moves only the one turn). For
+            `openbot.parts-not-loaded`, an object with `parts`, a list of
+            `{ part, reason }`: `part` is one of `instructions`, `memory`,
+            `skills`, `apps`, `computer`, `profile` or `tools`, and `reason`
+            is `failed` (it couldn't be read) or `slow` (it took longer than
+            the run waits). Both lists will grow: an app reads a `part` it
+            doesn't know as "another part of the Bot", and a `reason` it
+            doesn't know as `failed`. An entry may also carry `name`, the
+            app as the person reads it ("Notion"), when one app didn't answer
+            a call during the run (its server couldn't be reached, failed, or
+            took too long); it is said then, before what the Bot says next,
+            once per app per run. An app reads a name over 80 characters, or
+            on more than one line, as no name. Never what the failure said,
+            which can carry what was being read.
           examples:
             - attempt: 1
               attempts: 4
@@ -2596,6 +2623,15 @@ components:
               to: claude-opus-4-8
               category: cyber
               forConversation: true
+            - parts:
+                - part: apps
+                  reason: failed
+                - part: skills
+                  reason: slow
+            - parts:
+                - part: apps
+                  reason: failed
+                  name: Notion
         metadata:
           type: object
           properties:
