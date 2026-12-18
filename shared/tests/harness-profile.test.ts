@@ -51,8 +51,9 @@ describe("the profile a built-in Bot runs on", () => {
 
 describe("each profile starts as today's harness", () => {
   test("a built-in Bot is told the working rules its model was told before profiles", () => {
-    for (const [model] of MODELS)
-      for (const tools of [undefined, TOOLS]) {
+    // GPT's profile says some of them its own way (harness-profile-gpt.test.ts holds what it adds).
+    for (const [model, profile] of MODELS)
+      for (const tools of profile === "gpt" ? [] : [undefined, TOOLS]) {
         const form = harnessProfile(harnessProfileFor(model)).prompt;
         expect(
           workingGuidance({
@@ -71,7 +72,11 @@ describe("each profile starts as today's harness", () => {
   });
 
   test("GPT's profile says the rules in their GPT form, Claude's and the shared one in the default form", () => {
-    expect(harnessProfile("gpt").prompt).toEqual(GPT_PROMPT_FORM);
+    // GPT's overrides only the sections said after how to work; every other line is the GPT form's.
+    expect({
+      ...harnessProfile("gpt").prompt,
+      afterHowToWork: GPT_PROMPT_FORM.afterHowToWork,
+    }).toEqual(GPT_PROMPT_FORM);
     expect(harnessProfile("claude").prompt).toEqual(DEFAULT_PROMPT_FORM);
     expect(harnessProfile("default").prompt).toEqual(DEFAULT_PROMPT_FORM);
     for (const name of HARNESS_PROFILES)
