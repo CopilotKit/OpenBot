@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import { IconEye } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
-import { lookRunning } from "@/lib/tasks-list/paused-run";
 import { ProactivityOffNotice } from "./off-notice";
 import { useChiefOfStaff, useLookNow } from "./page-frame";
 
@@ -58,15 +57,15 @@ export function ChiefOfStaffLinks() {
  */
 export function ChiefOfStaffActions() {
   const chief = useQuery(chiefOfStaffQueryOptions()).data?.chiefOfStaff;
-  const look = useLookNow();
-  const running = lookRunning(chief?.lastRun);
+  const look = useLookNow(chief);
+  // Under way, or queued by a press and not ended yet: it reads as working until it ends.
+  const running = look.looking;
   return (
     <Button
+      aria-busy={look.isPending || running}
       data-look-now
       disabled={!chief || look.isPending || running}
-      onClick={() => {
-        if (chief) look.press(chief.checkInId);
-      }}
+      onClick={() => look.press()}
       size="sm"
       variant="ghost"
     >
