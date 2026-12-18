@@ -423,7 +423,9 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   const [blockerFailure, setBlockerFailure] = useState<Problem | null>(null);
   const [instruction, setInstruction] = useState("");
   const [root, setRoot] = useState("");
-  const [nativeAccountRoot, setNativeAccountRoot] = useState<string | null>(null);
+  const [nativeAccountRoot, setNativeAccountRoot] = useState<string | null>(
+    null,
+  );
   const nativeAccount = nativeAccountRoot !== null;
   const [nativeLaunch, setNativeLaunch] = useState<
     | { at: "starting" }
@@ -1241,7 +1243,9 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     if (nativeAccountRoot !== root.trim()) {
       setNativeLaunch({
         at: "failed",
-        problem: { said: "OpenBot could not verify the selected native installation." },
+        problem: {
+          said: "OpenBot could not verify the selected native installation.",
+        },
       });
       return;
     }
