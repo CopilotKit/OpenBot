@@ -155,6 +155,55 @@ describe("the connection itself", () => {
       }).class,
     ).toBe("needs_person");
   });
+
+  test("an error part way through a stream that gives its status as its code, in each provider's shape", () => {
+    const passing = [
+      // Google's error object, as the AI SDK's OpenAI-compatible adapter keeps it (`status` dropped).
+      {
+        message: "The model is overloaded. Please try again later.",
+        code: 503,
+      },
+      // The same, whole, as OpenAI's Node SDK throws it from a stream: no status of its own.
+      {
+        status: undefined,
+        error: {
+          code: 503,
+          message: "The model is overloaded. Please try again later.",
+          status: "UNAVAILABLE",
+        },
+      },
+      // OpenRouter's.
+      { error: { code: 502, message: "Provider returned error" } },
+      // LiteLLM's proxy: the status as a string, the type as the word None.
+      {
+        error: {
+          message: "litellm.InternalServerError: upstream connect error",
+          type: "None",
+          param: "None",
+          code: "500",
+        },
+      },
+      // As the AI SDK's runtime throws a stream's error part.
+      new Error(
+        'AI SDK stream error: {"message":"Internal error encountered.","code":500}',
+      ),
+    ];
+    for (const failure of passing)
+      expect(sortModelFailure(failure).class).toBe("temporary");
+    expect(
+      sortModelFailure({
+        message: "Resource has been exhausted (e.g. check quota).",
+        code: 429,
+      }),
+    ).toMatchObject({ class: "temporary", kind: "throttled" });
+    // A request the provider can't serve is the same the next time.
+    expect(
+      sortModelFailure({
+        message: "Request contains an invalid argument.",
+        code: 400,
+      }).class,
+    ).not.toBe("temporary");
+  });
 });
 
 describe("the numbers are Claude Code's", () => {
