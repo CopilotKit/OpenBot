@@ -351,10 +351,12 @@ test("the native Recorder relay names the published capture socket", () => {
     $ref: "#/servers/intelligenceGateway",
   });
   // The gateway's description names OpenBot's relay base. The channel gives the socket suffix.
+  // Keep the whole path token and strip only the comma used by the prose.
   const relayBases =
-    asyncapi.servers?.intelligenceGateway?.description?.match(
-      /\/api\/[\w/-]+/g,
-    ) ?? [];
+    asyncapi.servers?.intelligenceGateway?.description
+      ?.split(/\s+/)
+      .filter((token) => token.startsWith("/api/"))
+      .map((token) => token.replace(/,$/, "")) ?? [];
   expect(relayBases.map((base) => `${base}${capture?.address}`)).toContain(
     captureSocket.what,
   );
