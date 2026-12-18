@@ -95,8 +95,16 @@ const inbox: TestInbox = {
       "allow_conversation",
       "deny",
     ]),
+    // An organization that switched custom rules off: nothing standing, on an ask that would offer both.
+    waiting("org-off", "https://example.org/org-off", undefined, [
+      "allow_once",
+      "deny",
+    ]),
+    // A member who may only read the conversation it was asked in: they may stop it, not allow it.
+    waiting("read-only", "https://example.org/read-only", undefined, ["deny"]),
   ],
 };
+const CARDS = ["link", "newer", "no-rules", "org-off", "read-only"];
 
 let decided: { path: string; body: unknown }[] = [];
 
@@ -148,7 +156,7 @@ test("in the conversation, each card offers exactly the answers the server takes
   serving();
   const view = draw(
     <div>
-      {["link", "newer", "no-rules"].map((id) => (
+      {CARDS.map((id) => (
         <section aria-label={id} key={id}>
           <InlineApproval toolCallId={`call-${id}`} fallback={null} />
         </section>
@@ -158,7 +166,7 @@ test("in the conversation, each card offers exactly the answers the server takes
   await waitFor(() =>
     expect(
       view.getAllByRole("region", { name: "Waiting for your approval" }),
-    ).toHaveLength(3),
+    ).toHaveLength(CARDS.length),
   );
   const region = (name: string) => view.getByRole("region", { name });
   expect(choices(region("link"))).toEqual([
@@ -172,7 +180,14 @@ test("in the conversation, each card offers exactly the answers the server takes
     "Allow for this conversation",
     "Deny",
   ]);
-  for (const name of ["link", "newer", "no-rules"])
+  expect(choices(region("org-off"))).toEqual(["Allow once", "Deny"]);
+  // Deny alone, picked to start with, and the button says so.
+  expect(choices(region("read-only"))).toEqual(["Deny"]);
+  expect(
+    within(region("read-only")).getByRole("radio", { name: "Deny" }),
+  ).toHaveProperty("checked", true);
+  expect(buttons(region("read-only"))).toEqual(["Deny"]);
+  for (const name of CARDS)
     expect(
       within(region(name)).queryByRole("radio", {
         name: "Always allow for this Bot",
@@ -202,6 +217,11 @@ test("on the Needs you board, the same answers, and nothing in a menu the server
     "Allow for this conversation",
     "Deny",
   ]);
+  expect(buttons(await row("example.org/org-off"))).toEqual([
+    "Allow once",
+    "Deny",
+  ]);
+  expect(buttons(await row("example.org/read-only"))).toEqual(["Deny"]);
 
   await userEvent
     .setup({ document })

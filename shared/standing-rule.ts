@@ -100,3 +100,18 @@ export function offeredChoices(request: {
   if (action.policy?.behaviour === "hand_off") return ["handled", "deny"];
   return ["allow_once", ...standingChoices(action), "deny"];
 }
+
+/**
+ * WHAT A SHARED CONVERSATION'S CARD OFFERS: allow once and deny at most, since an approval there
+ * covers one action, and of those only what the server takes from this reader (`allowedDecisions`,
+ * worked out per person). A member who may only read the conversation is offered deny alone, and a
+ * member it isn't theirs to answer nothing. From a server from before the list, both, as before.
+ */
+export function sharedChoices(approval: {
+  allowedDecisions?: readonly string[] | undefined;
+}): ("allow_once" | "deny")[] {
+  const takes = approval.allowedDecisions ?? ["allow_once", "deny"];
+  return (["allow_once", "deny"] as const).filter((choice) =>
+    takes.includes(choice),
+  );
+}

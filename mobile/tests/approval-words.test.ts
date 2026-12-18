@@ -21,6 +21,7 @@ import {
 import {
   offeredChoices as webOfferedChoices,
   offersStandingRule as webOffersStandingRule,
+  sharedChoices as webSharedChoices,
   standingChoices as webStandingChoices,
 } from "../../shared/standing-rule";
 import {
@@ -39,6 +40,7 @@ import {
   decisionLabel,
   offersStandingRule,
   ruleTitle,
+  sharedApprovalChoices,
   standingChoices,
 } from "../src/approval-words";
 
@@ -644,6 +646,26 @@ test("the answers offered are the server's own list, as the web's, and worked ou
     "allow_once",
     "deny",
   ]);
+});
+
+/*
+ * FOUND WITH TRAVIS'S P2 (18 Dec 2026): a shared conversation's card offered Allow once to a member
+ * who may only read it, which the server refused. Its answers are the server's list for that reader.
+ */
+test("a shared conversation's card offers what the server takes from this reader, as the web's", () => {
+  const lists: (string[] | undefined)[] = [
+    ["allow_once", "deny"],
+    ["deny"],
+    [],
+    ["allow_once", "allow_conversation", "allow_always", "deny"],
+    undefined,
+  ];
+  for (const allowedDecisions of lists)
+    expect(sharedApprovalChoices(allowedDecisions)).toEqual(
+      webSharedChoices({ allowedDecisions }),
+    );
+  expect(sharedApprovalChoices(["deny"])).toEqual(["deny"]);
+  expect(sharedApprovalChoices([])).toEqual([]);
 });
 
 test("another action's arguments read as labelled lines, as on the web", () => {

@@ -244,6 +244,21 @@ export function approvalChoices(
 }
 
 /**
+ * What a shared conversation's card offers: Allow once and Deny at most, since an approval there covers one action,
+ * and of those only what the server takes from this reader (`allowedDecisions`, worked out per person). A member who
+ * may only read the conversation is offered Deny alone. From a server from before the list, both. A copy of
+ * shared/standing-rule.ts `sharedChoices`.
+ */
+export function sharedApprovalChoices(
+  allowedDecisions?: readonly string[],
+): ("allow_once" | "deny")[] {
+  const takes = allowedDecisions ?? ["allow_once", "deny"];
+  return (["allow_once", "deny"] as const).filter((choice) =>
+    takes.includes(choice),
+  );
+}
+
+/**
  * The standing answers a request takes beside Allow once and Deny. A link the Bot found is allowed by
  * its website, as "Allow all for this website", where the server names one, and never always. A copy
  * of shared/standing-rule.ts `standingChoices`.
