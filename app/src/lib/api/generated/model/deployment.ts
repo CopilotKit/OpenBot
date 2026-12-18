@@ -4,6 +4,7 @@
 import type { AttachmentLimits } from "./attachmentLimits";
 import type { DeploymentAuthProvidersItem } from "./deploymentAuthProvidersItem";
 import type { DeploymentEdition } from "./deploymentEdition";
+import type { FeaturesNotSetUp } from "./featuresNotSetUp";
 import type { MinimumClients } from "./minimumClients";
 
 /**
@@ -152,4 +153,5 @@ export interface Deployment {
   openbotUpdates?: boolean;
   /** Whether an app counts its loads with OpenBot by CopilotKit's usage pixel (Scarf): one image request per load of the app, carrying no person, organization or conversation, and only where the person's consent, region and usage-data choice allow it. True only on OpenBot Cloud and on the personal edition that OpenBot Desktop starts on the person's own computer. False on every OpenBot a company runs itself, and on the personal edition run from source or from a container, where an app loads nothing and sends nothing to Scarf. No setting turns it on. Absent from a server older than it: false. */
   usagePixel?: boolean;
+  notSetUp?: FeaturesNotSetUp;
 }
