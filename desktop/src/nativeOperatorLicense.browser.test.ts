@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect } from "bun:test";
+import { test } from "../../tests/support/browser-test";
 import {
   asked,
   browser,
