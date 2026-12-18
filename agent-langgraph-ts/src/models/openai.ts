@@ -15,6 +15,7 @@ import {
   statelessFields,
 } from "../../../shared/openai-api.ts";
 import { reasoningTagsFetch } from "../../../shared/reasoning-tags.ts";
+import { callArgumentsFetch } from "../call-arguments.ts";
 import { failedStreamFetch } from "../failed-stream.ts";
 import { onRoute } from "../reasoning.ts";
 import { ChatCompletionsWithSignatures } from "../thought-signatures.ts";
@@ -46,8 +47,11 @@ export function openAIModel(
   env: Env,
   given?: typeof globalThis.fetch,
 ): BaseChatModel {
-  // A stream that fails part way always throws, never ends quietly (failed-stream.ts).
-  const fetch = failedStreamFetch(given ?? globalThis.fetch);
+  // A stream that fails part way always throws, never ends quietly (failed-stream.ts), and each of
+  // its calls carries its own arguments, however the provider sent them (call-arguments.ts).
+  const fetch = callArgumentsFetch(
+    failedStreamFetch(given ?? globalThis.fetch),
+  );
   const baseURL = env.OPENAI_BASE_URL?.trim() || undefined;
   // An endpoint that needs no key still needs a string for the SDK (Ollama, vLLM, LM Studio).
   const apiKey =
