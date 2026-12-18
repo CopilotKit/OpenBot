@@ -280,16 +280,231 @@ export function forDisplay(text: unknown): string {
   const trimmed = withoutUntrustedEnvelope(
     withoutOutcomeLine(asText(text)),
   ).trim();
-  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return trimmed;
+  // Read once, however often it is drawn, as the readings above are (`readOnce`).
+  return readOnce("display", trimmed, displayed, KEPT_FROM);
+}
 
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    // Not JSON after all. Draw what the server sent, without the model's notice.
-    return trimmed;
+/**
+ * THE PERSON'S VIEW IS LAID OUT HERE, NOT BY WHAT THE MODEL WAS SENT. An app's answer reaches the
+ * model as the app sent it, which for Composio and Arcade is JSON on one line, because the same JSON
+ * on one line costs the model fewer tokens. The card used to lean on the server having indented it.
+ * A JSON answer alone was always parsed and laid out here, so it looked the same either way. The
+ * exception was an answer with OpenBot's note to the model after it ("[truncated: … The first 40
+ * are shown above …]", a long list cut between its records), or a long answer's first part cut
+ * mid-record with the note naming the rest: neither parses whole, so the raw text was drawn, and
+ * on one line it was one very long line nobody could read.
+ *
+ * So the JSON is found inside the text whatever surrounds it, and laid out for the person: a value
+ * that parses once a note after it is set aside is drawn as any JSON answer is, a value cut short
+ * is laid out as far as it goes ({@link laidOutAsFarAsItGoes}), never closed or completed with
+ * anything the app didn't send, and the note is kept, readable, under it. The same as every leader
+ * does it: Claude Code, Cursor and ChatGPT each send the model one thing and show the person
+ * another, a collapsed step that opens to the result laid out.
+ */
+function displayed(trimmed: string): string {
+  const { body, notes } = withNotesApart(trimmed);
+  const shown = jsonForDisplay(body) ?? withLeadingText(body);
+  if (shown === undefined) return trimmed;
+  return [shown, ...notes].join("\n\n");
+}
+
+/**
+ * The opening of each note OpenBot writes after an app's answer for the model, as the server writes
+ * it: a long list cut between its records and the call that reads the rest ("[truncated: …"), an
+ * answer past what one process keeps ("[cut here: …"), and a long answer's part with the handle that
+ * reads on ("[OpenBot: this answer is …"). One line each, last, after a line break. Declared at both
+ * ends like {@link REFUSAL_MARKER}.
+ */
+const NOTE_AT_END =
+  /\n[ \t]*\n?[ \t]*\[(?:OpenBot|truncated|cut here): [^\n]*\]\s*$/;
+
+/** `text` and the notes after it, in the order they came. At most three are set apart. */
+function withNotesApart(text: string): { body: string; notes: string[] } {
+  let body = text;
+  const notes: string[] = [];
+  for (let found = 0; found < 3; found++) {
+    const match = NOTE_AT_END.exec(body);
+    if (!match) break;
+    notes.unshift(match[0].trim());
+    body = body.slice(0, match.index).trimEnd();
   }
+  return { body, notes };
+}
 
+/**
+ * The most of a JSON value laid out when it does not parse. Past this the text is drawn as it came,
+ * so a huge answer cut short costs one bounded pass at most. A result reaches the card at most 50,000
+ * characters long (the server's one result budget), so this is room to spare.
+ */
+const LAID_OUT_CHARS = 200_000;
+
+/**
+ * A JSON answer as the person reads it, or undefined when `body` doesn't start with one: as it
+ * always was when it parses whole; when a value that parses is followed, from its own line, by text
+ * of the app's, the value laid out and the text kept under it; and when it is cut short, laid out
+ * as far as it goes.
+ */
+function jsonForDisplay(body: string): string | undefined {
+  if (!looksLikeJson(body)) return undefined;
+  const whole = parsedJson(body);
+  if (whole.ok) return jsonAnswer(whole.value);
+  const end = jsonValueEnd(body);
+  if (end > 0) {
+    // A value, then the rest from its own line; on the same line it is text that starts with "[".
+    const rest = body.slice(end);
+    const value = parsedJson(body.slice(0, end));
+    if (!value.ok || !/^[ \t]*\n/.test(rest)) return undefined;
+    return `${jsonAnswer(value.value)}\n\n${rest.trim()}`;
+  }
+  if (body.length > LAID_OUT_CHARS) return undefined;
+  return fencedJson(laidOutAsFarAsItGoes(body));
+}
+
+/**
+ * Text before a JSON answer (a line of the app's or OpenBot's above it), kept, and the answer laid
+ * out under it; undefined when the text holds no JSON answer of its own from a line's start to its
+ * end. Only a value that parses whole is read this way, so markdown that only has a line starting
+ * with a bracket is drawn as it came.
+ */
+function withLeadingText(body: string): string | undefined {
+  const at = body.search(/\n[ \t]*[{[]/);
+  if (at < 0) return undefined;
+  const candidate = body.slice(at + 1).trim();
+  if (!looksLikeJson(candidate)) return undefined;
+  const value = parsedJson(candidate);
+  if (!value.ok || value.value === null || typeof value.value !== "object")
+    return undefined;
+  return `${body.slice(0, at).trimEnd()}\n\n${jsonAnswer(value.value)}`;
+}
+
+/** `text` parsed as JSON, or not. */
+function parsedJson(
+  text: string,
+): { ok: true; value: unknown } | { ok: false } {
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
+ * Whether `text` opens as a JSON object or array does: `{` then a key or its close, or `[` then a
+ * value or its close. Markdown that starts with a link (`[the page](…)`) or a footnote does not.
+ */
+function looksLikeJson(text: string): boolean {
+  return /^(?:\{\s*["}]|\[\s*(?:[{["\]\d-]|true\b|false\b|null\b))/.test(text);
+}
+
+/**
+ * Where the JSON object or array at the start of `text` closes, one past its last character, or -1
+ * when it never does: an answer cut short. Strings are read through, escapes and all, so a bracket
+ * inside one is never counted.
+ */
+function jsonValueEnd(text: string): number {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === "{" || char === "[") depth++;
+    else if (char === "}" || char === "]") {
+      depth--;
+      if (depth === 0) return index + 1;
+    }
+  }
+  return -1;
+}
+
+/**
+ * JSON laid out two spaces a level, from text that need not parse: an answer cut short mid-record.
+ * What came is drawn and nothing else: no bracket is closed and no value finished that the app
+ * didn't send, so the person sees where it stops. One pass, the way a browser's developer tools
+ * pretty-print text they can't parse. Strings are kept exactly; the space between tokens is redone.
+ */
+function laidOutAsFarAsItGoes(text: string): string {
+  let out = "";
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let from = 0;
+  const lineBreak = () => `\n${"  ".repeat(depth)}`;
+  for (let index = 0; index < text.length; index++) {
+    const char = text[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') {
+        inString = false;
+        out += text.slice(from, index + 1);
+      }
+      continue;
+    }
+    switch (char) {
+      case '"':
+        inString = true;
+        from = index;
+        break;
+      case "{":
+      case "[": {
+        const close = char === "{" ? "}" : "]";
+        let next = index + 1;
+        while (next < text.length && /\s/.test(text[next] as string)) next++;
+        if (text[next] === close) {
+          out += char + close;
+          index = next;
+          break;
+        }
+        depth++;
+        out += char + lineBreak();
+        break;
+      }
+      case "}":
+      case "]":
+        depth = Math.max(0, depth - 1);
+        out += lineBreak() + char;
+        break;
+      case ",":
+        out += `,${lineBreak()}`;
+        break;
+      case ":":
+        out += ": ";
+        break;
+      case " ":
+      case "\t":
+      case "\n":
+      case "\r":
+        break;
+      default:
+        out += char;
+    }
+  }
+  // Cut inside a string: what came of it, as it came.
+  if (inString) out += text.slice(from);
+  return out;
+}
+
+/**
+ * `json` in a fenced block, its fence longer than any run of backticks inside it, so an answer that
+ * holds a fence of its own (a code sample in a field) does not end the block early.
+ */
+function fencedJson(json: string): string {
+  let longest = 0;
+  for (const run of json.matchAll(/`+/g))
+    longest = Math.max(longest, run[0].length);
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  return `${fence}json\n${json}\n${fence}`;
+}
+
+/** A parsed JSON answer as the person reads it. */
+function jsonAnswer(parsed: unknown): string {
   if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
     const entries = Object.entries(parsed as Record<string, unknown>);
     // The field carrying the answer, told apart from the ones carrying bookkeeping: Slack sends
@@ -306,15 +521,13 @@ export function forDisplay(text: unknown): string {
       const rest = entries.filter(([key]) => key !== markdown[0]);
       const body = String(markdown[1]);
       if (rest.length === 0) return body;
-      return `${body}\n\n\`\`\`json\n${JSON.stringify(
-        Object.fromEntries(rest),
-        null,
-        2,
-      )}\n\`\`\``;
+      return `${body}\n\n${fencedJson(
+        JSON.stringify(Object.fromEntries(rest), null, 2),
+      )}`;
     }
   }
 
-  return `\`\`\`json\n${JSON.stringify(parsed, null, 2)}\n\`\`\``;
+  return fencedJson(JSON.stringify(parsed, null, 2));
 }
 
 /**
@@ -489,7 +702,20 @@ export function toolResultFailed(result: unknown): boolean {
    * than a result, so the model is told it failed (Anthropic's `is_error`), and the runtime then
    * puts the same words in the conversation with `Error: ` in front of them.
    */
-  const answer = asText(result).replace(/^Error: /, "");
+  const text = asText(result);
+  /*
+   * AND BEHIND THE CLAUDE AGENT SDK HARNESS'S WRAPPER (`flaggedFailure`), or Claude Code's own
+   * `<tool_use_error>`. FOUND IN THE HARNESS ROUND'S LIVE PROOFS: a Bot on the harness called a
+   * settings tool with arguments it got wrong, Claude Code answered it as an error, and the settings
+   * card read that as failed while the line of work read the same answer as a step that worked, so
+   * the retry that worked could not make it good. One reading of a failure, wherever it is drawn. A
+   * refusal inside the wrapper is still a refusal, never a failure.
+   */
+  const flagged = flaggedFailure(text);
+  if (flagged !== undefined)
+    return refusalOf(flagged.replace(/^Error: /, "")) === undefined;
+  if (/^\s*<tool_use_error>/.test(text)) return true;
+  const answer = text.replace(/^Error: /, "");
   return (
     answer.startsWith("The vendor reported an error:") ||
     answer.startsWith("That tool could not be called") ||

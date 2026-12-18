@@ -42,7 +42,8 @@ const ORIGIN = "http://openbot.test";
 const WIDTHS = [390, 1000] as const;
 const THEMES = ["light", "dark"] as const;
 const FILE_READ = /^\/api\/v2\/organizations\/[^/]+\/attachments\/([^/]+)$/;
-const WORK = "Read 1 file, ran 3 commands and tried to send 2 files";
+// The command that didn't work is not counted as run (`countedSteps`).
+const WORK = "Read 1 file, ran 2 commands and tried to send 2 files";
 const CARD = `figure[aria-label="File from the Bot: ${KITE_FILE.name}"]`;
 
 async function bundle(): Promise<string> {
