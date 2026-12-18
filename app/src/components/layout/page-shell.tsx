@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-router";
 import type * as React from "react";
 import { createContext, useContext } from "react";
-import { IconChevronLeft, IconPlus } from "@/components/icons";
+import { IconChevronLeft, IconPlus, IconX } from "@/components/icons";
 import { useConversationBackLabel } from "@/lib/channels/conversation-name";
 import {
   isOutsideApp,
@@ -72,6 +72,7 @@ export function PageShell({
   title,
   width = "prose",
   backButton: ownBackButton,
+  close,
 }: {
   /** Sits on the title's baseline. For the page's one primary verb, if it has one. */
   action?: React.ReactNode;
@@ -86,10 +87,16 @@ export function PageShell({
   title: string;
   width?: ShellWidth;
   backButton?: PageBack;
+  /**
+   * A page that closes, as a panel over the app does: an X after the action, to where it was opened
+   * over. It is the page's one way out, so it draws no Back, its own or the conversation's it was
+   * opened from (17 Dec 2026: a Bot's page in Bot admin showed "‹ Conversation" and its X).
+   */
+  close?: { linkProps: LinkProps; label: string; title: string };
 }) {
   // `wide` is the prose column made wider: its class comes after the column's own, and wins.
   const className = width === "wide" ? cn(WIDE_COLUMN, given) : given;
-  const backButton = usePageBack(ownBackButton);
+  const pageBack = usePageBack(ownBackButton);
   const fallbackBack = useContext(DefaultPageBack);
   /*
    * In the phone app's native shell every page under a tab's root has Back, even one that names
@@ -106,15 +113,17 @@ export function PageShell({
     shell &&
     rootTabOf(router?.state.location.pathname ?? window.location.pathname) !==
       null;
-  const back: PageBack | undefined =
-    backButton ??
-    fallbackBack ??
-    (shell && !atTabRoot
-      ? {
-          label: "Back",
-          linkProps: { to: (currentTabRoot() ?? "/") as LinkProps["to"] },
-        }
-      : undefined);
+  // A page that closes draws no Back, in the shell too: its X is its one way out.
+  const back: PageBack | undefined = close
+    ? undefined
+    : (pageBack ??
+      fallbackBack ??
+      (shell && !atTabRoot
+        ? {
+            label: "Back",
+            linkProps: { to: (currentTabRoot() ?? "/") as LinkProps["to"] },
+          }
+        : undefined));
   /*
    * The bar carries the toggle and the Back link, and is drawn when it has at least one of them.
    * The screens with a Back link already drew exactly this bar, so for them nothing changes; what
@@ -143,7 +152,24 @@ export function PageShell({
   const header = (
     <PageHeader
       title={title}
-      action={action}
+      action={
+        close ? (
+          <div className="flex items-center gap-2">
+            {action}
+            <Button
+              aria-label={close.label}
+              render={(props) => <Link {...close.linkProps} {...props} />}
+              size="icon-lg"
+              title={close.title}
+              variant="outline"
+            >
+              <IconX />
+            </Button>
+          </div>
+        ) : (
+          action
+        )
+      }
       description={description}
       learnMore={learnMore}
       media={media}

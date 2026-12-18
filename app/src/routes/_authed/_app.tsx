@@ -7,6 +7,7 @@ import { LicenceBanner } from "@/components/layout/licence-banner";
 import { NativeShellFrame } from "@/components/layout/native-shell-frame";
 import { PageArrival } from "@/components/layout/page-arrival";
 import { PlanBanner } from "@/components/layout/plan-banner";
+import { SupportSessionBanner } from "@/components/layout/support-session-banner";
 import { INSET_BESIDE_PANEL } from "@/components/layout/section-panel";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
@@ -103,6 +104,7 @@ function AppFrame() {
       <SidebarInset
         className={cn("min-h-0 overflow-hidden", INSET_BESIDE_PANEL)}
       >
+        <SupportSessionBanner />
         <ConnectionBanner />
         <LeftOrganizationBanner />
         <PlanBanner />

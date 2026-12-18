@@ -8,6 +8,7 @@ import {
   artifactPanelSearch,
 } from "@/components/artifacts/artifact-panel";
 import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
+import { ConversationPrivacy } from "@/components/bot-admin/sharing/conversation-privacy";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { AccessLost } from "@/components/channels/access-lost";
 import { ChannelAvatar } from "@/components/channels/avatar";
@@ -30,10 +31,14 @@ import {
 } from "@/components/layout/detail-panel";
 import { ShellBackButton } from "@/components/layout/native-shell-back";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
+import type { ConversationAudience } from "@/lib/api/generated/model";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { channelQueryOptions } from "@/lib/channels/queries";
 import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
 import { useSharedConversations } from "@/lib/deployment/queries";
+import { groupQueryOptions } from "@/lib/groups";
 import { useOpensFromHere } from "@/lib/history-trail";
 import { loadFirstScreen } from "@/lib/route-data";
 
@@ -139,6 +144,7 @@ function RouteComponent() {
           channelId={channelId}
           name={channel.data?.name}
           agentIds={channel.data?.agentIds ?? []}
+          audience={channel.data?.audience}
           notHere={notHere}
           offered={offered}
           shared={shared}
@@ -161,6 +167,7 @@ function GroupBody({
   channelId,
   name,
   agentIds,
+  audience,
   notHere,
   filesButton,
   offered,
@@ -169,6 +176,8 @@ function GroupBody({
   channelId: string;
   name: string | undefined;
   agentIds: string[];
+  /** Bot Admin: whether it reaches its Bots' audience, for the private marker. */
+  audience: ConversationAudience | undefined;
   notHere: ConversationNotHere | undefined;
   /** Shared conversations are offered to this person, so a gone one may be one they were taken out of. */
   offered: boolean;
@@ -180,7 +189,7 @@ function GroupBody({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div
-        className="sticky top-0 flex min-h-12 flex-row items-center gap-1.5 border-b border-border px-3 py-2"
+        className="@container/conversation-header sticky top-0 flex min-h-12 flex-row items-center gap-1.5 border-b border-border px-3 py-2"
         data-slot="conversation-header"
       >
         <SidebarToggle />
@@ -189,6 +198,13 @@ function GroupBody({
         <span className="min-w-0 truncate text-sm tracking-tight">
           {name ?? "Group"}
         </span>
+        {audience ? (
+          <GroupPrivacy
+            audience={audience}
+            channelId={channelId}
+            shared={shared}
+          />
+        ) : null}
         <GroupPeopleButton channelId={channelId} shared={shared} />
         <div className="ml-auto flex shrink-0 flex-row items-center gap-1.5">
           {/* Who else has it open: a shared conversation's people only. */}
@@ -219,5 +235,42 @@ function GroupBody({
         <GroupChat channelId={channelId} key={channelId} shared={shared} />
       )}
     </div>
+  );
+}
+
+/**
+ * Bot Admin's private marker on a group, or who a shared conversation reaches, with Keep private
+ * or Share again for the person who started it. Nothing outside Bot Admin.
+ */
+function GroupPrivacy({
+  channelId,
+  audience,
+  shared,
+}: {
+  channelId: string;
+  audience: ConversationAudience;
+  shared: boolean;
+}) {
+  const botAdmin = useBotAdmin();
+  const group = useQuery({
+    ...groupQueryOptions(channelId, { shared }),
+    refetchInterval: false,
+    enabled: botAdmin,
+  });
+  const me = useQuery(currentUserQueryOptions()).data;
+  if (!botAdmin) return null;
+  // Only a conversation that is private, or a shared one, says who it reaches.
+  if (!audience.private && !shared) return null;
+  const starter =
+    group.data?.people.some(
+      (person) => person.creator && person.userId === me?.id,
+    ) ?? false;
+  return (
+    <ConversationPrivacy
+      audience={audience}
+      botName={group.data?.bots[0]?.name || "this Bot"}
+      conversationId={channelId}
+      starter={starter}
+    />
   );
 }

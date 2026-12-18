@@ -203,6 +203,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "a person picks a conversation view",
   },
+  "app/src/lib/support-access/session-memory.ts": {
+    calls: 1,
+    when: "a tab enters, sees live or leaves a support session, only when that changes",
+  },
   "app/src/lib/voice/outbox.ts": {
     calls: 1,
     when: "once, as a voice call ends",

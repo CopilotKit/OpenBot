@@ -685,8 +685,11 @@ export function instructionsDiff(before: string, after: string): DiffLine[] {
   return shown;
 }
 
-/** The instructions' change, line by line: what goes struck through, what comes in. */
-function InstructionsDiff({
+/**
+ * The instructions' change, line by line: what goes struck through, what comes in. Also a Bot's
+ * INSTRUCTIONS.md and skill files (edit-bot-determined-file-card.tsx).
+ */
+export function InstructionsDiff({
   before,
   after,
 }: {
