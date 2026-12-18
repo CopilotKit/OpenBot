@@ -240,6 +240,8 @@ export type ComposerProps = {
     content: ReactNode;
     acceptsDraft(draft: ComposerDraft): boolean;
   };
+  /** Content attached to the top of the composer, such as the notifications offer. */
+  header?: ReactNode;
   /**
    * The model picker, drawn beside the microphone. Built by the screen, which knows the Bot and the
    * conversation; the composer only gives it a place. Absent draws nothing.
@@ -544,6 +546,7 @@ export function Composer({
   severalAgents = false,
   voiceCall,
   answerPrompt,
+  header,
   modelPicker,
   agents = [],
   lockedAgent: givenLockedAgent,
@@ -2703,16 +2706,13 @@ export function Composer({
     editorClassName,
   );
 
-  const questionHeader = answerPrompt ? (
-    <div
-      className={cn(
-        "border-border border-b bg-muted/35",
-        compact && "-mx-3 -mt-3 mb-2 rounded-t-[inherit]",
-      )}
-    >
+  const composerHeader = answerPrompt ? (
+    <div className="rounded-t-xl border-border border-b bg-muted/35">
       {answerPrompt.content}
     </div>
-  ) : null;
+  ) : (
+    header
+  );
 
   if (compact) {
     return (
@@ -2738,21 +2738,22 @@ export function Composer({
           data-typing={draft.isEmpty ? undefined : ""}
           className={cn(
             /*
-             * The padding goes on the form rather than on the editor because the editor scrolls
-             * internally at COMPACT_MAX_HEIGHT_PX: padding inside that box would scroll away with
-             * the text, so the first visible line would touch the top edge on a long message.
-             *
              * A column: the attachment strip across the top, the message box under it, and the
              * controls row at the bottom.
              */
-            "flex flex-col px-3 py-3",
+            "flex flex-col",
             MESSAGE_BOX_FRAME,
             className,
           )}
           onSubmit={handleFormSubmit}
         >
-          {questionHeader}
-          <DictationSurface dictation={dictation} canSend={canSendRecording}>
+          {composerHeader}
+          <DictationSurface
+            dictation={dictation}
+            canSend={canSendRecording}
+            // Keep padding outside the editor so it stays in place while the words scroll.
+            className={answerPrompt ? "px-3 pt-2 pb-3" : "p-3"}
+          >
             {filePicker}
             {pasteStatus}
             <AttachmentStrip
@@ -2855,7 +2856,7 @@ export function Composer({
         data-typing={draft.isEmpty ? undefined : ""}
         onSubmit={handleFormSubmit}
       >
-        {questionHeader}
+        {composerHeader}
         <DictationSurface
           dictation={dictation}
           canSend={canSendRecording}

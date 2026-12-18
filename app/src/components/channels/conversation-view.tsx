@@ -1066,16 +1066,6 @@ export function ConversationView({
       <ComposerColumn>
         {notice}
         {/*
-         * Notifications are offered once this person has started a task: a Bot is working for them,
-         * so what a notification is for is plain. Read off the transcript, so the conversation a
-         * first message from home opens offers it too.
-         */}
-        {!attached &&
-        !answerPrompt &&
-        messages.some((message) => message.role === "user") ? (
-          <NotifyPrompt />
-        ) : null}
-        {/*
          * The ask to star OpenBot on GitHub, when the server says it is due (`StarPrompt`), and never
          * beside the notifications offer: one card above the composer at a time, and the offer that
          * is useful to this person goes first.
@@ -1124,6 +1114,14 @@ export function ConversationView({
         )}
         <Composer
           answerPrompt={answerPrompt}
+          // Offer notifications after a first message, and give a pending question priority.
+          header={
+            !attached &&
+            !answerPrompt &&
+            messages.some((message) => message.role === "user") ? (
+              <NotifyPrompt />
+            ) : undefined
+          }
           key={composerOpening}
           modelPicker={modelPicker}
           {...(composerPrompt ?? {})}
