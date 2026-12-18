@@ -88,26 +88,6 @@ export const NOTHING_LOST = "Your Bots, conversations and memory are all kept.";
 export const WHEN_USED_UP =
   "When it's used up, Bots pause until a card is added.";
 
-/**
- * Said to a CopilotKit employee once their free trial is used up, in place of the way to pay: their
- * runs are free. Kept word for word as it was asked for.
- */
-export const COPILOTKIT_EMPLOYEE_LINE =
-  "Free because you're a CopilotKit employee. Thanks, Uncle Atai!";
-
-/**
- * On the Plan row, for a CopilotKit employee who is an admin of an organization whose other members
- * need a card: their own runs are free, everyone else's aren't.
- */
-export const OTHERS_NEED_A_CARD = `Everyone else in this organization needs a card added to keep their Bots running. It's ${PRICE_AMOUNT} a month for each member.`;
-
-/** Under the photo of Sentry that follows that line, word for word as it was asked for. */
-export const SENTRY_LINE = "Sentry loves you too.";
-
-/** What the photo shows, for a screen reader and for anyone whose browser doesn't draw it. */
-export const SENTRY_ALT =
-  "Sentry, a white golden retriever, sitting on a rock above a mountain meadow";
-
 /** The button that takes an admin to add or update the card. */
 export function cardAction(plan: PlanStatus): string {
   return plan.status === "past_due" ? "Update card" : "Add a card";
@@ -238,30 +218,6 @@ function allUsedPaused(plan: PlanStatus | undefined, bots?: number): string {
   return bots === 1
     ? `${used}, so your Bot is paused.`
     : `${used}, so your ${bots.toLocaleString()} Bots are paused.`;
-}
-
-/** "Your free trial was 500 Bot runs, and they're all used.", with the size where it was sent. */
-function allUsed(plan: PlanStatus | undefined): string {
-  const allowance = plan?.freeRunsAllowance;
-  return typeof allowance === "number"
-    ? `Your free trial was ${allowance.toLocaleString()} Bot runs, and they're all used.`
-    : "All the Bot runs in your free trial are used.";
-}
-
-/**
- * The dialog's words for a CopilotKit employee whose free trial is used up: the same news, the
- * price everyone else pays, and a thank-you in place of the way to pay. Kept as they were asked for.
- */
-export function employeeStoppedWords(plan: PlanStatus | undefined): {
-  title: string;
-  said: string;
-  next: string;
-} {
-  return {
-    title: "You've used your free trial",
-    said: `${allUsed(plan)} From now on, OpenBot is ${PRICE}.`,
-    next: COPILOTKIT_EMPLOYEE_LINE,
-  };
 }
 
 /**

@@ -13,8 +13,7 @@ import type { PlanStatus } from "./queries";
  *
  * WHOSE. The free runs are each person's own, across every organization they are in, and every
  * person's runs need the plan once theirs are used: a member's as much as an admin's. So everybody
- * gets them, with words for who sets up billing. A CopilotKit employee, whose runs never stop, gets
- * none.
+ * gets them, with words for who sets up billing.
  *
  * WHERE. Only where a plan is required and the organization isn't on it (`free`): OpenBot Cloud. A
  * self-hosted OpenBot, OpenBot Desktop's own and the personal edition answer `not_required`, and a
@@ -44,8 +43,8 @@ export type HeadsUp = {
 
 /**
  * The person's count on the free runs, where a heads-up could ever apply: OpenBot Cloud, the
- * organization not on the plan, runs still left, not a CopilotKit employee, and a server that sends
- * the count. Null anywhere else.
+ * organization not on the plan, runs still left, and a server that sends the count. Null anywhere
+ * else.
  */
 export function freeRunsCount(
   plan: PlanStatus | undefined,
@@ -53,7 +52,6 @@ export function freeRunsCount(
   if (
     plan?.required !== true ||
     plan.status !== "free" ||
-    plan.copilotKitEmployee === true ||
     typeof plan.freeRunsUsed !== "number" ||
     typeof plan.freeRunsLimit !== "number" ||
     plan.freeRunsLimit < 1 ||

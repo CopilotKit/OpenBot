@@ -12,8 +12,8 @@ import { queryClient } from "@/query-client";
  *
  * The link is the server's verdict on who may add a card (`addCardUrl`). A member is told to ask
  * an admin. An admin the server sent no link yet is told what happens at 100%. Nothing while the
- * plan is read, past the trial (the bar over the page and the dialog say it), or for a CopilotKit
- * employee. Named query client, as everything drawn inside a conversation.
+ * plan is read, or past the trial (the bar over the page and the dialog say it). Named query
+ * client, as everything drawn inside a conversation.
  */
 export function TrialNote() {
   const plan = usePlan({ client: queryClient });

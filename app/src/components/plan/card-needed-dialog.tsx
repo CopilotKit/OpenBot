@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useSyncExternalStore } from "react";
-import sentry from "@/assets/sentry.webp";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { IconCheck, IconPlayerPause } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
@@ -50,9 +49,7 @@ import {
   trialUsedUpAnnounced,
 } from "@/lib/plan/card-needed";
 import {
-  employeeTrialUsedUp,
   needsCard,
-  type PlanStatus,
   planKeys,
   planQueryOptions,
   trialUsedUp,
@@ -60,12 +57,9 @@ import {
 import {
   cardAction,
   coversEveryone,
-  employeeStoppedWords,
   PLAN_CARD,
   PRICE_AMOUNT,
   PRICE_PER,
-  SENTRY_ALT,
-  SENTRY_LINE,
   type StoppedWords,
   stoppedWords,
   trialUsed,
@@ -94,11 +88,8 @@ import { queryClient } from "@/query-client";
  * refusal, which carries the payment page only for an owner or an admin: an admin never reads the
  * member's line while the plan is read again.
  *
- * A CopilotKit employee's runs are never refused for want of a plan. Once their trial is used up it
- * opens by itself once with the same words, plus a thank-you in place of the way to pay, and a
- * photo of Sentry, loaded only then. Nothing
- * stops their AI actions (`needsCard` is false for them, whatever the organization's status, a
- * failed payment included), so it never opens on one.
+ * The same for everyone, CopilotKit's own staff included: the deprecated `copilotKitEmployee` an
+ * older server sent, which may still sit in a cached plan read, is never read.
  */
 export function CardNeededDialog() {
   const open = useSyncExternalStore(
@@ -138,24 +129,18 @@ export function CardNeededDialog() {
     if (runs) hideCardNeeded();
   }, [open, plan, read.dataUpdatedAt]);
 
-  // The plan once it says a card is needed; until then, what the refusal that opened it said. A
-  // CopilotKit employee never pays, so they get no way to pay, only a way to close.
-  const employee = employeeTrialUsedUp(plan);
-  const addCardUrl = employee
-    ? null
-    : plan && needsCard(plan)
-      ? plan.addCardUrl
-      : refusalAddCardUrl();
-  const stopped = open && !employee;
+  // The plan once it says a card is needed; until then, what the refusal that opened it said.
+  const addCardUrl =
+    plan && needsCard(plan) ? plan.addCardUrl : refusalAddCardUrl();
   // The person's own Bots, from the list the sidebar reads: what the stop paused. Not the Bots
   // shared with them, which aren't theirs to call paused.
   const bots = useQuery({
     ...agentListQueryOptions(),
-    enabled: stopped && known,
+    enabled: open && known,
   }).data?.filter((bot) => bot.mine);
   const words = stoppedWords(plan, addCardUrl, bots?.length);
   // A member is told who to ask by name: the organization's owners and admins, read only for them.
-  const admins = useOrganizationAdmins(stopped && words.ask !== null);
+  const admins = useOrganizationAdmins(open && words.ask !== null);
   // Focus starts on the way on, as it did before Not now stood in front of it.
   const pay = useRef<HTMLAnchorElement>(null);
   return (
@@ -163,53 +148,47 @@ export function CardNeededDialog() {
       onOpenChange={(next) => (next ? showCardNeeded() : hideCardNeeded())}
       open={open}
     >
-      {employee ? (
-        <EmployeeContent plan={plan} />
-      ) : (
-        <DialogContent initialFocus={addCardUrl ? pay : undefined}>
-          {bots && bots.length > 0 ? <PausedBots bots={bots} /> : null}
-          <DialogHeader>
-            <DialogTitle>{words.title}</DialogTitle>
-            <DialogDescription>{words.said}</DialogDescription>
-          </DialogHeader>
-          {words.meter || words.plan || words.ask ? (
-            <DialogBody>
-              {words.meter ? (
-                // The same bar as the Plan row in Settings, full.
-                <Progress className="gap-2" value={100}>
-                  <ProgressLabel>Free trial</ProgressLabel>
-                  <ProgressValue>{() => trialUsed(100)}</ProgressValue>
-                </Progress>
-              ) : null}
-              {words.plan ? <PlanCard /> : null}
-              {words.ask ? (
-                <AdminsToAsk admins={admins} ask={words.ask} />
-              ) : null}
-            </DialogBody>
-          ) : null}
-          <DialogFooter>
-            {addCardUrl ? (
-              <>
-                <Button onClick={hideCardNeeded} size="sm" variant="outline">
-                  Not now
-                </Button>
-                <a
-                  className={cn(buttonVariants({ size: "sm" }))}
-                  href={addCardUrl}
-                  ref={pay}
-                >
-                  {plan ? cardAction(plan) : "Add a card"}
-                </a>
-              </>
-            ) : (
-              // A member has no step to take here.
+      <DialogContent initialFocus={addCardUrl ? pay : undefined}>
+        {bots && bots.length > 0 ? <PausedBots bots={bots} /> : null}
+        <DialogHeader>
+          <DialogTitle>{words.title}</DialogTitle>
+          <DialogDescription>{words.said}</DialogDescription>
+        </DialogHeader>
+        {words.meter || words.plan || words.ask ? (
+          <DialogBody>
+            {words.meter ? (
+              // The same bar as the Plan row in Settings, full.
+              <Progress className="gap-2" value={100}>
+                <ProgressLabel>Free trial</ProgressLabel>
+                <ProgressValue>{() => trialUsed(100)}</ProgressValue>
+              </Progress>
+            ) : null}
+            {words.plan ? <PlanCard /> : null}
+            {words.ask ? <AdminsToAsk admins={admins} ask={words.ask} /> : null}
+          </DialogBody>
+        ) : null}
+        <DialogFooter>
+          {addCardUrl ? (
+            <>
               <Button onClick={hideCardNeeded} size="sm" variant="outline">
-                Got it
+                Not now
               </Button>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      )}
+              <a
+                className={cn(buttonVariants({ size: "sm" }))}
+                href={addCardUrl}
+                ref={pay}
+              >
+                {plan ? cardAction(plan) : "Add a card"}
+              </a>
+            </>
+          ) : (
+            // A member has no step to take here.
+            <Button onClick={hideCardNeeded} size="sm" variant="outline">
+              Got it
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
     </Dialog>
   );
 }
@@ -351,41 +330,5 @@ function AdminsToAsk({
         <p className="mt-2 text-muted-foreground text-sm">{ask.note}</p>
       ) : null}
     </div>
-  );
-}
-
-/**
- * A CopilotKit employee's dialog once their free trial is used up, as it was asked for: the same
- * news and the full bar, a thank-you in place of the way to pay, and a photo of Sentry, loaded only
- * here. Only a way to close.
- */
-function EmployeeContent({ plan }: { plan: PlanStatus | undefined }) {
-  const words = employeeStoppedWords(plan);
-  return (
-    <DialogContent>
-      <DialogHeader>
-        <DialogTitle>{words.title}</DialogTitle>
-        <DialogDescription>{words.said}</DialogDescription>
-      </DialogHeader>
-      <DialogBody className="mt-1">
-        {/* The same bar as the Plan row in Settings, full. */}
-        <Progress className="gap-2" value={100}>
-          <ProgressLabel>Free trial</ProgressLabel>
-          <ProgressValue>{() => trialUsed(100)}</ProgressValue>
-        </Progress>
-        <p className="text-foreground text-sm text-pretty">{words.next}</p>
-        {/* Drawn only here, and lazily, so nobody else ever downloads it. */}
-        <img
-          alt={SENTRY_ALT}
-          className="h-auto w-full shrink-0 rounded-lg object-cover"
-          decoding="async"
-          height={600}
-          loading="lazy"
-          src={sentry}
-          width={800}
-        />
-        <p className="text-foreground text-sm text-pretty">{SENTRY_LINE}</p>
-      </DialogBody>
-    </DialogContent>
   );
 }

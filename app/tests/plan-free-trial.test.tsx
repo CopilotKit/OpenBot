@@ -24,7 +24,6 @@ import {
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { Composer } from "@/components/channels/composer/composer";
-import { PlanBanner } from "@/components/layout/plan-banner";
 import { OrganizationSettingsPage } from "@/components/organizations/organization-settings-page";
 import { CardNeededDialog } from "@/components/plan/card-needed-dialog";
 import { GoalPage } from "@/components/responsibilities/goal-page";
@@ -224,23 +223,6 @@ const usedUp = (admin: boolean): OrganizationPlan => ({
   addCardUrl: admin ? ADD_CARD : null,
 });
 
-/** A CopilotKit employee past the free allowance, as the server answers: still free, never a card. */
-const employeeUsedUp = (): OrganizationPlan => ({
-  required: true,
-  status: "free",
-  freeRunsUsedPercent: 100,
-  freeRunsAllowance: 500,
-  copilotKitEmployee: true,
-  trialEndsAt: null,
-  renewsAt: null,
-  addCardUrl: null,
-});
-
-const EMPLOYEE_LINE =
-  "Free because you're a CopilotKit employee. Thanks, Uncle Atai!";
-const SENTRY_ALT =
-  "Sentry, a white golden retriever, sitting on a rock above a mountain meadow";
-
 const routine: RoutineRecord = {
   id: "routine-1",
   botId: "bot-1",
@@ -433,9 +415,7 @@ test("once the trial is used up, the dialog says so once, and then opens in plac
   expect(card).toContain("Covers everyone in this organization");
   expect(card).not.toMatch(/members|\$15/);
   const said = dialog()?.textContent ?? "";
-  expect(said).not.toContain(EMPLOYEE_LINE);
   expect(said).not.toContain("Ask an admin");
-  expect(view.queryByAltText(SENTRY_ALT)).toBeNull();
   const pay = view.getByRole("link", { name: "Add a card" });
   expect(pay.getAttribute("href")).toBe(ADD_CARD);
   // Not now closes it, as the × does.
@@ -528,8 +508,6 @@ test("a member is told which admins to ask, as rows, and Got it closes it", asyn
     expect(dialog()?.textContent).toContain("so your Bot is paused."),
   );
   expect(dialog()?.querySelector("[data-plan-card]")).toBeNull();
-  expect(dialog()?.textContent).not.toContain(EMPLOYEE_LINE);
-  expect(view.queryByAltText(SENTRY_ALT)).toBeNull();
   expect(view.queryAllByRole("link")).toHaveLength(0);
   expect(view.queryByRole("button", { name: "Not now" })).toBeNull();
   await act(async () => {
@@ -893,11 +871,10 @@ test("an admin the server sent no way to add a card yet is told what happens at 
   );
 });
 
-test("no note under 80%, past the trial, or for a CopilotKit employee", async () => {
+test("no note under 80% or past the trial", async () => {
   for (const [what, next] of [
     ["79% used", runningLow(79, ADD_CARD)],
     ["used up", usedUp(true)],
-    ["employee", { ...runningLow(95, null), copilotKitEmployee: true }],
   ] as const) {
     plan = next;
     queryClient.removeQueries({ queryKey: planKeys.all });
