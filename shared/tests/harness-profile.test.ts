@@ -74,9 +74,11 @@ describe("each profile starts as today's harness", () => {
   });
 
   test("GPT's profile says the rules in their GPT form, the shared one in the default form", () => {
-    // GPT's overrides only the sections said after how to work; every other line is the GPT form's.
+    // GPT's says its own sections (harness-profile-gpt.test.ts holds them); every other line is the
+    // GPT form's.
+    const { sections: _own, ...gpt } = harnessProfile("gpt").prompt;
     expect({
-      ...harnessProfile("gpt").prompt,
+      ...gpt,
       afterHowToWork: GPT_PROMPT_FORM.afterHowToWork,
     }).toEqual(GPT_PROMPT_FORM);
     expect(harnessProfile("default").prompt).toEqual(DEFAULT_PROMPT_FORM);

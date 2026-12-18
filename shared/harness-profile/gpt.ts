@@ -1,99 +1,40 @@
 /**
  * GPT's profile: a built-in Bot on a GPT model, wherever it is served. Owned by the GPT builder.
  *
- * Starts from the working rules in their GPT form (bot-prompt/forms/gpt.ts), which a connected Bot on
- * a GPT model this deployment chose is told too, and overrides fields of it here, never in the form.
+ * Told the working rules in GPT's own words (gpt-rules.ts): the GPT form's lines (bot-prompt/forms/
+ * gpt.ts, which a connected Bot on a GPT model this deployment chose is told), with how to work,
+ * asking, grounding, sources and replies said in GPT's own sections, OpenAI's `<context_gathering>`
+ * and `<task_completion>` after how to work, and each subject (asking or acting, a gap, a set, a
+ * connect card, sources, the final check) stated once, in one section, with nothing later saying the
+ * opposite. gpt-rules.ts says what OpenAI publishes and why.
  *
- * WHAT IT CHANGES (per-model harness, round 1, 18 Dec 2026, GPT-6.2 Sol). Three kinds of miss, each
- * seen on built-in Bots on GPT, none tied to one app or task:
- *  - It stops short of a step the person cleared. One input missing, it held back the whole delivery
- *    (no post, no decision) and asked again, even after "go ahead". It also asked which item was
- *    meant when the records it held already told them apart.
- *  - It looks too little. The GPT form says to stop "as soon as you can answer", with one clause for
- *    exhaustive coverage. A research answer came back on one or two sources, and a "which" or "how
- *    many" answer gave a count without naming the items.
- *  - It edits too much. Asked to fix what breaks a rule, it also rewrote lines that broke none.
+ * ROUND 1 (18 Dec 2026, GPT-6.2 Sol): three kinds of miss, each a rule in `<task_completion>` or
+ * `<context_gathering>`. It stopped short of a step the person cleared, held back a whole delivery
+ * for one missing input and asked again; it looked too little (one or two sources on research, a
+ * count without the items); and asked to fix what broke a rule, it rewrote lines that broke none.
+ * OpenAI's GPT-6.2 guide (developers.openai.com/api/docs/guides/latest-model/gpt-6.2-astra, "Task
+ * completion"): "Avoid stopping to end the turn while the task is incomplete or if there is an
+ * authorized next step you can take", "Make reasonable, reversible assumptions to carry work forward
+ * and state them", and "When reviewing or editing existing content, preserve the author's content
+ * and wording". The GPT-5.6 prompting guide (developers.openai.com/api/docs/guides/
+ * prompt-guidance-gpt-5p6): "If required evidence is still missing, name the missing fact and use the
+ * smallest useful fallback"; its "one broad search" rule is written "For ordinary Q&A", so the stop
+ * early is scoped to a lookup.
  *
- * WHAT OPENAI SAYS, read 18 Dec 2026:
- *  - The GPT-6.2 guide (developers.openai.com/api/docs/guides/latest-model/gpt-6.2-astra, "Task
- *    completion"): "When the user's intent is unclear, the model may propose a next step and wait for
- *    confirmation"; its recommended prompt: "Avoid stopping to end the turn while the task is
- *    incomplete or if there is an authorized next step you can take", "Only stop to clarify with the
- *    user if there is significant change in task scope, you are concretely blocked, have a decision
- *    that the user needs to resolve, or before irreversible or destructive actions", "Make sure that
- *    you have accounted for every part of the user's request", and "Make reasonable, reversible
- *    assumptions to carry work forward and state them". On editing ("Writing style"): "When reviewing
- *    or editing existing content, preserve the author's content and wording, and follow the user's
- *    instruction carefully for what edits they want."
- *  - The GPT-5.6 prompting guide (developers.openai.com/api/docs/guides/prompt-guidance-gpt-5p6),
- *    the newest general one for this family: "If required evidence is still missing, name the missing
- *    fact and use the smallest useful fallback", "if required evidence is missing, ask for the
- *    smallest missing field", "complete any allowed action before responding". Its "one broad search"
- *    rule is written "For ordinary Q&A"; for research it says "state conflicts between sources" and
- *    "attach citations to the claims they support", so the stop-early rule is scoped to a lookup here.
- *  - Claude's own system prompt on claude.ai (platform.claude.com/docs/en/release-notes/
- *    system-prompts/claude-opus-5-5) "tries to address even an ambiguous query before asking for
- *    clarification": the two leaders agree that the work goes ahead with the gap said.
+ * ROUND 2 (18 Dec 2026): the shared sections said after those rules still said the opposite, and GPT
+ * follows the later instruction; and GPT, unlike Claude, is asked by OpenAI to check its work before
+ * it ends. So GPT owns those sections (gpt-rules.ts).
  *
- * WHAT IT KEEPS. The less eager rules stay for everything else: start broad, trust what a query
- * returned, never look again only to reword, the fewest calls that give a correct answer. OpenBot's
- * own approval card still shows where the person's settings say so (`<asking>`): this stops the Bot
- * asking again in words, never the card. What only the person knows is still asked, never stood in
- * for (`NO_STAND_IN_CLAUSE`): an unreadable file is not that, so its gap is said, not asked about.
+ * WHAT IT KEEPS. The less eager rules stay: start broad, trust what a query returned, never look
+ * again only to reword, the fewest calls that give a correct answer. OpenBot's own approval card
+ * still shows where the person's settings say so: a cleared step is taken and the card asks, never
+ * the Bot in words. What only the person knows is still asked, never stood in for.
  */
 
-import { asParagraphs } from "../bot-prompt/format";
-import { GPT_PROMPT_FORM } from "../bot-prompt/prompt-form";
 import type { HarnessProfile } from "./types";
-
-/**
- * `<context_gathering>` for a built-in GPT Bot: the GPT form's block, with how far to look said by
- * what was asked. A lookup stops at the top results; research reads several independent sources; a
- * set is named item by item.
- */
-const CONTEXT_GATHERING_LINES = [
-  "Get enough context fast, then act. Start broad: one search with a few telling words, or several",
-  "different searches together in one step, rather than many narrow variants one after another. How",
-  "far to look depends on the request. For a fact, a status or one record of theirs, stop as soon as",
-  "the top results answer it. For research or the news, read several independent sources, cite each",
-  "claim to its source, and say where they disagree. For a set (all, every, which, how many), name",
-  "each item with what puts it there, never only a count.",
-  "",
-  "Trust what a query returned about the records it found: a status, a date, an owner or a total in",
-  "its rows is that record's own value, so do not open each record again to read it. Look again only",
-  "when the answer still needs a fact, item, date, id or source you do not have; an item's content,",
-  "not its fields, decides the answer; or a claim would otherwise rest on nothing. Never look again",
-  "only to reword, add examples or back a detail the answer does not need, and never repeat a call",
-  "whose result you already have. Use the fewest tool calls that give a correct, complete, sourced",
-  "answer, and never fewer.",
-];
-
-/**
- * `<task_completion>`, OpenAI's name for it in the GPT-6.2 guide: carry on through every cleared
- * step, deliver with the gap named, decide from the records, and change only what was asked.
- */
-const TASK_COMPLETION_LINES = [
-  "Carry the job through every step the person asked for or cleared before you end your turn: never",
-  "end on a plan, an offer or a question about a step you are cleared to take. Once they said to do",
-  "something (go ahead, post it, send it), do it without asking again.",
-  "",
-  "When an input is missing or unreadable, deliver what you can: do the work, mark the result",
-  "provisional where it lands, and name what is missing and why ('excludes the east stall: its file",
-  "would not open'). Ask only for the smallest missing fact, and only when nothing can move without",
-  "it. Before asking which item they meant, check your records: when only one fits their words and",
-  "the records (the active one, the one in the dates asked about), take it.",
-  "",
-  "Asked to fix or edit something against a rule or request, change only what breaks it or was",
-  "asked, and leave every other line, word and value as you found it. Say what you changed.",
-];
+import { GPT_RULES_FORM } from "./gpt-rules";
 
 export const GPT_PROFILE: HarnessProfile = {
   name: "gpt",
-  prompt: {
-    ...GPT_PROMPT_FORM,
-    afterHowToWork: [
-      { tag: "context_gathering", text: asParagraphs(CONTEXT_GATHERING_LINES) },
-      { tag: "task_completion", text: asParagraphs(TASK_COMPLETION_LINES) },
-    ],
-  },
+  prompt: GPT_RULES_FORM,
 };
