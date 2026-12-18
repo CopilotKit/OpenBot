@@ -452,6 +452,12 @@ function textOf(link: Link): string {
 /** The kinds a link's error body names, from an object or a JSON string. */
 function kindsOf(link: Link): string {
   const bodies: unknown[] = [link.error, link.body, link.data];
+  /*
+   * A provider's own error event, handed on as it is: OpenAI's Responses API puts the code on the
+   * event (`{"type":"error","code":"server_error",…}`), and the AI SDK passes that event on as the
+   * error (seen 18 Dec 2026: read as no kind, never asked again).
+   */
+  if (link.type === "error") bodies.push(link);
   if (typeof link.responseBody === "string") {
     try {
       bodies.push(JSON.parse(link.responseBody));
