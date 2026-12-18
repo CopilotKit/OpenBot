@@ -468,11 +468,13 @@ function codeStatus(value: unknown): number | undefined {
 /**
  * The HTTP status a provider's error sent inside a stream gives as its `code`, where the stream
  * itself began with a 200. Google's error object is `{"code": 503, "message": …, "status":
- * "UNAVAILABLE"}` (ai.google.dev/api/rest/v1beta/Status, read 18 Dec 2026), OpenRouter's is
- * `{"code": 502, "message": …}` (openrouter.ai/docs/api-reference/errors, read 18 Dec 2026), and
- * LiteLLM's proxy sends the status as a string, `"code": "500"`. The AI SDK's OpenAI-compatible
- * adapter keeps `code` and drops the rest, so a Google 503 reached it as `{message, code: 503}`
- * with no kind, and was never asked again.
+ * "UNAVAILABLE"}`, its `code` "the HTTP status code" (google.aip.dev/193, read 18 Dec 2026);
+ * OpenRouter's is `{"code": <number>, "message": …}`, sent inside a chunk with `finish_reason:
+ * "error"` once the stream began (openrouter.ai/docs/api-reference/errors, read 18 Dec 2026); and
+ * LiteLLM's proxy sends `"type": "None"` beside the status as its code
+ * (github.com/BerriAI/litellm/issues/3253), a string in some versions. The AI SDK's OpenAI-compatible
+ * adapter keeps only `message`, `type`, `param` and `code`, so a Google 503 reached the policy as
+ * `{message, code: 503}` with no kind, and was never asked again.
  */
 function bodyStatusOf(link: Link): number | undefined {
   const fromCode = codeStatus(link.code);
