@@ -280,6 +280,14 @@
       "expect": { "class": "needs_person", "reason": "spend" }
     },
     {
+      "name": "An OpenAI-compatible router on new-api, a model that needs the account's wallet topped up: a 403 (read by its status alone it was a key)",
+      "source": "OpenBot Cloud log, 2026-12-18 11:09-11:40, the approval reviewer's call (77 times in 30 minutes); the body's shape is new-api's OpenAIError (type new_api_error, code insufficient_user_quota, types/error.go)",
+      "status": 403,
+      "headers": {},
+      "body": "{\"error\":{\"message\":\"Wallet required for this model. Top up your Wallet\",\"type\":\"new_api_error\",\"param\":\"\",\"code\":\"insufficient_user_quota\"}}",
+      "expect": { "class": "needs_person", "reason": "spend" }
+    },
+    {
       "name": "OpenAI, a project's spend limit: a 429",
       "source": "developers.openai.com/api/docs/guides/error-codes, project_spend_limit_exceeded",
       "status": 429,
