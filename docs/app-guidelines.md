@@ -21,10 +21,9 @@ light and a dark value and what it means: `background`, `foreground`, `card`, `p
 `border-lit`, `input` and `ring`, and the chart and sidebar sets.
 
 The grays are nearly neutral, built the way Linear builds its themes: each mode's grays come from
-one base, the sidebar's color, and one contrast level. In light every gray sits on a cool hue, 272,
-with the faintest tint, and the panel is a near-white with none, 1.25:1 above the sidebar. In dark
-they follow Linear's own: a near-black sidebar (#09090a) on hue 286, the panel and the cards each a
-small step above it.
+one base, the sidebar's color. In light every gray sits on a cool hue, 272. The sidebar is a cool
+off-white and the panel is a slightly lighter neutral. Dark mode follows Linear's palette with a
+near-black sidebar (#09090a) on hue 286, and the panel and cards each a small step above it.
 One indigo, Linear's #5e6ad2, marks only what it means: the `ring`, the selected sidebar row
 (`sidebar-accent`) and the empty pattern. `tokens/tests/grays.test.ts` holds both.
 
