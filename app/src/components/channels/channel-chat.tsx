@@ -19,6 +19,7 @@ import {
 import { BotOrb } from "@/components/agents/bot-orb";
 import { BotApprovalNotice } from "@/components/approvals/bot-approval-notice";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
+import { FiledApprovals } from "@/components/approvals/filed-approvals";
 import {
   ANSWER_PROMPT,
   answerMessage,
@@ -4883,6 +4884,13 @@ export function ChannelChat({
                 {/* What the person allowed for this conversation, each with Turn off. */}
                 {channel.active ? (
                   <ConversationAllowances threadId={channel.threadId} />
+                ) : null}
+                {/* What its Bot asked in a run with no conversation of its own (a Chief of Staff's look). */}
+                {channel.active ? (
+                  <FiledApprovals
+                    channelId={channel.id}
+                    threadId={channel.threadId}
+                  />
                 ) : null}
                 {/* What the Bot stopped its own run to ask; the answer is the next run's `resume`. */}
                 <BotApprovalNotice
