@@ -17,6 +17,7 @@ import {
   ChannelChat,
   NEWS_RETRY_DELAYS_MS,
 } from "@/components/channels/channel-chat";
+import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -345,6 +346,25 @@ function tripForm(version: string) {
     },
   } satisfies Message;
 }
+
+test("the onboarding seed sends the run ID reserved for its first message", async () => {
+  const run = {
+    runId: "4c50498e-fa83-4d97-8573-2979ec41318d",
+    onboardingAttemptId: "8ed526aa-3c6e-4932-929f-82ebdd655072",
+    onboardingVersion: "split_v1",
+  };
+  stashFirstMessage(channel.id, "Plan my week", [], undefined, run);
+  mounting(async () => stored([]));
+  await waitFor(() => expect(runRequests).toHaveLength(1));
+  expect(runRequests[0]?.input).toMatchObject({
+    runId: run.runId,
+    threadId: channel.threadId,
+    forwardedProps: { openbotOnboarding: run },
+    messages: [
+      expect.objectContaining({ role: "user", content: "Plan my week" }),
+    ],
+  });
+});
 
 test("generated UI actions run the actual channel agent and thread with edited values", async () => {
   const activity = tripForm("1.0");

@@ -20,46 +20,60 @@ import { failureSaid } from "@/lib/load-failure";
 import { useNotificationPermission } from "@/lib/notifications/permission";
 import { NOT_ALLOWED } from "@/lib/web-push/mutations";
 import { AskBeforePreference } from "./ask-before-preference";
-import { Part, Reveal, Stage, useSequence } from "./stage";
+import { useSetup } from "./setup-context";
+import { Stage } from "./stage";
+import {
+  StepActions,
+  StepContinue,
+  StepHeading,
+  StepReveal,
+} from "./step-content";
 import type { StepProps } from "./step-props";
-import { TextEffect } from "./text-effect";
+import { trackOnboarding } from "@/lib/onboarding/telemetry";
 
 const NOTIFY = "Get notified when your Bot finishes or needs your approval.";
 const BLOCKED =
   "This browser blocked notifications. Allow them in its site settings, then turn them on in Settings.";
 
 /**
- * Your preferences. "What about your preferences?", then: Ask before (Risky changes or Every
- * change), the same row as Settings → Approvals, where the person may set their own rules
- * (`vigilant`); and a switch for notifications, where this browser can show them (`notifications`).
- * Risky changes and off at first. Then Continue. The route skips the step when neither is there.
+ * Your preferences: Ask before (Risky changes or Every change), the same row as Settings →
+ * Approvals, where the person may set their own rules (`vigilant`); and a switch for notifications,
+ * where this browser can show them (`notifications`). Risky changes and off at first. Then
+ * Continue. The route skips the step when neither is there.
  */
 export function PreferencesStep({
   next,
+  back,
   vigilant,
   notifications,
 }: StepProps & { vigilant: boolean; notifications: boolean }) {
-  const { shown, next: then } = useSequence(3);
   return (
     <Stage>
       <div className="flex flex-col gap-6">
-        <TextEffect
-          as="h1"
-          className="text-xl font-medium"
-          onStarted={then}
-          text="What about your preferences?"
+        <StepHeading
+          lead="Choose how to stay in the loop. You can change this in Settings."
+          title="Your preferences"
         />
-        <Part shown={shown(1)}>
-          <Reveal after={600} className="flex flex-col gap-3" onShown={then}>
-            {vigilant ? <AskBeforePreference /> : null}
-            {notifications ? <NotificationsSwitch /> : null}
-          </Reveal>
-        </Part>
-        <Part shown={shown(2)}>
-          <Reveal className="self-end">
-            <Button onClick={next}>Continue</Button>
-          </Reveal>
-        </Part>
+        <div className="flex flex-col gap-3">
+          {vigilant && (
+            <StepReveal delay={0.12}>
+              <AskBeforePreference />
+            </StepReveal>
+          )}
+          {notifications && (
+            <StepReveal delay={0.2}>
+              <NotificationsSwitch />
+            </StepReveal>
+          )}
+        </div>
+        <StepActions>
+          <StepContinue onClick={next}>Continue</StepContinue>
+          {back && (
+            <Button onClick={back} variant="ghost">
+              Back
+            </Button>
+          )}
+        </StepActions>
       </div>
     </Stage>
   );
@@ -73,19 +87,35 @@ export function PreferencesStep({
  * switch can't work yet, it says what to do first.
  */
 function NotificationsSwitch() {
+  const setup = useSetup();
   const { offer, turnOn, pending, error } = useNotificationsOffer();
-  const [on, setOn] = React.useState(false);
+  const [turnedOn, setOn] = React.useState(false);
+  // Already on, as the workspace preview says (back from a later step, or on before onboarding).
+  const alreadyOn =
+    setup?.rows.some((row) => row.id === "preference:notifications") ?? false;
+  const on = turnedOn || alreadyOn;
   const [blocked, setBlocked] = React.useState(false);
   // Read once the answer is in: the browser's, or macOS's or Windows' in OpenBot Desktop.
   const permission = useNotificationPermission();
   const [answered, setAnswered] = React.useState(false);
+  // Onboarding's analytics: notifications allowed once the browser says so, or blocked.
+  const allowedTold = React.useRef(false);
   React.useEffect(() => {
-    if (!answered || permission === "granted" || permission === "checking")
+    if (!answered || permission === "checking") return;
+    if (permission === "granted") {
+      if (!allowedTold.current) {
+        allowedTold.current = true;
+        void trackOnboarding("preferences", "notifications_allowed");
+      }
       return;
+    }
     setAnswered(false);
     setOn(false);
     // A prompt closed without an answer leaves it as it was: nothing to say about that.
-    if (permission === "denied") setBlocked(true);
+    if (permission === "denied") {
+      setBlocked(true);
+      void trackOnboarding("preferences", "notifications_blocked");
+    }
   }, [answered, permission]);
   const iPhone = offer === "home-screen-first" || offer === "newer-ios-first";
   const failed = error && error.message !== NOT_ALLOWED ? error : null;
@@ -97,8 +127,17 @@ function NotificationsSwitch() {
     setBlocked(false);
     turnOn(({ failed }) => {
       if (failed) setOn(false);
-      if (failed?.message === NOT_ALLOWED) setBlocked(true);
-      else if (!failed) setAnswered(true);
+      if (failed?.message === NOT_ALLOWED) {
+        setBlocked(true);
+        void trackOnboarding("preferences", "notifications_blocked");
+      } else if (failed)
+        void trackOnboarding("preferences", "failed", {
+          reason: "notifications_failed",
+        });
+      else if (!failed) {
+        setAnswered(true);
+        setup?.confirmNotifications();
+      }
     });
   };
 
