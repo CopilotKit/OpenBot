@@ -89,16 +89,37 @@ export const APPROVAL_CHOICES: Readonly<
 };
 
 /**
+ * An answer's words on one card. On a card for a link the Bot found, where the server names its
+ * website (`policy.site`), "Allow for this conversation" is that website's, so it says so: Cowork's
+ * "Allow all for this website" (claude.com/docs/cowork/guide/web-links.md).
+ */
+export function choiceWords(
+  choice: ApprovalChoice,
+  site?: string,
+): ApprovalChoiceWords {
+  const host = site?.trim();
+  if (choice === "allow_conversation" && host)
+    return {
+      label: "Allow all for this website",
+      description: `The Bot opens this link now, and links to ${host} again in this conversation without asking. Other websites still ask.`,
+      done: `Allowed ${host} for this conversation`,
+      reach: "this_conversation",
+    };
+  return APPROVAL_CHOICES[choice];
+}
+
+/**
  * What an answered approval says, naming the Bot an Always allow was given to where its name is
  * known: "Always allowed for Research Bot". A conversation can hold more than one Bot, so "this Bot"
- * is only the fallback.
+ * is only the fallback. A website allowed for the conversation names the website.
  */
 export function answeredWords(
   choice: ApprovalChoice,
   botName?: string,
+  site?: string,
 ): string {
   const name = botName?.trim();
   return choice === "allow_always" && name
     ? `Always allowed for ${name}`
-    : APPROVAL_CHOICES[choice].done;
+    : choiceWords(choice, site).done;
 }

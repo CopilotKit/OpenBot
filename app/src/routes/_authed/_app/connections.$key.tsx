@@ -24,6 +24,7 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import { AddedServerRows } from "@/components/manage/added-server-rows";
+import { AppToolRows } from "@/components/manage/app-tool-rows";
 import { OrganizationAppSwitch } from "@/components/manage/organization-app-switch";
 import { PluginPage } from "@/components/manage/plugin-page";
 import {
@@ -755,6 +756,7 @@ function AppConnectionPage({
             shared
           />
         ) : null}
+        <YourActions appId={key} server={server} />
       </PageShell>
     );
   }
@@ -881,6 +883,7 @@ function AppConnectionPage({
             serverId={key}
           />
         ) : null}
+        <YourActions appId={key} server={server} />
       </PageShell>
     );
   }
@@ -937,6 +940,7 @@ function AppConnectionPage({
           </PageEmpty>
         )}
         {switchSection}
+        <YourActions appId={key} server={server} />
       </PageShell>
     );
   }
@@ -1146,7 +1150,30 @@ function AppConnectionPage({
           </PageRows>
         </PageSection>
       ) : null}
+      <YourActions appId={key} server={server} />
     </PageShell>
+  );
+}
+
+/**
+ * The app's actions, each with what the person set it to for every one of their Bots: Always allow,
+ * Needs approval, Always ask or Blocked. An action an admin set for everybody shows the admin's level,
+ * locked and named as theirs. As Claude's connectors list each tool for a member, within what an
+ * Owner allows on Team and Enterprise plans (claude.com/docs, Personal connectors, read 15 Dec 2026).
+ * Before, only the personal edition and the admin page had this list, so a member couldn't set one.
+ */
+function YourActions({
+  appId,
+  server,
+}: {
+  appId: string;
+  server: PluginServer | undefined;
+}) {
+  if (!server || server.tools.length === 0) return null;
+  return (
+    <PageSection title="Actions">
+      <AppToolRows appId={appId} levelsFor="me" listed={[]} personal={false} />
+    </PageSection>
   );
 }
 

@@ -19,8 +19,8 @@ export interface ConversationWait {
   botId: string;
   /** The person the Bot is waiting on: the one who asked it, whose turn it was working on. Only they may answer the question or decide the approval (respondToConversationQuestion, decideConversationApproval); everyone else in the conversation sees the wait and is refused with 403 CONVERSATION_ONLY_ASKER. */
   askedFor: string;
-  /** With kind question, the question, as listQuestions gives it. */
+  /** With kind question, the question, as listQuestions gives it. Absent for anyone but askedFor when the Bot is working privately with their own apps (a reply whose private is set). */
   question?: Question;
-  /** With kind approval, the approval, as listApprovals gives it. */
+  /** With kind approval, the approval, as listApprovals gives it. Absent for anyone but askedFor when the Bot is working privately with their own apps (a reply whose private is set). */
   approval?: Approval;
 }

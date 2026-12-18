@@ -38,6 +38,9 @@
  * - approval-outcomes.ts: shared/approval-outcomes.ts, word for word, so a step the person declined, or one
  *   skipped for nobody to approve, reads on the phone as it does in the web app. The phone kept its own copy of
  *   one sentence, which went stale the day the sentence changed.
+ * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
+ *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
+ *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
  * - outside-steps.ts: shared/outside-steps.ts, word for word, so a step in another product's screens (turning
  *   on ChatGPT's device code sign-in) reads on the phone as it does in the web app, held to the same docs.
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
@@ -70,6 +73,7 @@ export const COPIED = [
   "ai-provider-brands.ts",
   "approval-choices.ts",
   "approval-outcomes.ts",
+  "feature-gates.ts",
   "outside-steps.ts",
   "retry-wait.ts",
   "unread.ts",

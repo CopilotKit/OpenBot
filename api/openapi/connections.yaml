@@ -1910,7 +1910,7 @@ components:
                 type: https://open.bot/errors/connections-unavailable
                 title: Connecting apps isn't available here.
                 status: 503
-                detail: Connecting apps isn't set up yet, so nothing was asked. Ask an admin to set it up.
+                detail: Connecting apps isn't available on this OpenBot yet, so nothing was asked.
                 code: CONNECTIONS_UNAVAILABLE
                 category: dependency
                 retryable: false

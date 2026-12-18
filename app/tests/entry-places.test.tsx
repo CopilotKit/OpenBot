@@ -1,0 +1,357 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { CopilotKitProvider } from "@copilotkit/react-core/v2";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
+import { MotionGlobalConfig } from "motion/react";
+import type { ReactNode } from "react";
+import { FiledApprovals } from "@/components/approvals/filed-approvals";
+import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
+import { ChiefOfStaffTasks } from "@/components/chief-of-staff/tasks-tab";
+import { MorningBriefCard } from "@/components/tasks-list/morning-brief-card";
+import type {
+  MorningBrief,
+  TaskListEntry,
+  TaskListPage,
+} from "@/lib/api/generated/model";
+import { setNeedsYouOpen } from "@/lib/needs-you-panel";
+import { queryClient } from "@/query-client";
+import { approvalInboxResponse } from "./approvals-api";
+import { problemResponse } from "./bots-api";
+import { ORGANIZATION_PATH } from "./schedules-api";
+import { settleReactWork } from "./settle-react-work";
+
+/*
+ * EVERY ITEM OPENS ITS OWN PLACE, WHEREVER IT IS LISTED. Found in dogfooding (18 Dec 2026): a morning
+ * brief named eight things that needed the person, and none of them could be opened: they were
+ * approvals the Chief of Staff's look had asked, in a run with no conversation, so no page drew them.
+ * On All tasks, a title took a link's pointer and a click went nowhere.
+ *
+ * One rule says where an entry opens (lib/tasks-list/place.ts), and the brief's card, the Tasks list
+ * and the Needs you sheet each draw it as a link to that place, from the entry's own ids. What has no
+ * place is plain words. A look's approvals are filed under the Chief of Staff's conversation, which
+ * draws their cards. The server is faked at the HTTP edge with the answers api/openapi gives.
+ */
+
+const PEOPLE = `${ORGANIZATION_PATH}/people/me`;
+const originalFetch = globalThis.fetch;
+let list: TaskListPage | undefined;
+let brief: MorningBrief | undefined;
+let inbox: unknown[] = [];
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://localhost/" });
+  MotionGlobalConfig.skipAnimations = true;
+  globalThis.fetch = Object.assign(
+    async (input: Parameters<typeof fetch>[0]) => {
+      const fromInbox = approvalInboxResponse(input, {
+        enabled: true,
+        requests: inbox,
+      });
+      if (fromInbox) return fromInbox;
+      const path = new URL(
+        input instanceof Request ? input.url : String(input),
+        "http://localhost",
+      ).pathname;
+      if (path === `${PEOPLE}/task-list` && list) return Response.json(list);
+      if (path.startsWith(`${PEOPLE}/morning-briefs/`) && brief)
+        return Response.json(brief);
+      return problemResponse(404, "not served");
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+});
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  setNeedsYouOpen(false);
+  list = undefined;
+  brief = undefined;
+  inbox = [];
+});
+afterAll(async () => {
+  MotionGlobalConfig.skipAnimations = false;
+  await settleReactWork();
+  globalThis.fetch = originalFetch;
+  GlobalRegistrator.unregister();
+});
+
+const CHIEF = {
+  id: "cos",
+  name: "Chief of Staff",
+  avatarSeed: null,
+  role: "holder" as const,
+};
+
+function entry(given: Partial<TaskListEntry> & { id: string }): TaskListEntry {
+  return {
+    kind: "item",
+    sourceId: given.id,
+    state: "needs_you",
+    speed: "today",
+    rank: 1,
+    title: given.id,
+    detail: null,
+    ask: "decision",
+    bots: [CHIEF],
+    taskId: null,
+    conversationId: null,
+    link: null,
+    sourceApp: null,
+    waitingOn: null,
+    looksDone: null,
+    returnedAt: null,
+    raisedAt: "2026-12-18T07:00:00Z",
+    updatedAt: "2026-12-18T07:00:00Z",
+    doneAt: null,
+    ...given,
+  };
+}
+
+/** One of each kind of place, as the server lists them. */
+const QUESTION = entry({
+  id: "question:q1",
+  kind: "question",
+  title: "Which venue do you want?",
+  ask: "question",
+  conversationId: "conv_sales",
+});
+const TASK = entry({
+  id: "task:t1",
+  kind: "task",
+  title: "Draft the Q1 plan",
+  ask: "review",
+  taskId: "t1",
+  conversationId: "conv_plan",
+  // Its conversation is where it is worked on, ahead of the page it came from.
+  link: "https://docs.google.com/document/d/plan",
+});
+// The look's approval, filed under the Chief of Staff's own conversation by the server.
+const LOOK_APPROVAL = entry({
+  id: "approval:a1",
+  kind: "approval",
+  sourceId: "a1",
+  title: "Send the Acme renewal",
+  ask: "approval",
+  speed: "now",
+  conversationId: "conv_cos",
+});
+const FOUND = entry({
+  id: "item:i1",
+  title: "Dana replied about the contract",
+  link: "https://mail.google.com/mail/u/0/#inbox/abc",
+  sourceApp: "Gmail",
+});
+const PAUSED = entry({
+  id: "card:p1",
+  kind: "card",
+  title: "Paused at its step limit",
+  ask: "decision",
+  pausedRun: {
+    id: "0123456789abcdef0123456789abcdef",
+    reason: "step_limit",
+    verdict: "progressing",
+    steps: 40,
+    summary: "Read 30 of the 50 emails.",
+    host: { kind: "check-in", title: "Inbox sweep" },
+  },
+});
+// Nowhere to open: no conversation, no page in an app, no run to answer.
+const NOWHERE = entry({ id: "item:i2", title: "The office is closed Friday" });
+
+const ENTRIES = [LOOK_APPROVAL, QUESTION, TASK, FOUND, PAUSED, NOWHERE].map(
+  (one, index) => ({ ...one, rank: index + 1 }),
+);
+
+/** Where each opens, by its title: the path (and `entry`) of an in-app link, or a whole web address. */
+const OPENS: Record<string, string> = {
+  [LOOK_APPROVAL.title]: "/channel/conv_cos",
+  [QUESTION.title]: "/channel/conv_sales",
+  [TASK.title]: "/channel/conv_plan",
+  [FOUND.title]: "https://mail.google.com/mail/u/0/#inbox/abc",
+  [PAUSED.title]: "/chief-of-staff/tasks?entry=card:p1",
+};
+
+/** A link's place, read as OPENS says it. */
+function placeOf(link: HTMLElement): string {
+  const href = link.getAttribute("href") ?? "";
+  if (/^https?:/.test(href)) return href;
+  const url = new URL(href, "http://localhost");
+  const entryId = url.searchParams.get("entry");
+  return entryId ? `${url.pathname}?entry=${entryId}` : url.pathname;
+}
+
+/** One component in the app's router and query client, at `at`, as a screen draws it. */
+async function draw(children: ReactNode, at = "/") {
+  const rootRoute = createRootRoute({ component: () => children });
+  const router = createRouter({
+    routeTree: rootRoute,
+    history: createMemoryHistory({ initialEntries: [at] }),
+  });
+  await router.load();
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <CopilotKitProvider>
+        <RouterProvider router={router} />
+      </CopilotKitProvider>
+    </QueryClientProvider>,
+  );
+}
+
+function listing(entries: TaskListEntry[] = ENTRIES): TaskListPage {
+  return {
+    entries,
+    counts: { needsYou: entries.length, beingHandled: 0, done: 0, now: 1 },
+    nextCursor: null,
+  };
+}
+
+/** Each title with a place is a link to it; the one with none is plain words, never pressable. */
+function expectEachOpensItsPlace(scope: HTMLElement) {
+  const where = within(scope);
+  for (const [title, opens] of Object.entries(OPENS)) {
+    if (title === PAUSED.title) continue;
+    const link = where.getByRole("link", { name: title });
+    expect(placeOf(link)).toBe(opens);
+    // A page in another app opens beside OpenBot, as every link out of it does.
+    if (/^https?:/.test(opens))
+      expect(link.getAttribute("target")).toBe("_blank");
+  }
+  expect(where.getByText(NOWHERE.title)).toBeTruthy();
+  expect(where.queryByRole("link", { name: NOWHERE.title })).toBeNull();
+  expect(where.queryByRole("button", { name: NOWHERE.title })).toBeNull();
+}
+
+test("every item a morning brief names opens its own place, and one with none is plain words", async () => {
+  list = listing();
+  brief = {
+    id: "brief_1",
+    botId: "cos",
+    conversationId: "conv_cos",
+    localDate: "2026-12-18",
+    summary: "Six things need you this morning.",
+    counts: { needsYou: 6, beingHandled: 0, done: 0, now: 1 },
+    needsYou: ENTRIES.map((one) => ({
+      entryId: one.id,
+      title: one.title,
+      speed: one.speed,
+      bots: one.bots,
+      firstStep: null,
+      current: one,
+    })),
+    beingHandled: [],
+    createdAt: "2026-12-18T08:01:00Z",
+  };
+  const view = await draw(<MorningBriefCard briefId="brief_1" />);
+  const card = (await view.findByRole("region", {
+    name: "Morning brief",
+  })) as HTMLElement;
+  await within(card).findByText(QUESTION.title);
+  expectEachOpensItsPlace(card);
+  // A paused run with no conversation opens its row on the Tasks list, where it is answered.
+  const paused = card.querySelector(
+    `[data-entry='${PAUSED.id}']`,
+  ) as HTMLElement;
+  expect(
+    placeOf(within(paused).getByRole("link", { name: PAUSED.title })),
+  ).toBe(OPENS[PAUSED.title] as string);
+  // Each row's Open goes where its words go; the row with nowhere to go offers no Open.
+  const opens = Object.fromEntries(
+    ENTRIES.map((one) => {
+      const row = card.querySelector(`[data-entry='${one.id}']`) as HTMLElement;
+      const open = within(row).queryByRole("button", { name: "Open" });
+      return [one.title, open ? placeOf(open) : null];
+    }),
+  );
+  expect(opens).toEqual({ ...OPENS, [NOWHERE.title]: null });
+});
+
+test("on All tasks each title opens its own place, a paused run opens in place, and a title with nowhere to go isn't pressable", async () => {
+  list = listing();
+  const view = await draw(
+    <ChiefOfStaffTasks page={{ chiefOfStaff: null, off: null }} />,
+  );
+  await view.findByText(QUESTION.title);
+  const needs = (
+    view.getByRole("heading", { name: /^Needs you/ }) as HTMLElement
+  ).closest("section") as HTMLElement;
+  expectEachOpensItsPlace(needs);
+  // A paused run is answered on its own row: its words open its card there.
+  const paused = within(needs).getByRole("button", { name: PAUSED.title });
+  expect(paused.getAttribute("aria-expanded")).toBe("false");
+});
+
+test("a link to a paused run's row opens All tasks with its card open", async () => {
+  list = listing();
+  const view = await draw(
+    <ChiefOfStaffTasks page={{ chiefOfStaff: null, off: null }} />,
+    "/chief-of-staff/tasks?entry=card%3Ap1",
+  );
+  const row = await view.findByRole("button", {
+    name: `Answer: ${PAUSED.title}`,
+  });
+  expect(row.getAttribute("aria-expanded")).toBe("true");
+});
+
+test("in the Needs you sheet each row opens its own place, and one with nowhere to go isn't pressable", async () => {
+  list = listing();
+  await draw(<NeedsYouPanel />);
+  act(() => setNeedsYouOpen(true));
+  const sheet = await waitFor(() => {
+    const found = document.querySelector("[data-needs-you-panel]");
+    if (!found) throw new Error("the sheet isn't open");
+    return found as HTMLElement;
+  });
+  await within(sheet).findByText(QUESTION.title);
+  expectEachOpensItsPlace(sheet);
+});
+
+test("the Chief of Staff's conversation draws the cards of the approvals its look asked, and no other", async () => {
+  const pending = (id: string, threadId: string, toolCallId: string) => ({
+    id,
+    action: {
+      botId: "cos",
+      toolRef: "arcade-Slack/SendMessage",
+      effect: "write",
+      scope: "arcade-Slack",
+      threadId,
+      toolCallId,
+      args: { channel: "acme", text: "Renewal attached" },
+      target: {},
+      policy: { behaviour: "ask", source: "default", reason: "Asks first." },
+    },
+  });
+  inbox = [
+    // Asked in the look's run, filed here: drawn.
+    pending("a1", "look-thread", "call-look"),
+    // Asked in another conversation, filed there: not drawn here.
+    pending("a2", "sales-thread", "call-sales"),
+  ];
+  list = listing([
+    LOOK_APPROVAL,
+    entry({
+      id: "approval:a2",
+      kind: "approval",
+      sourceId: "a2",
+      title: "Post in #sales",
+      conversationId: "conv_sales",
+    }),
+  ]);
+  const view = await draw(
+    <FiledApprovals channelId="conv_cos" threadId="cos-thread" />,
+  );
+  const cards = await view.findAllByRole("region", {
+    name: "Waiting for your approval",
+  });
+  expect(cards).toHaveLength(1);
+  // The card answers it: its choices are there to press.
+  expect(
+    within(cards[0] as HTMLElement).getAllByRole("radio").length,
+  ).toBeGreaterThan(0);
+});

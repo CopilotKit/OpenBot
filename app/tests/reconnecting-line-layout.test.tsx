@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 
 /**
@@ -145,11 +145,25 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
 }
 
+/**
+ * Ten this morning, where the page's clock is held for a wait that names its time: a reset 165
+ * minutes away is later today, and one 23 hours away is tomorrow, whatever the hour the test runs.
+ * Run from 21:15 on, the page's own clock put "later today" past midnight, so it named the day and
+ * the test failed every evening.
+ */
+function thisMorning(): Date {
+  const at = new Date();
+  at.setHours(10, 0, 0, 0);
+  return at;
+}
+
 /** The conversation, the Bot thinking about the person's message. */
 async function open(
   engine: string,
   theme: "light" | "dark",
   window: { width: number; height: number },
+  /** Where the page's clock is held, for a wait that names its time (see {@link thisMorning}). */
+  at?: Date,
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -174,6 +188,7 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/conversation.js"></script></body></html>`,
     });
   });
+  if (at) await page.clock.setFixedTime(at);
   await page.goto(`${ORIGIN}/?theme=${theme}`);
   await page.getByText(ASKED).waitFor({ timeout: 15_000 });
   await page.getByText("Thinking", { exact: true }).waitFor();
@@ -182,7 +197,17 @@ async function open(
   return page;
 }
 
-type Step = "dropped" | "back" | "words" | "more" | "step" | "finished";
+type Step =
+  | "dropped"
+  | "outage"
+  | "limited"
+  | "limited-tomorrow"
+  | "back"
+  | "words"
+  | "more"
+  | "step"
+  | "finished"
+  | "resumes";
 const say = (page: Page, step: Step) =>
   page.evaluate(
     (next) =>
@@ -347,6 +372,118 @@ describe.skipIf(!asked)("The retry countdown on the live line", () => {
             );
             await shoot(page, "5-cleared", name);
             await say(page, "finished");
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+  /*
+   * A WAIT BOUNDED BY TIME, as any Bot may send one over `openbot.reconnecting`: minutes for an
+   * outage, and a plan's usage limit until it resets, which says when the Bot continues. The same line, drawn the same as Thinking,
+   * on one line at the narrowest width.
+   */
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const window of [
+        { width: 1000, height: 760 },
+        { width: 360, height: 760 },
+        { width: 320, height: 640 },
+      ])
+        test(`a long wait counts in minutes, and a usage limit says when it continues, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const page = await open(engine, theme, window, thisMorning());
+          const name = `${engine}-${theme}-${window.width}`;
+          try {
+            const thinking = await liveLine(page);
+            for (const [step, words] of [
+              ["outage", /^Retrying in 4m \d+s$/],
+              ["limited", /^Usage limit · continuing at \d/],
+              // A reset tomorrow names the day, the longest the line gets.
+              [
+                "limited-tomorrow",
+                /^Usage limit · continuing at [A-Z][a-z]{2},?\s/,
+              ],
+            ] as const) {
+              await say(page, step);
+              await page.getByText(words).waitFor();
+              await style(page);
+              const waiting = await liveLine(page);
+              await shoot(page, `8-${step}`, name);
+              expect(waiting.text).toMatch(words);
+              expect(waiting).toEqual({ ...thinking, text: waiting.text });
+              expect(waiting).toMatchObject({ oneLine: true, sideways: false });
+              await say(page, "back");
+              await page.getByText("Thinking", { exact: true }).waitFor();
+            }
+            await say(page, "finished");
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+  /*
+   * A USAGE LIMIT THAT SAYS WHEN IT RESETS ENDS THE RUN, AND THE TURN GOES ON BY ITSELF THEN. The
+   * turn's notice says when, in the app's own notice row: a clock in muted ink, the time, and Stop,
+   * with no warning and no Carry on; at a phone's width Stop drops to a line of its own and nothing
+   * runs off the side. Stop says the turn was stopped.
+   */
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const window of [
+        { width: 1000, height: 760 },
+        { width: 360, height: 760 },
+        { width: 320, height: 640 },
+      ])
+        test(`a usage limit that ends the run says when the turn goes on, with Stop, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const page = await open(engine, theme, window, thisMorning());
+          const name = `${engine}-${theme}-${window.width}`;
+          try {
+            await say(page, "resumes");
+            const row = page.getByRole("group", { name: "How the turn ended" });
+            await row.and(page.locator('[data-ending="resumes"]')).waitFor();
+            await style(page);
+            await shoot(page, "9-resumes", name);
+            const drawn = await row.evaluate((element) => {
+              const status = element.querySelector('[role="status"]');
+              const stop = [...element.querySelectorAll("button")].find(
+                (button) => button.textContent === "Stop",
+              );
+              const box = (node: Element | null | undefined) =>
+                node?.getBoundingClientRect();
+              const said = box(status);
+              const look = status ? getComputedStyle(status) : null;
+              return {
+                text: status?.textContent ?? null,
+                alerts: element.querySelectorAll('[role="alert"]').length,
+                carryOn: [...element.querySelectorAll("button")].some(
+                  (button) => button.textContent === "Carry on",
+                ),
+                stop: Boolean(stop),
+                stopInside:
+                  !!stop &&
+                  (box(stop)?.right ?? Infinity) <=
+                    element.getBoundingClientRect().right + 0.5,
+                oneLine:
+                  !!said &&
+                  !!look &&
+                  said.height < Number.parseFloat(look.lineHeight) * 1.5,
+                sideways: document.documentElement.scrollWidth > innerWidth,
+              };
+            });
+            expect(drawn).toMatchObject({
+              alerts: 0,
+              carryOn: false,
+              stop: true,
+              stopInside: true,
+              // One line from a phone's width up; at 320 px it wraps inside its card, as every ended turn's notice does.
+              oneLine: window.width >= 360 ? true : expect.any(Boolean),
+              sideways: false,
+            });
+            expect(drawn.text).toMatch(/^Usage limit · continuing at \d/);
+
+            await row.getByRole("button", { name: "Stop" }).click();
+            await row.and(page.locator('[data-ending="stopped"]')).waitFor();
+            await style(page);
+            await shoot(page, "10-resume-stopped", name);
           } finally {
             await page.close();
           }

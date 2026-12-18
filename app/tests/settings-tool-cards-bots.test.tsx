@@ -554,4 +554,60 @@ test("an approval for either tool is titled with what it does to the Bot, by its
   expect(asks("report_a_bug", { whatHappened: "It broke." })).toBe(
     "send a bug report to OpenBot by CopilotKit",
   );
+  expect(asks("manage_bot_model_gateway", { action: "turn_on" }, "Scout")).toBe(
+    "let Scout use this OpenBot's models",
+  );
+  expect(
+    asks("manage_bot_model_gateway", { action: "turn_off" }, "Scout"),
+  ).toBe("stop Scout using this OpenBot's models");
+});
+
+test("letting a connected Bot use this OpenBot's models asks every time with the protection it loosens, then draws the Setup switch as it stands", async () => {
+  const view = draw("model-gateway");
+  const region = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  const waiting = within(region);
+  // Loosens protection, shown before and after, and never offered as a standing answer.
+  expect(region.querySelector('[data-protection="loosens"]')).not.toBeNull();
+  expect(waiting.getAllByTestId("before-after").length).toBe(1);
+  expect(
+    waiting.queryByRole("radio", {
+      name: APPROVAL_CHOICES.allow_always.label,
+    }),
+  ).toBeNull();
+
+  await view.findAllByText("Open Setup");
+  const cards = cardsOf(view.container);
+  expect(cards.map((card) => card.dataset.state)).toEqual([
+    "done",
+    "done",
+    "refused",
+    "done",
+  ]);
+  const [on, read, refused, off] = cards;
+  const switchOf = (card: HTMLElement | undefined) =>
+    within(card as HTMLElement).getByRole("switch", {
+      name: "Use this OpenBot's models",
+    });
+  // Turned on: the switch reads on, protection loosened, and the card opens the Bot's Setup.
+  expect(switchOf(on).getAttribute("aria-checked")).toBe("true");
+  expect(on?.querySelector('[data-protection="loosens"]')).not.toBeNull();
+  expect(
+    within(on as HTMLElement)
+      .getByRole("link", { name: /Open Setup/ })
+      .getAttribute("href"),
+  ).toBe("/bots/bot_scout/setup");
+  // A read changes nothing and says nothing about protection.
+  expect(switchOf(read).getAttribute("aria-checked")).toBe("false");
+  expect(read?.querySelector("[data-protection]")).toBeNull();
+  // A member is refused, and no switch is drawn as if it changed.
+  expect(
+    within(refused as HTMLElement).queryByRole("switch", {
+      name: "Use this OpenBot's models",
+    }),
+  ).toBeNull();
+  // Turned off again: off, and protection tightened.
+  expect(switchOf(off).getAttribute("aria-checked")).toBe("false");
+  expect(off?.querySelector('[data-protection="tightens"]')).not.toBeNull();
 });

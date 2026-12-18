@@ -445,6 +445,10 @@ jobs:
           runner: depot-ubuntu-24.04-4
 
   # Formatting, linting, typing and tests are independent checks, so each reports its own result.
+  # The real-browser jobs, the shards and the changed tests, 8-core runners all but the soak, wait for
+  # this one, about a minute on 2 cores, and are skipped when it fails: a push that fails here never
+  # bills them (on 15 December 2026 most of Depot's bill was 8-core legs of pushes that went
+  # red; scripts/ci-settle.test.ts).
   static:
     name: format, lint, types
     needs: changes
@@ -825,8 +829,8 @@ jobs:
   # for.
   app-browser:
     name: app (real browser)
-    needs: [changes, settle]
-    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped')
+    needs: [changes, settle, static]
+    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped') && (needs.static.result == 'success' || needs.static.result == 'skipped')
     # Depot's 8 cores, by its label (.github/runner-sizes.json): never a self-hosted pool, and no
     # repository variable picks another runner. A fork's pull request takes GitHub's standard runner.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
@@ -1075,7 +1079,7 @@ jobs:
   # until its layout cases were dealt over four files of their own.
   app-browser-webkit:
     name: app (real browser, ${{ matrix.engine }}) (shard ${{ matrix.shard }} of 8)
-    needs: [changes, settle]
+    needs: [changes, settle, static]
     strategy:
       # Each engine and shard has its own runner and result, so a failed leg can be re-run on its
       # own. A failure still stops the whole run at once (.github/actions/stop-on-failure).
@@ -1099,7 +1103,7 @@ jobs:
     # On a pull request, only when the app, what it imports or its tests change (scripts/ci-changes.ts,
     # app_browser_webkit), and in Chromium alone unless it is labelled for WebKit. Main runs both
     # engines every time.
-    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped')
+    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped') && (needs.static.result == 'success' || needs.static.result == 'skipped')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
     # Usually about 5 minutes on the larger runners, and 35 on a fork's runner.
     timeout-minutes: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 60 || 30 }}
@@ -1211,8 +1215,8 @@ jobs:
   # files now (setupLayout.browser.harness.ts holds what they share), run side by side.
   app-browser-desktop:
     name: app (real browser, desktop setup window)
-    needs: [changes, settle]
-    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped')
+    needs: [changes, settle, static]
+    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped') && (needs.static.result == 'success' || needs.static.result == 'skipped')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
     timeout-minutes: 25 # usually about 6 minutes
     permissions:
@@ -1285,8 +1289,8 @@ jobs:
   # covers the file.
   app-browser-soak:
     name: app (real browser, memory soak)
-    needs: [changes, settle]
-    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped')
+    needs: [changes, settle, static]
+    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped') && (needs.static.result == 'success' || needs.static.result == 'skipped')
     # Depot's 4 cores: one test in one browser, 4.9 minutes there as on 16; 5.2 on 2, and this is a
     # run's longest job (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
@@ -1342,8 +1346,8 @@ jobs:
   # .github/actions/test-shard, which says why.
   test:
     name: tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
-    needs: changes
-    if: needs.changes.outputs.suite == 'true'
+    needs: [changes, static]
+    if: needs.changes.outputs.suite == 'true' && !cancelled() && needs.changes.result == 'success' && (needs.static.result == 'success' || needs.static.result == 'skipped')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
     timeout-minutes: 15 # usually about 2 minutes
     permissions:
@@ -1486,8 +1490,8 @@ jobs:
   # the commit where every shard last passed.
   changed-tests:
     name: tests (changed files)
-    needs: changes
-    if: needs.changes.outputs.partial == 'true'
+    needs: [changes, static]
+    if: needs.changes.outputs.partial == 'true' && !cancelled() && needs.changes.result == 'success' && (needs.static.result == 'success' || needs.static.result == 'skipped')
     # Depot's 8 cores, as a shard: the suite's files run side by side, a worker per core, and a
     # narrowed pull request can reach up to one shard's share of the suite (scripts/ci-runners.test.ts).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
@@ -2107,6 +2111,7 @@ jobs:
             .github/actions/stop-on-failure
             scripts/watched-on-pull.ts
             scripts/main-is-green.ts
+            scripts/run-order.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false

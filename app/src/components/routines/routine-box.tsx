@@ -11,10 +11,6 @@ import { BoxLineView } from "@/components/routines/box-line";
 import { Unfold } from "@/components/routines/unfold";
 import { Button } from "@/components/ui/button";
 import type { AgentProfile } from "@/lib/agents/queries";
-import {
-  CoworkerRoutingRefusedError,
-  routeMessage,
-} from "@/lib/channels/route";
 import { fallbackBot, pickBotFor } from "@/lib/channels/start";
 import {
   proactiveAllowedQueryOptions,
@@ -25,7 +21,6 @@ import {
   lineForMade,
   lineForReadError,
   lineForReading,
-  lineForRoutingRefusal,
   lineForUndo,
   lineForWriteError,
 } from "@/lib/routines/box";
@@ -73,7 +68,7 @@ function withoutMention(text: string, name: string): string {
 
 /**
  * The Routines box: Home's message box with only its `@` menu. A sentence that names a Bot with `@`
- * is for that Bot; one that names nobody goes to the Bot OpenBot picks, as Home's does. The sentence
+ * is for that Bot; one that names nobody goes to the default Bot, as Home's does. The sentence
  * is read by the server and written as a routine when it says everything one needs. Anything else is
  * said in the line under the box, in the Bot's words, with at most one way on. Pressing an example
  * only fills the box in.
@@ -119,19 +114,11 @@ export function RoutineBox({
       botId = draft.agentId;
       sentence = withoutMention(draft.text, nameOf(botId));
     } else {
+      // The default Bot, as on Home: no request and no model call before the read.
       try {
-        botId = await pickBotFor({
-          text: draft.text,
-          skills: [],
-          roster: bots,
-          route: (text, skills) => routeMessage(text, undefined, skills),
-        });
+        botId = pickBotFor({ skills: [], roster: bots });
       } catch (error) {
-        setLine(
-          error instanceof CoworkerRoutingRefusedError
-            ? lineForRoutingRefusal(error.message, fallbackBot(bots)?.id ?? "")
-            : lineForReadError(error, ""),
-        );
+        setLine(lineForReadError(error, ""));
         return false;
       }
       sentence = draft.text;
@@ -206,8 +193,8 @@ export function RoutineBox({
 
   if (bots && bots.length === 0) return <NoBotsYet />;
 
-  // A line whose Bot the list can't show still has an orb: the routed Bot's own, or, when no Bot
-  // was picked, the one OpenBot would have picked.
+  // A line whose Bot the list can't show still has an orb: its Bot's own, or, when no Bot was
+  // picked, the default Bot's.
   const lineBot = line
     ? (shownBot(line.botId) ??
       (line.botId

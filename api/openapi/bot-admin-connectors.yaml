@@ -1,0 +1,582 @@
+# Bot connectors (Bot admin): each app a Bot uses, with one level per action (Allowed, Ask first or
+# Off), and adding an app to a Bot.
+#
+# Bot admin is behind its gate: outside it every operation here answers 403 BOT_ADMIN_OFF, and a
+# Bot's apps behave exactly as the Bot grants operations describe. A level is checked when the Bot
+# calls the action, from the very next call. It never changes the list of tools a conversation was
+# started with: an action turned Off stays listed and its call is refused.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+paths:
+  /api/v2/organizations/{organizationId}/bots/{botId}/connectors:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+    get:
+      tags: [Bot connectors]
+      operationId: listBotConnectors
+      summary: List a Bot's connectors
+      description: >-
+        Return one page of the apps a Bot uses, each with how many of its
+        actions are on and ask first. An app is listed
+        once the Bot holds at least one of its actions, or a level was set on
+        one. Anybody who can use the Bot may list them. Apps come in order of
+        their title. A missing cursor starts at the first page and nextCursor
+        null ends the list. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+      security:
+        - webSession: []
+        - appOAuth: [bot-grants:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of the Bot's connectors.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotConnectorPage'
+              examples:
+                twoApps:
+                  $ref: '#/components/examples/BotConnectorPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotConnectorsForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    post:
+      tags: [Bot connectors]
+      operationId: addBotConnector
+      summary: Add a connector to a Bot
+      description: >-
+        Add an app the organization turned on to a Bot, with every action at
+        its default level: reads and ordinary changes Allowed, sending,
+        sharing, posting, paying and changing sign-in or security settings Ask
+        first, and deleting Off. Levels already set on the app's actions are
+        kept. Only the Bot's owner, a Bot admin or an organization admin may
+        add one. Adding an app the Bot already has changes nothing and answers
+        it as it stands. Recorded on the audit trail.
+      security:
+        - webSession: []
+        - appOAuth: [bot-grants:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotConnectorInput'
+            examples:
+              hubspot:
+                value: { appId: hubspot }
+      responses:
+        '200':
+          description: The connector, as the Bot has it now.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotConnector'
+              examples:
+                added:
+                  $ref: '#/components/examples/BotConnectorExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotConnectorsForbidden'
+        '404':
+          $ref: '#/components/responses/BotConnectorNotFound'
+        '409':
+          $ref: '#/components/responses/BotConnectorConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/connectors/{appId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+      - $ref: './common.yaml#/components/parameters/AppId'
+    get:
+      tags: [Bot connectors]
+      operationId: getBotConnector
+      summary: Read one of a Bot's connectors
+      description: >-
+        Return one app as a Bot uses it, with every action the app offers now,
+        grouped Read and Write, each with its level on this Bot, its default,
+        and the organization's own level where an admin set one for every Bot.
+        The organization's level wins where it is stricter. Anybody who can use
+        the Bot may read it. An app the organization hasn't added is not found.
+        Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+      security:
+        - webSession: []
+        - appOAuth: [bot-grants:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The connector.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotConnector'
+              examples:
+                hubspot:
+                  $ref: '#/components/examples/BotConnectorExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotConnectorsForbidden'
+        '404':
+          $ref: '#/components/responses/BotConnectorNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/connectors/{appId}/levels:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+      - $ref: './common.yaml#/components/parameters/AppId'
+    patch:
+      tags: [Bot connectors]
+      operationId: updateBotConnectorLevels
+      summary: Set the levels of a connector's actions on a Bot
+      description: >-
+        Set one or more of an app's actions on a Bot to Allowed, Ask first or
+        Off, or back to its default. The change holds from the Bot's very next
+        call, in conversations already open too. It never changes the tools a
+        conversation was started with: an action turned Off stays listed and
+        its call is refused, and one turned on that the Bot didn't hold is
+        given to it, as giving an action does. Actions not named keep their
+        level. The organization's own level still wins where it is stricter.
+        Only the Bot's owner, a Bot admin or an organization admin may change
+        them. Recorded on the audit trail, with each action's level before and
+        after.
+      security:
+        - webSession: []
+        - appOAuth: [bot-grants:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotConnectorLevelsInput'
+            examples:
+              sendAsks:
+                summary: Sending email asks first, and deleting it is off.
+                value:
+                  levels:
+                    - { action: GMAIL_SEND_EMAIL, level: ask }
+                    - { action: GMAIL_DELETE_MESSAGE, level: off }
+      responses:
+        '200':
+          description: The connector, as the Bot has it now.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotConnector'
+              examples:
+                hubspot:
+                  $ref: '#/components/examples/BotConnectorExample'
+        '400':
+          $ref: '#/components/responses/InvalidBotConnectorLevels'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotConnectorsForbidden'
+        '404':
+          $ref: '#/components/responses/BotConnectorNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  schemas:
+    BotActionLevel:
+      type: string
+      description: >-
+        What a Bot does with one action. allowed: it runs without asking, unless
+        the person's own approval settings or the organization's ask. ask: it
+        asks the person to confirm each time, with Allow once and Deny only.
+        off: the Bot can't do it, and a call is refused with the reason.
+      enum: [allowed, ask, off]
+    BotActionLevelAnswer:
+      type: string
+      description: >-
+        A level as the server answers it. Read a value you don't know as off.
+      x-extensible-enum: [allowed, ask, off]
+    BotActionGroup:
+      type: string
+      description: >-
+        Read: the action only reads. Write: it changes something, sends or
+        deletes. Read a value you don't know as write.
+      x-extensible-enum: [read, write]
+    BotConnectorCounts:
+      type: object
+      description: >-
+        How many of the app's actions the Bot may use: total actions the app
+        offers, on (allowed or ask), and askFirst (ask) among them, with the
+        organization's own level applied.
+      required: [total, on, askFirst]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+        'on':
+          type: integer
+          minimum: 0
+        askFirst:
+          type: integer
+          minimum: 0
+    BotConnectorSummary:
+      type: object
+      description: One app on a Bot, without its actions.
+      required: [appId, title, logo, description, counts]
+      properties:
+        appId:
+          type: string
+          minLength: 1
+        title:
+          type: string
+          description: The app's own name, such as HubSpot.
+        logo:
+          type: [string, 'null']
+        description:
+          type: string
+          description: What the app is, in a line. Empty where nothing is known.
+        counts:
+          $ref: '#/components/schemas/BotConnectorCounts'
+    BotConnector:
+      description: One app on a Bot, with every action it offers now.
+      allOf:
+        - $ref: '#/components/schemas/BotConnectorSummary'
+        - type: object
+          required: [actions, canChange]
+          properties:
+            actions:
+              type: array
+              description: Reads first, then writes, each in the app's own order.
+              items:
+                $ref: '#/components/schemas/BotConnectorAction'
+            canChange:
+              type: boolean
+              description: >-
+                The caller may change the levels: the Bot's owner, a Bot admin
+                or an organization admin.
+    BotConnectorAction:
+      type: object
+      description: One action of an app, as a Bot has it.
+      required:
+        - action
+        - ref
+        - description
+        - group
+        - level
+        - defaultLevel
+        - chosen
+        - organizationLevel
+        - effectiveLevel
+      properties:
+        action:
+          type: string
+          minLength: 1
+          description: The action's name in the app, such as GMAIL_SEND_EMAIL.
+        ref:
+          type: string
+          minLength: 1
+          description: The action as approval rules name it, <app id>/<action name>.
+        description:
+          type: string
+          description: What the action does, in the app's own words.
+        group:
+          $ref: '#/components/schemas/BotActionGroup'
+        level:
+          $ref: '#/components/schemas/BotActionLevelAnswer'
+        defaultLevel:
+          description: >-
+            The level OpenBot gives this action when its app is newly added to
+            a Bot: reads and ordinary changes allowed; sending, sharing,
+            publishing, paying and sign-in or security changes ask; deleting
+            off.
+          $ref: '#/components/schemas/BotActionLevelAnswer'
+        chosen:
+          type: boolean
+          description: >-
+            A level is set for this action on this Bot. False for an action
+            whose level carries on from before Bot admin: allowed where the Bot
+            was given the action, off where it wasn't. Nothing a Bot already
+            does changes until somebody sets a level.
+        organizationLevel:
+          description: >-
+            What an admin set for this action for every Bot, where it is ask or
+            off. Null where the organization leaves it to each Bot.
+          oneOf:
+            - $ref: '#/components/schemas/BotActionLevelAnswer'
+            - type: 'null'
+        effectiveLevel:
+          $ref: '#/components/schemas/BotActionLevelAnswer'
+    BotConnectorPage:
+      type: object
+      required: [connectors, nextCursor]
+      properties:
+        connectors:
+          type: array
+          items:
+            $ref: '#/components/schemas/BotConnectorSummary'
+        nextCursor:
+          type: [string, 'null']
+          maxLength: 4096
+          pattern: ^[A-Za-z0-9_-]+$
+          description: >-
+            Pass as cursor for the next page. Null ends the list. Written in
+            URL-safe base64, the only form the cursor parameter accepts.
+    BotConnectorInput:
+      type: object
+      additionalProperties: false
+      required: [appId]
+      properties:
+        appId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: An app the organization added.
+    BotConnectorLevelsInput:
+      type: object
+      additionalProperties: false
+      required: [levels]
+      properties:
+        levels:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/BotConnectorLevelChange'
+    BotConnectorLevelChange:
+      type: object
+      additionalProperties: false
+      required: [action, level]
+      properties:
+        action:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: The action's name in the app.
+        level:
+          type: string
+          description: >-
+            allowed, ask or off, or default to set the action's defaultLevel.
+          enum: [allowed, ask, off, default]
+  responses:
+    BotConnectorsForbidden:
+      description: >-
+        Bot admin isn't on for this organization, or the caller may not change
+        this Bot's connectors: only its owner, a Bot admin or an organization
+        admin may.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            botAdminOff:
+              value:
+                type: https://open.bot/errors/bot-admin-off
+                title: Bot admin isn't available.
+                status: 403
+                detail: Bot admin isn't available to you.
+                code: BOT_ADMIN_OFF
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            notAdmin:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only this Bot's owner, a Bot admin or an admin can change its connectors.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotConnectorNotFound:
+      description: >-
+        The Bot isn't one the caller can use, the organization hasn't added
+        that app, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            bot:
+              value:
+                type: https://open.bot/errors/bot-not-found
+                title: Bot not found.
+                status: 404
+                detail: There is no such Bot.
+                code: BOT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            app:
+              value:
+                type: https://open.bot/errors/app-not-found
+                title: App not found.
+                status: 404
+                detail: OpenBot has no app called asana.
+                code: APP_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotConnectorConflict:
+      description: >-
+        The app can't be added to a Bot yet: it isn't turned on for the
+        organization, or it needs something only an admin can set up.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notOn:
+              value:
+                type: https://open.bot/errors/app-not-ready
+                title: App not ready.
+                status: 409
+                detail: HubSpot isn't turned on for this organization yet.
+                code: APP_NOT_READY
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    InvalidBotConnectorLevels:
+      description: >-
+        The change is malformed, names an action the app doesn't offer now, or
+        names one action twice.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            unknownAction:
+              value:
+                type: https://open.bot/errors/invalid-request
+                title: Invalid request.
+                status: 400
+                detail: HubSpot has no action called HUBSPOT_FLY.
+                code: INVALID_REQUEST
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    BotConnectorPageExample:
+      value:
+        connectors:
+          - appId: gmail
+            title: Gmail
+            logo: null
+            description: Read and draft email
+            counts: { total: 5, 'on': 4, askFirst: 1 }
+          - appId: gong
+            title: Gong
+            logo: null
+            description: Call recordings and transcripts
+            counts: { total: 3, 'on': 3, askFirst: 1 }
+        nextCursor: null
+    BotConnectorExample:
+      value:
+        appId: gmail
+        title: Gmail
+        logo: null
+        description: Read and draft email
+        counts: { total: 3, 'on': 2, askFirst: 1 }
+        canChange: true
+        actions:
+          - action: GMAIL_FETCH_EMAILS
+            ref: gmail/GMAIL_FETCH_EMAILS
+            description: Search email.
+            group: read
+            level: allowed
+            defaultLevel: allowed
+            chosen: false
+            organizationLevel: null
+            effectiveLevel: allowed
+          - action: GMAIL_SEND_EMAIL
+            ref: gmail/GMAIL_SEND_EMAIL
+            description: Send an email.
+            group: write
+            level: ask
+            defaultLevel: ask
+            chosen: true
+            organizationLevel: null
+            effectiveLevel: ask
+          - action: GMAIL_DELETE_MESSAGE
+            ref: gmail/GMAIL_DELETE_MESSAGE
+            description: Delete an email.
+            group: write
+            level: off
+            defaultLevel: off
+            chosen: true
+            organizationLevel: null
+            effectiveLevel: off

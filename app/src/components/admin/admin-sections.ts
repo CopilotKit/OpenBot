@@ -11,7 +11,9 @@ import {
   IconFileText,
   IconHistory,
   IconLayoutGrid,
+  IconLifebuoy,
   IconLockAccess,
+  IconNotes,
   IconRadar,
   IconShieldCheck,
   IconUsers,
@@ -19,6 +21,7 @@ import {
   IconZoomQuestion,
 } from "@/components/icons";
 import { AI_PROVIDERS_TITLE } from "@/lib/ai-connection/paths";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import {
   HISTORY_SYNC_SENTENCE,
@@ -32,6 +35,10 @@ import {
   managementQueryOptions,
 } from "@/lib/management/queries";
 import { primitive, VAULT } from "@/lib/primitives";
+import {
+  SUPPORT_ACCESS_SENTENCE,
+  SUPPORT_ACCESS_TITLE,
+} from "@/lib/support-access/words";
 
 export type AdminEntry = {
   title: string;
@@ -267,21 +274,47 @@ export const USAGE_ENTRY: AdminEntry = {
   linkOptions: { to: "/admin/usage" },
 };
 
+/** Admin's screen for the instructions every Bot in the organization follows. */
+export const ORGANIZATION_INSTRUCTIONS_PATH = "/admin/instructions";
+
+/**
+ * Instructions for every Bot: what the organization tells every Bot, above each Bot's role and each
+ * person's own instructions. Not in {@link ADMIN_SECTIONS}, because only an OpenBot that keeps them
+ * serves them (`organizationInstructions` on the deployment); {@link adminSections} puts it under
+ * the organization there, after Permissions: what people may do, then what every Bot is told.
+ */
+export const ORGANIZATION_INSTRUCTIONS_ENTRY: AdminEntry = {
+  title: "Instructions for every Bot",
+  description:
+    "Tell every Bot in the organization how to work, in every conversation.",
+  icon: IconNotes,
+  linkOptions: { to: ORGANIZATION_INSTRUCTIONS_PATH },
+};
+
 /**
  * Admin's pages, with Managed updates at the end of the organization's when it applies, without
  * Identity providers on OpenBot by CopilotKit (`hostedSignIn`): people sign in there with their
  * CopilotKit account, so an organization has no identity provider of its own to set up. And with
  * Usage under Activity where the server keeps token counts. Without Automatic learning where the
  * organization has no Learning (`learning`), as if Admin had never had it: a group it leaves empty
- * goes too, so no heading stands over nothing.
+ * goes too, so no heading stands over nothing. And with Instructions for every Bot after Permissions
+ * where the server keeps them.
  */
 export function adminSections(
   management: boolean,
   hosted = false,
   tokenUsage = false,
   learning = true,
+  organizationInstructions = false,
 ): readonly AdminSection[] {
-  if (!management && !hosted && !tokenUsage && learning) return ADMIN_SECTIONS;
+  if (
+    !management &&
+    !hosted &&
+    !tokenUsage &&
+    learning &&
+    !organizationInstructions
+  )
+    return ADMIN_SECTIONS;
   return ADMIN_SECTIONS.map((section): AdminSection => {
     const kept = learning
       ? section
@@ -294,14 +327,46 @@ export function adminSections(
         ? { ...kept, items: [...kept.items, USAGE_ENTRY] }
         : kept;
     if (kept.title !== "Organization") return kept;
-    const items = hosted
+    const shown = hosted
       ? kept.items.filter((item) => pathOf(item) !== IDENTITY_PROVIDERS_PATH)
       : kept.items;
+    const items = organizationInstructions
+      ? shown.flatMap((item) =>
+          item.title === "Permissions"
+            ? [item, ORGANIZATION_INSTRUCTIONS_ENTRY]
+            : [item],
+        )
+      : shown;
     return {
       ...kept,
       items: management ? [...items, MANAGEMENT_ENTRY] : items,
     };
   }).filter((section) => section.items.length > 0);
+}
+
+/**
+ * Support access: letting OpenBot by CopilotKit support into the organization for a set time. Not in
+ * {@link ADMIN_SECTIONS}, because it is part of Bot admin and shows only where Bot admin is offered
+ * (`useBotAdmin`); {@link withSupportAccess} adds it at the end of the organization's there.
+ */
+export const SUPPORT_ACCESS_ENTRY: AdminEntry = {
+  title: SUPPORT_ACCESS_TITLE,
+  description: SUPPORT_ACCESS_SENTENCE,
+  icon: IconLifebuoy,
+  linkOptions: { to: "/admin/support-access" },
+};
+
+/** The sections, with Support access at the end of the organization's where Bot admin is offered. */
+export function withSupportAccess(
+  sections: readonly AdminSection[],
+  offered: boolean,
+): readonly AdminSection[] {
+  if (!offered) return sections;
+  return sections.map((section) =>
+    section.title === "Organization"
+      ? { ...section, items: [...section.items, SUPPORT_ACCESS_ENTRY] }
+      : section,
+  );
 }
 
 /**
@@ -317,10 +382,15 @@ export function useAdminSections(): readonly AdminSection[] {
   const asks = asksForManagement(capabilities);
   const management = useQuery({ ...managementQueryOptions(), enabled: asks });
   const learning = useLearningOffered();
-  return adminSections(
-    asks && management.data?.applies === true,
-    capabilities.data?.hostedSignIn === true,
-    capabilities.data?.tokenUsage === true,
-    learning,
+  const botAdmin = useBotAdmin();
+  return withSupportAccess(
+    adminSections(
+      asks && management.data?.applies === true,
+      capabilities.data?.hostedSignIn === true,
+      capabilities.data?.tokenUsage === true,
+      learning,
+      capabilities.data?.organizationInstructions === true,
+    ),
+    botAdmin,
   );
 }

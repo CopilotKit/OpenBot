@@ -28,6 +28,7 @@ import { queryClient } from "@/query-client";
 import type { RouterContext } from "@/router-context";
 import { Route as OnboardingRoute } from "@/routes/_authed/onboarding";
 import { type OnboardingServer, serveOnboarding } from "./onboarding-api";
+import { atStep, openOnboarding } from "./onboarding-open";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -166,6 +167,17 @@ test("where there are no terms, Welcome comes first and is saved as 10", async (
   await waitFor(() => expect(server.saves).toEqual([10]));
 });
 
+test("Cloud progress counts the welcome and keeps the workspace preview passive", async () => {
+  server = serveOnboarding("cloud-owner");
+  const view = open("/onboarding?step=about");
+  const progress = await view.findByRole("progressbar", {
+    name: "Setup progress",
+  });
+  expect(progress.getAttribute("aria-valuenow")).toBe("2");
+  const preview = view.container.querySelector("[data-workspace-preview]");
+  expect(preview?.closest("[inert]")).not.toBeNull();
+});
+
 test("Continue adds the next step to the address and to history, and saves it", async () => {
   server = serveOnboarding("cloud-owner");
   const view = open("/onboarding?step=about");
@@ -184,6 +196,23 @@ test("browser Back goes to the step before, not out of onboarding", async () => 
   await onStep(view, "apps");
   act(() => view.history.back());
   await onStep(view, "about");
+});
+
+test("keyboard focus follows the active setup step during rapid navigation", async () => {
+  serveOnboarding("cloud-member");
+  const view = openOnboarding("/onboarding?step=about", { motion: true });
+  const next = await view.findByRole("button", { name: "Continue" });
+  next.focus();
+  fireEvent.click(next);
+  await atStep(view, "apps");
+  const heading = view.getByRole("heading", { level: 1 });
+  expect(heading.closest('[data-onboarding-step="apps"]')).not.toBeNull();
+  expect(document.activeElement).toBe(heading);
+  fireEvent.click(view.getByRole("button", { name: "Back" }));
+  await atStep(view, "about");
+  expect(document.activeElement).toBe(
+    view.getByRole("heading", { name: "Tell us about yourself." }),
+  );
 });
 
 test("a reload stays on the step in the address", async () => {
@@ -223,7 +252,10 @@ test("on OpenBot Cloud, no step after Your AI is reachable until an AI is connec
   server = serveOnboarding("cloud-owner");
   const view = open("/onboarding?step=apps");
   await onStep(view, "ai");
-  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
+  expect(
+    (view.getByRole("button", { name: "Continue" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
 });
 
 test("until the deployment answers nothing is drawn; a failure says so and Try again goes on", async () => {
@@ -306,7 +338,7 @@ test("the first task finishes onboarding and opens the app", async () => {
       name: "Research the latest news in my industry and summarize it",
     }),
   );
-  fireEvent.click(view.getByRole("button", { name: "Continue" }));
+  fireEvent.click(view.getByRole("button", { name: "Start task" }));
   await view.findByText("Home");
   expect(server.completions).toBe(1);
 });

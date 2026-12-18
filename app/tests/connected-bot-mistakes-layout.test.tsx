@@ -67,8 +67,18 @@ const BOT = {
   visibility: "private" as const,
 };
 
+/**
+ * A connected Bot that failed on its own side (P1, staging, 16 Dec 2026): the server's sentence
+ * naming the Bot, and the Bot's own words beneath it in `metadata.botSaid`
+ * from OpenBot's server. Staging showed those words to the person raw.
+ */
+const OWN_FAILURE =
+  "Stock agent ran into a problem on its side and couldn't finish. Send your message again to try again.";
+const BOT_SAID =
+  "Claude SDK cannot resume multiple pending tool calls. The original pending batch is retained; SDK batch recovery is unsupported.";
+
 type Scene = {
-  kind: "chart" | "fails";
+  kind: "chart" | "fails" | "ownFailure";
   runs: {
     messages: { role?: string; toolCallId?: string; content?: unknown }[];
   }[];
@@ -100,6 +110,15 @@ function run(input: {
     return sse([
       started,
       { type: "RUN_ERROR", message: RAW, code: "agent_error" },
+    ]);
+  if (scene.kind === "ownFailure")
+    return sse([
+      started,
+      {
+        type: "RUN_ERROR",
+        message: OWN_FAILURE,
+        metadata: { botSaid: BOT_SAID },
+      },
     ]);
   if (scene.runs.length === 1) {
     const toolCallId = "chart";
@@ -424,6 +443,61 @@ describe.skipIf(!asked)("a connected Bot's mistakes", () => {
                 .getByRole("button", { name: "Continue", exact: true })
                 .count(),
             ).toBe(1);
+            // No words of the Bot's came with it, so nothing is under "Details".
+            await expectSettled(() =>
+              stopped.getByTestId("transcript-stopped-details").count(),
+            ).toBe(0);
+            await noSidewaysScroll(page);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+        test(`a Bot's own failure leads with OpenBot's sentence, its words collapsed under Details, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          scene = { kind: "ownFailure", runs: [] };
+          const page = await sent(engine, theme, window);
+          try {
+            const stopped = page.getByTestId("transcript-stopped");
+            await stopped.waitFor({ timeout: 15_000 });
+            await shoot(
+              page,
+              `connected-bot-own-failure-${engine}-${theme}-${window.width}`,
+            );
+            await expectSettled(() =>
+              stopped.getByRole("alert").textContent(),
+            ).toBe(OWN_FAILURE);
+            // Collapsed: the Bot's words are there, and not shown until asked for.
+            const details = stopped.getByTestId("transcript-stopped-details");
+            await expectSettled(() =>
+              details.evaluate(
+                (element) => (element as HTMLDetailsElement).open,
+              ),
+            ).toBe(false);
+            await expectSettled(() =>
+              page.getByText(BOT_SAID).isVisible(),
+            ).toBe(false);
+            await details.getByText("Details").click();
+            await expectSettled(() =>
+              page.getByText(BOT_SAID).isVisible(),
+            ).toBe(true);
+            await shoot(
+              page,
+              `connected-bot-own-failure-open-${engine}-${theme}-${window.width}`,
+            );
+            // The Bot's words wrap inside the notice, however long.
+            const inside = await page.evaluate(() => {
+              const notice = document.querySelector(
+                '[data-testid="transcript-stopped"]',
+              );
+              const said = document.querySelector(
+                '[data-testid="transcript-stopped-details"] p',
+              );
+              if (!notice || !said) return false;
+              const outer = notice.getBoundingClientRect();
+              const inner = said.getBoundingClientRect();
+              return inner.left >= outer.left && inner.right <= outer.right;
+            });
+            expect(inside).toBe(true);
             await noSidewaysScroll(page);
           } finally {
             await page.close();
