@@ -7,6 +7,7 @@ import type { ConversationMessageConsent } from "./conversationMessageConsent";
 import type { ConversationMessageRole } from "./conversationMessageRole";
 import type { ConversationStep } from "./conversationStep";
 import type { DrawnComponent } from "./drawnComponent";
+import type { PrivateAnswer } from "./privateAnswer";
 import type { TurnOrigin } from "./turnOrigin";
 
 /**
@@ -72,4 +73,5 @@ export interface ConversationMessage {
    * @maxItems 100
    */
   steps?: ConversationStep[];
+  private?: PrivateAnswer;
 }

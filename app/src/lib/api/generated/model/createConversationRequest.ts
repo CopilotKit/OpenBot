@@ -33,4 +33,6 @@ export interface CreateConversationRequest {
    * @pattern \S
    */
   startedFrom?: string;
+  /** True keeps the new shared conversation private: none of its Bots shares it with the people it is shared with, even a Bot whose Share conversations is on (getBotSharing). Its starter can share it later (setConversationAudience). Read only with shared, and only where getDeployment says botAdmin. */
+  private?: boolean;
 }

@@ -279,7 +279,8 @@ describe.skipIf(!asked)("the settings read cards", () => {
               "Something needs you": "Only in OpenBot",
               // As the Notifications screen names them, never the server's keys.
               "Requests for apps": "Email, Slack",
-              "Extra vigilant": "On",
+              // Settings → Approvals' own row and choice (shared/approval-settings-words.ts).
+              "Ask before": "Every change",
               "Auto-review": "Off",
               "Commands on your computer": "Ask every time",
             });

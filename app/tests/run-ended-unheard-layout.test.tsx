@@ -710,7 +710,20 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
             expect(scene.steps).toBe(1);
             expect(scene.runs).toBe(3);
             await openTo(page, "Ran a command");
-            const step = page
+            /*
+             * The turn's line counts the one command that ran, "Ran a command": the one the phone
+             * never ran is not counted (`countedSteps`). So the line is opened first, and the step
+             * is its row in the list it opens to.
+             */
+            await page
+              .locator("details:not([open]) > summary", {
+                hasText: /^Ran a command/,
+              })
+              .first()
+              .click();
+            const steps = page.getByRole("list", { name: "Tool steps" });
+            await steps.first().waitFor();
+            const step = steps
               .locator("details")
               .filter({
                 has: page.locator(":scope > summary", {

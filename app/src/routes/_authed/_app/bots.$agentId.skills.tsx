@@ -1,9 +1,20 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { SkillsSections } from "@/components/bot-profile/access";
 import { BotSubpage } from "@/components/bot-profile/bot-subpage";
+import { openInBotAdmin } from "@/lib/bot-admin/redirect";
 
-/** This Bot's Skills: yours on it, one switch each, and every skill it has. */
+/**
+ * This Bot's Skills: yours on it, one switch each, and every skill it has. Whoever sets the Bot up
+ * opens its Instructions & skills tab in Bot admin instead, where learned/ is too; anybody else reads
+ * determined/ and learned/ on the Bot's Instructions & skills page.
+ */
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/skills")({
+  beforeLoad: ({ context, params }) =>
+    openInBotAdmin(
+      context.queryClient,
+      params.agentId,
+      "/bot-admin/$botId/skills",
+    ),
   component: SkillsPage,
 });
 

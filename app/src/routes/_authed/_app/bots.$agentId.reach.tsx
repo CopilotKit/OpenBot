@@ -11,7 +11,8 @@ function ReachPage() {
   return (
     <BotSubpage
       agentId={agentId}
-      description="Continue a conversation with this Bot in Slack, Microsoft Teams, or by text message."
+      // Names no way: which ways are on here is the page's to say (shared/feature-gates.ts `reachSentence`).
+      description="Continue a conversation with this Bot outside OpenBot."
       title="Reaching you"
     >
       {(agent) => <ReachingYou agentId={agent.id} />}

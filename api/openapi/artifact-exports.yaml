@@ -594,7 +594,7 @@ components:
                 type: https://open.bot/errors/artifacts-unavailable
                 title: Artifacts aren't available.
                 status: 503
-                detail: This OpenBot has no place to keep artifacts yet. Ask an admin to set up artifact storage.
+                detail: Keeping artifacts isn't available on this OpenBot yet.
                 code: ARTIFACTS_UNAVAILABLE
                 category: dependency
                 retryable: false

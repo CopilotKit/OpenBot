@@ -19,6 +19,7 @@ import type {
   ConversationFilePage,
   ConversationJoinToken,
   ConversationMemberPage,
+  ConversationMessage,
   ConversationMessagePage,
   ConversationPage,
   ConversationPresencePage,
@@ -49,6 +50,7 @@ import type {
   SendConversationMessageRequest,
   SendMidTurnMessageRequest,
   SentConversationMessage,
+  SharePrivateAnswerRequest,
   Transcription,
   TranscriptionUpload,
   UpdateConversationRequest,
@@ -1007,6 +1009,60 @@ export const stopConversationTurn = async (
   );
 };
 
+export const getSharePrivateAnswerUrl = (
+  organizationId: string,
+  conversationId: string,
+  messageId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/messages/${encodeURIComponent(String(messageId))}/share`;
+};
+
+/**
+ * Share with the conversation a Bot's answer worked out with the asker's own apps (a reply whose private is set), or keep it to them. Only the person whose answer it is may decide: anyone else in the conversation is refused with 403 CONVERSATION_ONLY_ASKER. A kept answer can still be shared; a shared one stays shared, and sharing it again changes nothing. Only once the answer is finished: one the Bot is still working out is refused with 409 PRIVATE_ANSWER_NOT_FINISHED. A line that isn't a private answer is not found. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. Where the organization doesn't have Bot admin, refused with 403 BOT_ADMIN_OFF.
+ * @summary Share a private answer with the conversation, or keep it
+ */
+export const sharePrivateAnswer = async (
+  organizationId: string,
+  conversationId: string,
+  messageId: string,
+  sharePrivateAnswerRequest: SharePrivateAnswerRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationMessage> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<ConversationMessage>(
+    getSharePrivateAnswerUrl(organizationId, conversationId, messageId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(sharePrivateAnswerRequest),
+    },
+  );
+};
+
 export const getListConversationMessagesUrl = (
   organizationId: string,
   conversationId: string,
@@ -1119,7 +1175,7 @@ export const getListRefusedTurnsUrl = (
 };
 
 /**
- * Return one page of the caller's own turns in the conversation that were refused before they ran, newest first: a model they may not run (MODEL_NOT_ALLOWED), a permission they don't have (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI connection that can't run now or no default connection to run on (AI_CONNECTION_STOPPED; getModelChoice's stopped says which), a Bot whose engine couldn't take the run (BOT_ENGINE_UNAVAILABLE), or an organization OpenBot's access to was removed, which an admin's next sign-in restores where the deployment can (ORGANIZATION_UNAVAILABLE). Each says what the turn was for (the person's message, or what a routine or a task asked) and why it was refused, in the words the refusal said. Nothing of a refused turn reaches the conversation's thread, so a client draws these into the transcript itself: each after the newest of afterMessageIds its thread holds (see RefusedTurn), or after the message named by afterMessageId from a server that doesn't say afterMessageIds, or after the thread's messages where neither names a message the thread holds. BOT_ENGINE_UNAVAILABLE is the exception: its run started, so the person's message is in the thread, and the run ended in a RUN_ERROR carrying the same code and words; a client draws the refusal under that message, once, and not as how the run ended. botId narrows the list to one Bot's. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * Return one page of the caller's own turns in the conversation that were refused before they ran, newest first: a model they may not run (MODEL_NOT_ALLOWED), a permission they don't have (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI connection that can't run now or no default connection to run on (AI_CONNECTION_STOPPED; getModelChoice's stopped says which), a Bot whose engine couldn't take the run (BOT_ENGINE_UNAVAILABLE), a Bot past its monthly spend limit in Bot Admin, until the limit resets or an admin raises it (BOT_SPEND_LIMIT_REACHED), or an organization OpenBot's access to was removed, which an admin's next sign-in restores where the deployment can (ORGANIZATION_UNAVAILABLE). Each says what the turn was for (the person's message, or what a routine or a task asked) and why it was refused, in the words the refusal said. Nothing of a refused turn reaches the conversation's thread, so a client draws these into the transcript itself: each after the newest of afterMessageIds its thread holds (see RefusedTurn), or after the message named by afterMessageId from a server that doesn't say afterMessageIds, or after the thread's messages where neither names a message the thread holds. BOT_ENGINE_UNAVAILABLE is the exception: its run started, so the person's message is in the thread, and the run ended in a RUN_ERROR carrying the same code and words; a client draws the refusal under that message, once, and not as how the run ended. botId narrows the list to one Bot's. A missing cursor starts at the newest page and nextCursor null ends the list.
  * @summary List the caller's turns in a conversation that were refused
  */
 export const listRefusedTurns = async (

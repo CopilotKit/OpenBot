@@ -63,7 +63,7 @@ import {
   approvalCard,
   approvalChoices,
   approvalTitle,
-  DECISION_WORDS,
+  decisionDescription,
   decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
@@ -2204,7 +2204,7 @@ const ApprovalHere = memo(function ApprovalHere({
       options={approvalChoices(request.action).map((choice) => ({
         value: choice,
         label: decisionLabel(request.action, choice),
-        description: DECISION_WORDS[choice].description,
+        description: decisionDescription(request.action, choice),
       }))}
       onSubmit={(choice) => void onDecide(request.id, choice as PhoneDecision)}
     >

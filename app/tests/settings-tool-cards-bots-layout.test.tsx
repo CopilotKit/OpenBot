@@ -135,6 +135,16 @@ function answer(path: string): unknown {
     return { teams: TEAMS, canCreate: true, nextCursor: null };
   if (path === `${ORGANIZATION}/team-bots`)
     return { teamBots: [PUBLISHED], nextCursor: null };
+  // Connected Scout's switch on its Setup, as the card turned it on.
+  if (path === `${ORGANIZATION}/bots/bot_scout/model-gateway`)
+    return {
+      on: true,
+      applies: true,
+      declared: true,
+      inUse: true,
+      changedBy: { id: DANA.id, name: DANA.name },
+      changedAt: "2026-12-15T09:30:00.000Z",
+    };
   // Scout's computer's saved copies, with the restore the card started, as its Computer page reads them.
   if (path === `${ORGANIZATION}/computers/bot_scout/workspace-snapshots`)
     return {
@@ -259,6 +269,8 @@ type Screen = {
    * them when screenshots are asked for.
    */
   cards?: boolean;
+  /** Brings what the screen is about into view, once it is drawn and styled. */
+  show?: (page: Page) => Promise<unknown>;
 };
 
 /** Each scene's waiting approvals, by title: what the change does to which Bot. */
@@ -273,6 +285,7 @@ const APPROVAL_TITLES: Record<string, string[]> = {
     "Stop Scout's delegated task",
     "Restore Scout's computer from a saved copy",
   ],
+  "model-gateway": ["Let Scout use this OpenBot's models"],
 };
 
 const waitingFor = (page: Page) =>
@@ -345,6 +358,30 @@ const SCREENS: Screen[] = [
       await waitingFor(page);
       await page.getByText("Open Activity").waitFor();
       await page.getByText("Open Computer").first().waitFor();
+    },
+  },
+  {
+    name: "cards-model-gateway",
+    path: "/conversation/model-gateway",
+    cards: true,
+    ready: async (page) => {
+      await waitingFor(page);
+      await page.getByText("Open Setup").first().waitFor();
+    },
+  },
+  {
+    name: "screen-bot-setup",
+    path: "/screens/setup",
+    ready: (page) =>
+      // Attached, not visible: the switch is an empty span with no size until the stylesheet lands.
+      page
+        .locator("[data-model-gateway]")
+        .getByRole("switch", { name: "Use this OpenBot's models" })
+        .waitFor({ state: "attached" }),
+    // The switch is the last row of Connection, under the fold: shown as a person scrolls to it.
+    show: async (page) => {
+      await page.locator("[data-model-gateway]").scrollIntoViewIfNeeded();
+      await still(page);
     },
   },
   {
@@ -532,6 +569,7 @@ describe.skipIf(!asked)(
                 const window = screen.cards ? { ...size, height: 3600 } : size;
                 const page = await open(screen, engine, theme, window);
                 try {
+                  await screen.show?.(page);
                   if (shots) {
                     mkdirSync(shots, { recursive: true });
                     await page.screenshot({

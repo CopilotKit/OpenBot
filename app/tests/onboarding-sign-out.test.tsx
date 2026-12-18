@@ -107,7 +107,7 @@ const follows = (first: Element, then: Element) =>
 test("every step of a signed-in setup has Sign out, and pressing it signs out", async () => {
   const server = serveOnboarding("cloud-owner");
   const view = open("/onboarding?step=about");
-  await view.findByRole("heading", { name: "Tell us about yourself" });
+  await view.findByRole("heading", { name: "Tell us about yourself." });
   const button = await view.findByRole("button", { name: "Sign out" });
   expect(button.hasAttribute("data-onboarding-sign-out")).toBe(true);
   fireEvent.click(button);
@@ -120,7 +120,7 @@ test("every step of a signed-in setup has Sign out, and pressing it signs out", 
 test("OpenBot run by one person with no sign-in has no Sign out", async () => {
   serveOnboarding("desktop");
   const view = open("/onboarding?step=about");
-  await view.findByRole("heading", { name: "Tell us about yourself" });
+  await view.findByRole("heading", { name: "Tell us about yourself." });
   await view.findByRole("button", { name: "Continue" });
   expect(view.queryByRole("button", { name: "Sign out" })).toBeNull();
 });
@@ -128,7 +128,7 @@ test("OpenBot run by one person with no sign-in has no Sign out", async () => {
 test("Sign out comes after the step in the page, so Tab reaches the step first", async () => {
   serveOnboarding("cloud-owner");
   const view = open("/onboarding?step=about");
-  await view.findByRole("heading", { name: "Tell us about yourself" });
+  await view.findByRole("heading", { name: "Tell us about yourself." });
   const signOut = await view.findByRole("button", { name: "Sign out" });
   const next = await view.findByRole("button", { name: "Continue" });
   expect(follows(next, signOut)).toBe(true);
@@ -138,7 +138,7 @@ test("a sign-out the server could not finish leaves Sign out usable and the step
   const server = serveOnboarding("cloud-owner");
   server.failing.add("sign-out");
   const view = open("/onboarding?step=about");
-  await view.findByRole("heading", { name: "Tell us about yourself" });
+  await view.findByRole("heading", { name: "Tell us about yourself." });
   const button = await view.findByRole("button", { name: "Sign out" });
   fireEvent.click(button);
   await waitFor(() =>
@@ -149,7 +149,7 @@ test("a sign-out the server could not finish leaves Sign out usable and the step
   );
   expect(view.getByRole("button", { name: "Sign out" })).toBe(button);
   expect(
-    view.getByRole("heading", { name: "Tell us about yourself" }),
+    view.getByRole("heading", { name: "Tell us about yourself." }),
   ).toBeTruthy();
   expect(view.router.state.location.pathname).toBe("/onboarding");
 });
@@ -167,6 +167,7 @@ test("the terms card has no Sign out of its own, and the page has one", async ()
     terms: { version: "2026-12-01", accepted: null },
   });
   const view = open("/terms");
+  fireEvent.click(await view.findByRole("button", { name: "Get started" }));
   await view.findByRole("checkbox", {
     name: "I agree to the Terms of Service and Acceptable Use Policy",
   });

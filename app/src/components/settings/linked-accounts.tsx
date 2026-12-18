@@ -1,3 +1,4 @@
+import { notAvailableSentence } from "@openbot/shared/feature-gates";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import {
@@ -209,9 +210,11 @@ export function LinkedAccountSection({
   if (!state) {
     return (
       <PageSection title="Your account">
-        <PageEmpty icon={IconLink} title="Not set up yet">
-          You can't link a {linkableProviderTitle(provider)} account yet. An
-          admin has to set it up first.
+        <PageEmpty icon={IconLink} title="Not available yet">
+          {/* Set up where OpenBot runs, not by an admin's switch (shared/feature-gates.ts). */}
+          {notAvailableSentence(
+            `Linking a ${linkableProviderTitle(provider)} account`,
+          )}
         </PageEmpty>
       </PageSection>
     );

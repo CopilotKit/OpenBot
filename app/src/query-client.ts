@@ -22,7 +22,10 @@ import {
   holdOut,
   releaseHold,
 } from "@/lib/auth/held-out";
-import { askWhetherOpenBotAnswers } from "@/lib/deployment/queries";
+import {
+  askWhetherOpenBotAnswers,
+  deploymentKeys,
+} from "@/lib/deployment/queries";
 import {
   holdReadsWhileConnectionLost,
   queryRetryDelayMs,
@@ -418,6 +421,28 @@ function askWhetherStillMemberWhenRefused(
   void askWhetherStillMember(queryClient);
 }
 
+/**
+ * A refusal saying Bot admin isn't offered here (403 `BOT_ADMIN_OFF`), from any Bot admin read or
+ * write: the server switched it off while the tab stayed open. Whether it is offered is read again, so
+ * every Bot admin screen and link hides at once rather than at the next minute's read. Known by the
+ * refusal's code, never its sentence. Not for that read itself, which never answers with it.
+ */
+function askAgainWhetherBotAdminWhenRefused(
+  error: unknown,
+  queryKey: QueryKey | undefined,
+): void {
+  if (
+    typeof error !== "object" ||
+    error === null ||
+    (error as { code?: unknown }).code !== "BOT_ADMIN_OFF" ||
+    (queryKey?.[0] === "deployment" && queryKey[1] === "bot-admin")
+  )
+    return;
+  void queryClient.invalidateQueries({
+    queryKey: deploymentKeys.botAdmin(currentOrganizationId()),
+  });
+}
+
 export const queryClient = new OpenBotQueryClient({
   queryCache: new QueryCache({
     onError: (error, query) => {
@@ -425,6 +450,7 @@ export const queryClient = new OpenBotQueryClient({
       showBeingDeletedWhenRefusedForIt(error);
       askAgainWhenTold(error, query);
       askWhetherStillMemberWhenRefused(error, query.queryKey);
+      askAgainWhetherBotAdminWhenRefused(error, query.queryKey);
     },
     // Answered: a later 429 starts a new run of refusals, waited from its own Retry-After.
     onSuccess: (_data, query) => {
@@ -436,6 +462,7 @@ export const queryClient = new OpenBotQueryClient({
       holdOutWhenRefusedForIt(error);
       showBeingDeletedWhenRefusedForIt(error);
       askWhetherStillMemberWhenRefused(error, undefined);
+      askAgainWhetherBotAdminWhenRefused(error, undefined);
     },
   }),
   defaultOptions: {

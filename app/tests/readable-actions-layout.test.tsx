@@ -11,6 +11,7 @@ import {
   overviewResponse,
 } from "./admin-settings-api";
 import { type AppsFixture, answerAppsApi } from "./apps-api";
+import { approvalInboxResponse, TODAY_INBOX } from "./approvals-api";
 import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequestsResponse,
@@ -295,7 +296,9 @@ function answer(
   return (
     overviewResponse(path, { groups: [], capabilities: [], network: [] }) ??
     answerBotsList(url.href, { method }, { visible: BOTS, hidden: [] }) ??
-    answerAppsApi(url.href, { method }, APPS)
+    answerAppsApi(url.href, { method }, APPS) ??
+    // An app's Tools list reads the person's approvals to offer each action's level.
+    approvalInboxResponse(url.href, TODAY_INBOX)
   );
 }
 

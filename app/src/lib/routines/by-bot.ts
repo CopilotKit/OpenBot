@@ -3,7 +3,12 @@ import { relativeTime } from "@/lib/relative-time";
 import { checkStopped, STOPPED_STATUS } from "@/lib/run-stop";
 import { lookWaitsOnYou } from "@/lib/tasks-list/paused-run";
 import { checkInWhen, type MergedRoutine, routineDoes } from "./merged";
-import { lastRunLabel, lastRunNeedsYou, scheduleWords } from "./words";
+import {
+  lastRunLabel,
+  lastRunNeedsYou,
+  scheduleWords,
+  startsOnEvent,
+} from "./words";
 
 export type RowTone = "running" | "warning" | "muted" | "normal";
 
@@ -122,12 +127,15 @@ export function rowFact(
 function nextStart(row: MergedRoutine): number | null {
   switch (row.kind) {
     case "routine":
-      return row.routine.enabled ? Date.parse(row.routine.nextRunAt) : null;
+      // A routine an event starts has no next run (lib/routines/words.ts `startsOnEvent`).
+      return row.routine.enabled && !startsOnEvent(row.routine)
+        ? Date.parse(row.routine.nextRunAt)
+        : null;
     case "check-in":
       return row.checkIn.enabled ? Date.parse(row.checkIn.nextRunAt) : null;
     case "goal": {
       const starts = row.routines
-        .filter((routine) => routine.enabled)
+        .filter((routine) => routine.enabled && !startsOnEvent(routine))
         .map((routine) => Date.parse(routine.nextRunAt));
       return starts.length ? Math.min(...starts) : null;
     }

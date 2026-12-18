@@ -8,13 +8,14 @@ import {
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { queryClient } from "@/query-client";
 import { serveOnboarding } from "./onboarding-api";
 import { atStep, type OnboardingView, openOnboarding } from "./onboarding-open";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * Your AI: "Bring your own AI, we won't restrict your usage.", then the providers.
+ * Your AI: "Choose your AI", then the providers.
  * An owner or admin connects the organization's AI for everyone, or only their own; a member their
  * own; OpenBot Desktop for this computer. Only OpenBot Cloud holds someone here until an AI is
  * connected; anywhere else the button reads "Skip for now" until one is.
@@ -43,7 +44,7 @@ afterEach(() => {
   delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
 });
 
-const SENTENCE = "Bring your own AI, we won't restrict your usage.";
+const SENTENCE = "Choose your AI";
 
 const chooser = (view: OnboardingView) =>
   waitFor(() => {
@@ -54,46 +55,29 @@ const chooser = (view: OnboardingView) =>
 const button = (view: OnboardingView, name: string) =>
   view.findByRole("button", { name }) as Promise<HTMLButtonElement>;
 
-test("the sentence comes in, then nothing for two seconds, then the providers", async () => {
+test("the chooser and required Continue control are present without a delay", async () => {
   serveOnboarding("cloud-owner");
   const view = openOnboarding("/onboarding?step=ai", { motion: true });
   await view.findByRole("heading", { level: 1, name: SENTENCE });
-  // Nine words take two seconds, and the providers wait two more.
-  await Bun.sleep(3_000);
-  expect(view.container.querySelector("[data-ai-scope]")).toBeNull();
-  await waitFor(
-    () =>
-      expect(view.container.querySelector("[data-ai-scope]")).not.toBeNull(),
-    {
-      timeout: 3_000,
-    },
-  );
-}, 10_000);
-
-test("with reduce motion the providers are there at once", async () => {
-  serveOnboarding("cloud-owner");
-  const view = openOnboarding("/onboarding?step=ai");
-  expect((await chooser(view)).textContent).toContain("OpenAI");
+  expect((await chooser(view)).textContent).toContain("ChatGPT");
+  expect((await button(view, "Continue")).disabled).toBe(true);
 });
 
-test("an owner connects for everyone, and Only for me switches to their own", async () => {
+test("an owner chooses access after picking the provider", async () => {
   serveOnboarding("cloud-owner");
   const view = openOnboarding("/onboarding?step=ai");
-  expect((await chooser(view)).getAttribute("data-ai-scope")).toBe(
-    "organization",
-  );
-  fireEvent.click(await button(view, "Only for me"));
-  await waitFor(async () =>
-    expect((await chooser(view)).getAttribute("data-ai-scope")).toBe(
-      "personal",
-    ),
-  );
-  fireEvent.click(await button(view, "For everyone"));
-  await waitFor(async () =>
-    expect((await chooser(view)).getAttribute("data-ai-scope")).toBe(
-      "organization",
-    ),
-  );
+  expect((await chooser(view)).dataset.aiScope).toBe("personal");
+  expect(view.queryByText("Who can use this connection?")).toBeNull();
+  fireEvent.click(await button(view, "Claude"));
+  await view.findByRole("heading", { level: 2, name: "Claude" });
+  fireEvent.click(await button(view, "Everyone at Acme"));
+  expect((await chooser(view)).dataset.aiScope).toBe("organization");
+  await view.findByRole("heading", { level: 2, name: "Claude" });
+  expect(document.activeElement).toBe(await button(view, "Everyone at Acme"));
+  fireEvent.click(await button(view, "Back"));
+  await button(view, "Claude");
+  expect(view.queryByText("Who can use this connection?")).toBeNull();
+  expect((await chooser(view)).dataset.aiScope).toBe("personal");
 });
 
 test("a member with no AI connects their own, with no choice for everyone", async () => {
@@ -103,7 +87,7 @@ test("a member with no AI connects their own, with no choice for everyone", asyn
   });
   const view = openOnboarding("/onboarding?step=ai");
   expect((await chooser(view)).getAttribute("data-ai-scope")).toBe("personal");
-  expect(view.queryByRole("button", { name: "Only for me" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Just me" })).toBeNull();
 });
 
 test("OpenBot Desktop connects for this computer, with no Only for me", async () => {
@@ -116,19 +100,19 @@ test("OpenBot Desktop connects for this computer, with no Only for me", async ()
   expect((await chooser(view)).getAttribute("data-ai-scope")).toBe(
     "organization",
   );
-  expect(view.queryByRole("button", { name: "Only for me" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Just me" })).toBeNull();
 });
 
 test("on OpenBot Cloud, Continue waits for an AI", async () => {
   const server = serveOnboarding("cloud-owner");
   const view = openOnboarding("/onboarding?step=ai");
-  await view.findByRole("button", { name: "Anthropic" });
-  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
+  await view.findByRole("button", { name: "Claude" });
+  expect((await button(view, "Continue")).disabled).toBe(true);
   expect(view.queryByRole("button", { name: "Skip for now" })).toBeNull();
-  fireEvent.click(await button(view, "Anthropic"));
+  fireEvent.click(await button(view, "Claude"));
   expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
   fireEvent.click(await button(view, "Back"));
-  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
+  expect((await button(view, "Continue")).disabled).toBe(true);
   server.state.organizationAi = {
     ready: true,
     editable: true,
@@ -143,9 +127,8 @@ test("on OpenBot Cloud, Continue waits for an AI", async () => {
   await waitFor(async () =>
     expect((await button(view, "Continue")).disabled).toBe(false),
   );
-  fireEvent.click(await button(view, "Anthropic"));
-  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
-  fireEvent.click(await button(view, "Back"));
+  await view.findByRole("heading", { name: "Your AI is connected" });
+  expect(view.queryByRole("button", { name: "Add more" })).toBeNull();
   fireEvent.click(await button(view, "Continue"));
   await atStep(view, "apps");
 });
@@ -183,27 +166,36 @@ test("the step has no Signed in as, and no Sign out of its own: the page's is th
   expect(view.queryByText(/^Signed in as/)).toBeNull();
 });
 
-test("providers appear in one flat scrolling list without descriptions", async () => {
+test("the compact provider list keeps less common options behind a disclosure", async () => {
   serveOnboarding("cloud-owner");
   const view = openOnboarding("/onboarding?step=ai");
   const scope = await chooser(view);
-  const openAi = await view.findByRole("button", { name: "OpenAI" });
-  expect(view.queryByRole("button", { name: /^Show (more|less)$/ })).toBeNull();
-  // The rows Show more used to hide are in the list, which scrolls inside the card.
-  const list = scope.querySelector<HTMLElement>("[data-ai-providers-scroll]");
+  const openAi = await button(view, "ChatGPT");
+  const list = scope.querySelector<HTMLElement>("[data-ai-provider-list]");
   expect(list).not.toBeNull();
-  expect(list?.querySelector("button")).not.toBeNull();
-  expect(openAi.getAttribute("data-variant")).toBe("default");
+  expect(list?.querySelectorAll("[data-slot=item]")).toHaveLength(4);
+  expect(openAi.getAttribute("data-size")).toBe("xs");
+  // Gemini and Grok publish no mark we may show (shared/marks/README.md): their letter, not a logo.
   expect(
-    openAi
-      .querySelector("[data-slot=item-media]")
-      ?.getAttribute("data-variant"),
-  ).toBe("default");
-  expect(list?.querySelector("[data-slot=separator]")).not.toBeNull();
-  expect(list?.querySelector("[data-slot=item-description]")).toBeNull();
+    (await button(view, "Gemini")).querySelector("[data-provider-letter]"),
+  ).not.toBeNull();
   expect(
-    (list?.querySelectorAll("[data-slot=item]") ?? []).length,
-  ).toBeGreaterThan(6);
+    (await button(view, "Grok")).querySelector("[data-provider-letter]"),
+  ).not.toBeNull();
+  expect(view.queryByRole("button", { name: "OpenRouter" })).toBeNull();
+
+  const more = await button(view, "More providers");
+  fireEvent.click(more);
+  expect(more.getAttribute("aria-expanded")).toBe("true");
+  await button(view, "OpenRouter");
+  expect(
+    (await button(view, "Any OpenAI-compatible endpoint")).querySelector(
+      ".icon-cloud",
+    ),
+  ).not.toBeNull();
+  await button(view, "Amazon Bedrock");
+  fireEvent.click(more);
+  expect(more.getAttribute("aria-expanded")).toBe("false");
 });
 
 /*
@@ -212,6 +204,15 @@ test("providers appear in one flat scrolling list without descriptions", async (
  * in once one is chosen. The last step, connected, is the server's alone and never sent from here.
  */
 const reports = (server: ReturnType<typeof serveOnboarding>) =>
+  server.onboardingEvents
+    .map((event) => event.body)
+    .filter(
+      (body) =>
+        body.step === "ai" &&
+        (body.action === "viewed" || body.action === "provider_clicked"),
+    );
+/** Every report the page sent, the steps' shown and left included. */
+const everyReport = (server: ReturnType<typeof serveOnboarding>) =>
   server.onboardingEvents.map((event) => event.body);
 
 test("the funnel: the providers shown is reported once, and each provider chosen with whose AI it connects", async () => {
@@ -222,12 +223,12 @@ test("the funnel: the providers shown is reported once, and each provider chosen
   const view = openOnboarding("/onboarding?step=ai");
   await chooser(view);
   await waitFor(() =>
-    expect(reports(server)).toEqual([
+    expect(reports(server)).toMatchObject([
       { step: "ai", action: "viewed", connects: "personal" },
     ]),
   );
-  fireEvent.click(await view.findByRole("button", { name: /^Anthropic/ }));
-  await view.findByRole("heading", { level: 2, name: "Anthropic" });
+  fireEvent.click(await view.findByRole("button", { name: /^Claude/ }));
+  await view.findByRole("heading", { level: 2, name: "Claude" });
   await waitFor(() => expect(reports(server)).toHaveLength(2));
   expect(reports(server)[1]).toMatchObject({
     step: "ai",
@@ -237,7 +238,7 @@ test("the funnel: the providers shown is reported once, and each provider chosen
   });
   // Back to the list and a second provider: a second report, and still one viewed.
   fireEvent.click(await button(view, "Back"));
-  fireEvent.click(await view.findByRole("button", { name: /^OpenAI/ }));
+  fireEvent.click(await view.findByRole("button", { name: /^ChatGPT/ }));
   await waitFor(() => expect(reports(server)).toHaveLength(3));
   expect(reports(server)[2]).toMatchObject({
     action: "provider_clicked",
@@ -252,26 +253,29 @@ test("the funnel: the providers shown is reported once, and each provider chosen
   expect(new Set(keys).size).toBe(keys.length);
   // Nothing the page sends says it connected: that is the server's to count.
   expect(
-    server.requests.filter((request) => request.includes("onboarding-events")),
-  ).toHaveLength(3);
+    everyReport(server).filter((report) =>
+      String(report.action).includes("connected"),
+    ),
+  ).toEqual([]);
 });
 
-test("an owner's choice is reported for the organization's AI, and for their own after Only for me", async () => {
+test("changing access keeps the selected provider without reporting another pick", async () => {
   const server = serveOnboarding("cloud-owner");
   const view = openOnboarding("/onboarding?step=ai");
-  fireEvent.click(await view.findByRole("button", { name: /^Anthropic/ }));
+  fireEvent.click(await button(view, "Claude"));
+  fireEvent.click(await button(view, "Everyone at Acme"));
+  await view.findByRole("heading", { level: 2, name: "Claude" });
   await waitFor(() => expect(reports(server)).toHaveLength(2));
   expect(reports(server)).toMatchObject([
-    { action: "viewed", connects: "organization" },
+    { action: "viewed", connects: "personal" },
     {
       action: "provider_clicked",
-      connects: "organization",
+      connects: "personal",
       provider: "anthropic",
     },
   ]);
   fireEvent.click(await button(view, "Back"));
-  fireEvent.click(await button(view, "Only for me"));
-  fireEvent.click(await view.findByRole("button", { name: /^OpenAI/ }));
+  fireEvent.click(await button(view, "ChatGPT"));
   await waitFor(() => expect(reports(server)).toHaveLength(3));
   expect(reports(server)[2]).toMatchObject({
     action: "provider_clicked",
@@ -289,8 +293,8 @@ test("inside OpenBot Desktop nothing is reported unless Share usage data is on",
   };
   const off = serveOnboarding("desktop");
   const view = openOnboarding("/onboarding?step=ai");
-  fireEvent.click(await view.findByRole("button", { name: /^Anthropic/ }));
-  await view.findByRole("heading", { level: 2, name: "Anthropic" });
+  fireEvent.click(await view.findByRole("button", { name: /^Claude/ }));
+  await view.findByRole("heading", { level: 2, name: "Claude" });
   await settleReactWork();
   expect(off.onboardingEvents).toEqual([]);
   cleanup();
@@ -300,7 +304,7 @@ test("inside OpenBot Desktop nothing is reported unless Share usage data is on",
   usage.shared = true;
   const on = serveOnboarding("desktop");
   const again = openOnboarding("/onboarding?step=ai");
-  fireEvent.click(await again.findByRole("button", { name: /^Anthropic/ }));
+  fireEvent.click(await again.findByRole("button", { name: /^Claude/ }));
   await waitFor(() => expect(reports(on)).toHaveLength(2));
   expect(reports(on)).toMatchObject([
     { action: "viewed", connects: "desktop" },
@@ -311,10 +315,109 @@ test("inside OpenBot Desktop nothing is reported unless Share usage data is on",
 test("a chosen provider is a heading and Back returns to the list", async () => {
   serveOnboarding("cloud-owner");
   const view = openOnboarding("/onboarding?step=ai");
-  fireEvent.click(await view.findByRole("button", { name: /^Anthropic/ }));
-  await view.findByRole("heading", { level: 2, name: "Anthropic" });
-  expect(view.queryByRole("button", { name: /^Anthropic/ })).toBeNull();
+  fireEvent.click(await view.findByRole("button", { name: /^Claude/ }));
+  await view.findByRole("heading", { level: 2, name: "Claude" });
+  expect(view.queryByRole("button", { name: /^Claude/ })).toBeNull();
   fireEvent.click(await button(view, "Back"));
-  await view.findByRole("button", { name: /^OpenAI/ });
-  expect(view.queryByRole("button", { name: "Back" })).toBeNull();
+  await view.findByRole("button", { name: /^ChatGPT/ });
+  expect(await button(view, "Back")).toBeTruthy();
+});
+
+test("adding a second provider preserves the first and its default across reload", async () => {
+  const server = serveOnboarding("cloud-owner", { personalConnections: [] });
+  const view = openOnboarding("/onboarding?step=ai");
+  const connectKey = async (product: string, label: string) => {
+    fireEvent.click(await button(view, product));
+    const field = await view.findByLabelText(label);
+    await userEvent
+      .setup({ document: field.ownerDocument })
+      .type(field, "test-key");
+    const connect = await button(view, "Connect");
+    expect(connect.disabled).toBe(false);
+    fireEvent.click(connect);
+  };
+  await connectKey("ChatGPT", "OpenAI API key");
+  await button(view, "Continue");
+  fireEvent.click(await button(view, "Add more"));
+  expect((await button(view, "Continue")).disabled).toBe(false);
+
+  const writes = () =>
+    server.requests.filter((r) => /^(POST|PUT) .+\/ai-connections?$/.test(r));
+  fireEvent.click(
+    await view.findByRole("button", { name: /^ChatGPT.*Connected/ }),
+  );
+  await button(view, "Add more");
+  expect(writes()).toHaveLength(1);
+  fireEvent.click(await button(view, "Add more"));
+  fireEvent.click(await button(view, "Back"));
+  fireEvent.click(await button(view, "Add more"));
+  server.failing.add("personal-ai-write");
+  await connectKey("Claude", "Anthropic API key");
+  await view.findByRole("alert");
+  expect(server.state.personalConnections).toHaveLength(1);
+  server.failing.delete("personal-ai-write");
+  fireEvent.click(await button(view, "Connect"));
+  await view.findByText(/Uses your Anthropic API key/);
+  expect(
+    server.state.personalConnections?.map(({ provider, isDefault }) => [
+      provider,
+      isDefault,
+    ]),
+  ).toEqual([
+    ["openai", true],
+    ["anthropic", false],
+  ]);
+  expect(writes()).toHaveLength(3);
+  cleanup();
+  queryClient.clear();
+  const again = openOnboarding("/onboarding?step=ai");
+  await again.findByText(/Uses your Anthropic API key/);
+  await button(again, "Add more");
+  fireEvent.click(await button(again, "Continue"));
+  await atStep(again, "apps");
+});
+
+test("where the server keeps one connection, the summary offers Change and Back", async () => {
+  // No connection list (an older or single-connection server), so no Add more.
+  serveOnboarding("cloud-member", {
+    personalAi: { uses: "personal", required: true, available: true },
+  });
+  const view = openOnboarding("/onboarding?step=ai");
+  await view.findByRole("heading", { name: "Your AI is connected" });
+  expect(view.queryByRole("button", { name: "Add more" })).toBeNull();
+  await button(view, "Back");
+  fireEvent.click(await button(view, "Change"));
+  await chooser(view);
+  // Back from the chooser returns to the summary, not to the step before.
+  fireEvent.click(await button(view, "Back"));
+  await view.findByRole("heading", { name: "Your AI is connected" });
+  await atStep(view, "ai");
+});
+
+test("the connected summary has Back to the step before", async () => {
+  serveOnboarding("cloud-owner", {
+    personalAi: { uses: "personal", required: true, available: true },
+    personalConnections: [
+      {
+        id: "openai",
+        provider: "openai",
+        login: "api-key",
+        ready: true,
+        isDefault: true,
+        problem: null,
+        model: null,
+        endpointHost: null,
+        connectedAt: "2026-12-16T00:00:00Z",
+      },
+    ],
+  });
+  const view = openOnboarding("/onboarding?step=ai");
+  await view.findByRole("heading", { name: "Your AI is connected" });
+  await button(view, "Add more");
+  fireEvent.click(await button(view, "Back"));
+  await waitFor(() =>
+    expect(
+      (view.router.state.location.search as { step?: string }).step,
+    ).not.toBe("ai"),
+  );
 });

@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { openBrowserMutationOptions } from "@/lib/browser/mutations";
 import { browserStateQueryOptions } from "@/lib/browser/queries";
 import { settledRefusal } from "@/lib/computers/refusal";
+import { useFeatureGate } from "@/lib/feature-gates/use-feature-gate";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { recorderKeys } from "@/lib/recorder/queries";
 import { queryClient } from "@/query-client";
@@ -82,6 +83,11 @@ function TeachHeading() {
  */
 export function BrowserPage() {
   const state = useQuery(browserStateQueryOptions({ poll: true }));
+  // Why there is no browser, by the one rule for a missing feature (shared/feature-gates.ts).
+  const computers = useFeatureGate("computers", {
+    ...(state.data ? { before: state.data.available } : {}),
+    subject: "A browser for you",
+  });
   // A recording that stops, here or in the browser, is a new row or a final state in the list beneath.
   const phase = state.data?.recorder?.phase;
   const before = useRef(phase);
@@ -119,12 +125,30 @@ export function BrowserPage() {
     );
   }
   if (!state.data.available) {
-    // Why, where the server can say: its Bots share one computer, say, which is no place for a browser of the person's.
+    /*
+     * Why, where the server can say: its Bots share one computer, say, which is no place for a browser of the person's.
+     * Otherwise it isn't set up where OpenBot runs, which no admin's switch turns on: said so, with Setup for whoever
+     * runs this OpenBot. It said "Ask an admin" on OpenBot Cloud, where no admin can.
+     */
+    const notice = computers.pending ? null : computers.notice;
     return (
       <PageShell backButton={BACK} title={TITLE}>
-        <PageEmpty>
+        <PageEmpty
+          action={
+            !state.data.note && notice?.action ? (
+              <Button
+                render={<Link to={notice.action.to} />}
+                size="sm"
+                variant="outline"
+              >
+                {notice.action.label}
+              </Button>
+            ) : undefined
+          }
+        >
           {state.data.note ??
-            "OpenBot isn't set up to run a browser for you. Ask an admin."}
+            notice?.text ??
+            "A browser for you isn't available on this OpenBot yet."}
         </PageEmpty>
         <YourRecordings action={<LearnedLink />} />
       </PageShell>

@@ -380,6 +380,9 @@ function SearchRow({
   return (
     <>
       <ComboboxInput
+        // Named on its own, as the admin screens' model searches are: a placeholder is a hint that
+        // gets reworded, never the field's name.
+        aria-label="Search models"
         // On the efforts alone there is no model to search for: it stays only to keep the keys.
         className={
           effortsOnly
