@@ -388,9 +388,9 @@ test("/ with Email 1's words: the Chief of Staff is named above the box, and get
   await waitFor(() => expect(box.textContent).toBe(EMAIL_ONE));
   await waitFor(() =>
     expect(
-      view.container.querySelector("[data-answers]")?.getAttribute(
-        "data-answers",
-      ),
+      view.container
+        .querySelector("[data-answers]")
+        ?.getAttribute("data-answers"),
     ).toBe("chief"),
   );
   expect(starts).toEqual([]);
@@ -407,7 +407,9 @@ test("/?bot=chief-of-staff locks the box to the person's own Chief of Staff, wit
     `/?bot=chief-of-staff&ask=${encodeURIComponent("plan my week with me")}`,
   );
   const box = await view.findByRole("textbox", { name: "Message" });
-  await waitFor(() => expect(box.textContent).toContain("plan my week with me"));
+  await waitFor(() =>
+    expect(box.textContent).toContain("plan my week with me"),
+  );
   expect(starts).toEqual([]);
   const user = userEvent.setup({ document: view.container.ownerDocument });
   await user.click(await view.findByRole("button", { name: "Send message" }));

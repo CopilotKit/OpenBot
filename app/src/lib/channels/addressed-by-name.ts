@@ -29,8 +29,7 @@ export type AddressedByName =
 
 const WORD_CHARACTER = /[\p{L}\p{N}\p{M}_]/u;
 /** "hey", "hi" or "hello" opening a message, then an optional `@`, before the name addressed. */
-const OPENING_ADDRESS =
-  /^(?:(?:hey|hi|hello)(?![\p{L}\p{N}\p{M}_])[\s,]*)?@?/u;
+const OPENING_ADDRESS = /^(?:(?:hey|hi|hello)(?![\p{L}\p{N}\p{M}_])[\s,]*)?@?/u;
 /** "ask" as a whole word, then an optional `@`, before the name addressed. */
 const ASK_ADDRESS = /(?<![\p{L}\p{N}\p{M}_])ask\s+@?/gu;
 /** A list of names addressed together: "ask Writer and Research", "@Ann, @Bob". */
