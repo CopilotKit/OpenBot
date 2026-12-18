@@ -33,7 +33,8 @@ From [CopilotKit](https://www.copilotkit.ai), creators of [AG-UI](https://github
 
 </div>
 
-https://github.com/user-attachments/assets/c60f07da-8b6d-46eb-a573-17fc1e65a644
+https://github.com/user-attachments/assets/6a82c300-4be5-4866-99d1-4671ca165231
+
 
 <p align="center"><sub>Watch a Bot use its browser and tools, answer with interactive results, and wait for your approval before it sends. Take over when it needs you, and connect the agents you already run.</sub></p>
 
