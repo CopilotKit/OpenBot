@@ -6,7 +6,7 @@
  * Who it was for, as People names them. Absent when no person was recorded for the VM, and when the person it was recorded for no longer exists (for example, deleted).
  */
 export type LeftBehindWindowsVmPerson = {
-  /** The address they sign in with. */
+  /** The address they sign in with, as People stores it (the server sets no length limit). */
   email: string;
   /**
    * What OpenBot calls them. Null when nothing has named them.

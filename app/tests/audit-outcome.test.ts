@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { auditEventWords, auditTypeWords } from "@openbot/shared/audit-words";
-import { outcomeOf as sharedOutcomeOf } from "@openbot/shared/audit-outcome";
+import type { AuditOutcome } from "@openbot/shared/audit-outcome";
 import {
   DID_NOT_HAPPEN_EVENT_TYPES,
   eventTypeFilter,
@@ -85,7 +85,7 @@ describe("what the trail says a row was", () => {
     // removal carries `error`; the later try that worked carries `outcome` "removed" or "gone".
     // `personId` is there when a person was recorded, `organizationId` when the organization is gone.
     const base = { computer: "windows", vm: "vm-1" };
-    const rows: [string, Record<string, unknown>, string][] = [
+    const rows: [string, Record<string, unknown>, AuditOutcome][] = [
       [
         "computer.windows_left_behind",
         { ...base, error: "the cloud refused" },
@@ -116,14 +116,19 @@ describe("what the trail says a row was", () => {
         { ...base, personId: "u-1", outcome: "gone" },
         "allowed",
       ],
+      [
+        "computer.windows_left_behind_removed",
+        { ...base, organizationId: "o-1", outcome: "removed" },
+        "allowed",
+      ],
     ];
     for (const [eventType, payload, expected] of rows)
-      expect(sharedOutcomeOf({ eventType, payload })).toBe(expected as never);
+      expect(outcomeOf({ eventType, payload })).toBe(expected);
   });
 
   test("the two left-behind events share the action's words and differ in the type filter's", () => {
-    // Event words say what was asked for, so both read the same beside their Decision; the filter
-    // lists one option per set of words, so its own words must tell them apart.
+    // Event words say what was asked for, so both read the same beside their Decision; the type
+    // filter lists one entry per type, and its own words must tell the two entries apart.
     expect(auditEventWords("computer.windows_left_behind")).toBe(
       auditEventWords("computer.windows_left_behind_removed"),
     );

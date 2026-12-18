@@ -19,6 +19,6 @@ export interface LeftBehindWindowsVm {
   since: string;
   /** When OpenBot last tried to delete it. Always set (never null): a VM is listed only after at least one removal failed. */
   lastTriedAt: string;
-  /** Why the last try failed. Always set (never null): a VM is listed only after at least one removal failed. */
+  /** Why the last try failed: the cloud provider's own message, as the provider worded it, so its length and wording are the provider's. Always set (never null): a VM is listed only after at least one removal failed. */
   error: string;
 }

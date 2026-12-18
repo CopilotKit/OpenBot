@@ -620,18 +620,24 @@ paths:
       description: >-
         Return the VMs OpenBot made here whose Windows computer is gone and
         whose removal failed: the cloud provider refused to delete them, so
-        they may still be running. OpenBot retries a failed one once its claim
-        on the record has expired (35 minutes), and each round handles a
+        they may still be running. OpenBot retries a failed one on the next
+        round of its sweep (roughly every 5 minutes), and each round handles a
         limited number, so deleting one in the cloud provider clears it from
-        this list on a later round. The list does not include a VM an
-        administrator told OpenBot to forget (that is logged as forgotten and
-        its record is dropped), and it does not include anything where no
-        cloud provider is set up: there OpenBot tries no removal, so none
-        fails and none is listed. Only an administrator of the organization
-        may read them. One page at a time,
-        newest first by since (when OpenBot first recorded the VM). A missing
-        cursor starts at the first page and nextCursor null ends the list;
-        limit and cursor work as in the API's other lists.
+        this list on a later round. A removal that is still running, or one
+        that failed to record its outcome, holds its claim on the record for
+        35 minutes and is not retried before that. The list does not include a
+        VM an administrator told OpenBot to forget (that is logged as
+        forgotten and its record is dropped). A record whose removal failed
+        while a cloud provider was set up stays listed if the provider is
+        later removed, and nothing retries it then; with no provider set up
+        OpenBot tries no removal, so a VM is not newly listed. Only an
+        administrator of the organization may read them. One page at a time,
+        newest first by since. A missing cursor starts at the first page and
+        nextCursor null ends the list; limit and cursor work as in the API's
+        other lists. A page may hold fewer items than limit, even none, while
+        nextCursor is still set: a record that cannot be described by this
+        schema is left out (and logged by the server). Keep following
+        nextCursor until it is null.
       security:
         - webSession: []
         - appOAuth: [people:read]
@@ -1190,7 +1196,9 @@ components:
           properties:
             email:
               type: string
-              description: The address they sign in with.
+              description: >-
+                The address they sign in with, as People stores it (the server
+                sets no length limit).
             name:
               type: [string, 'null']
               description: What OpenBot calls them. Null when nothing has named them.
@@ -1211,8 +1219,10 @@ components:
         error:
           type: string
           description: >-
-            Why the last try failed. Always set (never null): a VM is listed
-            only after at least one removal failed.
+            Why the last try failed: the cloud provider's own message, as the
+            provider worded it, so its length and wording are the provider's.
+            Always set (never null): a VM is listed only after at least one
+            removal failed.
   responses:
     TooManyWindowsComputerEnrollmentCodes:
       description: >-

@@ -157,10 +157,11 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "computer.windows_slept": "Put a Windows computer to sleep",
   "computer.windows_woken": "Wake a Windows computer",
   // Both are the removal of a Windows VM the cloud would not delete the first time: the first is
-  // written when that removal fails (the VM is still in the cloud), the second when a later try
-  // removes it or finds it gone. Said as the action asked for, as every phrase here is, so they
-  // share words and the Decision beside a row says how it ended. The type filter shows one option
-  // per set of words, so the two get their own filter words in TYPE_WORDS below.
+  // written when that removal first fails (the VM is still in the cloud), the second for every VM
+  // the sweep removes or finds gone, whether or not an earlier removal had failed. Said as the
+  // action asked for, as every phrase here is, so they share words and the Decision beside a row
+  // says how it ended. The type filter shows one entry per type, so the two get their own filter
+  // words in TYPE_WORDS below.
   "computer.windows_left_behind":
     "Remove a Windows VM left behind in the cloud",
   "computer.windows_left_behind_removed":
