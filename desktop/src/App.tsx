@@ -1514,6 +1514,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    * Start that waited for the install it asked for, which is carrying on, not starting anew.
    */
   const localAuto =
+    !nativeAccount &&
     !checkingResume &&
     !running &&
     !choosing &&

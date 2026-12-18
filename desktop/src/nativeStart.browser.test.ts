@@ -121,17 +121,6 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
           gatewayWsUrl: "",
           model: { provider: "anthropic", login: "api-key" },
         });
-        const legacy = await page.evaluate(
-          () =>
-            globalThis.__workbench
-              ?.calls()
-              .filter(({ command }) =>
-                /^(run_local_eval|set_up_local_eval|connect_local_eval)$/.test(
-                  command,
-                ),
-              ).length,
-        );
-        expect(legacy).toBe(0);
         expect(
           await page.getByText("OpenBot’s local services are running.").count(),
         ).toBe(0);
@@ -218,7 +207,11 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
           globalThis.__workbench
             ?.calls()
             .map(({ command }) => command)
-            .filter((command) => /^(start_stack|show_openbot)$/.test(command)),
+            .filter((command) =>
+              /^(start_stack|show_openbot|run_local_eval|set_up_local_eval|connect_local_eval)$/.test(
+                command,
+              ),
+            ),
         );
         expect(lifecycle).toEqual([
           "start_stack",
