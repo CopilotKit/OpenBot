@@ -24,6 +24,12 @@ env:
   OPENBOT_UPSTREAM_COMMIT: ${{ vars.OPENBOT_UPSTREAM_COMMIT }}
   OPENBOT_RELEASE_CHANNEL: ${{ vars.OPENBOT_RELEASE_CHANNEL || 'stable' }}
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # Every push to main or a release branch runs this, and almost none of them are releases. This job
   # decides which, and it decides from the merged pull request rather than from the commit message,
@@ -41,77 +47,27 @@ jobs:
       prerelease: ${{ steps.release.outputs.prerelease }}
       final_from_candidate: ${{ steps.release.outputs.final_from_candidate }}
     steps:
+      # Two files, sparse: the decision and the retry every CI request goes through.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/release-classify.ts
+            scripts/fetch-retry.ts
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      # From the merged pull request GitHub associates with this commit, through
+      # scripts/fetch-retry.ts: a timeout, a dropped connection or a 5xx is tried again, a rate
+      # limit waited out (run 50128164068 died on one connect timeout in a github-script step).
       - id: release
         name: Decide
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            const { owner, repo } = context.repo;
-            // The branch that was pushed, without its `refs/heads/` prefix.
-            const branch = context.ref.replace(/^refs\/heads\//, "");
-            const notRelease = (why) => {
-              core.setOutput("is_release", "false");
-              core.setOutput("version", "");
-              core.setOutput("prerelease", "false");
-              core.setOutput("final_from_candidate", "false");
-              core.info(why);
-            };
-            const { data: pulls } =
-              await github.rest.repos.listPullRequestsAssociatedWithCommit({
-                owner, repo, commit_sha: context.sha,
-              });
-            // The PR must have merged into the branch that was pushed, as this very commit. A PR
-            // that merged somewhere else and only shares the commit is not this release.
-            const pull = pulls.find((candidate) =>
-              candidate.base.ref === branch &&
-              candidate.merged_at !== null &&
-              candidate.merge_commit_sha === context.sha
-            );
-            if (!pull) {
-              // Not a merge commit of a reviewed PR. That is most pushes; it is not an error.
-              return notRelease("Not a release commit.");
-            }
-            // A release branch name is not enough on its own: a fork can open a PR from a branch
-            // with any name it likes. The branch must be in this repository and the PR must carry
-            // the label, which only somebody with write access can add. The name allows a
-            // candidate or beta suffix, written the same way `scripts/release-version.ts` reads it.
-            const match =
-              /^release\/publish\/(v(\d+)\.(\d+)\.\d+(-(rc|beta)\.[1-9]\d*)?)$/.exec(pull.head.ref);
-            const trusted =
-              match !== null &&
-              pull.head.repo?.full_name === `${owner}/${repo}` &&
-              pull.labels.some((label) => label.name === "release");
-            if (!trusted) {
-              return notRelease("Not a release commit.");
-            }
-            const [, version, major, minor, suffix] = match;
-            const prerelease = suffix !== undefined;
-            // A version belongs to one branch. A stable release merges into main. A candidate or
-            // beta merges into the `release/X.Y` branch its own version names, so 0.3.0-rc.2 can
-            // only come from `release/0.3`. A stable version on that branch is the final cut from
-            // a candidate, which gets the extra check in `verify`. A labelled release PR anywhere
-            // else was opened against the wrong branch, and that is a mistake to stop on, not a
-            // push to ignore.
-            const ownBranch = `release/${major}.${minor}`;
-            let finalFromCandidate = false;
-            if (!prerelease && branch === "main") {
-              // A stable release, the same as it has always been.
-            } else if (prerelease && branch === ownBranch) {
-              // A candidate or beta.
-            } else if (!prerelease && branch === ownBranch) {
-              finalFromCandidate = true;
-            } else {
-              core.setFailed(
-                `${version} was merged into ${branch}, but it can only be released from ` +
-                (prerelease ? ownBranch : `main or ${ownBranch}`) + "."
-              );
-              return;
-            }
-            core.setOutput("is_release", "true");
-            core.setOutput("version", version);
-            core.setOutput("prerelease", String(prerelease));
-            core.setOutput("final_from_candidate", String(finalFromCandidate));
-            core.info(`Releasing ${version} from ${branch}.`);
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/release-classify.ts
 
   # Every ref the release publishes, created before anything else runs. A workflow's GITHUB_TOKEN
   # cannot create a ref whose commit's .github/workflows differ from main's (HTTP 403, whatever
@@ -330,8 +286,6 @@ jobs:
       browser_tests: ${{ steps.decide.outputs.browser_tests }}
       webkit_tests: ${{ steps.decide.outputs.webkit_tests }}
       desktop_browser_tests: ${{ steps.decide.outputs.desktop_browser_tests }}
-      # The tests set aside, as JSON, for `release tests`' flaky-tests-quarantine step.
-      flaky_tests: ${{ steps.flaky.outputs.list }}
     steps:
       # The release commit and the history it is compared with: its own first parents, and main's
       # for a release branch. Without file contents, which the decision fetches for the few files it
@@ -399,6 +353,8 @@ jobs:
       - id: flaky
         if: steps.decide.outputs.mode == 'tests'
         uses: $/.github/actions/flaky-tests-list
+        with:
+          artifact: flaky-tests-quarantine
 
   # The test files the release commit changed from the tree whose CI passed, with every test that
   # names one, when `gate` found nothing else changed: each in the engines CI runs it in, as CI's
@@ -431,7 +387,7 @@ jobs:
       # (.github/actions/flaky-tests-quarantine): a test set aside still runs, and does not fail this job.
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.gate.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       # Browser tests run in Playwright's own image (scripts/ci-run-tests.ts), which has the browsers
       # and their system packages: nothing comes from the Ubuntu mirror, whose stalls failed jobs
       # before a test ran (scripts/playwright-apt.test.ts).

@@ -78,14 +78,14 @@ export function toFieldPicks(
  * field. Bots are matched by name here; people are found by the organization's own member search,
  * so nobody outside it can be found. Picks are chips, Bots first in the order picked, then people.
  *
- * Never opens by itself: nobody in it means OpenBot picks the Bot from the message.
+ * Never opens by itself: nobody in it means the default Bot answers, or the one named with `@`.
  */
 export function ToField({
   bots,
   people,
   roster,
   peopleOffered,
-  hasFallback,
+  fallbackName,
   meId,
   open,
   onOpenChange,
@@ -98,8 +98,8 @@ export function ToField({
   /** Every Bot the person may use. */
   roster: readonly AgentProfile[];
   peopleOffered: boolean;
-  /** Whether OpenBot has a Bot to pick when nobody is chosen. */
-  hasFallback: boolean;
+  /** The default Bot, by name, that answers when nobody is chosen; absent when there is none. */
+  fallbackName: string | undefined;
   /** The person themselves, never offered. */
   meId: string | undefined;
   open: boolean;
@@ -151,11 +151,11 @@ export function ToField({
       ? peopleOffered
         ? "Add another Bot or person…"
         : "Add another Bot for a group…"
-      : !hasFallback
+      : fallbackName === undefined
         ? "Choose a Bot…"
         : peopleOffered
-          ? "OpenBot picks the right Bot, or choose Bots and people…"
-          : "OpenBot picks the right Bot, or choose one…";
+          ? `${fallbackName} answers, or choose Bots and people…`
+          : `${fallbackName} answers, or choose a Bot…`;
 
   return (
     <Combobox<ToPick, true>

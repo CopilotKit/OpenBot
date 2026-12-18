@@ -31,7 +31,7 @@ test("a Bot in the To: list is named once, with what it does", () => {
     <QueryClientProvider client={client}>
       <ToField
         bots={[]}
-        hasFallback
+        fallbackName="Tally"
         inputRef={null}
         meId="me"
         onChange={() => undefined}

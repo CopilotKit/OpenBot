@@ -30,7 +30,7 @@ import {
 /**
  * The server onboarding talks to, as one of the setups a person can be in. A test picks a setup,
  * overrides what it is about, and reads back what was written: the steps saved, the completions,
- * the names, the organization renames and the Extra vigilant changes.
+ * the names, the organization renames and the Ask before changes.
  *
  * Everything the setup holds is live: a test changes `server.state` (an AI connected, an app
  * connected) and the next read answers from it.
@@ -113,6 +113,7 @@ export type OnboardingServer = {
   onboardingEvents: { body: Record<string, unknown>; key: string | null }[];
 };
 
+// The General Assistant OpenBot makes each member, as the server lists it to its owner.
 export const GENERAL_ASSISTANT = {
   id: "general",
   name: "General Assistant",
@@ -123,14 +124,20 @@ export const GENERAL_ASSISTANT = {
   endpoint: null,
   builtIn: true,
   hasAuth: false,
-  mine: false,
+  mine: true,
+  systemOwned: false,
+  packageBotId: "general-assistant",
 };
 
+// The personal edition's starter: nobody's by owner, and the one Bot with `instructions`.
 export const PERSONAL_ASSISTANT = {
   ...GENERAL_ASSISTANT,
   id: "personal",
   name: "Personal Assistant",
   avatarSeed: "personal",
+  mine: false,
+  packageBotId: "personal-assistant",
+  instructions: "Help with everyday life.",
 };
 
 const GMAIL: TodayServer = {

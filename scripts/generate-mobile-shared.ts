@@ -26,7 +26,10 @@
  *   doesn't; and `lookWaitsOnYou`, `lookRunning` and `activityLookRun` (shared/paused-look.ts), the one rule for
  *   whether a look is paused waiting on the person or still under way, so no screen reads a paused look as looking;
  *   and `desktopStepEnding` (shared/desktop-step.ts) with `ownToolAttempt` and `ownToolFailedLabel`, so a step on a
- *   Windows computer that didn't happen reads "Didn't open program" on the phone as on the web, never "Opened program".
+ *   Windows computer that didn't happen reads "Didn't open program" on the phone as on the web, never "Opened program";
+ *   and `settingsAsk` and `routinesAsk`, what an approval of a settings tool or a Routines screen's tool asks to do,
+ *   so the phone's approval card says "add someone to a shared conversation" as the web's does. The phone kept its
+ *   own list of these, which had no words for a tool added after it was written.
  * - ai-providers.ts and ai-provider-brands.ts: shared/ai-providers.ts and shared/ai-provider-brands.ts, word for
  *   word under a header. Both import nothing, so they are copied rather than bundled, and the phone lists the
  *   same rows first, presets, AWS Regions, names and marks as the web app and OpenBot Desktop.
@@ -35,10 +38,18 @@
  * - approval-outcomes.ts: shared/approval-outcomes.ts, word for word, so a step the person declined, or one
  *   skipped for nobody to approve, reads on the phone as it does in the web app. The phone kept its own copy of
  *   one sentence, which went stale the day the sentence changed.
+ * - feature-gates.ts: shared/feature-gates.ts, word for word, so a feature this OpenBot doesn't have set up
+ *   reads on the phone as it does in the web app ("Slack isn't available on this OpenBot yet."), never sending
+ *   anybody to an admin who can't turn it on. The phone kept its own sentence, which did.
  * - outside-steps.ts: shared/outside-steps.ts, word for word, so a step in another product's screens (turning
  *   on ChatGPT's device code sign-in) reads on the phone as it does in the web app, held to the same docs.
  * - retry-wait.ts: shared/retry-wait.ts, word for word, so every retry and poll on the phone waits a
  *   random time drawn as the web app draws it (full, equal or poll jitter), never on a fixed beat.
+ * - unread.ts: shared/unread.ts, word for word, so a conversation is unread on the phone exactly when it is
+ *   in the web app and in the server's count: a Bot said the last thing after the person last read it. The
+ *   phone kept a rule of its own that left out who spoke last.
+ * - web-address.ts: shared/web-address.ts, word for word, so a picture in a Bot's reply loads at once on the phone
+ *   exactly when it does in the web app (it is the server's own), and every other one waits for a tap.
  * - ai-provider-marks.ts: the text of each mark shared/ai-provider-brands.ts gives a provider
  *   (shared/marks/<id>.svg), unchanged, for react-native-svg to draw.
  */
@@ -62,8 +73,11 @@ export const COPIED = [
   "ai-provider-brands.ts",
   "approval-choices.ts",
   "approval-outcomes.ts",
+  "feature-gates.ts",
   "outside-steps.ts",
   "retry-wait.ts",
+  "unread.ts",
+  "web-address.ts",
 ] as const;
 
 /** A word-for-word copy of a file in shared/: the file under a header that says where it came from. */
@@ -105,7 +119,7 @@ async function writeToolName() {
     entry,
     [
       'export { researchRoleOfToolName } from "../../../shared/research";',
-      'export { ownToolAttempt, ownToolFailedLabel, readToolName } from "../../../shared/tool-name";',
+      'export { ownToolAttempt, ownToolFailedLabel, readToolName, routinesAsk, settingsAsk } from "../../../shared/tool-name";',
       'export { desktopStepEnding } from "../../../shared/desktop-step";',
       'export { appName } from "../../../shared/app-name";',
       'export { eventName, eventWords } from "../../../shared/event-name";',

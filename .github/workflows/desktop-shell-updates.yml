@@ -14,6 +14,12 @@ concurrency:
   group: desktop-shell-updates-${{ github.ref }}
   cancel-in-progress: false
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   release-tag:
     name: Dispatched from a release tag
@@ -43,6 +49,10 @@ jobs:
     needs: release-tag
     environment: desktop-shell-signing
     runs-on: ${{ matrix.platform.runner }}
+    # Windows' own shell there, bash with pipefail on macOS and Linux (scripts/shell-parse.test.ts).
+    defaults:
+      run:
+        shell: ${{ matrix.platform.name == 'windows' && 'pwsh' || 'bash' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false

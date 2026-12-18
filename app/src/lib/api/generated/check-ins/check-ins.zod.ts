@@ -747,6 +747,33 @@ export const RunCheckInResponse = zod
       .describe(
         "The look Run now gave the person instead of starting one, the one already running or the one that ran in the last ten minutes, to open in its conversation.",
       ),
+    unavailable: zod
+      .object({
+        botId: zod.string().describe("The Bot's id."),
+        botName: zod
+          .string()
+          .describe("The Bot's name, as the person knew it."),
+        ownerName: zod
+          .string()
+          .nullable()
+          .describe(
+            "The name of the person who owns the Bot, who can share it again. Null when nobody owns it, or for the person's own Bot.",
+          ),
+        reason: zod
+          .string()
+          .describe(
+            "Why the person can't use it. unshared: it isn't shared with them any more, or with a team they are in. deleted: it was deleted. The list can grow: a client reads a reason it doesn't know as unshared, and shows the sentence.",
+          ),
+        sentence: zod
+          .string()
+          .describe(
+            "What happened and what to do, in one or two sentences for the person.",
+          ),
+      })
+      .optional()
+      .describe(
+        "The Bot the person can no longer use, when that is why it was skipped. Its sentence is `why`.",
+      ),
   })
   .describe(
     "What Run now did: queued, or skipped at once with the reason and its sentence.",
@@ -912,6 +939,50 @@ export const ListCheckInItemsResponse = zod.object({
     .nullable()
     .describe(
       "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
+  unavailable: zod
+    .array(
+      zod
+        .object({
+          botId: zod.string().describe("The Bot's id."),
+          botName: zod
+            .string()
+            .describe("The Bot's name, as the person knew it."),
+          ownerName: zod
+            .string()
+            .nullable()
+            .describe(
+              "The name of the person who owns the Bot, who can share it again. Null when nobody owns it, or for the person's own Bot.",
+            ),
+          reason: zod
+            .string()
+            .describe(
+              "Why the person can't use it. unshared: it isn't shared with them any more, or with a team they are in. deleted: it was deleted. The list can grow: a client reads a reason it doesn't know as unshared, and shows the sentence.",
+            ),
+          sentence: zod
+            .string()
+            .describe(
+              "What happened and what to do, in one or two sentences for the person.",
+            ),
+        })
+        .describe(
+          "A Bot the person can no longer use: which one, why, and who to ask. Sent where something of theirs depends on it, such as a conversation with it or what it raised, so the screen can say so in place.",
+        )
+        .and(
+          zod.object({
+            items: zod
+              .int()
+              .min(1)
+              .describe("How many of the person's open items it raised."),
+          }),
+        )
+        .describe(
+          "Items a Bot raised for the person that are off their list because they can no longer use that Bot, and how many.",
+        ),
+    )
+    .optional()
+    .describe(
+      "Open items left off the list because the person can no longer use the Bot that would work on them, one entry per Bot. Present only when there are any, on the first page.",
     ),
 });
 

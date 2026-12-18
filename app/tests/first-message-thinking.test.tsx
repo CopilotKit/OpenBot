@@ -22,7 +22,7 @@ import { browserBuild } from "./browser-bundle";
  *
  * Reported from dogfooding: "after submitting new message, the primary window doesn't show any
  * indication of activity for a few seconds, which makes it look broken". A new conversation with
- * nobody in To: sends its message to the Bot OpenBot picks, and picking is a model call: for those
+ * nobody in To: sent its message to the Bot OpenBot picked, and picking was a model call: for those
  * seconds the message sat alone under an empty box, with the "Thinking" line a conversation draws
  * under it nowhere. From home, the placeholder that shows the message and that line is a file of its
  * own, fetched on the first Send: until it came, home stood with its box emptied and nothing else.
@@ -90,8 +90,10 @@ const BOT = {
   hidden: false,
   visibility: "public" as const,
   runsOnOpenBotModel: false,
-  // One of the Bots OpenBot starts with, whose composer offers the starter tasks.
+  // One of the Bots OpenBot starts with, whose composer offers the starter tasks. Its instructions
+  // mark it as the personal edition's everyday Bot, where a message nobody was named for goes.
   packageBotId: "personal-assistant",
+  instructions: "",
 };
 
 /** A second Bot, picked into To: beside the first to make a group. */

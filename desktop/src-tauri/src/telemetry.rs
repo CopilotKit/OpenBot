@@ -1516,6 +1516,10 @@ pub enum EventData {
         cli_step: Option<CliStep>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cli_step_reason: Option<CliStepReason>,
+        /// For a Start whose server never got ready: what the wait for it last got, from a closed
+        /// list (`stack::ServerWait`). The server's log stays on the computer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        server_wait: Option<crate::stack::ServerWait>,
     },
     Activated,
     SetupAbandoned {
@@ -1672,6 +1676,54 @@ pub enum EventData {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cli_failure: Option<CliFailure>,
     },
+    /// Something in a window failed with nothing on its screen to catch it (`page_error`): by
+    /// kind only, never the error, the screen or anything the person typed. On a Mac on 1.2.24 a
+    /// press that did nothing visible was found only because its person said so.
+    PageError {
+        error_kind: PageErrorKind,
+    },
+}
+
+/// What failed in a window with nothing to catch it, by `PageError.tsx`'s kinds.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PageErrorKind {
+    /// A screen failed to draw: the error boundary showed OpenBot hit a problem.
+    ScreenFailedToDraw,
+    UncaughtError,
+    /// A promise failed with nothing to catch it, such as a press whose command was refused.
+    UnhandledRejection,
+    /// A command a window caught itself, and reported.
+    FailedCommand,
+}
+
+impl PageErrorKind {
+    pub const ALL: [Self; 4] = [
+        Self::ScreenFailedToDraw,
+        Self::UncaughtError,
+        Self::UnhandledRejection,
+        Self::FailedCommand,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ScreenFailedToDraw => "screen_failed_to_draw",
+            Self::UncaughtError => "uncaught_error",
+            Self::UnhandledRejection => "unhandled_rejection",
+            Self::FailedCommand => "failed_command",
+        }
+    }
+
+    /// The window's own words for the kind (`PageError.tsx`'s `Kind`), or none for any other.
+    pub fn from_window(kind: &str) -> Option<Self> {
+        match kind {
+            "screen failed to draw" => Some(Self::ScreenFailedToDraw),
+            "uncaught error" => Some(Self::UncaughtError),
+            "unhandled rejection" => Some(Self::UnhandledRejection),
+            "failed command" => Some(Self::FailedCommand),
+            _ => None,
+        }
+    }
 }
 
 /// How a licence renewal ended, by what it leaves the person to do.
@@ -1787,6 +1839,7 @@ impl EventData {
             Self::SetupFinished { .. } => "oss.desktop.setup_finished",
             Self::EngineMeasured { .. } => "oss.desktop.engine_measured",
             Self::LicenceRenewal { .. } => "oss.desktop.licence_renewal",
+            Self::PageError { .. } => "oss.desktop.page_error",
         }
     }
 }
@@ -1847,14 +1900,13 @@ pub enum ComposeService {
     Supervisor,
     AgentHarness,
     AgentClaudePlan,
-    AgentChatgptPlan,
     AgentLanggraphAgui,
     AgentLanggraphTs,
     Other,
 }
 
 impl ComposeService {
-    pub const ALL: [ComposeService; 16] = [
+    pub const ALL: [ComposeService; 15] = [
         Self::Postgres,
         Self::ObjectStorage,
         Self::ObjectStorageInit,
@@ -1867,7 +1919,6 @@ impl ComposeService {
         Self::Supervisor,
         Self::AgentHarness,
         Self::AgentClaudePlan,
-        Self::AgentChatgptPlan,
         Self::AgentLanggraphAgui,
         Self::AgentLanggraphTs,
         Self::Other,
@@ -1887,7 +1938,6 @@ impl ComposeService {
             Self::Supervisor => "supervisor",
             Self::AgentHarness => "agent_harness",
             Self::AgentClaudePlan => "agent_claude_plan",
-            Self::AgentChatgptPlan => "agent_chatgpt_plan",
             Self::AgentLanggraphAgui => "agent_langgraph_agui",
             Self::AgentLanggraphTs => "agent_langgraph_ts",
             Self::Other => "other",
@@ -2758,7 +2808,8 @@ pub fn schema_json() -> serde_json::Value {
                 "exit_code": "option_i64",
                 "cause": crate::setup_cause::SetupCause::ALL.map(crate::setup_cause::SetupCause::as_str),
                 "cli_step": CLI_STEPS,
-                "cli_step_reason": CliStepReason::ALL.map(CliStepReason::as_str)
+                "cli_step_reason": CliStepReason::ALL.map(CliStepReason::as_str),
+                "server_wait": crate::stack::ServerWait::ALL.map(crate::stack::ServerWait::as_str)
             },
             "activated": {},
             "setup_abandoned": { "step": steps },
@@ -2834,7 +2885,8 @@ pub fn schema_json() -> serde_json::Value {
                 "by": ["own", "accepted"],
                 "cli_reason": CLI_REASONS,
                 "cli_failure": CLI_FAILURES
-            }
+            },
+            "page_error": { "error_kind": PageErrorKind::ALL.map(PageErrorKind::as_str) }
         },
         // Sent beside the context on every event: the install id the event is sent under, which
         // the server's events carry as their own `deployment_id`.
@@ -3801,6 +3853,7 @@ mod tests {
                 cause: None,
                 cli_step: None,
                 cli_step_reason: None,
+                server_wait: None,
             },
             EventData::SetupFailed {
                 step: Step::Install,
@@ -3815,6 +3868,7 @@ mod tests {
                 cause: Some(crate::setup_cause::SetupCause::OutOfMemory),
                 cli_step: None,
                 cli_step_reason: None,
+                server_wait: None,
             },
             EventData::SetupFailed {
                 step: Step::Connect,
@@ -3829,6 +3883,7 @@ mod tests {
                 cause: Some(crate::setup_cause::SetupCause::ProxyFailed),
                 cli_step: Some(CliStep::named("image-download")),
                 cli_step_reason: Some(CliStepReason::Exit),
+                server_wait: None,
             },
             EventData::SetupFailed {
                 step: Step::Account,
@@ -3854,6 +3909,7 @@ mod tests {
                 cause: None,
                 cli_step: None,
                 cli_step_reason: None,
+                server_wait: None,
             },
             EventData::Activated,
             EventData::SetupAbandoned { step: Step::Ask },
@@ -3927,7 +3983,40 @@ mod tests {
                 outcome: crate::database_health::RepairOutcome::BackupFailed,
                 cause: crate::database_health::Cause::OomKilled,
             },
+            EventData::PageError {
+                error_kind: PageErrorKind::UnhandledRejection,
+            },
         ]
+    }
+
+    /// A window's failure is sent by its kind alone: the window's own words for it map to the
+    /// closed list, anything else is not sent, and the event takes no other property.
+    #[test]
+    fn a_page_error_is_sent_by_its_kind_alone() {
+        for kind in PageErrorKind::ALL {
+            let sent = serde_json::json!({ "kind": "page_error", "error_kind": kind.as_str() });
+            let event = serde_json::from_value::<EventData>(sent.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&event).unwrap(), sent);
+            assert_eq!(event.event_name(), "oss.desktop.page_error");
+        }
+        assert_eq!(
+            PageErrorKind::from_window("unhandled rejection"),
+            Some(PageErrorKind::UnhandledRejection)
+        );
+        assert_eq!(
+            PageErrorKind::from_window("TypeError: x is undefined"),
+            None
+        );
+        let open = serde_json::json!({
+            "kind": "page_error",
+            "error_kind": "unhandled_rejection",
+            "message": "Error: refused"
+        });
+        assert!(serde_json::from_value::<EventData>(open).is_err());
+        assert_eq!(
+            schema_json()["events"]["page_error"]["error_kind"],
+            serde_json::json!(PageErrorKind::ALL.map(PageErrorKind::as_str))
+        );
     }
 
     /// The setup window's step for connecting to an OpenBot that runs elsewhere is one the shell

@@ -56,3 +56,14 @@ export function useBotSharing(agent: {
     teamBots.data.find((bot) => bot.botId === agent.id),
   );
 }
+
+/**
+ * Reads what `useBotSharing` waits for before the Bot is known, for a screen that shows a Bot once
+ * it has been picked (`/start/$startId`): its intro then comes in whole, not with a pulsing tag that
+ * fills in a moment later.
+ */
+export function useBotSharingAhead(): void {
+  const personal =
+    useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
+  useQuery({ ...teamBotsQueryOptions(), enabled: !personal });
+}

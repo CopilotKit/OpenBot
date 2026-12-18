@@ -7,15 +7,15 @@ import {
 } from "@openbot/shared/chief-of-staff-schedule";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { addStyle } from "./page-style";
 import { test } from "./renderer-crash";
 import { cutRowWords } from "./row-words";
-import { addStyle } from "./page-style";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * The Chief of Staff's screens and the card `suggest_next_step` draws, laid out in a real browser:
@@ -126,6 +126,7 @@ const rowsOffTheColumn = (page: Page) =>
 const WHOLE = new Set([
   "tasks",
   "tasks-empty",
+  "tasks-lost-bot",
   "made",
   "made-empty",
   "settings",
@@ -136,32 +137,17 @@ const WHOLE = new Set([
   "instructions",
 ]);
 
-/** The page's header: its three tabs, Look now, and Settings, there by role and name. */
-const header = async (page: Page) => {
-  const tabs = await page.getByRole("tab").allTextContents();
-  expect(tabs.map((tab) => tab.replace(/\d+$/, "").trim())).toEqual([
-    "Chat",
-    "Tasks",
-    "Made",
-  ]);
-  // What the tab shows starts 32px under the tabs, as under the Bots page's tabs: its first
-  // section's own 48px top never stacks on that.
-  const below = await page.evaluate(() => {
-    const nav = document.querySelector(
-      'nav[aria-label="Chief of Staff pages"]',
-    );
-    const first = nav?.parentElement?.querySelector(
-      ':scope > nav[aria-label="Chief of Staff pages"] ~ *:not(:empty)',
-    );
-    const words = first?.querySelector("h2, p, [data-slot]") ?? first;
-    if (!nav || !words) return null;
-    return Math.round(
-      words.getBoundingClientRect().top - nav.getBoundingClientRect().bottom,
-    );
-  });
-  expect(below).not.toBeNull();
-  expect(below ?? 0).toBeLessThanOrEqual(40);
-  // The header's own Look now (an empty Tasks tab offers a second one).
+/**
+ * The page's header. Its page is its conversation now, so All tasks and Made are pages of their own
+ * with no tabs, each with a way back to it. All tasks keeps Look now and Settings, by role and name.
+ */
+const header = async (page: Page, { lookNow }: { lookNow: boolean }) => {
+  await expectSettled(() => page.getByRole("tab").count()).toBe(0);
+  await expectSettled(() =>
+    page.locator('a[href="/chief-of-staff"]').count(),
+  ).toBeGreaterThan(0);
+  if (!lookNow) return;
+  // The header's own Look now (an empty list offers a second one).
   await expectSettled(() =>
     page
       .getByRole("banner")
@@ -174,12 +160,14 @@ const header = async (page: Page) => {
       .getAttribute("href"),
   ).toBe("/chief-of-staff/settings");
 };
+const tasksHeader = (page: Page) => header(page, { lookNow: true });
+const madeHeader = (page: Page) => header(page, { lookNow: false });
 
 const SCREENS: Record<string, Screen> = {
   tasks: {
     ready: "Draft the Q4 renewal forecast",
     check: async (page) => {
-      await header(page);
+      await tasksHeader(page);
       await expectSettled(() =>
         page.getByRole("button", { name: "Work on it" }).count(),
       ).toBeGreaterThan(0);
@@ -208,12 +196,41 @@ const SCREENS: Record<string, Screen> = {
   },
   "tasks-empty": {
     ready: "Nothing needs you",
-    check: header,
+    check: tasksHeader,
+  },
+  // A Bot the person lost: which Bot, how many items, why and who to ask, above the list.
+  "tasks-lost-bot": {
+    ready: "3 items from Pipeline Bot are off your list",
+    check: async (page) => {
+      await tasksHeader(page);
+      // Named by its Bot, so a screen reader says which Bot it is about.
+      await expectSettled(() =>
+        page
+          .getByRole("status", { name: /Pipeline Bot/ })
+          .getAttribute("data-reason"),
+      ).toBe("unshared");
+      // The list starts a section's gap (48px) under it, never the notice's margin on top of that.
+      const gap = await page.evaluate(() => {
+        const notice = document.querySelector('[data-slot="unavailable-bot"]');
+        const next = [...document.querySelectorAll("section")].find(
+          (one) =>
+            notice &&
+            one.getBoundingClientRect().top >
+              notice.getBoundingClientRect().bottom,
+        );
+        if (!notice || !next) return null;
+        return Math.round(
+          next.getBoundingClientRect().top -
+            notice.getBoundingClientRect().bottom,
+        );
+      });
+      expect(gap).toBe(48);
+    },
   },
   made: {
     ready: "Q4 pipeline review",
     check: async (page) => {
-      await header(page);
+      await madeHeader(page);
       await expectSettled(() =>
         page.getByRole("link", { name: /Monday brief/ }).getAttribute("href"),
       ).toBe("/artifacts/a1");
@@ -221,7 +238,7 @@ const SCREENS: Record<string, Screen> = {
   },
   "made-empty": {
     ready: "Nothing made yet",
-    check: header,
+    check: madeHeader,
   },
   settings: {
     ready: "Bots you start using join switched on.",
@@ -251,18 +268,28 @@ const SCREENS: Record<string, Screen> = {
       await expectSettled(() => apps.textContent()).toContain(
         "Gmail, Google Drive, Slack",
       );
-      // Each Bot's row says whether it looks, as its own Proactivity tab does, beside its covered
-      // switch: Support is covered with its own switch off, Recruiting paused (the fixture's server).
-      const looking = async (bot: string) => {
-        const badge = page.locator(
-          `[data-row="coverage-row"][data-bot-id="${bot}"] [data-looking]`,
+      // Each Bot's row says what its own switch is set to, and nothing of another setting: Finance
+      // is switched off, the rest on (the fixture's server). Support's own Proactive switch is off
+      // and Recruiting paused, which their rows never say beside this switch (dogfooding, Dec 2026).
+      for (const [bot, covered] of [
+        ["sales", "true"],
+        ["support", "true"],
+        ["recruiting", "true"],
+        ["finance", "false"],
+      ] as const) {
+        const row = page.locator(
+          `[data-row="coverage-row"][data-bot-id="${bot}"]`,
         );
-        await badge.waitFor();
-        return badge.getAttribute("data-looking");
-      };
-      expect(await looking("sales")).toBe("on");
-      expect(await looking("support")).toBe("off");
-      expect(await looking("recruiting")).toBe("paused");
+        await expectSettled(() =>
+          row.getByRole("switch").getAttribute("aria-checked"),
+        ).toBe(covered);
+        await expectSettled(() =>
+          row.locator("[data-covered]").getAttribute("data-covered"),
+        ).toBe(covered);
+        await expectSettled(() => row.locator("[data-looking]").count()).toBe(
+          0,
+        );
+      }
     },
   },
   apps: {

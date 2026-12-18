@@ -36,6 +36,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, normalize, relative } from "node:path";
 import { ciOfCi } from "./ci-of-ci";
+import { GH } from "./gh";
 
 /**
  * Source that walks the tree (lists files it does not name) rather than reading its own module or a
@@ -404,25 +405,20 @@ export function sweepTargets(
 export type Gh = (args: string[]) => string;
 
 /**
- * The GitHub CLI: through the repository's own scripts/gh.sh where it has one (it tries a 5xx, a
- * rate limit or a dropped connection again), and otherwise gh itself, with the tries below.
+ * The GitHub CLI through scripts/gh.sh, the one retry for every gh call CI makes: a 5xx, a dropped
+ * connection or an answer cut short is tried again with full jitter, a rate limit waited out as
+ * GitHub asks. No loop of its own here: until 17 Dec 2026 one sat on top, with its own words
+ * (`HTTP 5xx` or `timeout` only) and a fixed wait, and a bare `gh` when gh.sh was missing.
  */
-const GH_CLI = existsSync(join(import.meta.dir, "gh.sh"))
-  ? ["bash", join(import.meta.dir, "gh.sh")]
-  : ["gh"];
-
 const ghCli: Gh = (args) => {
-  for (let attempt = 1; ; attempt++) {
-    const result = Bun.spawnSync([...GH_CLI, ...args], {
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    if (result.exitCode === 0) return result.stdout.toString();
-    const said = result.stderr.toString().trim();
-    if (attempt >= 3 || !/HTTP 5\d\d|timeout/i.test(said))
-      throw new Error(`gh ${args[0]} ${args[1] ?? ""} failed: ${said}`);
-    Bun.sleepSync(attempt * 2000);
-  }
+  const result = Bun.spawnSync([...GH, ...args], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (result.exitCode === 0) return result.stdout.toString();
+  throw new Error(
+    `gh ${args[0]} ${args[1] ?? ""} failed: ${result.stderr.toString().trim()}`,
+  );
 };
 
 /** GitHub's answers that mean "too many requests, wait": primary and secondary limits alike. */

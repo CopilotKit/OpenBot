@@ -45,6 +45,7 @@ import {
 } from "./queries";
 import { liftToTop, refreshRoster, rosterPatched } from "./roster-head";
 import { type BotLine, botSaidOffTheList } from "./said-off-the-list";
+import { noteUnreadChange, rowUnread } from "./unread";
 
 /**
  * Keep the roster live.
@@ -711,6 +712,45 @@ export function applyToBotLists(
   if (activity.lastMessageAgentId) readFor([activity.lastMessageAgentId]);
 }
 
+/**
+ * Apply one event to every search held, in place: a search's rows are what the server matched,
+ * so a conversation it does not hold is not read in, and none is moved. What a row says (its
+ * newest line, its time, read or unread) is the same row's as in every other list.
+ */
+export function applyToSearches(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+): void {
+  const shown = withOwnTurnHeld(activity);
+  if (!shown) return;
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: channelKeys.searches() })) {
+    const data = query.state.data as ChannelCache | undefined;
+    if (!data?.pages) continue;
+    const patched = applyChannelEvent(data, shown);
+    if (patched !== "unknown" && patched !== data)
+      queryClient.setQueryData(query.queryKey, patched);
+  }
+}
+
+/**
+ * Apply one event to every list that shows conversations: Chats, each Bot's under it in the Bots
+ * panel, and each search. A row the event turns unread (a Bot's new answer) or read is counted for
+ * its Bots in the same tick (`noteUnreadChange`, lib/channels/unread.ts), so a Bot's row and the Bots
+ * entry follow its conversations rather than the server's next count.
+ */
+export function applyToLists(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+): void {
+  const before = rowUnread(queryClient, activity.channelId);
+  applyToRoster(queryClient, activity);
+  applyToBotLists(queryClient, activity);
+  applyToSearches(queryClient, activity);
+  noteUnreadChange(queryClient, activity.channelId, before);
+}
+
 const FIRST_RETRY_MS = 500;
 const MAX_RETRY_MS = 30_000;
 
@@ -958,8 +998,7 @@ export function useChannelEvents() {
           queryKey: groupKeys.detail(activity.channelId),
         });
 
-        applyToRoster(queryClient, activity);
-        applyToBotLists(queryClient, activity);
+        applyToLists(queryClient, activity);
 
         // A Bot's reply, while OpenBot is out of sight: the notice, when the person allowed them.
         noticeChannelEvent(activity, queryClient, (channelId) => {

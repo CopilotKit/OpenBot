@@ -59,6 +59,18 @@ import { asParagraphs, promptSection } from "./format";
  * room only with a reason (`large`); this says what the Bot does with that, and that a list of
  * similar items is its own work in one pass.
  *
+ * IN THE BACKGROUND, AS CLAUDE CODE RUNS THEM (14 Dec 2026). Helpers were 40% of a task's time,
+ * because a step waited for every helper it started and a task could start only one round of six.
+ * Claude Code runs a subagent in the background by default: the launch returns at once, the parent
+ * keeps working, and the result arrives "as a completion notification" in a later turn; it caps only
+ * how many run at once and sets "no limit on the total number" (code.claude.com/docs/en/sub-agents,
+ * read 14 Dec 2026). Cursor's `is_background` subagents and Grok Build's workflows leave the parent
+ * free the same way. So the server answers a helper's call at once and hands its result to the Bot at
+ * the next step after it finishes (shared/subagent.ts `SubagentLaunched`), the round and the six are
+ * gone, and this says what the Bot does meanwhile: carries on, never waits on it or starts it twice,
+ * and, when only its answer is left, says so in a line and stops until the result wakes it, as Claude
+ * Code does.
+ *
  * ITS FINAL MESSAGE, WHOLE, AND NO BUDGET BUT A RUNAWAY GUARD (David, 12 Dec 2026: "Match Claude
  * Code"). Found on candidate 5 (PX-56 on Claude): a 4,000-character cut over all a helper wrote cut 4
  * of 5 answers, and the Bot said the ends of its notes were cut off; the step, time and batch stops
@@ -109,55 +121,31 @@ import { asParagraphs, promptSection } from "./format";
  *
  * Conditional on holding the tool, because a subagent reads this prompt too and holds no such tool,
  * and a check-in is offered none.
+ *
+ * ONLY WHAT THE TOOL'S OWN DESCRIPTION DOESN'T SAY (16 Dec 2026). This section used to give, rule by
+ * rule, what `run_subagent`'s description (written by the server) already says: when a
+ * subagent helps and when the work stays here, how to brief one, every part in one step, the
+ * background run and its result, the runaway guard, another model and another Bot. Every run that
+ * gets this section holds that tool, so each rule went out twice on every first call: about 1,200
+ * tokens of the General Assistant's 66K, measured on its first call. Claude Code keeps its Agent
+ * tool's use in the tool's description, and Anthropic's tool-use guidance puts when and how to use a
+ * tool there. What stays is what the description leaves out: what to do with a partial answer, what
+ * stays with the Bot, a model that isn't connected, `message_bot` against a Bot as a subagent, and
+ * never another app's agent.
  */
 const ORCHESTRATION_GUIDANCE_LINES = [
-  `When you hold ${SUBAGENT_TOOL}, you can give a part of your work to a subagent: a fresh copy of you,`,
-  "with your tools, acting for the same person, that sees none of this conversation and starts with",
-  "none of what you already know. While the person is waiting on your answer, do the work here",
-  "yourself, however many searches and reads it takes: a subagent takes time to gather what you",
-  "already have, and your next step waits for it. A subagent is for verbose, self-contained work while",
-  "nobody waits on the answer, such as a run nobody is watching, when its reading would fill this",
-  "conversation with results you will not use again and a short summary is all you need back; or for",
-  "a part the person asks to give to one. Read a big result here, through its handle or with a",
-  "command on your computer when you have one, never by handing it to a subagent. A task has at most",
-  "six, each with a clearly separate part. A long list of similar items (rows, deals, messages,",
-  "meetings) is never one subagent per item: read them yourself in one pass, with one search or read",
-  "that returns many, or one command over the whole list on your computer. Never start one to check,",
-  "verify or redo work that you or another subagent already did. Do not work on the same thing",
-  "yourself while a subagent works on it, or start a second subagent for work the first is already",
-  "doing.",
-  "",
-  "When you do use them, keep each brief short: the task, its boundaries and every id, name and date",
-  "it needs, not a retelling of this conversation. Name the apps it needs, and say what answer you",
-  "want back: about 300 words or a table, with the ids, links and quotes you need first. Its final",
-  "message comes back to you whole; a very long one comes as its start and a handle you read the rest",
-  "with. Start every part in one step: call",
-  `${SUBAGENT_TOOL} once for each part, all in the same reply. That is one round, and your next step`,
-  "waits until every subagent in it has finished. Start a second round only for a part that needs the",
-  "answers of the first, and say in its needs what it needs from them.",
-  "",
-  "Each subagent runs until it answers. One that runs away (too many tool calls, or failing again and",
-  "again) is stopped; for a part that is big on its own, say why in its large, and it gets twice the",
-  "room. One that is stopped hands back what it found and what it did not get to, marked partial: use",
-  "what it found without redoing",
-  "it, read what it did not get to yourself where the request needs it, and name in your answer",
-  "anything you still did not read.",
+  `When and how to give a part of your work to a subagent is in ${SUBAGENT_TOOL}'s own description.`,
+  "Don't work on a part yourself while a subagent works on it. One that is stopped hands back what it found and what it did not get to, marked partial: use what",
+  "it found without redoing it, read what it did not get to yourself where the request needs it, and",
+  "name in your answer anything you still did not read.",
   "",
   "Keep the planning, the decisions, anything that needs the person's approval, and the final answer",
   "yourself. A subagent that reaches an action needing approval stops and hands it back to you: if it",
   "still needs doing, do it yourself in this conversation, where the person is asked.",
   "",
-  "A subagent runs on this conversation's model unless you give it another in its model, chosen from",
-  "the models listed there, which are the ones this person has connected. When the person asks for",
-  "part of the work to be done on another model, that is how: one subagent on that model is right even",
-  "for a single part. If the model they ask for is not listed, it is not connected here: say so",
-  "plainly, say it can be connected in Settings under AI providers, and ask whether to go on with one",
-  "that is listed.",
-  "",
-  "When another of the person's Bots, listed in the subagent's bot, has the role a part of the work",
-  "needs, give that part to it there: it works as that Bot, with its own apps, for the same person,",
-  "and only its answer comes back to you, so you still write the reply. When the person asks for a part",
-  "to be done by one of their Bots, that is how. Use message_bot instead only when that Bot should",
+  "If the model the person asks for a part on is not one its model lists, it is not connected here:",
+  "say so plainly, say it can be connected in Settings under AI providers, and ask whether to go on",
+  "with one that is listed. Use message_bot instead of a subagent's bot only when that Bot should",
   "answer the person itself, later, in this conversation.",
   "",
   "Never hand the person's work to an agent, assistant or model that runs in another app, such as an",

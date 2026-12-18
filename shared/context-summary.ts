@@ -34,6 +34,8 @@
  * transcript and shows none of it.
  */
 
+import { SUMMARY_PIECE_CHARS_PER_TOKEN } from "./model-call-policy";
+
 /** One earlier message, as the summarizer reads it. */
 export type Said = {
   role: "user" | "assistant" | "tool";
@@ -53,9 +55,28 @@ export const SUMMARY_INSTRUCTIONS = [
 export const SUMMARY_NOTE_START =
   "[The earlier part of this conversation was summarized to make room in the model's context window. Work from this summary: an earlier tool result it covers is not put back whole. For one detail from one, call recall_earlier_results with a search for that detail.]";
 
+/**
+ * WHAT FOLLOWS EVERY SUMMARY: CARRY ON, NO QUESTION, NO ACKNOWLEDGEMENT, NO RECAP.
+ *
+ * Claude Code ends its summary by telling the model to continue from where it left off without
+ * asking any further questions, to resume directly without acknowledging the summary or recapping
+ * what was happening, and to pick up the last task as if the break never happened (its compacted
+ * transcripts, Claude Code 2.1.x, read 14 Dec 2026); the first answer after its compactions calls a
+ * tool every time it carries on. Codex's local summary says the same in other words: "build on the
+ * work that has already been done and avoid duplicating work" (openai/codex,
+ * codex-rs/prompts/templates/compact/summary_prefix.md, read 14 Dec 2026). Gemini CLI follows its
+ * snapshot with an acknowledgement in the model's place instead ("Got it. Thanks for the additional
+ * context!", google-gemini/gemini-cli packages/core/src/context/chatCompressionService.ts, read
+ * 14 Dec 2026); Claude Code, the standard here, asks for none. Before this, OpenBot's engines sent
+ * their summary with nothing after it, and the model gateway asked only for no questions. Every
+ * summary OpenBot sends ends with this line: the gateway's, and each engine's own.
+ */
+export const SUMMARY_CARRY_ON =
+  "Carry on with the task from exactly where it stopped. Do not ask the person anything about it, do not acknowledge this summary and do not recap it: go straight to your next step, as if the conversation had never been cut.";
+
 /** The summary, as the model is sent it in place of what it summarizes. */
 export function summaryNote(summary: string): string {
-  return `${SUMMARY_NOTE_START}\n\n${summary.trim()}`;
+  return `${SUMMARY_NOTE_START}\n\n${summary.trim()}\n\n${SUMMARY_CARRY_ON}`;
 }
 
 /** Whether a message's text is a summary this module wrote. */
@@ -87,8 +108,12 @@ export function transcriptOf(said: readonly Said[]): string {
     .join("\n\n");
 }
 
-/** Characters per token for sizing the summarizer's request: the engines' own estimate. */
-const CHARS_PER_TOKEN = 2.3;
+/**
+ * Characters per token for cutting the summarizer's pieces: each piece is a request of its own, never
+ * measured against a room's trigger, read from the table (`SUMMARY_PIECE_CHARS_PER_TOKEN`), never a
+ * rate of its own.
+ */
+const CHARS_PER_TOKEN = SUMMARY_PIECE_CHARS_PER_TOKEN;
 
 /** The longest summary asked for, in tokens. */
 export const SUMMARY_TOKENS = 2_000;
@@ -107,8 +132,16 @@ export function piecesOf(text: string, most: number): string[] {
   return pieces;
 }
 
-/** Asks the run's model: the instructions, then the text, and gives back its words. */
-export type Ask = (instructions: string, text: string) => Promise<string>;
+/**
+ * Asks the run's model: the instructions, then the text, and gives back its words. `signal` ends the
+ * call: the attempt's bound ({@link SUMMARY_ATTEMPT_MS}) or the run stopped. One try: a summary is
+ * never asked again inside its attempt (no retry layer of its own), as the gateway's never is.
+ */
+export type Ask = (
+  instructions: string,
+  text: string,
+  signal: AbortSignal,
+) => Promise<string>;
 
 /**
  * A summary of `transcript`, made in pieces that each fit `roomTokens` of the model's window, and
@@ -118,6 +151,7 @@ export async function summarize(
   transcript: string,
   ask: Ask,
   roomTokens: number,
+  signal: AbortSignal = new AbortController().signal,
 ): Promise<string> {
   const most = Math.max(
     4_000,
@@ -128,7 +162,8 @@ export async function summarize(
     const pieces = piecesOf(text, most);
     const summaries: string[] = [];
     for (const piece of pieces) {
-      const summary = (await ask(SUMMARY_INSTRUCTIONS, piece)).trim();
+      signal.throwIfAborted();
+      const summary = (await ask(SUMMARY_INSTRUCTIONS, piece, signal)).trim();
       if (!summary) throw new Error("The model gave no summary.");
       summaries.push(summary);
     }
@@ -167,26 +202,118 @@ const summaryCache = new Map<string, Promise<string>>();
 export const FAILED_SUMMARY_MS = 10 * 60 * 1000;
 
 /**
+ * ONE BOUND AND ONE BREAKER FOR EVERY SUMMARY, on every path that makes one: the model gateway's
+ * (both routes) and each engine's own (the built-in Bot's, the LangGraph engine's).
+ *
+ * Claude Code's compaction holds the turn only within its request watchdogs: no response headers
+ * within 180 seconds on the direct API ends the attempt (code.claude.com/docs/en/network-config,
+ * "Streaming idle watchdogs", read 15 Dec 2026). And after three failed compactions in a row it
+ * stops trying, "to avoid wasting API calls on a loop that isn't making progress"
+ * (code.claude.com/docs/en/troubleshooting, read 14 Dec 2026). So here:
+ * - A SUMMARY ATTEMPT IS BOUNDED, every piece and every call of it together, by
+ *   {@link SUMMARY_ATTEMPT_MS}, and asked once: a summarizer that errors, refuses, is overloaded or
+ *   never answers ends the attempt there, and the step goes on as it stands (the engine cuts, the
+ *   gateway sends the request under its window guard). FOUND 15 Dec 2026: the built-in Bot's summary
+ *   went through its model's retries, ten tries from 500 ms to 32 s apart, "Retrying" shown to the
+ *   person, a silent one waited out twice at five minutes each, all while the step waited.
+ * - {@link MOST_FAILED_SUMMARIES} FAILED IN A ROW AND THE CONVERSATION ASKS FOR NO MORE: Claude
+ *   Code's three. A summary made starts the count again.
+ */
+export const SUMMARY_ATTEMPT_MS = 180_000;
+
+/** Failed summaries in a row after which a conversation asks for no more (Claude Code's 3). */
+export const MOST_FAILED_SUMMARIES = 3;
+
+let attemptMs = SUMMARY_ATTEMPT_MS;
+
+/** For tests: a shorter bound on a summary attempt. Gives back what puts it back. */
+export function useSummaryTiming(next: { attemptMs: number }): () => void {
+  const before = attemptMs;
+  attemptMs = next.attemptMs;
+  return () => {
+    attemptMs = before;
+  };
+}
+
+/** The bound on one summary attempt now, in milliseconds (for the gateway, which bounds its own). */
+export function summaryAttemptMs(): number {
+  return attemptMs;
+}
+
+/** Failed summaries in a row, by conversation. */
+const failuresInARow = new Map<string, number>();
+
+/** Thrown where a conversation has stopped asking for summaries. */
+export class SummariesStoppedError extends Error {
+  override name = "SummariesStoppedError";
+  constructor() {
+    super(
+      `${MOST_FAILED_SUMMARIES} summaries failed in a row in this conversation: no more are asked.`,
+    );
+  }
+}
+
+export type SummaryOptions = {
+  /**
+   * The conversation, for the breaker: the thread where the engine knows it. Absent: the start of
+   * what is summarized, the same for every turn of a conversation.
+   */
+  readonly conversation?: string;
+  /** The run's own end: a summary stopped with the run is not a failed one. */
+  readonly signal?: AbortSignal;
+  /** Told once, when the conversation stops asking (for the engine's log line). */
+  readonly onStopped?: () => void;
+};
+
+/**
  * The summary of `transcript`, made once and then the same words for every step that sends the same
- * earlier part. A summary that failed fails the same way for {@link FAILED_SUMMARY_MS}, and the
- * engine cuts instead; then a step may ask again.
+ * earlier part, within one bounded attempt. A summary that failed fails the same way for
+ * {@link FAILED_SUMMARY_MS} (no step of the turn holds on it again), and the engine cuts instead;
+ * then a step may ask again, until {@link MOST_FAILED_SUMMARIES} failed in a row.
  */
 export function cachedSummary(
   transcript: string,
   ask: Ask,
   roomTokens: number,
+  options: SummaryOptions = {},
 ): Promise<string> {
   const key = textHash(transcript);
   const kept = summaryCache.get(key);
   if (kept) return kept;
-  const made = summarize(transcript, ask, roomTokens);
+  const conversation =
+    options.conversation ?? `start:${textHash(transcript.slice(0, 2_000))}`;
+  if ((failuresInARow.get(conversation) ?? 0) >= MOST_FAILED_SUMMARIES)
+    return Promise.reject(new SummariesStoppedError());
+  const bound = AbortSignal.timeout(attemptMs);
+  const signal = options.signal
+    ? AbortSignal.any([bound, options.signal])
+    : bound;
+  const made = summarize(transcript, ask, roomTokens, signal);
   summaryCache.set(key, made);
-  made.catch(() => {
-    const timer = setTimeout(() => {
-      if (summaryCache.get(key) === made) summaryCache.delete(key);
-    }, FAILED_SUMMARY_MS);
-    (timer as { unref?: () => void }).unref?.();
-  });
+  made.then(
+    () => failuresInARow.delete(conversation),
+    () => {
+      // Stopped with its run: not the summarizer's failure.
+      if (!options.signal?.aborted) {
+        const inARow = (failuresInARow.get(conversation) ?? 0) + 1;
+        failuresInARow.delete(conversation);
+        failuresInARow.set(conversation, inARow);
+        while (failuresInARow.size > MOST_SUMMARIES) {
+          const oldest = failuresInARow.keys().next().value;
+          if (oldest === undefined) break;
+          failuresInARow.delete(oldest);
+        }
+        if (inARow === MOST_FAILED_SUMMARIES) options.onStopped?.();
+      } else if (summaryCache.get(key) === made) {
+        summaryCache.delete(key);
+        return;
+      }
+      const timer = setTimeout(() => {
+        if (summaryCache.get(key) === made) summaryCache.delete(key);
+      }, FAILED_SUMMARY_MS);
+      (timer as { unref?: () => void }).unref?.();
+    },
+  );
   while (summaryCache.size > MOST_SUMMARIES) {
     const oldest = summaryCache.keys().next().value;
     if (oldest === undefined) break;
@@ -198,4 +325,5 @@ export function cachedSummary(
 /** For tests: forget every summary made. */
 export function forgetSummaries(): void {
   summaryCache.clear();
+  failuresInARow.clear();
 }

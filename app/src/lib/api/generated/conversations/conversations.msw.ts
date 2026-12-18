@@ -22,6 +22,7 @@ import type {
   ConversationFilePage,
   ConversationJoinToken,
   ConversationMemberPage,
+  ConversationMessage,
   ConversationMessagePage,
   ConversationPage,
   ConversationPresencePage,
@@ -32,6 +33,7 @@ import type {
   ConversationWaitPage,
   CreateConversationJoinTokenRequest,
   CreateConversationRequest,
+  CreatedConversation,
   DecideConversationApprovalRequest,
   MarkConversationReadRequest,
   MidTurnMessageResponse,
@@ -43,6 +45,7 @@ import type {
   SendConversationMessageRequest,
   SendMidTurnMessageRequest,
   SentConversationMessage,
+  SharePrivateAnswerRequest,
   Transcription,
   TranscriptionUpload,
   UpdateConversationRequest,
@@ -91,7 +94,7 @@ export const getListConversationsResponseMock = (): ConversationPage => ({
   nextCursor: null,
 });
 
-export const getCreateConversationResponseMock = (): ConversationResponse => ({
+export const getCreateConversationResponseMock = (): CreatedConversation => ({
   conversation: {
     id: "5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10",
     name: "General Assistant",
@@ -106,10 +109,9 @@ export const getCreateConversationResponseMock = (): ConversationResponse => ({
 export const getRouteConversationMessageResponseMock = (): RoutedMessage => ({
   botId: "general-assistant",
   name: "General Assistant",
-  reason: "fallback",
+  reason: "your default Bot",
   fallback: true,
   viaMention: false,
-  undecided: null,
 });
 
 export const getGetConversationResponseMock = (): ConversationResponse => ({
@@ -236,6 +238,17 @@ export const getListConversationWaitsResponseMock =
 
 export const getAddConversationBotResponseMock = (): AddedConversationBot => ({
   botId: "research-assistant",
+});
+
+export const getSharePrivateAnswerResponseMock = (): ConversationMessage => ({
+  id: "m2",
+  role: "bot",
+  personId: "usr_9b1c6f0e",
+  botId: "general-assistant",
+  text: "You have two unread emails from Acme about the renewal.",
+  status: "completed",
+  createdAt: "2026-11-14T12:00:20.000Z",
+  private: { personId: "usr_9b1c6f0e", state: "shared", apps: ["Gmail"] },
 });
 
 export const getListConversationMessagesResponseMock =
@@ -503,7 +516,7 @@ export const getListConversationsMockHandler = (
 
 export const getCreateConversationMockHandler = (
   overrideResponse?:
-    | ConversationResponse
+    | CreatedConversation
     | ((
         info: Parameters<
           HttpResponseResolver<
@@ -511,7 +524,7 @@ export const getCreateConversationMockHandler = (
             CreateConversationRequest
           >
         >[0],
-      ) => Promise<ConversationResponse> | ConversationResponse),
+      ) => Promise<CreatedConversation> | CreatedConversation),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<{ organizationId: string }, CreateConversationRequest>(
@@ -1258,6 +1271,49 @@ export const getStopConversationTurnMockHandler = (
   );
 };
 
+export const getSharePrivateAnswerMockHandler = (
+  overrideResponse?:
+    | ConversationMessage
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            {
+              organizationId: string;
+              conversationId: string;
+              messageId: string;
+            },
+            SharePrivateAnswerRequest
+          >
+        >[0],
+      ) => Promise<ConversationMessage> | ConversationMessage),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; conversationId: string; messageId: string },
+    SharePrivateAnswerRequest
+  >(
+    "*/api/v2/organizations/:organizationId/conversations/:conversationId/messages/:messageId/share",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; conversationId: string; messageId: string },
+          SharePrivateAnswerRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSharePrivateAnswerResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getListConversationMessagesMockHandler = (
   overrideResponse?:
     | ConversationMessagePage
@@ -1937,6 +1993,7 @@ export const getConversationsMock = () => [
   getRemoveConversationBotMockHandler(),
   getAddConversationBotMockHandler(),
   getStopConversationTurnMockHandler(),
+  getSharePrivateAnswerMockHandler(),
   getListConversationMessagesMockHandler(),
   getSendConversationMessageMockHandler(),
   getListRefusedTurnsMockHandler(),

@@ -274,6 +274,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether, where `runPartsByReference` is true, a run may leave out the older part of its conversation, so a client that holds only the newest messages of a long conversation (the newest page of the thread's messages, and the older pages the person scrolled back to) need not read and send the rest. The run then sends `openbotRunParts.history`, `{ \"before\": \"<id>\" }`, where the id is its first message's, and that message is one the conversation's stored history holds. The server puts every stored message before it back in front of the run's messages before the run goes anywhere, so the conversation each Bot is sent is the one the client would have sent whole. A message the stored history doesn't hold is refused like a part the server doesn't hold, 409 RUN_PARTS_NEEDED, and nothing runs: read the whole history and send the run again with every message. Absent or false, send every message, as an OpenBot from before this refuses a run that names its history (400).",
       ),
+    firstRunInCreate: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether createConversation takes `run`: the conversation's first run, started on the server in the same request that makes the conversation, so the Bot starts answering without a second round trip (as ChatGPT and the AI SDK's chat template start a new chat's answer with the request that creates it). Absent or false, an OpenBot from before this refuses `run` (400): create the conversation, then post its first run to the chat runtime.",
+      ),
     managedWindowsComputers: zod
       .boolean()
       .optional()
@@ -291,6 +297,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "Whether shared conversations are offered to the caller: several people and one or more Bots that work for the conversation. It is answered for the signed-in caller, so two people in one organization may read different values: the server offers it to the people its configuration names, in an organization whose administrators haven't switched it off (getSharedConversationsSetting). Read without signing in, it is absent. Absent or false, an app shows nothing of shared conversations, the operations that serve only them answer 403 with the code SHARED_CONVERSATIONS_OFF, and the events socket sends this person none of their frames. Read it again after signing in as someone else.",
+      ),
+    botAdmin: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether Bot Admin is offered to the caller: the place to create, share, configure and govern Bots, with roles on each Bot (owner, Bot admin, User). It is answered for the signed-in caller, in the organization the request names: the server offers it to the organizations its configuration names, and to nobody else. Read without signing in, it is absent. Absent or false, an app shows nothing of Bot Admin and keeps every Bot screen as it was, and the operations that serve only Bot Admin answer 403 with the code BOT_ADMIN_OFF. An app shows it only when this is exactly true. Read it again after signing in as someone else or switching organization.",
       ),
     attachmentLimits: zod
       .object({
@@ -333,6 +345,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "Whether listConversationFiles answers: one list of a conversation's files (what people attached and what Bots sent), the artifacts made in it, the links said in it and the websites its Bots read. Absent or false, as from an older OpenBot, an app doesn't offer the conversation's Files and links panel.",
+      ),
+    organizationInstructions: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the organization has instructions every Bot in it gets (getOrganizationInstructions, updateOrganizationInstructions): an administrator writes them, and every member can read them. Absent or false, as from an older OpenBot, those operations answer 404 and an app shows no such screen.",
       ),
     api: zod
       .array(zod.string().regex(getDeploymentResponseApiItemRegExp))
@@ -446,6 +464,23 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "Whether an app counts its loads with OpenBot by CopilotKit's usage pixel (Scarf): one image request per load of the app, carrying no person, organization or conversation, and only where the person's consent, region and usage-data choice allow it. True only on OpenBot Cloud and on the personal edition that OpenBot Desktop starts on the person's own computer. False on every OpenBot a company runs itself, and on the personal edition run from source or from a container, where an app loads nothing and sends nothing to Scarf. No setting turns it on. Absent from a server older than it: false.",
+      ),
+    notSetUp: zod
+      .object({
+        features: zod
+          .array(zod.string())
+          .describe(
+            "The features that aren't set up, by id: slack and teams, a person's Slack and Microsoft Teams (the OpenTag pairing); sms, text messages (Twilio); email, the address a routine's email trigger receives mail at; computers, a computer and a browser for Bots (botComputers); appDirectory, connecting apps from a directory beyond the ones an admin adds; artifacts, somewhere to keep artifacts and their exports. An id an app doesn't know is a feature it doesn't offer.",
+          ),
+        setUpBy: zod
+          .string()
+          .describe(
+            "Who can set up what is missing. admin, whoever runs this OpenBot: a company's own OpenBot, whose admins set it up where it runs (an app may show them how, in Setup), or OpenBot Desktop's one person. openbot, OpenBot by CopilotKit, which runs this OpenBot for its organizations (OpenBot Cloud): nobody here can add a feature it lacks, so an app shows nobody a way to.",
+          ),
+      })
+      .optional()
+      .describe(
+        "The features this OpenBot doesn't have, because the service or the configuration each needs isn't set up where OpenBot runs, and who can set them up. A feature here is unavailable to everybody, admins included: no permission switch (listCapabilities) or setting turns it on, so an app says it isn't available on this OpenBot and never sends anybody to an admin for it. A feature that is set up here but turned off for a person by an admin is not here: the person's permission switches say that (getPersonCapabilities). Absent from a server older than it: an app then reads each feature where it read it before (the notification transports, botComputers and the rest).",
       ),
   })
   .describe("What this OpenBot offers and how people sign in to it.");
@@ -1055,6 +1090,99 @@ export const UpdateAppsSettingResponse = zod
   })
   .describe(
     "Whether the organization's apps are open or locked down. It is kept apart from the organization's other settings so every member can read it.",
+  );
+
+/**
+ * Return what the organization's administrators tell every Bot in the organization, in every conversation (OrganizationInstructions). Empty means they wrote none. Every member may read them, so a person can see what every Bot they talk to is already told. Where organizationInstructions in getDeployment is absent or false, this answers 404, as from an older OpenBot.
+ * @summary Read the instructions every Bot in the organization gets
+ */
+
+export const GetOrganizationInstructionsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const getOrganizationInstructionsResponseInstructionsMax = 3000;
+
+export const getOrganizationInstructionsResponseInstructionsRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
+
+export const GetOrganizationInstructionsResponse = zod
+  .object({
+    instructions: zod
+      .string()
+      .max(getOrganizationInstructionsResponseInstructionsMax)
+      .regex(getOrganizationInstructionsResponseInstructionsRegExp)
+      .describe("At most 3,000 characters, kept trimmed."),
+  })
+  .describe(
+    "What the organization's administrators tell every Bot in the organization, in every conversation, in their own words. They come before a Bot's role and a person's own instructions, and win where those conflict. Empty means they wrote none.",
+  );
+
+/**
+ * Replace the organization's instructions with the text sent, trimmed. Empty text clears them. Every Bot in the organization, built in or connected by its address, gets them from its next message on, and where they conflict with a Bot's role or a person's own instructions, the organization's win. They never widen what a Bot may do. Only an administrator of the organization may change them. The audit trail records that they changed and how long they now are, never what they say.
+ * @summary Change the instructions every Bot in the organization gets
+ */
+
+export const UpdateOrganizationInstructionsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const updateOrganizationInstructionsHeaderIdempotencyKeyMax = 128;
+
+export const UpdateOrganizationInstructionsHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateOrganizationInstructionsHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const updateOrganizationInstructionsBodyInstructionsMax = 3000;
+
+export const updateOrganizationInstructionsBodyInstructionsRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
+
+export const UpdateOrganizationInstructionsBody = zod
+  .object({
+    instructions: zod
+      .string()
+      .max(updateOrganizationInstructionsBodyInstructionsMax)
+      .regex(updateOrganizationInstructionsBodyInstructionsRegExp)
+      .describe("At most 3,000 characters, kept trimmed."),
+  })
+  .describe(
+    "What the organization's administrators tell every Bot in the organization, in every conversation, in their own words. They come before a Bot's role and a person's own instructions, and win where those conflict. Empty means they wrote none.",
+  );
+
+export const updateOrganizationInstructionsResponseInstructionsMax = 3000;
+
+export const updateOrganizationInstructionsResponseInstructionsRegExp =
+  new RegExp("^[^\\x00]*$");
+
+export const UpdateOrganizationInstructionsResponse = zod
+  .object({
+    instructions: zod
+      .string()
+      .max(updateOrganizationInstructionsResponseInstructionsMax)
+      .regex(updateOrganizationInstructionsResponseInstructionsRegExp)
+      .describe("At most 3,000 characters, kept trimmed."),
+  })
+  .describe(
+    "What the organization's administrators tell every Bot in the organization, in every conversation, in their own words. They come before a Bot's role and a person's own instructions, and win where those conflict. Empty means they wrote none.",
   );
 
 /**

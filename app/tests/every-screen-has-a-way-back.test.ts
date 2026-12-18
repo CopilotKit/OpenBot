@@ -36,6 +36,20 @@ const NO_BACK_NEEDED: Record<string, string> = {
     "a Bot's Overview tab, reached from the rail's Bots",
   "bots.$agentId.proactivity.tsx": "a Bot's Proactivity tab",
   "bots.$agentId.settings.tsx": "a Bot's Settings tab",
+  "bots.$agentId.instructions.tsx": "a Bot's Instructions & skills tab",
+  "bot-admin.tsx":
+    "Bot admin's frame, its sidebar beside the page; Bot admin is in the rail",
+  "bot-admin.index.tsx": "Bot admin's home, in the rail",
+  // A Bot in Bot admin is opened from Bot admin's own sidebar, and each of its pages is one of its
+  // tabs. Its close (X) beside Open chat goes back to Bot admin's home.
+  "bot-admin.$botId.index.tsx": "a Bot's Overview tab in Bot admin",
+  "bot-admin.$botId.skills.tsx":
+    "a Bot's Instructions & skills tab in Bot admin",
+  "bot-admin.$botId.routines.tsx":
+    "a Bot's Routines & triggers tab in Bot admin",
+  "bot-admin.$botId.connectors.tsx": "a Bot's Connectors tab in Bot admin",
+  "bot-admin.$botId.sharing.tsx": "a Bot's Sharing tab in Bot admin",
+  "bot-admin.$botId.activity.tsx": "a Bot's Activity tab in Bot admin",
   "chief-of-staff.index.tsx": "the Chief of Staff's Chat tab, in the rail",
   "chief-of-staff.tasks.tsx": "the Chief of Staff's Tasks tab",
   "chief-of-staff.made.tsx": "the Chief of Staff's Made tab",

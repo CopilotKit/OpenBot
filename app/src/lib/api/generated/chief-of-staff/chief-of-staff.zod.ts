@@ -2023,7 +2023,7 @@ export const ListChiefOfStaffInFlightResponse = zod.object({
           kind: zod
             .string()
             .describe(
-              "What happened: a task finished, failed, waits for the person or has done nothing for a while; an approval has waited too long; work a Bot handed on has done nothing for a while; a routine or check failed; a connection to an app was cut off.",
+              "What happened: a task finished, failed, waits for the person or has done nothing for a while; an approval has waited too long; work a Bot handed on has done nothing for a while; a routine or check failed; a connection to an app was cut off; a Bot whose checks the person had on isn't theirs to use any more (unshared or deleted), with which Bot, why and who to ask in `detail`. An app that doesn't know a kind shows the fact by its title and detail.",
             ),
           title: zod.string().describe("What it is about, in a line."),
           detail: zod

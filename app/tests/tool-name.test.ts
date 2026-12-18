@@ -330,6 +330,13 @@ describe("naming what an approval asks to do", () => {
     expect(
       approvalPhrase({ toolRef: "computer_run_command", scope: "workspace" }),
     ).toBe("run a command on its computer");
+    // A card's heading has no subject for "its", so it names whose (dogfooding, 16 Dec 2026).
+    expect(
+      approvalPhrase(
+        { toolRef: "computer_run_command", scope: "workspace" },
+        "Scout",
+      ),
+    ).toBe("run a command on Scout's computer");
     expect(
       approvalWords({ toolRef: "host/run_command", scope: "grant-1" }),
     ).toEqual({ action: "run a command", place: "grant-1" });

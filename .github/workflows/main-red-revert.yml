@@ -26,8 +26,8 @@ on:
     types: [completed]
     branches: [main]
 
-permissions:
-  contents: read
+# Nothing by default; each job asks only for what it needs.
+permissions: {}
 
 concurrency:
   group: main-red-revert-${{ github.event.workflow_run.workflow_id }}
@@ -37,11 +37,18 @@ env:
   # The one switch: "true" merges the revert pull request once its checks pass (gh pr merge --auto).
   AUTO_MERGE: "false"
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   rerun:
     name: rerun the failed jobs once
     if: >-
       github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.run_attempt == 1 &&
       (github.event.workflow_run.conclusion == 'failure' ||
        github.event.workflow_run.conclusion == 'timed_out' ||
@@ -57,13 +64,16 @@ jobs:
       # To comment on that pull request (a pull request's comments are an issue's).
       issues: write
     steps:
+      # The commit this file came from, never `main`, which can move on before this step runs
+      # (scripts/workflow-script-commit.test.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: |
             scripts/main-red-revert.ts
             scripts/timed-out.ts
+            scripts/run-order.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
@@ -81,6 +91,7 @@ jobs:
     name: open the revert
     if: >-
       github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.run_attempt > 1 &&
       (github.event.workflow_run.conclusion == 'failure' ||
        github.event.workflow_run.conclusion == 'timed_out' ||

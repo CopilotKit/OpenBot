@@ -254,6 +254,47 @@ import {
   Wrench01Icon,
   Xls01Icon,
 } from "@hugeicons/core-free-icons";
+// The glyphs only an artifact's cards draw (artifact-icons.tsx), kept apart from the app's own.
+import {
+  Airplane01Icon,
+  Analytics01Icon,
+  Award01Icon,
+  BadgePercentIcon,
+  BalanceScaleIcon,
+  BalloonsIcon,
+  BanknoteIcon,
+  BirthdayCakeIcon,
+  Briefcase01Icon,
+  CallIcon,
+  Car01Icon,
+  ChartDownIcon,
+  ChartLineData01Icon,
+  ChartUpIcon,
+  CoinsDollarIcon,
+  CrownIcon,
+  DeliveryTruck01Icon,
+  FavouriteIcon,
+  GameController01Icon,
+  GiftIcon,
+  HandshakeIcon,
+  Leaf01Icon,
+  Location01Icon,
+  MapsIcon,
+  MusicNote01Icon,
+  PartyIcon,
+  PieChartIcon,
+  PiggyBankIcon,
+  Pizza01Icon,
+  ReceiptDollarIcon,
+  Restaurant01Icon,
+  Rocket01Icon,
+  ShoppingCart01Icon,
+  SmileIcon,
+  Store01Icon,
+  Timer01Icon,
+  TrophyIcon,
+  Wallet01Icon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
   type ForwardRefExoticComponent,
@@ -691,3 +732,46 @@ export const IconWorld = defineIcon("world", Globe02Icon);
 export const IconWorldOff = defineIcon("world-off", GlobeOffIcon);
 export const IconX = defineIcon("x", Cancel01Icon);
 export const IconZoomQuestion = defineIcon("zoom-question", SearchList02Icon);
+
+/* The icons only an artifact's cards draw (artifacts/kinds/artifact-icons.tsx). */
+export const IconAnalytics = defineIcon("analytics", Analytics01Icon);
+export const IconAward = defineIcon("award", Award01Icon);
+export const IconBalloon = defineIcon("balloon", BalloonsIcon);
+export const IconBanknote = defineIcon("banknote", BanknoteIcon);
+export const IconBriefcase = defineIcon("briefcase", Briefcase01Icon);
+export const IconBuildingStore = defineIcon("building-store", Store01Icon);
+export const IconCake = defineIcon("cake", BirthdayCakeIcon);
+export const IconCar = defineIcon("car", Car01Icon);
+export const IconChartLine = defineIcon("chart-line", ChartLineData01Icon);
+export const IconChartPie = defineIcon("chart-pie", PieChartIcon);
+export const IconCoins = defineIcon("coins", CoinsDollarIcon);
+export const IconConfetti = defineIcon("confetti", PartyIcon);
+export const IconCrown = defineIcon("crown", CrownIcon);
+export const IconDeviceGamepad = defineIcon(
+  "device-gamepad",
+  GameController01Icon,
+);
+export const IconGift = defineIcon("gift", GiftIcon);
+export const IconHandshake = defineIcon("handshake", HandshakeIcon);
+export const IconHeart = defineIcon("heart", FavouriteIcon);
+export const IconLeaf = defineIcon("leaf", Leaf01Icon);
+export const IconMap = defineIcon("map", MapsIcon);
+export const IconMapPin = defineIcon("map-pin", Location01Icon);
+export const IconMoodSmile = defineIcon("mood-smile", SmileIcon);
+export const IconMusic = defineIcon("music", MusicNote01Icon);
+export const IconPercentage = defineIcon("percentage", BadgePercentIcon);
+export const IconPhone = defineIcon("phone", CallIcon);
+export const IconPigMoney = defineIcon("pig-money", PiggyBankIcon);
+export const IconPizza = defineIcon("pizza", Pizza01Icon);
+export const IconPlane = defineIcon("plane", Airplane01Icon);
+export const IconReceipt = defineIcon("receipt", ReceiptDollarIcon);
+export const IconRocket = defineIcon("rocket", Rocket01Icon);
+export const IconScale = defineIcon("scale", BalanceScaleIcon);
+export const IconShoppingCart = defineIcon("shopping-cart", ShoppingCart01Icon);
+export const IconStopwatch = defineIcon("stopwatch", Timer01Icon);
+export const IconToolsKitchen = defineIcon("tools-kitchen", Restaurant01Icon);
+export const IconTrendingDown = defineIcon("trending-down", ChartDownIcon);
+export const IconTrendingUp = defineIcon("trending-up", ChartUpIcon);
+export const IconTrophy = defineIcon("trophy", TrophyIcon);
+export const IconTruck = defineIcon("truck", DeliveryTruck01Icon);
+export const IconWallet = defineIcon("wallet", Wallet01Icon);

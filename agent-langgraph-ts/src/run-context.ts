@@ -11,10 +11,8 @@ import {
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { AIMessageChunk } from "@langchain/core/messages";
 import type { RunnableConfig } from "@langchain/core/runnables";
-import type { RoomRule } from "../../shared/context-room.ts";
 import type { ModelAt } from "../../shared/learned-window.ts";
 import { inputTokensOf } from "./context-room.ts";
-import type { ReminderForm } from "./progress-reminder.ts";
 import type { RunMode } from "./retry.ts";
 
 export type Emit = (event: BaseEvent) => void;
@@ -32,8 +30,26 @@ export type Carry = {
   said: string;
   /** Calls a broken try started and never finished, to be closed before the next try. */
   unfinished: string[];
+  /**
+   * Calls a broken try finished writing before it broke: each closed with TOOL_CALL_END the moment
+   * its arguments were whole, so the caller may already be running it (`streamStep`). Such a try is
+   * never asked again, as one that broke inside a call is not: a new try could make the same call a
+   * second time.
+   */
+  finished?: string[];
   /** A try is under way after a failure, and says `openbot.reconnected` once it answers. */
   reconnecting: boolean;
+  /**
+   * The note the next try is sent after the words so far, where it is not the dropped connection's
+   * `CONTINUE`: the carry-on after an answer reached its output limit (output-limit.ts). Sent even
+   * with no words, after a cap cut off only a call.
+   */
+  note?: string;
+  /**
+   * The step's words were left open at an answer that reached its output limit, so the try that
+   * carries it on joins them; closed once the step is done (output-limit.ts).
+   */
+  textHeld?: boolean;
 };
 
 export type RunContext = {
@@ -42,48 +58,19 @@ export type RunContext = {
   emit: Emit;
   signal?: AbortSignal;
   /**
-   * Whether this engine answers `recall_earlier_results` itself: it does when it added the tool,
-   * and hands the call back when the caller offered its own.
-   */
-  answersRecall: boolean;
-  /**
    * The caller turned this step's tools off (`forwardedProps.openbotToolsOff`: the last step of a
    * turn its run guard wound up). The tool list goes as the step before, so the provider's cache
    * holds; `choiceNone` sends `tool_choice: "none"` where the route says so
    * (`tools.off_step` in shared/model-call-policy.json), and any call made anyway goes back to the
-   * caller, which refuses it. Even the recall is not answered here.
+   * caller, which refuses it.
    */
   toolsOff?: { choiceNone: boolean };
   /**
-   * How hard this run clears what it sends (`STAGES` in context-room.ts). A stage that got a
-   * too-long request through is where every later step starts, so it is not refused again first.
-   */
-  room: {
-    stage: number;
-    /**
-     * Where every stage clears: late on the run's model's window, where the server said it, and
-     * lowered by a refusal (`harderTrigger`).
-     */
-    trigger: number;
-    /** The largest request of the turn the provider took, in tokens of conversation. */
-    accepted: number;
-  };
-  /**
-   * The server made room in what it sent and forwarded it (`forwardedProps.openbotContextRoom`): a
-   * step's first try goes as it came (context-room.ts).
-   */
-  serverMadeRoom: boolean;
-  /**
-   * The room the server made cleared a result or left a step out: what it sent is not what an earlier
+   * The room in front of this Bot edited what it sent (`forwardedProps.openbotContextRoom`: a result
+   * cleared, a step left out, or a harder try after a refusal): what it sent is not what an earlier
    * request was sent, so Claude's thinking is sent with its binding control (thinking-binding.ts).
    */
   serverEdited?: boolean;
-  /**
-   * The rule the run's route keeps its history by (`roomRuleFor`, shared/context-room.ts): on the
-   * OpenAI routes Codex's (every result cut once, nothing cleared below the hard cap). Absent: the
-   * table's rule past `room.trigger`.
-   */
-  roomRule?: RoomRule;
   /** What the run's first model call came to, as the provider counted it, for the run's report. */
   firstCallTokens?: number;
   /**
@@ -96,11 +83,6 @@ export type RunContext = {
    * person (progress-updates.ts). Otherwise thinking is never shown.
    */
   progressUpdates: boolean;
-  /**
-   * How the model is reminded to say a line after a stretch of silent steps (progress-reminder.ts),
-   * or undefined where it is not.
-   */
-  reminder: ReminderForm | undefined;
   /**
    * The thread's key for OpenAI's prompt cache, sent on every call of the run (prompt-cache-key.ts),
    * or undefined where the model's address does not take it or refused it.
@@ -124,8 +106,11 @@ export type RunContext = {
   /**
    * A try that broke while it was writing a call was asked again: the half-written call is in the
    * caller's thread, and the run ends with a MESSAGES_SNAPSHOT that holds only what the step made.
+   * So does a step whose answer reached its output limit while writing a call (output-limit.ts).
    */
   brokeMidCall: boolean;
+  /** The answer budget is an operator's own (`BOT_MAX_OUTPUT_TOKENS`): never sent again larger. */
+  outputCapFixed?: boolean;
   /**
    * What each of this run's model calls used, as the provider counted it (`usage_metadata`), for the
    * run's own RUN_FINISHED or RUN_ERROR (`runUsage`).

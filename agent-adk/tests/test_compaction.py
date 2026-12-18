@@ -40,16 +40,16 @@ def test_every_runs_invocation_compacts_past_the_token_threshold(monkeypatch):
     runner = agent._create_runner(agent._adk_agent, "openbot", "openbot")
     config = runner.app.events_compaction_config
     assert config is not None
-    # Where every OpenBot engine makes room: gpt-4.1-mini's window is about 1M, so the most a run
-    # sends (shared/context-window.ts, held at 100,000 for now).
-    from context_window import MOST_TRIGGER_TOKENS
-
-    assert config.token_threshold == MOST_TRIGGER_TOKENS
+    # Where every OpenBot engine makes room, by the model's family on any host, else the route's
+    # rule: GPT keeps Codex's on an OpenAI-compatible address as on OpenAI's own, so gpt-4.1-mini
+    # compacts at 90% of its own window of 1,047,576.
+    assert config.token_threshold == 942_818
     assert config.event_retention_size == 20
-    # On a model litellm does not know, where nobody says the window.
-    assert main.compaction_threshold("openai/qwen/qwen3-8b") == 100_000
-    # And on a smaller window, near its limit: gpt-4o-mini takes 128K.
-    assert main.compaction_threshold("openai/gpt-4o-mini") == 95_000
+    # A model of no named family keeps the address's rule, Claude Code's: on a model litellm does not
+    # know, where nobody says the window, the rule's fallback window, 200,000, less 33,000.
+    assert main.compaction_threshold("openai/qwen/qwen3-8b") == 167_000
+    # And GPT on a smaller window, at Codex's 90%: gpt-4o-mini takes 128K.
+    assert main.compaction_threshold("openai/gpt-4o-mini") == 115_200
 
     async def invocation():
         session = await runner.session_service.create_session(
@@ -68,9 +68,9 @@ def test_a_model_litellm_has_no_window_for_compacts_where_its_real_window_says(m
     """Claude, Gemini or Grok through OpenBot's gateway or a router, on the OpenAI wire, is a model
     litellm has no entry for ('openai/claude-sonnet-5-5'), and compacted at the unknown window's
     100,000. The shared table (`windows` in shared/model-call-policy.json) knows each family's
-    window by the id inside any prefix, so each compacts at the most a run sends. A model nobody
-    names stays at the unknown window's."""
-    from context_window import MOST_TRIGGER_TOKENS, context_window_for
+    window by the id inside any prefix, so each compacts by Claude Code's rule for that window. A
+    model nobody names is counted in the rule's fallback window."""
+    from context_window import context_window_for
 
     main = _main(monkeypatch)
     for model_id, base_url in [
@@ -83,24 +83,24 @@ def test_a_model_litellm_has_no_window_for_compacts_where_its_real_window_says(m
         monkeypatch.setenv("OPENAI_BASE_URL", base_url)
         window = context_window_for(model_id)
         assert window is not None, model_id
-        # A Claude by Claude Code's rule, as every engine holds it (agent-langgraph-ts price-cliff
+        # Every family by Claude Code's rule, as every engine holds it (agent-langgraph-ts price-cliff
         # test): compaction at the auto-compact window (400,000, or the model's own where smaller)
-        # less 33,000. Every other family at the most a run sends.
-        expected = (
-            min(window, 400_000) - 33_000 if "claude" in model_id else MOST_TRIGGER_TOKENS
-        )
+        # less 33,000. No route clears mid-run.
+        expected = min(window, 400_000) - 33_000
         assert main.compaction_threshold(model_id) == expected, model_id
     monkeypatch.setenv("OPENAI_BASE_URL", "https://openrouter.ai/api/v1")
-    assert main.compaction_threshold("openai/qwen/qwen3-8b") == 100_000
+    assert main.compaction_threshold("openai/qwen/qwen3-8b") == 167_000
 
 
-def test_a_grok_or_haiku_5_5_run_compacts_a_step_below_its_price_cliff(monkeypatch):
+def test_a_grok_or_haiku_5_5_run_compacts_at_claude_codes_point(monkeypatch):
     """Past a prompt size xAI bills every token of a Grok 4 request higher (200,000), and Anthropic
-    every token of a Claude Haiku 5.5 one (100,000): compaction starts a step below, on a key at the
-    provider's own address and through OpenBot's gateway, whose address names no provider. The
-    cliffs are read from the provider table, so one that moves moves what this expects."""
+    every token of a Claude Haiku 5.5 one (100,000). Both keep Claude Code's rule, on a key at the
+    provider's own address and through OpenBot's gateway, whose address names no provider: compaction
+    at the auto-compact window less 33,000, past the cliff on a window that large, as Claude Code
+    compacts. The cliffs are read from the provider table, so one that moves moves what this
+    expects."""
     main = _main(monkeypatch)
-    from context_window import WINDOW_RESERVE_TOKENS
+    from context_window import context_window_for
     from model_call_policy import price_cliff, route_policy
 
     grok = price_cliff(route_policy("xai-api"), "grok-4.3")["above_input_tokens"]
@@ -118,13 +118,8 @@ def test_a_grok_or_haiku_5_5_run_compacts_a_step_below_its_price_cliff(monkeypat
         for name, value in env.items():
             monkeypatch.setenv(name, value)
         threshold = main.compaction_threshold(model_id)
-        if "claude" in model_id:
-            # Claude Code's rule: compaction at the auto-compact window (400,000, or the model's own
-            # where smaller) less 33,000, past the cliff on a window that large, as Claude Code
-            # compacts Claude Haiku 5.5 (the LangGraph engine's price-cliff test holds the same).
-            from context_window import context_window_for
-
-            window = context_window_for(model_id) or 1_000_000
-            assert threshold == min(window, 400_000) - 33_000, (model_id, env, threshold)
-            continue
-        assert threshold + WINDOW_RESERVE_TOKENS <= cliff, (model_id, env, threshold)
+        # The LangGraph engine's price-cliff test holds the same.
+        window = context_window_for(model_id) or 1_000_000
+        assert threshold == min(window, 400_000) - 33_000, (model_id, env, threshold)
+        if window >= 400_000:
+            assert threshold > cliff, (model_id, env, threshold)

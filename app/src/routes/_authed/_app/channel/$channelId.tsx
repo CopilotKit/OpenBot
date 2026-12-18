@@ -1,16 +1,24 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import { AgentProfile } from "@/components/agents/agent-profile";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
+import {
+  ChiefOfStaffActions,
+  ChiefOfStaffIntro,
+  ChiefOfStaffLinks,
+  ChiefOfStaffOverConversation,
+  useIsChiefOfStaffConversation,
+} from "@/components/chief-of-staff/in-conversation";
 import {
   ARTIFACT_PANEL_WIDTH,
   ArtifactPanelViewer,
   artifactPanelSearch,
 } from "@/components/artifacts/artifact-panel";
 import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
+import { ConversationPrivacy } from "@/components/bot-admin/sharing/conversation-privacy";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
@@ -48,6 +56,7 @@ import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
 import { agentQueryOptions } from "@/lib/agents/queries";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
@@ -57,6 +66,12 @@ import {
   listedChannel,
 } from "@/lib/channels/queries";
 import { type ChatPlace, showInChat } from "@/lib/channels/show-in-chat";
+import { ClientError } from "@/lib/client";
+import {
+  forgetKeptConversation,
+  useKeptTranscriptReady,
+  warmKeptConversation,
+} from "@/lib/copilot/kept-transcripts";
 import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
 import {
   useNoBotComputers,
@@ -97,10 +112,13 @@ export const Route = createFileRoute("/_authed/_app/channel/$channelId")({
   validateSearch: chatSearchSchema,
   // Only the conversation itself, never its history, so a sidebar hover can't pull a thread's history. A gone
   // conversation's error reaches the page's own notice, not the router's error screen.
-  loader: ({ context, params }) =>
-    loadFirstScreen(context.queryClient, [
+  loader: ({ context, params }) => {
+    // Its copy on this device, when it is a recent one, read while the server is asked for it.
+    warmKeptConversation(params.channelId);
+    return loadFirstScreen(context.queryClient, [
       channelQueryOptions(params.channelId),
-    ]),
+    ]);
+  },
   component: RouteComponent,
 });
 
@@ -117,6 +135,8 @@ function RouteComponent() {
   const named = channel.data ?? listed;
   // Add people, for a person the server offers shared conversations to.
   const sharedOffered = useSharedConversations();
+  // Bot Admin: the private marker beside the name.
+  const botAdmin = useBotAdmin();
   // The connection line says why nothing loads; the pane says only that the conversation will show.
   const { lost } = useConnectionLost();
   // Named in a failure only for somebody with another organization the conversation could be in.
@@ -133,6 +153,18 @@ function RouteComponent() {
    * to be gone.
    */
   const notHere = useConversationElsewhere(channelId, channel.error);
+  /*
+   * Deleted, or no longer the person's to open: what was kept of it, in memory and on this device,
+   * goes (lib/copilot/kept-transcripts.ts). It was never drawn: the chat waits on this read.
+   */
+  const lostAccess =
+    channel.error instanceof ClientError &&
+    (channel.error.status === 404 || channel.error.status === 403);
+  useEffect(() => {
+    if (lostAccess) forgetKeptConversation(channelId);
+  }, [lostAccess, channelId]);
+  // The Chief of Staff's own conversation is its page: it adds what it has to this one.
+  const chief = useIsChiefOfStaffConversation(channelId);
   const navigate = Route.useNavigate();
   const opensFromHere = useOpensFromHere();
   const isSettingsOpen = settings === true;
@@ -392,8 +424,19 @@ function RouteComponent() {
                 {channel.data?.importedFrom ? (
                   <ImportedFromBadge importedFrom={channel.data.importedFrom} />
                 ) : null}
+                {chief ? <ChiefOfStaffLinks /> : null}
+                {/* Bot Admin: a chat no Bot shares says it is private. */}
+                {botAdmin && channel.data?.audience?.private ? (
+                  <ConversationPrivacy
+                    audience={channel.data.audience}
+                    botName={named?.name ?? ""}
+                    conversationId={channelId}
+                    starter={false}
+                  />
+                ) : null}
               </div>
               <div className="flex shrink-0 flex-row gap-1.5">
+                {chief ? <ChiefOfStaffActions /> : null}
                 {task ? (
                   <Button
                     aria-label="Task details"
@@ -459,8 +502,10 @@ function RouteComponent() {
           {agentId && channel.data?.agentIds.length === 1 ? (
             <BotPausedBanner agentId={agentId} />
           ) : null}
+          {chief && channel.data ? <ChiefOfStaffOverConversation /> : null}
           <ChannelBody
             channel={channel.data}
+            intro={chief ? <ChiefOfStaffIntro /> : undefined}
             isPending={channel.isPending}
             notHere={notHere}
             waitingForOpenBot={lost}
@@ -485,12 +530,15 @@ function RouteComponent() {
  */
 function ChannelBody({
   channel,
+  intro,
   isPending,
   notHere,
   waitingForOpenBot,
   failure,
 }: {
   channel: AgentChannel | undefined;
+  /** The transcript's top in place of the Bot's intro (`ChannelChat`'s `intro`). */
+  intro?: ReactNode;
   isPending: boolean;
   /** The organization the person works in answered it isn't there (`useConversationElsewhere`). */
   notHere: ConversationNotHere | undefined;
@@ -502,6 +550,8 @@ function ChannelBody({
    */
   failure: ReactNode;
 }) {
+  // A recent conversation's copy on this device is read first, so it draws the moment the chat mounts.
+  const keptReady = useKeptTranscriptReady(channel?.threadId);
   if (isPending) {
     // Nothing while the channel loads: a placeholder inside a local round-trip is a flicker. While
     // OpenBot can't be reached the wait has no end in sight, and the line above already says why.
@@ -537,6 +587,9 @@ function ChannelBody({
     );
   }
 
+  // A moment at most: storage that is slow to answer only means the conversation opens without it.
+  if (!keptReady) return null;
+
   /*
    * Remount on channel changes so CopilotKit agent/thread state cannot leak between channels. And on
    * a change of its Bot, which moves it to the new Bot's thread: the chat starts over there, with the
@@ -545,6 +598,7 @@ function ChannelBody({
   return (
     <ChannelChat
       channel={channel}
+      intro={intro}
       key={`${channel.id}:${channel.threadId}`}
       runtimeAgentId={runtimeAgentId}
     />

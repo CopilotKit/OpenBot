@@ -546,7 +546,6 @@
         {
           "role": "tool",
           "content": "Result of get_weather (call_id \"call-paris\"):\nWeather for call-paris: sunny, 21C.",
-          "name": "recall_earlier_results",
           "tool_call_id": "call-recall"
         }
       ]
@@ -953,8 +952,8 @@
           "tool_call_id": "call-oslo"
         },
         {
-          "role": "developer",
-          "content": "The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
+          "role": "user",
+          "content": "(A note from the app running this conversation, not a message from the person.) The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
         }
       ]
     }
@@ -1168,8 +1167,8 @@
           "tool_call_id": "call-oslo"
         },
         {
-          "role": "developer",
-          "content": "The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
+          "role": "user",
+          "content": "(A note from the app running this conversation, not a message from the person.) The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
         },
         {
           "role": "assistant",
@@ -1402,8 +1401,8 @@
           "tool_call_id": "call-oslo"
         },
         {
-          "role": "developer",
-          "content": "The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
+          "role": "user",
+          "content": "(A note from the app running this conversation, not a message from the person.) The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
         },
         {
           "role": "assistant",
@@ -1644,8 +1643,8 @@
           "tool_call_id": "call-oslo"
         },
         {
-          "role": "developer",
-          "content": "The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
+          "role": "user",
+          "content": "(A note from the app running this conversation, not a message from the person.) The person hasn't heard from you in a while: say in a few words what you're doing, then continue. If your instructions say nobody is watching this run, just continue."
         },
         {
           "role": "assistant",

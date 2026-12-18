@@ -39,9 +39,12 @@ and the new, and this repository's change follows.
 - **The API description (a) lands with its server change.** Every server check that holds the server
   to the description runs against yours, as it would when the server next takes OpenBot's `main`.
   When the server doesn't serve your new operations yet, the check stays pending and names the check
-  that fails without the server change. Once that server change is pinned to your head, ready and
-  green, the check runs again with it and goes green: merge yours, and the server change lands right
-  after it. Merged alone, (a) would hold up every server change until its server half landed (13 Dec
+  that fails without the server change. That includes the server's own build: its types are checked
+  against the clients generated from your description, and a type error the server's `main` doesn't
+  have holds the check pending, naming the file and the error, until a server change that builds
+  with yours is ready. An addition the server already builds with passes at once. Once that server
+  change is pinned to your head, ready and green, the check runs again with it and goes green: merge
+  yours, and the server change lands right after it. Merged alone, (a) would hold up every server change until its server half landed (13 Dec
   2026). This is how Zuul gates a change that depends on one in another repository: tested together,
   never one merged ahead of what it needs
   ([Zuul, "Cross-project dependencies"](https://zuul-ci.org/docs/zuul/latest/gating.html)).
@@ -51,7 +54,8 @@ and the new, and this repository's change follows.
   server change has landed.
 - **From a fork,** the check is red until a maintainer has read the change and runs it.
 - **Never get around it** with an admin merge. App code the server doesn't serve breaks every server
-  change that follows until the server catches up.
+  change that follows until the server catches up. Nobody can: its ruleset has an empty bypass list,
+  admins included, and CI fails on `main` if that ever changes (`scripts/required-checks.ts`).
 
 ## The release note goes in the description, not in CHANGELOG.md
 

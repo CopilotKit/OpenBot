@@ -1,0 +1,17 @@
+{
+  "conclusion": "cancelled",
+  "created_at": "2026-12-16T22:15:04Z",
+  "event": "pull_request",
+  "head_branch": "fix/dashboard-chart-feedback",
+  "head_repository": {
+    "full_name": "contextablemark/OpenBot",
+    "owner": { "login": "contextablemark" }
+  },
+  "head_sha": "789a25332131bc667094b086cc14a63f56ef13c6",
+  "id": 49918453990,
+  "name": "CI",
+  "path": ".github/workflows/ci.yml",
+  "pull_requests": [],
+  "run_attempt": 1,
+  "status": "completed"
+}

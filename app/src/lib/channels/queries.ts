@@ -15,9 +15,11 @@ import {
 import type {
   RefusedTurn as ApiRefusedTurn,
   Conversation,
+  ConversationAudience,
   ConversationImportedFrom,
   ConversationSummary,
   ListConversationsMatch,
+  LostBot,
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
 import { client } from "@/lib/client";
@@ -62,6 +64,22 @@ export type AgentChannel = {
   importedFrom?: ConversationImportedFrom;
   /** Present and true for a shared conversation: its Bots work for it, its people read every reply. */
   shared?: boolean;
+  /**
+   * The conversation's Bot, when the person can no longer use it: which, why (unshared or deleted)
+   * and who to ask, said in the conversation in place of the box to write in. Absent while they can,
+   * and from a server that predates it.
+   */
+  unavailableBot?: LostBot;
+  /**
+   * Bot Admin: whether it reaches the audience of its Bots (private, and whether its starter may
+   * share it). Present only where getDeployment says `botAdmin`.
+   */
+  audience?: ConversationAudience;
+  /**
+   * Bot Admin: what the person may do in a shared conversation, `read` (read only) or `read_reply`.
+   * Present only where getDeployment says `botAdmin`; a value the app doesn't know reads as read only.
+   */
+  access?: string;
 };
 
 /**

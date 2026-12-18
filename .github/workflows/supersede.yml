@@ -23,12 +23,18 @@ on:
     workflows: [CI, Desktop, Desktop upgrade]
     types: [requested]
 
-permissions:
-  contents: read
+# Nothing by default; the job asks only for what it needs.
+permissions: {}
 
 concurrency:
   group: supersede-${{ github.event.workflow_run.id }}
   cancel-in-progress: false
+
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
 
 jobs:
   supersede:
@@ -64,7 +70,7 @@ jobs:
             err=$(mktemp)
             for ((attempt = 1; attempt <= attempts; attempt++)); do
               "$@" >"$out" 2>"$err" && status=0 || status=$?
-              if [ "$status" = 0 ] || [ "$attempt" -ge "$attempts" ] || ! grep -qiE 'HTTP (5[0-9][0-9]|408|429)|rate limit|abuse detection|error connecting to|connection (reset|refused)|i/o timeout|TLS handshake timeout|no such host|unexpected EOF|context deadline exceeded|timed out|server error' "$err"; then
+              if [ "$status" = 0 ] || [ "$attempt" -ge "$attempts" ] || ! grep -qiE 'HTTP (5[0-9][0-9]|408|429)|rate limit|abuse detection|error connecting to|connection (reset|refused)|i/o timeout|TLS handshake timeout|no such host|unexpected EOF|unexpected end of JSON input|looking for beginning of value|context deadline exceeded|timed out|server error' "$err"; then
                 break
               fi
               wait=$((RANDOM % (delay + 1)))
@@ -81,6 +87,17 @@ jobs:
           if ! [[ "$TRIGGER" =~ ^[0-9]+$ ]]; then
             echo "::error::Not a run id: $TRIGGER"
             exit 1
+          fi
+          # The head's commit and branch come from the event and go into the jq filter below, so a
+          # value that could end its string is refused, not quoted: a commit is 40 hex digits, and a
+          # branch name may hold neither a quote nor a backslash. Refused, nothing is cancelled.
+          if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::warning::Not a commit, so no run is cancelled: $HEAD_SHA"
+            exit 0
+          fi
+          if [[ "$HEAD_BRANCH" == *'"'* || "$HEAD_BRANCH" == *'\'* ]]; then
+            echo "::warning::A branch name with a quote or a backslash is not looked up, so no run is cancelled: $HEAD_BRANCH"
+            exit 0
           fi
           older=$(retry gh api -X GET "repos/$REPOSITORY/actions/runs" \
             -f branch="$HEAD_BRANCH" -f event=pull_request -f per_page=100 \

@@ -1,5 +1,9 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useId, useState } from "react";
+import {
+  CheckAccessSection,
+  SharedWithSection,
+} from "@/components/bot-profile/bot-access";
 import { OwnAccountsNotice } from "@/components/bot-profile/own-accounts-notice";
 import {
   IconChevronRight,
@@ -127,6 +131,18 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
       {/* Whose account its apps use for the people it reaches: its owner's and admins' to know. */}
       {agent.mine || isOrganizationAdmin(me?.role) ? (
         <OwnAccountsNotice botId={agent.id} className="mt-6" />
+      ) : null}
+      {/*
+       * Bot Admin: who it is shared with, as User or Bot admin, and checking one person's access. The
+       * server sends viewerAccess only where Bot Admin is on, so everywhere else this page is as it was.
+       */}
+      {agent.viewerAccess ? (
+        <>
+          <SharedWithSection botId={agent.id} viewer={agent.viewerAccess} />
+          {agent.viewerAccess.canManageAccess ? (
+            <CheckAccessSection botId={agent.id} />
+          ) : null}
+        </>
       ) : null}
       <PageSection title="Published">
         {unpublish.error ? (

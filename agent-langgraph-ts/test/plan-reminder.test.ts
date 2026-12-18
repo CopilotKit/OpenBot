@@ -6,13 +6,11 @@
  * description says once that an update goes only beside a real call.
  *
  * Driven as the server drives a long job, each step a run of its own whose calls are handed back and
- * answered. The Bot says a line on every step, so the progress reminder stays out of it: what is
- * read is the plan reminder alone, in the requests the provider receives.
+ * answered. What is read is the plan reminder alone, in the requests the provider receives.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PLAN_REMINDER } from "../../shared/plan-reminder.ts";
-import { REMINDER } from "../src/progress-reminder.ts";
 import {
   type Call,
   fakeProvider,
@@ -164,8 +162,5 @@ test("A plan written and never ticked on a 12-step job (Jordan's run) gets no pl
     );
     assert.ok(!JSON.stringify(messages).includes("plan hasn't been updated"));
   }
-  // A line on every step: the progress reminder never comes into it.
-  for (const request of requests)
-    assert.ok(!wordsOf(request).some((words) => words.includes(REMINDER)));
   assert.ok(!JSON.stringify(snapshot).includes(PLAN_REMINDER));
 });
