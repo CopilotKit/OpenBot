@@ -6,16 +6,14 @@ import type { HarnessProfileName } from "./index";
  * model. Each profile is one object in its own file (claude.ts, gpt.ts, default.ts), so the Claude
  * and GPT builders never edit the same file.
  *
- * What lives elsewhere, by layer, each split the same way:
- *  - the server's built-in agent: server/src/agents/harness-profile/{claude,gpt,default}.ts (effort
- *    default, progress updates, reminder form, tool loading, its `wrap` slot);
- *  - the LangGraph engine: agent-langgraph-ts/src/models/{anthropic,openai,google}.ts, which read the
- *    run's profile (`RunModel.profile`);
- *  - the model gateway: one hook keyed on `HARNESS_PROFILE_HEADER` (model-gateway/profile-hints.ts).
+ * What lives elsewhere, split the same way, one file per profile: the server's own per-model choices
+ * (the default effort, progress updates, tool loading), and the LangGraph engine's model setup
+ * (agent-langgraph-ts/src/models/{anthropic,openai,google}.ts), which reads the run's profile
+ * (`RunModel.profile`). The model gateway reads only `HARNESS_PROFILE_HEADER`.
  *
  * Shared by every profile, and never a profile's to change: the provider table
- * (shared/model-call-policy.json), the gateway pipeline, the toolkit's host room, a connected Bot's
- * prompt, retries and fallbacks.
+ * (shared/model-call-policy.json), the gateway pipeline, the host room, a connected Bot's prompt,
+ * retries and fallbacks.
  */
 export type HarnessProfile = {
   readonly name: HarnessProfileName;
