@@ -106,7 +106,7 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             serde_json::json!({"root": legacy, "attempt": "native-apps"}),
         )
         .unwrap_err()["said"],
-        "Connecting apps is unavailable for this native installation."
+        "Automatic app setup is unavailable for this native installation."
     );
     assert_eq!(
         invoke(

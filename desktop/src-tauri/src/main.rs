@@ -14190,7 +14190,7 @@ async fn connect_copilotkit_apps<R: tauri::Runtime>(
         desktop_connected::local_only(&app)?;
         native_profile(&app)?;
         return Err(Problem::refusal(
-            "Connecting apps is unavailable for this native installation.",
+            "Automatic app setup is unavailable for this native installation.",
         ));
     }
     let root = stack::root_from(&root);
