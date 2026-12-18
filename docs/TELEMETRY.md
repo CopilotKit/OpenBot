@@ -104,11 +104,11 @@ Every kind of deployment sends these: an OpenBot you run yourself (until an admi
 
 ## The usage pixel (Scarf)
 
-**OpenBot Cloud and OpenBot Desktop count each load of the app with a Scarf pixel. An OpenBot a company runs itself sends Scarf nothing, and so does the personal edition run from source or from a container.**
+**Every OpenBot counts each load of the app with a Scarf pixel, wherever its usage data is on: OpenBot Cloud and OpenBot Desktop always, and an OpenBot you run yourself until an admin turns usage data off.**
 
-Where it is on, each time the signed-in app loads, the browser asks once for Scarf's 1x1 image at `https://static.scarf.sh/a.png`, the way open.bot counts its visits. The request carries the app's pixel id, the app's origin (`https://my.open.bot/`, or Desktop's own address on the person's computer) and a cache-bust number. It carries nothing else: no person, organization, conversation, Bot or path, and no cookie. Its `Referer` is the origin alone. Scarf reads the company the request comes from and keeps no address ([Scarf's docs](https://docs.scarf.sh/web-traffic/)).
+Where it is on, each time the signed-in app loads, the browser asks once for Scarf's 1x1 image at `https://static.scarf.sh/a.png`, the way open.bot counts its visits. The request carries the app's pixel id, the app's origin (`https://my.open.bot/`, your own OpenBot's address, or Desktop's own address on the person's computer) and a cache-bust number. It carries nothing else: no person, organization, conversation, Bot or path, and no cookie. Its `Referer` is the origin alone. Scarf reads the company the request comes from and keeps no address ([Scarf's docs](https://docs.scarf.sh/web-traffic/)).
 
-The server decides whether an app may send it, and says so to the app as `usagePixel` on `getDeployment`. It is true only on OpenBot Cloud, and on the personal edition OpenBot Desktop starts on the person's computer. No setting turns it on. Everywhere else it is false, and then the app loads nothing and sends nothing: the code that names Scarf is a separate file the page never fetches. `DO_NOT_TRACK=1|true` or `COPILOTKIT_TELEMETRY_DISABLED=1|true` on the server make it false too.
+The server decides whether an app may send it, and says so to the app as `usagePixel` on `getDeployment`: true wherever the server sends usage data. On an OpenBot you run yourself, the same switch that turns the usage events off turns the pixel off with them: `OPENBOT_PRODUCT_TELEMETRY=0|false`, `DO_NOT_TRACK=1|true` or `COPILOTKIT_TELEMETRY_DISABLED=1|true` on the server. There is no separate setting for it. Where it is false, and on a server too old to say, the app loads nothing and sends nothing: the code that names Scarf is a separate file the page never fetches.
 
 Where it is true, the app sends it only where the person allows it, by the same rule as open.bot's own pixel:
 

@@ -4,11 +4,12 @@ import { desktopShell } from "@/lib/desktop/shell";
 /**
  * WHETHER THIS LOAD OF THE APP IS COUNTED WITH THE USAGE PIXEL, AND COUNTING IT.
  *
- * David's line (15 Dec 2026): OpenBot Cloud and OpenBot Desktop, never an OpenBot a company runs
- * itself. The server decides which it is (`usagePixel` on the deployment answer), never this page:
- * true only on OpenBot Cloud and on the personal edition OpenBot Desktop starts. Anything else, an
- * older server, or an answer not read, is false, and then nothing is loaded: the pixel's own file
- * (`./scarf`, the only one naming Scarf) is never fetched, and no request goes to Scarf.
+ * Every OpenBot counts it, as it sends the rest of its usage data: OpenBot Cloud and OpenBot Desktop
+ * always, and an OpenBot a company runs itself unless its admin turned usage data off
+ * (`OPENBOT_PRODUCT_TELEMETRY=0`, `DO_NOT_TRACK` or `COPILOTKIT_TELEMETRY_DISABLED`). The server
+ * decides (`usagePixel` on the deployment answer), never this page. False, an older server that
+ * says nothing, or an answer not read, and nothing is loaded: the pixel's own file (`./scarf`, the
+ * only one naming Scarf) is never fetched, and no request goes to Scarf.
  *
  * Where it is true, the same rule as open.bot's own pixel (CopilotKit/openbot.co #128), so the app
  * and the site behave the same:

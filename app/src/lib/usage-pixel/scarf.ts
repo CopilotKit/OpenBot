@@ -1,11 +1,12 @@
 /**
- * OPENBOT BY COPILOTKIT'S USAGE PIXEL (Scarf), for OpenBot Cloud and OpenBot Desktop only.
+ * OPENBOT BY COPILOTKIT'S USAGE PIXEL (Scarf), wherever usage data is on.
  *
  * THE ONLY FILE IN THE APP THAT NAMES SCARF'S HOST OR THE PIXEL'S ID. It is never imported by name:
  * `lib/usage-pixel/index.ts` loads it with a dynamic import, and only once the server has said
- * `usagePixel: true` (OpenBot Cloud, and the OpenBot that OpenBot Desktop runs) and the person's
- * consent, region and usage-data choice allow it. So an OpenBot a company runs itself never loads
- * this file, never runs it, and makes no request to Scarf. tests/usage-pixel-guard.test.ts fails if
+ * `usagePixel: true` (wherever usage data is on: OpenBot Cloud, OpenBot Desktop, and an OpenBot a
+ * company runs itself unless its admin turned usage data off) and the person's region, Global
+ * Privacy Control and, in OpenBot Desktop's window, Desktop's own answer allow it. So an OpenBot with usage data off never loads this file, never runs it,
+ * and makes no request to Scarf. tests/usage-pixel-guard.test.ts fails if
  * anything else in the app names the host or the id, or imports this file by name.
  *
  * As Scarf documents its pixel (https://docs.scarf.sh/web-traffic/, read 15 Dec 2026): one image

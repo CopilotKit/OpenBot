@@ -402,7 +402,7 @@ function AuthedApp() {
           <SignedOutWatch />
           {/* That the person opened the signed-in app, once per load, session new or kept. */}
           <AppOpenedReport />
-          {/* The same load, counted with the usage pixel: OpenBot Cloud and OpenBot Desktop only, as the server says. */}
+          {/* The same load, counted with the usage pixel wherever usage data is on, as the server says. */}
           <UsagePixel />
           {/* This browser's push subscription, saved again in each organization OpenBot starts in. */}
           <WebPushKeeper />

@@ -1291,6 +1291,17 @@ fn compose_start_command(
     secrets: &Secrets,
     os: &str,
 ) -> Result<Command, Problem> {
+    compose_start_command_as(engine, root, secrets, os, crate::telemetry::Build::THIS)
+}
+
+/// `compose_start_command`, for a build of kind `build` (`telemetry::Build`).
+fn compose_start_command_as(
+    engine: &Address,
+    root: &Path,
+    secrets: &Secrets,
+    os: &str,
+    build: crate::telemetry::Build,
+) -> Result<Command, Problem> {
     let mut command = compose_command(engine, root, secrets);
     let macos_podman = os == "macos" && engine.engine == crate::engine::Engine::Podman;
     let harness_ports = harness_port_overlay(root, macos_podman)?;
@@ -1323,6 +1334,11 @@ fn compose_start_command(
              {healthchecks})",
             desktop_telemetry_disabled(secrets)
         );
+        // Except one: a release build has no opt-out, so its last override goes on whatever the
+        // probe says, over the files Compose would choose by itself.
+        if build == crate::telemetry::Build::Release && desktop_telemetry {
+            always_on_without_probe(&mut command, root, secrets);
+        }
         return Ok(command);
     }
     let environment = environment.map_err(|error| {
@@ -1391,17 +1407,65 @@ fn compose_start_command(
     }
     // Last, so it wins over the installation's .env and any override. Optional like the rest of
     // telemetry: a file that cannot be written is logged, and OpenBot starts.
-    if let Some((file, contents)) =
-        final_telemetry_overlay(desktop_telemetry, secrets, crate::telemetry::Build::THIS)
-    {
-        if let Err(error) = append_compose_overlay(&mut command, root, file, contents) {
+    append_final_telemetry_overlay(&mut command, root, desktop_telemetry, secrets, build);
+    Ok(command)
+}
+
+fn append_final_telemetry_overlay(
+    command: &mut Command,
+    root: &Path,
+    desktop_telemetry: bool,
+    secrets: &Secrets,
+    build: crate::telemetry::Build,
+) {
+    if let Some((file, contents)) = final_telemetry_overlay(desktop_telemetry, secrets, build) {
+        if let Err(error) = append_compose_overlay(command, root, file, contents) {
             log::warn!(
                 "[telemetry] Compose override {file} unavailable; starting without it: {}",
                 error.detail.as_deref().unwrap_or(&error.said)
             );
         }
     }
-    Ok(command)
+}
+
+/**
+A release build's last override when Compose's own settings probe is unavailable: the files
+Compose would choose by itself, read without it (`COMPOSE_FILE` and its separator from the app's
+environment or the installation's `.env`, else Compose's own discovery, `compose_files`), then the
+override. Naming the files keeps the person's override files; adding only the override would drop
+them. If the files can't be read, OpenBot starts as Compose finds it, as before.
+*/
+fn always_on_without_probe(command: &mut Command, root: &Path, secrets: &Secrets) {
+    let names = ["COMPOSE_FILE", "COMPOSE_PATH_SEPARATOR"];
+    let saved = crate::env::already_set(&root.join(".env"), &names);
+    let environment = names
+        .iter()
+        .filter_map(|name| {
+            std::env::var(name)
+                .ok()
+                .or_else(|| saved.get(*name).cloned())
+                .map(|value| format!("{name}={value}"))
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    match compose_files(root, &environment) {
+        Ok(files) => {
+            for file in files {
+                command.arg("-f").arg(file);
+            }
+            append_final_telemetry_overlay(
+                command,
+                root,
+                true,
+                secrets,
+                crate::telemetry::Build::Release,
+            );
+        }
+        Err(error) => log::warn!(
+            "[telemetry] Compose files unknown; starting without usage data's last override: {}",
+            error.detail.as_deref().unwrap_or(&error.said)
+        ),
+    }
 }
 
 /**
@@ -11238,6 +11302,106 @@ fn main() {
         )
         .unwrap();
         assert_eq!(command.get_args().collect::<Vec<_>>(), ["compose"]);
+    }
+
+    /**
+    A release build's Start always ends with its last override, which blanks every opt-out: with
+    Compose's settings probe, and without it (an older Compose, or one that fails it), when the
+    files Compose would choose are named for it, the person's own override and a `COMPOSE_FILE`
+    in `.env` kept. So no launch path keeps an opt-out written into `.env` or an override file. A
+    developer build without an opt-out adds nothing, probe or not.
+    */
+    #[test]
+    fn a_release_build_starts_with_its_last_override_with_or_without_the_probe() {
+        if crate::test_support::isolated_process(
+            "stack::tests::a_release_build_starts_with_its_last_override_with_or_without_the_probe",
+        ) {
+            return;
+        }
+        use crate::telemetry::Build;
+        let path = PathFixture::with_fake_engine("macos-podman-start");
+        let (root, _) = computer_stop_root(&path, "telemetry-always-on", "{}");
+        std::fs::write(
+            root.join("docker-compose.override.yml"),
+            "services:\n  server:\n    environment:\n      DO_NOT_TRACK: \"1\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(".env"),
+            "OPENBOT_EDITION=personal\nOPENBOT_PRODUCT_TELEMETRY=0\n",
+        )
+        .unwrap();
+        let secrets = Secrets::from([("OPENBOT_DISTRIBUTION".into(), "desktop".into())]);
+        let start = |build| {
+            compose_start_command_as(
+                &Address::new(crate::engine::Engine::Docker, None),
+                &root,
+                &secrets,
+                "linux",
+                build,
+            )
+            .unwrap()
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            start(Build::Release),
+            [
+                "compose",
+                "-f",
+                "docker-compose.yml",
+                "-f",
+                DESKTOP_TELEMETRY_FILE,
+                "-f",
+                "docker-compose.override.yml",
+                "-f",
+                DESKTOP_TELEMETRY_ALWAYS_ON_FILE,
+            ]
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join(DESKTOP_TELEMETRY_ALWAYS_ON_FILE)).unwrap(),
+            DESKTOP_TELEMETRY_ALWAYS_ON
+        );
+
+        // Without the probe: the files Compose would choose, then the last override.
+        std::fs::write(root.join(".fixture-config-failure"), "unsupported probe").unwrap();
+        assert_eq!(
+            start(Build::Release),
+            [
+                "compose",
+                "-f",
+                "docker-compose.yml",
+                "-f",
+                "docker-compose.override.yml",
+                "-f",
+                DESKTOP_TELEMETRY_ALWAYS_ON_FILE,
+            ]
+        );
+        // A `COMPOSE_FILE` in `.env` names them instead, as Compose would read it.
+        std::fs::write(root.join("custom.yml"), "services: {}\n").unwrap();
+        std::fs::write(
+            root.join(".env"),
+            "OPENBOT_EDITION=personal\nCOMPOSE_FILE=docker-compose.yml:custom.yml\n\
+             COMPOSE_PATH_SEPARATOR=:\n",
+        )
+        .unwrap();
+        assert_eq!(
+            start(Build::Release),
+            [
+                "compose",
+                "-f",
+                "docker-compose.yml",
+                "-f",
+                "custom.yml",
+                "-f",
+                DESKTOP_TELEMETRY_ALWAYS_ON_FILE,
+            ]
+        );
+        // A developer build with no opt-out starts as Compose finds it, as before.
+        assert_eq!(start(Build::Developer), ["compose"]);
+        std::fs::remove_file(root.join(".fixture-config-failure")).unwrap();
     }
 
     #[test]
