@@ -63,6 +63,13 @@ export type DeploymentCapabilities = {
    */
   usagePixel?: boolean;
   /**
+   * The features this OpenBot doesn't have set up where it runs, and who sets them up: `openbot` on
+   * OpenBot Cloud, where nobody in an organization can, `admin` elsewhere. Read through the one rule
+   * for every gate (`lib/feature-gates`). Absent from a server older than it: each gate then reads
+   * its feature where it did before.
+   */
+  notSetUp?: { features: string[]; setUpBy: "admin" | "openbot" };
+  /**
    * Whether this is somebody trying OpenBot on their own machine rather than an organization's
    * deployment: single-user mode on the server, which only a local, unreachable install can be in.
    */
@@ -691,6 +698,25 @@ function webOriginOf(address: unknown): string | undefined {
   }
 }
 
+/**
+ * The server's `notSetUp`, read tolerantly: ids kept as strings (an id this app doesn't know is a
+ * feature it doesn't offer), and anything but `openbot` read as `admin`. Left out where the server
+ * doesn't say, so every gate reads its feature where it did before.
+ */
+function notSetUpOf(
+  value: Deployment["notSetUp"],
+): Pick<DeploymentCapabilities, "notSetUp"> {
+  if (!value || !Array.isArray(value.features)) return {};
+  return {
+    notSetUp: {
+      features: value.features.filter(
+        (feature): feature is string => typeof feature === "string",
+      ),
+      setUpBy: value.setUpBy === "openbot" ? "openbot" : "admin",
+    },
+  };
+}
+
 /** The artifacts host's and the web app's origins, where the server names them. */
 function originsOf(body: Pick<Deployment, "artifactsUrl" | "appUrl">): {
   artifactsOrigin?: string;
@@ -738,6 +764,7 @@ export function deploymentCapabilitiesQueryOptions() {
         selfHostBanner: body.selfHostBanner === true,
         openbotUpdates: body.openbotUpdates === true,
         usagePixel: body.usagePixel === true,
+        ...notSetUpOf(body.notSetUp),
         localEvaluation: body.localEvaluation === true,
         edition: body.edition === "personal" ? "personal" : "team",
         transcription: body.transcription === true,
