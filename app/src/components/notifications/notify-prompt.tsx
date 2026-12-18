@@ -74,7 +74,7 @@ export function NotifyPrompt() {
   return (
     <Item
       // The composer's own surface, so the card reads as part of it rather than see-through.
-      className="mb-2 bg-card"
+      className="mb-2 gap-2 border-t-border-lit bg-card px-3 py-2.5"
       data-notify-prompt=""
       size="sm"
       variant="outline"
@@ -89,7 +89,7 @@ export function NotifyPrompt() {
        * line. 192px still fits beside the bell on a 320px phone.
        */}
       <ItemContent className="basis-48">
-        <ItemTitle className="text-pretty">
+        <ItemTitle className="text-pretty font-medium">
           Get notified when your Bot finishes or needs your approval.
         </ItemTitle>
         {offer === "button" ? null : (

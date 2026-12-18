@@ -372,7 +372,7 @@ function RouteComponent() {
           <div className="flex flex-col">
             <div
               // A container, so what sits beside the name can give way to it when the header is narrow.
-              className="@container/conversation-header min-h-12 border-b border-border sticky top-0 flex flex-row items-center justify-between px-3 py-2 gap-2"
+              className="@container/conversation-header sticky top-0 flex flex-row justify-between gap-2 min-h-12 items-center px-3 py-2 md:min-h-14 md:px-5"
               data-slot="conversation-header"
             >
               {/* Keyed on the displayed name so cold channel loads animate the resolved name, not the id. */}
@@ -390,7 +390,7 @@ function RouteComponent() {
                 >
                   <ChannelAvatar
                     participantIds={named?.agentIds ?? []}
-                    size={22}
+                    size={24}
                   />
                 </motion.div>
                 <motion.span
@@ -399,7 +399,7 @@ function RouteComponent() {
                       ? { opacity: 1 }
                       : { opacity: 1, transform: "translateY(0px)" }
                   }
-                  className="min-w-0 text-sm tracking-tight truncate"
+                  className="min-w-0 truncate font-medium text-sm"
                   title={named?.name}
                   initial={
                     !headingEnters

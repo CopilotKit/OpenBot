@@ -61,8 +61,7 @@ faint to carry a control on its own.
 
 A raised surface (a card, a menu, a dialog, the message box) has a lit top edge: its top border is
 `border-lit`, as if light fell from above. In dark it is brighter than the sides (the text at 20%), in
-light fainter (6%). It is a border color, not a shadow, so nothing in the page gains a shadow. Write
-`border border-border border-t-border-lit`; the primitives already do.
+light fainter (6%). The primitives use `border border-border border-t-border-lit`.
 
 A line is one pixel of the screen: `--hairline`, 1px, and half a CSS pixel on a sharp (2x) screen.
 Tailwind's `border`, `border-t` and `divide-y` take it as their width, and a drawn line (a
@@ -75,7 +74,7 @@ are halved.
   so is a list of rows (`PageRows`), split by lines inside it. If a card looks wrong where you
   put it, the layout is wrong, not the token.
 - **In the page, the level is the color. Above it, the level is the shadow.** Nothing in the page
-  has a shadow, and a shadow never decorates: it says how far something floats.
+  has a shadow except the message box, which sits slightly above the transcript on `shadow-xs`.
 - **Neighbors never match.** The frame is darker than the panel and the panel darker than a card,
   in light and in dark. In dark, a fill on a card is lighter than the card, so a button never reads
   as a hole. A menu's highlight differs from the menu and from the panel.

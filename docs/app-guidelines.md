@@ -392,8 +392,11 @@ changes, for every screen at once, in a change agreed first.
    off. No other step and no corner of its own (`rounded-[20px]`).
 4. **Surfaces.** The frame (`sidebar`), the panel the page sits in (`background`), cards on it
    (`card`). A card has a hairline border in light and in dark, with a lit top edge (`border-lit`),
-   as menus, dialogs and the message box do. Every line (`border`, a field's `input`, the sidebar's
-   `sidebar-border`) is the text color seen through, 10% in light and 12% in dark, so it is the same
+   as menus, dialogs and the message box do. The main app's page meets the window edge, and
+   one hairline divides the navigation strip from the section panel on their shared sidebar
+   surface. Conversation headers meet the transcript with open space. Every line (`border`, a
+   field's `input`, the sidebar's `sidebar-border`) is the text color seen through, 10% in light
+   and 12% in dark, so it is the same
    small step from any surface: about 1.23:1 in light and 1.30:1 to 1.42:1 in dark. That is a
    field's edge at rest: under the pointer it darkens to
    `foreground/30`. An invalid field keeps its surface and takes a `destructive` edge, with no fill,
@@ -403,7 +406,7 @@ changes, for every screen at once, in a change agreed first.
    steps only:
    - none for everything in the page: the panel, cards, rows, fields, the sidebar;
    - `shadow-xs` for a control pressed on a surface: an outlined button, a switch's knob. A
-     checkbox, a radio and the chosen tab are flat;
+     checkbox, a radio and the chosen tab are flat. The message box also uses `shadow-xs`;
    - `shadow-lg` and a border for what opens beside the thing that opened it: menus, selects,
      popovers, toasts. A tooltip is flat, as the design draws it: its `foreground` fill sets it
      apart;
@@ -421,8 +424,8 @@ changes, for every screen at once, in a change agreed first.
    (`PageSection`: `text-sm`, `font-medium`, `foreground`), with a count after it when it has one
    (`count`). A page or a section says what it is for in one short sentence. A longer explanation
    goes behind "Learn more" (`learnMore`).
-8. **The message box** is a flat card at rest. While someone types in it, it glows in `ring`. It
-   is the only control that glows.
+8. **The message box** has a lit top edge and `shadow-xs` at rest. While someone types in it,
+   a quiet ring follows its edge. It is the only control that glows.
 9. **Icons.** Hugeicons' free set, at their usual sizes, imported from `components/icons` and never
    from the set itself. The line is the set's own 1.5, which every glyph carries. An icon that
    needs another line says why in a comment.
