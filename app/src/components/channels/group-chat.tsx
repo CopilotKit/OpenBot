@@ -19,6 +19,7 @@ import { SharedWaits } from "@/components/channels/shared-waits";
 import { IconLock } from "@/components/icons";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
   MessageContent,
   MessageHeader,
@@ -704,12 +705,9 @@ export function GroupChat({
         ) : null}
         {/* The same drawer a conversation with one Bot draws its question in. */}
         {questionNotice && !inlineQuestion ? (
-          <div
-            className="mx-5 -mb-4 rounded-t-2xl border border-border border-b-0 bg-muted pb-4"
-            data-slot="composer-drawer"
-          >
+          <Card className="mb-2 rounded-xl" data-slot="composer-drawer">
             {questionNotice}
-          </div>
+          </Card>
         ) : null}
         {shared && typing ? (
           <p

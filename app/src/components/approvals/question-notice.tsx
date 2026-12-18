@@ -165,7 +165,7 @@ function QuestionParts({
   const several = parts.length > 1;
   return (
     <Questionnaire
-      className="mt-1 gap-3"
+      className="mt-1 gap-2.5"
       items={parts.map((part, index) => ({
         name: fieldOf(index),
         required: true,
@@ -184,19 +184,22 @@ function QuestionParts({
     >
       {parts.map((part, index) => (
         <QuestionnaireItem
-          className="gap-2"
+          className="-mx-1 max-h-[min(35dvh,14rem)] gap-2 overflow-y-auto px-1 pb-1"
           key={fieldOf(index)}
           name={fieldOf(index)}
           required
         >
-          <QuestionnaireTitle className="mb-0 font-normal text-sm">
-            <span className="font-medium">{part.header}:</span> {part.question}
+          <QuestionnaireTitle className="mb-0 font-medium text-sm">
+            {several ? (
+              <span className="text-muted-foreground">{part.header}: </span>
+            ) : null}
+            {part.question}
           </QuestionnaireTitle>
           {part.options ? (
-            <QuestionnaireChoices className="gap-1.5">
+            <QuestionnaireChoices className="gap-1">
               {part.options.map((option) => (
                 <QuestionnaireChoice
-                  className="min-h-9 bg-card py-2 hover:bg-card data-checked:bg-card"
+                  className="min-h-8 items-center gap-2 rounded-md border-transparent px-2.5 py-1.5 hover:bg-muted/40 data-checked:border-border data-checked:bg-accent [&>[data-slot=questionnaire-choice-indicator]]:order-last [&>[data-slot=questionnaire-choice-indicator]]:translate-y-0 [&>[data-slot=questionnaire-choice-shortcut]]:translate-y-0"
                   key={option}
                   value={option}
                 >
@@ -207,7 +210,7 @@ function QuestionParts({
           ) : null}
           <QuestionnaireInput
             aria-label={`${part.header}, in your own words`}
-            className="min-h-9 bg-card"
+            className="min-h-8"
             placeholder={
               part.options ? "Or answer in your own words" : "Your answer"
             }
@@ -215,7 +218,7 @@ function QuestionParts({
           <QuestionnaireError />
         </QuestionnaireItem>
       ))}
-      <QuestionnaireActions className="min-h-8">
+      <QuestionnaireActions className="min-h-8 border-border border-t pt-2">
         <QuestionnairePrevious size="sm" variant="ghost">
           Back
         </QuestionnairePrevious>
@@ -264,6 +267,10 @@ export function QuestionNotice({
   const usesComposer = questionUsesComposer(question);
   const part = usesComposer ? question.parts?.[0]?.question.trim() : undefined;
   const detail = part && part !== question.question.trim() ? part : undefined;
+  const repeatedByChoice =
+    !usesComposer &&
+    question.parts?.length === 1 &&
+    question.parts[0]?.question.trim() === question.question.trim();
   return (
     <section
       aria-label={`${botName} is waiting on your answer`}
@@ -291,17 +298,31 @@ export function QuestionNotice({
           <IconX />
         </Button>
       </div>
-      <div className="max-h-56 space-y-1.5 overflow-y-auto pb-0.5 [overflow-wrap:anywhere]">
-        <p className="whitespace-pre-wrap text-sm leading-snug">
-          {question.question}
-        </p>
-        {detail ? (
-          <p className="whitespace-pre-wrap text-sm leading-snug">{detail}</p>
-        ) : null}
-        {question.why ? (
-          <p className="whitespace-pre-wrap text-muted-foreground text-xs">
-            {question.why}
-          </p>
+      <div className="space-y-1.5 pb-0.5 [overflow-wrap:anywhere]">
+        {!repeatedByChoice || question.why ? (
+          <div
+            className={
+              usesComposer
+                ? "max-h-56 space-y-1.5 overflow-y-auto"
+                : "max-h-20 space-y-1.5 overflow-y-auto"
+            }
+          >
+            {repeatedByChoice ? null : (
+              <p className="whitespace-pre-wrap text-sm leading-snug">
+                {question.question}
+              </p>
+            )}
+            {detail ? (
+              <p className="whitespace-pre-wrap text-sm leading-snug">
+                {detail}
+              </p>
+            ) : null}
+            {question.why ? (
+              <p className="whitespace-pre-wrap text-muted-foreground text-xs">
+                {question.why}
+              </p>
+            ) : null}
+          </div>
         ) : null}
         {!usesComposer && question.parts ? (
           <QuestionParts

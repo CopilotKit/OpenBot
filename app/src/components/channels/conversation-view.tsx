@@ -44,6 +44,7 @@ import {
   notifyPromptAnswered,
 } from "@/components/notifications/notify-prompt";
 import { StarPrompt } from "@/components/star-prompt/star-prompt";
+import { Card } from "@/components/ui/card";
 import { deleteAttachment } from "@/lib/api/generated/conversations/conversations";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { refreshConversationFiles } from "@/lib/channels/conversation-files";
@@ -144,8 +145,7 @@ export function ConversationView({
   /** Shown above the composer. An error, or why this conversation is read-only. */
   notice?: ReactNode;
   /**
-   * A drawer on the composer's top edge, for what the next message answers: a little narrower than
-   * the composer, and tucked under it, so the two read as one control.
+   * A questionnaire that sits just above the composer while a Bot waits for its answer.
    */
   attached?: ReactNode;
   /** A question answered directly in the composer. */
@@ -1090,25 +1090,11 @@ export function ConversationView({
           !notifyPromptAnswered()) ? null : (
           <StarPrompt />
         )}
-        {/*
-         * THE DRAWER IS THE LAST THING ABOVE THE COMPOSER, AND THE STARTER TASKS STEP ASIDE FOR IT.
-         *
-         * It is tucked under the composer (`-mb-4`, no bottom border), so anything drawn between the
-         * two lands on its open bottom edge. The starter tasks and the notifications offer used to
-         * sit there, and the question the Bot was waiting on read as cut off behind them.
-         *
-         * The starter tasks give way rather than move above the drawer: while the Bot waits on an
-         * answer they cannot start anything (`channel-chat.tsx` disables them), they look the same
-         * disabled, and in the Desktop's default window the room belongs to the question. They come
-         * back when it is answered or dismissed.
-         */}
+        {/* Give the waiting question the space above the composer until it is answered or dismissed. */}
         {attached ? (
-          <div
-            className="mx-5 -mb-4 rounded-t-xl border border-border border-b-0 bg-muted pb-4"
-            data-slot="composer-drawer"
-          >
+          <Card className="mb-2 rounded-xl" data-slot="composer-drawer">
             {attached}
-          </div>
+          </Card>
         ) : answerPrompt ? null : (
           starterSuggestions
         )}

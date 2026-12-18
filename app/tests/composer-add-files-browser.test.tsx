@@ -10,6 +10,7 @@ import {
   sendable,
   shoot as shootTo,
   startConversationServer,
+  styleConversation,
   typed,
 } from "./conversation-browser-scene";
 import { test } from "./renderer-crash";
@@ -178,6 +179,46 @@ const shoot = (page: Page, name: string) =>
   shootTo(page, shots, `add-files-${name}`);
 
 describe.skipIf(!asked)("every way of adding a file to a message", () => {
+  for (const engine of engines) {
+    test(`a long attachment name fits and the file is removable at 390px in ${engine}`, async () => {
+      server.reset();
+      const browser = browsers.get(engine);
+      if (!browser) throw new Error(`no ${engine}`);
+      const page = await browser.newPage({
+        viewport: { width: 390, height: 844 },
+        reducedMotion: "reduce",
+      });
+      const name =
+        "FY26 operating review with regional notes and financial assumptions.pdf";
+      try {
+        await page.goto(`${server.origin}/channel/${CONVERSATION}`);
+        await paste(page, [pdf(name)]);
+        const remove = tile(page, name);
+        await remove.waitFor();
+        await sendable(page);
+        if (!shots) await styleConversation(page);
+        await shoot(page, `compact-phone-${engine}`);
+        const fits = await remove.evaluate((button) => {
+          const row = button.closest("li")?.getBoundingClientRect();
+          const form = button.closest("form")?.getBoundingClientRect();
+          return Boolean(
+            row &&
+              form &&
+              row.height <= 36 &&
+              row.left >= form.left &&
+              row.right <= form.right,
+          );
+        });
+        expect(fits).toBe(true);
+        await remove.click();
+        await remove.waitFor({ state: "detached" });
+        expect(server.scene().runs).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+  }
+
   for (const engine of engines)
     test(`in a conversation: pasted, dropped and picked files all attach, and the Bot gets them, in ${engine}`, async () => {
       server.reset();

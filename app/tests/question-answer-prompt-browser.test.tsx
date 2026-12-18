@@ -54,6 +54,8 @@ const QUESTION_ID = "q-slack-dms";
 const ASKED = "Help me plan a project for our next team kickoff.";
 const QUESTION =
   "What project are you planning, and what do you want it to achieve?";
+const CHOICE_QUESTION = "How should I share the update with the board?";
+const FORMATS = ["One-page brief", "Slide deck", "Spreadsheet"];
 const ANSWER = "A new onboarding project to cut setup time for new hires.";
 const REPLY = "I'll draft an onboarding plan and a way to measure setup time.";
 
@@ -95,7 +97,12 @@ const THREAD_ASKED = [
 ];
 
 /** What the server holds: whether the question still waits, the thread, and the answers given. */
-type Scene = { open: boolean; stored: unknown[]; answers: unknown[] };
+type Scene = {
+  open: boolean;
+  stored: unknown[];
+  answers: unknown[];
+  choices?: boolean;
+};
 let scene: Scene = { open: true, stored: THREAD_ASKED, answers: [] };
 
 const json = (body: unknown, status = 200) =>
@@ -168,8 +175,16 @@ async function answer(request: Request): Promise<Response | undefined> {
             conversationBotId: BOT_ID,
             threadId: THREAD,
             channelId: CONVERSATION,
-            question: QUESTION,
-            parts: [{ header: "Project", question: QUESTION }],
+            question: scene.choices ? CHOICE_QUESTION : QUESTION,
+            parts: scene.choices
+              ? [
+                  {
+                    header: "Format",
+                    question: CHOICE_QUESTION,
+                    options: FORMATS,
+                  },
+                ]
+              : [{ header: "Project", question: QUESTION }],
           },
         ]
       : [],
@@ -456,6 +471,70 @@ describe.skipIf(!asked)("a Bot waiting on one question", () => {
       }
 
   for (const engine of engines) {
+    for (const [theme, width] of [
+      ["dark", 1280],
+      ["light", 390],
+    ] as const) {
+      test(`selects and sends one reply option in ${engine}, ${theme}, ${width}px`, async () => {
+        scene = {
+          open: true,
+          stored: THREAD_ASKED,
+          answers: [],
+          choices: true,
+        };
+        const browser = browsers.get(engine);
+        if (!browser) throw new Error(`no ${engine}`);
+        const page = await browser.newPage({
+          viewport: { width, height: 840 },
+          colorScheme: theme,
+          reducedMotion: "reduce",
+        });
+        try {
+          await page.goto(`${origin}/channel/${CONVERSATION}?theme=${theme}`);
+          const drawer = page.locator('[data-slot="composer-drawer"]');
+          const slides = drawer.getByRole("radio", { name: /^Slide deck/ });
+          await slides.click();
+          await settle(page);
+          await shoot(page, `question-options-${engine}-${theme}-${width}`);
+          expect(await slides.isChecked()).toBe(true);
+          expect(
+            await drawer.getByRole("radio", { checked: true }).count(),
+          ).toBe(1);
+          expect(
+            await drawer.getByText(CHOICE_QUESTION, { exact: true }).count(),
+          ).toBe(1);
+          const composer = page.locator('form[data-slot="composer"]');
+          const drawerBox = await drawer.boundingBox();
+          const composerBox = await composer.boundingBox();
+          expect(
+            drawerBox &&
+              composerBox &&
+              drawerBox.y + drawerBox.height <= composerBox.y,
+          ).toBe(true);
+          const send = drawer.getByRole("button", { name: "Send answer" });
+          // Pressing the button must not require scrolling the question or the page.
+          expect(
+            await send.evaluate((button) => {
+              const bounds = button.getBoundingClientRect();
+              return (
+                document.elementFromPoint(
+                  bounds.x + bounds.width / 2,
+                  bounds.bottom - 2,
+                ) === button
+              );
+            }),
+          ).toBe(true);
+          await send.click();
+          await drawer.waitFor({ state: "detached" });
+          expect(scene.answers).toEqual([
+            { response: "Format: Slide deck", inConversation: true },
+          ]);
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
+    }
+
     test(`dismisses the question without sending and keeps the draft in ${engine}`, async () => {
       scene = { open: true, stored: THREAD_ASKED, answers: [] };
       const browser = browsers.get(engine);
