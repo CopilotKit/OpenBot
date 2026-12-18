@@ -281,6 +281,7 @@ fn wait_for_exit(child: &mut Child, timeout: Duration) -> io::Result<bool> {
         if remaining.is_zero() {
             return Ok(false);
         }
+        // exact-wait: waits for this installation's owned QEMU carrier.
         thread::sleep(remaining.min(INTERVAL));
     }
 }

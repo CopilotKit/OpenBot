@@ -531,6 +531,7 @@ impl Postgres {
             {
                 return Ok(pg);
             }
+            // exact-wait: probes this installation's private PostgreSQL socket.
             thread::sleep(Duration::from_millis(60));
         }
         Err(lifecycle(
@@ -597,6 +598,7 @@ impl Postgres {
                     return Ok(self.socket.0.join(".s.PGSQL.5432"));
                 }
             }
+            // exact-wait: checks the private PostgreSQL authentication reload.
             thread::sleep(Duration::from_millis(40));
         }
         Err(lifecycle(
@@ -646,6 +648,7 @@ impl Postgres {
                 if self.child.try_wait().map_err(lifecycle)?.is_some() {
                     return Ok(());
                 }
+                // exact-wait: waits for this installation's owned PostgreSQL child.
                 thread::sleep(Duration::from_millis(25));
             }
         }
