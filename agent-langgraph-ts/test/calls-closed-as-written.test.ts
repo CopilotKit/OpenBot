@@ -136,11 +136,12 @@ test("chat completions, calls written side by side: a short call is closed while
   assert.equal(events.at(-1)!.type, "RUN_FINISHED");
 });
 
-test("a stream that breaks after the first call is whole: that call stays closed, the half-written one is never closed, and the step is not asked again", async () => {
+test("a stream that breaks after the first call is whole: the step ends at that call, the half-written one is left out, and the step is not asked again", async () => {
   /*
    * The caller may already be running the first call, so a new try that could write it a second time
-   * is never made: the run ends on the dropped connection, and the server carries the turn on from
-   * the calls that were made (as for a try that broke inside a call, reconnect.test.ts).
+   * is never made. As Claude Code does, the step keeps what it completed and the turn goes on from
+   * that call's result (run.ts `endsAtFinishedCalls`): the half-written call is closed and taken out
+   * by the run's snapshot, never run, and the run finishes with nothing for the person to press.
    */
   const { events, requests } = await answer("anthropic", {
     calls: DRAFTS,
@@ -149,11 +150,15 @@ test("a stream that breaks after the first call is whole: that call stays closed
   assert.equal(requests, 1, "asked once, never again here");
   assert.equal(ends(events, "call_a"), 1, "the whole call stays closed");
   assert.ok(at(events, "TOOL_CALL_START", "call_b") >= 0, "the next began");
-  assert.equal(ends(events, "call_b"), 0, "the half-written call never ends");
   assert.equal(
     events.filter((event) => event.type === "CUSTOM").length,
     0,
     "no reconnecting",
   );
-  assert.equal(events.at(-1)!.type, "RUN_ERROR");
+  const last = events.at(-1)!;
+  assert.equal(last.type, "RUN_FINISHED");
+  assert.deepEqual(
+    (last.outcome as { pendingToolCallIds?: string[] }).pendingToolCallIds,
+    ["call_a"],
+  );
 });
