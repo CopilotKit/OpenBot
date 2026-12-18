@@ -26,6 +26,8 @@ export type DesktopStatus = {
   intelligenceStack: string | null;
   intelligenceContainers: Part[];
   engine: "docker" | "podman" | null;
+  native?: boolean;
+  unavailable?: string;
   root: string;
   appPort: number | null;
   version: string;
@@ -102,16 +104,20 @@ export function diagnostics(
   return [
     `OpenBot Desktop ${status.version} (${status.build})`,
     `Installed in ${status.root}${status.appPort ? `, app on port ${status.appPort}` : ""}`,
-    `Container engine: ${status.engine ?? "not answering"}`,
+    ...(status.native
+      ? []
+      : [`Container engine: ${status.engine ?? "not answering"}`]),
     `OpenBot: ${status.updating ? "updating" : status.openbotRunning ? "running" : "stopped"}`,
     `  processes: ${parts(status.processes)}`,
     `  containers: ${parts(status.containers)}`,
-    status.intelligenceStack
-      ? `Backend: ${status.intelligenceStack}, ${readiness ?? "not checked"}`
-      : "Backend: not on this computer",
     ...(status.intelligenceStack
-      ? [`  containers: ${parts(status.intelligenceContainers)}`]
-      : []),
+      ? [
+          `Backend: ${status.intelligenceStack}, ${readiness ?? "not checked"}`,
+          `  containers: ${parts(status.intelligenceContainers)}`,
+        ]
+      : status.native
+        ? []
+        : ["Backend: not on this computer"]),
   ].join("\n");
 }
 
@@ -178,6 +184,7 @@ export function StatusWindow({
 
   // Each read is numbered: only one asked after a Start or Stop answered can say it is over.
   const reads = useRef(0);
+  const latestNativeRead = useRef(0);
   const awaitedSince = useRef(Number.POSITIVE_INFINITY);
   const awaitedNow = useRef<typeof awaited>(null);
   const awaiting = useCallback((what: typeof awaited) => {
@@ -192,10 +199,17 @@ export function StatusWindow({
       const found = await invoke<DesktopStatus>("desktop_status", {
         memory: true,
       });
+      // A native poll may finish after a newer Refresh.
+      if (found.native) {
+        if (numbered < latestNativeRead.current) return null;
+        latestNativeRead.current = numbered;
+      }
       stack.current = found.intelligenceStack;
       setStatus(found);
       // A Stop is over once the native side stops saying so, and a Start once OpenBot runs.
-      if (numbered > awaitedSince.current) {
+      if (found.unavailable) {
+        awaiting(null);
+      } else if (numbered > awaitedSince.current) {
         const over =
           awaitedNow.current === "openbot-stop"
             ? found.stopping !== true
@@ -350,6 +364,16 @@ export function StatusWindow({
   const shownBusy: Busy | null =
     busy ?? (stopping ? "openbot-stop" : starting ? "openbot-start" : null);
   const held = shownBusy !== null;
+  const refreshButton = (
+    <button
+      type="button"
+      className="quiet"
+      disabled={held || refreshingNow}
+      onClick={() => void refresh()}
+    >
+      {refreshingNow ? "Refreshing…" : "Refresh"}
+    </button>
+  );
 
   return (
     <main>
@@ -360,7 +384,14 @@ export function StatusWindow({
           uses.
         </p>
 
-        {!status ? (
+        {status?.unavailable ? (
+          <>
+            <p className="footnote" role="alert">
+              {status.unavailable}
+            </p>
+            <div className="row">{refreshButton}</div>
+          </>
+        ) : !status ? (
           <StatusLine>Reading OpenBot's status…</StatusLine>
         ) : (
           <>
@@ -541,20 +572,22 @@ export function StatusWindow({
             )}
 
             {/* Docker or Podman, said as setup says it. Which one is in Copy diagnostics. */}
-            <section className="status-part" aria-label={ENGINE}>
-              <div className="status-head">
-                <h2>{ENGINE}</h2>
-                <span className="status-state">
-                  {status.engine ? "Running" : "Not running"}
-                </span>
-              </div>
-              {!status.engine && (
-                <p className="footnote">
-                  OpenBot needs this to run. If you use Docker Desktop, open it
-                  and wait for it to start.
-                </p>
-              )}
-            </section>
+            {!status.native && (
+              <section className="status-part" aria-label={ENGINE}>
+                <div className="status-head">
+                  <h2>{ENGINE}</h2>
+                  <span className="status-state">
+                    {status.engine ? "Running" : "Not running"}
+                  </span>
+                </div>
+                {!status.engine && (
+                  <p className="footnote">
+                    OpenBot needs this to run. If you use Docker Desktop, open it
+                    and wait for it to start.
+                  </p>
+                )}
+              </section>
+            )}
 
             {shownBusy && <StatusLine>{BUSY_SAID[shownBusy]}</StatusLine>}
             {said && <p className="footnote">{said}</p>}
@@ -574,15 +607,7 @@ export function StatusWindow({
             </dl>
 
             <div className="row">
-              <button
-                type="button"
-                className="quiet"
-                disabled={held || refreshingNow}
-                onClick={() => void refresh()}
-              >
-                {/* Reading everything takes a few seconds: the engine samples memory. */}
-                {refreshingNow ? "Refreshing…" : "Refresh"}
-              </button>
+              {refreshButton}
               <button
                 type="button"
                 className="quiet"

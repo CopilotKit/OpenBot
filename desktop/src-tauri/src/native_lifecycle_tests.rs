@@ -1,0 +1,1013 @@
+use super::*;
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
+
+struct StopNativeOnPanic<F: Fn()>(F);
+
+impl<F: Fn()> Drop for StopNativeOnPanic<F> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (self.0)()));
+        }
+    }
+}
+
+#[tauri::command]
+async fn prepare_installation<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    root: String,
+    harness: Option<harness::HarnessChoice>,
+) -> Result<Option<harness::HarnessChoice>, Problem> {
+    // This is the same dispatcher used by the existing Wry setup command. Its legacy
+    // installation needs that runtime, so only dispatch is shared with this windowless test.
+    prepare_installation_for(&app, &root, harness, |_| async {
+        panic!("verified native setup cannot enter the container installer");
+    })
+    .await
+}
+
+#[test]
+#[ignore = "requires a built native OpenBot bundle"]
+fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
+    let bundle = std::env::var_os("OPENBOT_TEST_NATIVE_BUNDLE").expect("set the real bundle path");
+    let resources = PathBuf::from(bundle).join("Contents/Resources/native-vnext");
+    let manifest = fs::read(resources.join("manifest.json")).unwrap();
+    let profile =
+        native_vnext::Profile::verify(&resources, &format!("{:x}", Sha256::digest(manifest)))
+            .expect("the actual native resources should be valid");
+    let provider = profile.provider_name();
+    // Run this case once per test process. Neither setup nor Start should run anything while the
+    // verified bundle still requires the operator's credential.
+    let home = test_support::temp_root("native-lifecycle");
+    let path = home.join("bin");
+    fs::create_dir_all(&path).unwrap();
+    let command_log = home.join("container-tools.log");
+    for tool in ["docker", "podman", "k3d", "kubectl"] {
+        let file = path.join(tool);
+        fs::write(&file, "#!/usr/bin/ruby --disable-gems\nFile.open(ENV.fetch('OPENBOT_TEST_ENGINE_LOG'),'a') { |log| log.puts $PROGRAM_NAME }\nexit 91\n").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    std::env::set_var("HOME", &home);
+    std::env::set_var("PATH", &path);
+    std::env::set_var("OPENBOT_TEST_ENGINE_LOG", &command_log);
+    let shell = Shell::default();
+    assert!(shell.native_vnext.set(Ok(Some(profile))).is_ok());
+    let app = tauri::test::mock_builder()
+        .manage(shell)
+        .invoke_handler(tauri::generate_handler![
+            default_root,
+            prepare_installation,
+            set_up_local_eval,
+            start_stack,
+            stop_stack,
+            show_openbot,
+            run_local_eval,
+            connect_local_eval,
+            connect_copilotkit_apps,
+            list_local_eval,
+            native_operator_license_commands::native_operator_license_import,
+            native_operator_license_commands::native_operator_license_status
+        ])
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    *app.state::<Shell>().setup_url.lock().unwrap() = Some(window.url().unwrap().to_string());
+    let invoke = |command: &str, body| {
+        tauri::test::get_ipc_response(
+            &window,
+            tauri::webview::InvokeRequest {
+                cmd: command.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: "tauri://localhost".parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(body),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.into(),
+            },
+        )
+        .map(|response| response.deserialize::<serde_json::Value>().unwrap())
+    };
+    let root = invoke("default_root", serde_json::json!({})).unwrap();
+    let legacy = home.join("OpenBot");
+    assert_eq!(
+        invoke(
+            "connect_local_eval",
+            serde_json::json!({"root": legacy, "attempt": "native-connection"}),
+        )
+        .unwrap_err()["said"],
+        "Connecting a separate Intelligence installation is unavailable for this native profile."
+    );
+    assert_eq!(
+        invoke(
+            "connect_copilotkit_apps",
+            serde_json::json!({"root": legacy, "attempt": "native-apps"}),
+        )
+        .unwrap_err()["said"],
+        "Connecting CopilotKit apps is unavailable for this native installation."
+    );
+    assert_eq!(
+        invoke(
+            "list_local_eval",
+            serde_json::json!({"attempt": "native-list"})
+        )
+        .unwrap_err(),
+        "unavailable"
+    );
+    assert!(!legacy.exists());
+    let prepare = || {
+        invoke(
+            "prepare_installation",
+            serde_json::json!({"root": root, "harness": null}),
+        )
+    };
+    if provider == "pglite" {
+        let refusal = prepare().unwrap_err();
+        assert_eq!(
+            refusal["said"],
+            "PGlite cannot apply the required Intelligence migrations in this build. Use the embedded PostgreSQL build."
+        );
+        assert!(!home.join("OpenBot-native").exists());
+        assert!(!home.join("OpenBot").exists());
+        assert!(!command_log.exists());
+        println!("default root {root}; PGlite prepare refused before root creation: {refusal:?}");
+        fs::remove_dir_all(&home).unwrap();
+        return;
+    }
+    let attempt = || {
+        invoke(
+            "set_up_local_eval",
+            serde_json::json!({
+                "root": root, "attempt": "native-enrollment", "acceptedEulaVersion": null
+            }),
+        )
+    };
+    let test_openbot = std::env::var_os("OPENBOT_TEST_NATIVE_OPENBOT").is_some();
+    if !test_openbot {
+        assert_eq!(
+            attempt().unwrap_err()["said"],
+            "Prepare the native installation before importing a license."
+        );
+    }
+    prepare().unwrap();
+    let directory = Path::new(root.as_str().unwrap());
+    let record = directory.join(".openbot-native-vnext.json");
+    let published = fs::read(&record).unwrap();
+    assert_eq!(
+        fs::read_to_string(directory.join("postgres/PG_VERSION"))
+            .unwrap()
+            .trim(),
+        "16"
+    );
+    assert!(directory.join("postgres/global/pg_control").is_file());
+    assert!(!directory.join("postgres/postmaster.pid").exists());
+    prepare().unwrap();
+    assert_eq!(fs::read(record).unwrap(), published);
+    assert!(prepare_root_is_not_legacy(&home, directory));
+    if let Some(path) = std::env::var_os("OPENBOT_TEST_NATIVE_LICENSE") {
+        let prepared: serde_json::Value = serde_json::from_slice(&published).unwrap();
+        let prepared_id = &prepared["installation_id"];
+        let _stop_on_panic = StopNativeOnPanic(|| {
+            let _ = invoke(
+                "run_local_eval",
+                serde_json::json!({"attempt":"stop-unwound-native-fixture", "action":"stop", "stack":prepared_id}),
+            );
+        });
+        let aimock = test_openbot.then(|| {
+            let aimock = std::env::var("OPENBOT_TEST_NATIVE_AIMOCK")
+                .expect("set the owned local aimock endpoint");
+            let url = reqwest::Url::parse(&aimock).unwrap();
+            assert_eq!(url.host_str(), Some("127.0.0.1"));
+            assert!(url.port().is_some());
+            assert_eq!(url.scheme(), "http");
+            aimock
+        });
+        let profile = native_profile(app.handle()).unwrap().unwrap();
+        let status = || invoke("native_operator_license_status", serde_json::json!({}));
+        assert_eq!(status().unwrap()["status"], "missing");
+        let license = zeroize::Zeroizing::new(fs::read_to_string(path).unwrap());
+        let enrolled = invoke(
+            "native_operator_license_import",
+            serde_json::json!({ "token": license.as_str() }),
+        )
+        .unwrap();
+        assert_eq!(enrolled["status"], "valid");
+        assert_eq!(status().unwrap(), enrolled);
+        let start_openbot = |aimock: &str| {
+            invoke(
+                "start_stack",
+                serde_json::json!({
+                    "root": root, "apiUrl": "",
+                    "gatewayWsUrl": "",
+                    "harness": null, "model": {
+                        "provider": "openai-compatible", "login": "endpoint", "baseUrl": aimock,
+                        "model": "gpt-5.6-terra", "apiKey": "synthetic-aimock-fixture"
+                    }
+                }),
+            )
+        };
+        let check_front = std::env::var_os("OPENBOT_TEST_NATIVE_FRONT_HANDOFF").is_some();
+        let review_lifecycle =
+            std::env::var("OPENBOT_TEST_NATIVE_REVIEW_FAILURES").unwrap_or_default();
+        let mut repeated_start = None;
+        let mut front = None;
+        let intelligence_status = || {
+            invoke(
+                "run_local_eval",
+                serde_json::json!({"attempt":"status-signed-native", "action":"status", "stack":prepared_id}),
+            )
+        };
+        let report = if let Some(aimock) = &aimock {
+            assert!(intelligence_status().is_err());
+            let start = start_openbot(aimock);
+            println!("ordinary native Desktop first Start after verified enrollment {start:?}");
+            start.expect("first Start should launch the enrolled native installation");
+            if profile.declares_resource("computer-vm/base.qcow2").unwrap() {
+                fixture_computer_monitor(profile);
+                println!("ordinary native Desktop first Start owns the packaged QEMU Computer");
+            }
+            intelligence_status().unwrap()
+        } else {
+            attempt().unwrap()
+        };
+        assert_eq!(report["outcome"], "completed");
+        assert_eq!(report["readiness"], "ready");
+        assert_eq!(report["licence"], "valid");
+        assert_eq!(report["stack"]["urls"]["gateway"], "");
+        let id = &report["stack"]["id"];
+        let mut terminal = None;
+        let mut screen = None;
+        if let Some(aimock) = &aimock {
+            if check_front {
+                let shown = invoke("show_openbot", serde_json::json!({}));
+                println!("ordinary native Desktop show_openbot {shown:?}");
+                shown.expect("native OpenBot should open its owned frontend");
+                let proven = prove_native_front(&app, &window.url().unwrap());
+                if std::env::var_os("OPENBOT_TEST_NATIVE_TERMINAL").is_some() {
+                    fixture_computer_monitor(profile);
+                    terminal = Some(prove_native_terminal(&proven.0, &proven.1, &proven.2));
+                }
+                if std::env::var_os("OPENBOT_TEST_NATIVE_SCREEN").is_some() {
+                    fixture_computer_monitor(profile);
+                    screen = Some(prove_native_screen(&proven.1, &proven.2));
+                }
+                if std::env::var_os("OPENBOT_TEST_NATIVE_FRONT_TURN").is_some() {
+                    prove_native_front_turn(&proven.0, &proven.1, &proven.2);
+                }
+                front = Some(proven);
+            }
+            if review_lifecycle == "start" {
+                let (pid, monitor) = fixture_computer_monitor(profile);
+                native_computer_vm::power_down_fixture_guest(&monitor);
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(110);
+                while live_fixture_children()
+                    .iter()
+                    .any(|(child, _)| *child == pid)
+                {
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "owned fixture QEMU did not exit"
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                }
+                let outcome = start_openbot(aimock);
+                println!("ordinary repeated Start after owned QEMU exited {outcome:?}");
+                repeated_start = Some(outcome);
+            }
+        }
+        for socket in [&mut terminal, &mut screen].into_iter().flatten() {
+            prove_computer_socket_live(socket);
+        }
+        let stopped = invoke(
+            "run_local_eval",
+            serde_json::json!({
+                "attempt":"stop-signed-native", "action":"stop", "stack":id
+            }),
+        )
+        .unwrap();
+        assert_eq!(stopped["readiness"], "stopped");
+        if let Some((client, app_url, cookie)) = &front {
+            let status = client
+                .get(app_url.join("/api/me").unwrap())
+                .header(reqwest::header::COOKIE, cookie)
+                .send()
+                .unwrap()
+                .status();
+            assert_eq!(
+                status, 503,
+                "Stop must disable the held front before dropping the backend"
+            );
+            println!("stopped native front held the same origin and refused its session with HTTP {status}");
+            for (socket, path) in [(terminal.take(), TERMINAL), (screen.take(), SCREEN)] {
+                if let Some(mut socket) = socket {
+                    prove_computer_socket_stopped(&mut socket, app_url, cookie, path);
+                }
+            }
+        }
+        let restarted = if let Some(aimock) = &aimock {
+            let start = start_openbot(aimock);
+            println!("ordinary native Desktop same-root restart {start:?}");
+            start.unwrap();
+            if let Some((client, origin, old_cookie)) = &front {
+                let status = client
+                    .get(origin.join("/api/me").unwrap())
+                    .header(reqwest::header::COOKIE, old_cookie)
+                    .send()
+                    .unwrap()
+                    .status();
+                assert_eq!(
+                    status, 403,
+                    "native restart must not accept the old front session"
+                );
+                invoke("show_openbot", serde_json::json!({})).unwrap();
+                let (_, new_origin, _) = prove_native_front(&app, &window.url().unwrap());
+                assert_eq!(origin, &new_origin, "restart must use the retained port");
+            }
+            intelligence_status().unwrap()
+        } else {
+            attempt().unwrap()
+        };
+        assert_eq!(restarted["readiness"], "ready");
+        assert_eq!(restarted["stack"]["id"], *id);
+        assert_eq!(restarted["stack"]["urls"]["gateway"], "");
+        let mut forced_stop = None;
+        if review_lifecycle == "stop" {
+            let (pid, monitor) = fixture_computer_monitor(profile);
+            fs::remove_file(monitor).unwrap();
+            let outcome = invoke("stop_stack", serde_json::json!({"root": root}));
+            let running = live_fixture_children();
+            let qemu = running.iter().any(|(child, _)| *child == pid);
+            let runner = |name| {
+                running
+                    .iter()
+                    .any(|(_, program)| program.ends_with(Path::new(name)))
+            };
+            let rustfs = runner("openbot/bin/rustfs");
+            let api = runner("intelligence/bin/intelligence-api");
+            let postgres = directory.join("postgres/postmaster.pid").exists();
+            println!("ordinary Stop with owned QMP unavailable {outcome:?}; QEMU={qemu}, RustFS={rustfs}, App API={api}, PostgreSQL={postgres}");
+            if outcome.is_err() {
+                invoke("stop_stack", serde_json::json!({"root": root})).unwrap();
+            }
+            forced_stop = Some(outcome.is_ok() && !qemu && !rustfs && !api && !postgres);
+        } else if check_front {
+            invoke("stop_stack", serde_json::json!({"root": root})).unwrap();
+        } else {
+            let stopped = invoke(
+                "run_local_eval",
+                serde_json::json!({
+                    "attempt":"stop-restarted-native", "action":"stop", "stack":id
+                }),
+            )
+            .unwrap();
+            assert_eq!(stopped["readiness"], "stopped");
+        }
+        assert!(!directory.join("postgres/postmaster.pid").exists());
+        assert!(!command_log.exists());
+        if std::env::var_os("OPENBOT_TEST_NATIVE_EXPECT_VM").is_some() {
+            let (_, digest) = profile
+                .verified_resource_with_digest("computer-vm/base.qcow2", false)
+                .unwrap();
+            let state = directory.join("computer-vm");
+            let base = state.join(format!("base-{digest}.qcow2"));
+            assert_eq!(
+                fs::metadata(&base).unwrap().permissions().mode() & 0o777,
+                0o400
+            );
+            let image_tool = profile
+                .verified_resource("computer-vm/bin/qemu-img", true)
+                .unwrap();
+            let output = std::process::Command::new(image_tool)
+                .env_clear()
+                .args(["info", "--output=json", "-f", "qcow2"])
+                .arg(state.join("state.qcow2"))
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            let disk: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(
+                disk["backing-filename"].as_str().map(Path::new),
+                Some(base.as_path())
+            );
+            println!(
+                "stock guest disk kept its private verified backing file across Start and Stop"
+            );
+
+            let token = native_intelligence::credential(
+                directory,
+                "NATIVE_OPENBOT_COMPUTER_TOKEN",
+                native_intelligence::random_hex,
+            )
+            .unwrap();
+            native_computer_vm::prove_loss(profile, directory, &token);
+        }
+        fs::remove_dir_all(&home).unwrap();
+        if let Some(outcome) = repeated_start {
+            let problem =
+                outcome.expect_err("ordinary Start reported ready after its owned Computer exited");
+            assert!(problem["said"]
+                .as_str()
+                .is_some_and(|said| said.contains("managed Computer")));
+        }
+        if let Some(clean) = forced_stop {
+            assert!(
+                clean,
+                "ordinary Stop left owned services after reaping QEMU"
+            );
+        }
+        return;
+    }
+    let setup = attempt();
+    let invalid = invoke(
+        "native_operator_license_import",
+        serde_json::json!({ "token": "not-a-deployment-license" }),
+    );
+    assert_eq!(
+        invalid.unwrap_err()["said"],
+        "Enter a valid self-hosted deployment license issued to your organization."
+    );
+    let start = invoke(
+        "start_stack",
+        serde_json::json!({
+            "root": root, "apiUrl": "http://127.0.0.1:1", "gatewayWsUrl": "ws://127.0.0.1:1",
+            "harness": null, "model": { "provider": "openai", "login": "api-key" }
+        }),
+    );
+    println!("default root {root}; prepared and reused real bundled PostgreSQL 16 data; setup {setup:?}; start {start:?}");
+    assert!(!home.join("OpenBot").exists());
+    assert!(!command_log.exists());
+    fs::remove_dir_all(&home).unwrap();
+    assert_eq!(
+        setup.unwrap_err()["said"],
+        "Import an operator-issued license before starting this native installation."
+    );
+    assert_eq!(
+        start.unwrap_err()["said"],
+        "Import an operator-issued license before starting this native installation."
+    );
+}
+
+fn live_fixture_children() -> Vec<(u32, PathBuf)> {
+    let output = std::process::Command::new("/bin/ps")
+        .args(["-axww", "-o", "pid=,ppid=,stat=,comm="])
+        .env_clear()
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| {
+            let (pid, rest) = line.trim_start().split_once(' ')?;
+            let (parent, rest) = rest.trim_start().split_once(' ')?;
+            let (state, path) = rest.trim_start().split_once(' ')?;
+            if parent.parse::<u32>().ok()? != std::process::id() || state.starts_with('Z') {
+                return None;
+            }
+            Some((pid.parse().ok()?, PathBuf::from(path.trim_start())))
+        })
+        .collect()
+}
+
+fn fixture_computer_monitor(profile: &native_vnext::Profile) -> (u32, PathBuf) {
+    use std::os::unix::fs::FileTypeExt as _;
+
+    let qemu = profile
+        .verified_resource("computer-vm/bin/qemu-system-aarch64", true)
+        .unwrap();
+    let matches = live_fixture_children()
+        .into_iter()
+        .filter(|(_, executable)| *executable == qemu)
+        .collect::<Vec<_>>();
+    let [(pid, _)] = matches.as_slice() else {
+        panic!("expected one direct owned QEMU fixture")
+    };
+    let output = std::process::Command::new("/usr/sbin/lsof")
+        .args(["-a", "-p", &pid.to_string(), "-d", "cwd", "-F", "n"])
+        .env_clear()
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let directory = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .find_map(|line| line.strip_prefix('n').map(PathBuf::from))
+        .unwrap();
+    assert_eq!(directory.parent(), Some(Path::new("/private/tmp")));
+    assert!(directory
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .starts_with("ob-vm-"));
+    let monitor = directory.join("monitor.sock");
+    assert!(fs::symlink_metadata(&monitor)
+        .unwrap()
+        .file_type()
+        .is_socket());
+    (*pid, monitor)
+}
+
+fn prove_native_front(
+    app: &tauri::App<tauri::test::MockRuntime>,
+    entry: &tauri::Url,
+) -> (reqwest::blocking::Client, tauri::Url, String) {
+    assert_eq!(entry.scheme(), "http");
+    assert_eq!(entry.host_str(), Some("127.0.0.1"));
+    assert_eq!(entry.path(), "/api/install/enter");
+    assert_eq!(
+        entry
+            .query_pairs()
+            .map(|(name, _)| name.into_owned())
+            .collect::<Vec<_>>(),
+        ["code", "to"]
+    );
+    let origin: tauri::Url = entry.origin().ascii_serialization().parse().unwrap();
+    assert_eq!(
+        *app.state::<Shell>().owned_app_origins.lock().unwrap(),
+        [origin.origin().ascii_serialization()]
+    );
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .unwrap();
+    let enter = client
+        .get(entry.clone())
+        .header("Sec-Fetch-Site", "none")
+        .send()
+        .unwrap();
+    assert_eq!(enter.status(), 303);
+    assert_eq!(enter.headers()[reqwest::header::LOCATION], "/#from-setup");
+    let cookies = enter
+        .headers()
+        .get_all(reqwest::header::SET_COOKIE)
+        .iter()
+        .map(|header| header.to_str().unwrap())
+        .collect::<Vec<_>>();
+    assert!(cookies
+        .iter()
+        .any(|cookie| cookie.starts_with("openbot_install_entered=1;")));
+    assert!(!cookies
+        .iter()
+        .any(|cookie| cookie.starts_with("openbot_install=")));
+    let session = cookies
+        .iter()
+        .find(|cookie| cookie.starts_with("openbot_native_"))
+        .unwrap();
+    assert!(session.contains("HttpOnly") && session.contains("SameSite=Lax"));
+    let cookie = session.split(';').next().unwrap().to_string();
+    let page = client
+        .get(origin.clone())
+        .header(reqwest::header::COOKIE, &cookie)
+        .send()
+        .unwrap();
+    assert_eq!(page.status(), 200);
+    assert!(page.headers()[reqwest::header::CONTENT_TYPE]
+        .to_str()
+        .unwrap()
+        .contains("text/html"));
+    assert!(page.text().unwrap().contains("<script"));
+    let me = client
+        .get(origin.join("/api/me").unwrap())
+        .header(reqwest::header::COOKIE, &cookie)
+        .send()
+        .unwrap();
+    assert_eq!(me.status(), 200);
+    let replay = client.get(entry.clone()).send().unwrap();
+    assert_eq!(replay.status(), 403);
+    println!("owned frontend accepted a one-time code, served app HTML and /api/me 200; raw install cookie absent, replay refused 403");
+    (client, origin, cookie)
+}
+
+fn prove_native_front_turn(client: &reqwest::blocking::Client, origin: &tauri::Url, cookie: &str) {
+    let thread = uuid::Uuid::new_v4();
+    let response = client
+        .post(origin.join("/api/copilotkit/agent/general-assistant/run").unwrap())
+        .header(reqwest::header::COOKIE, cookie)
+        .header(reqwest::header::ORIGIN, origin.origin().ascii_serialization())
+        .header("OpenBot-Organization", "default")
+        .json(&serde_json::json!({
+            "threadId": thread.to_string(),
+            "runId": uuid::Uuid::new_v4().to_string(),
+            "state": {}, "tools": [], "context": [], "forwardedProps": {},
+            "messages": [{"id": uuid::Uuid::new_v4().to_string(), "role": "user", "content":
+                "In two short plain sentences with no formatting, how often should I water basil growing in a pot on a sunny balcony?"}]
+        }))
+        .send()
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert!(response.headers()[reqwest::header::CONTENT_TYPE]
+        .to_str()
+        .unwrap()
+        .contains("text/event-stream"));
+    let text = response.text().unwrap();
+    let events: Vec<serde_json::Value> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .filter(|body| body.starts_with('{'))
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    if let Some(error) = events.iter().find(|event| event["type"] == "RUN_ERROR") {
+        panic!("Native assistant turn refused: {}", error["message"]);
+    }
+    let deltas: Vec<&str> = events
+        .iter()
+        .filter(|event| event["type"] == "TEXT_MESSAGE_CONTENT")
+        .map(|event| event["delta"].as_str().unwrap())
+        .collect();
+    assert_eq!(deltas.concat(), "Water when the top inch of soil feels dry, which is often every day or two on a hot, sunny balcony. Water thoroughly until excess drains out, then let the soil dry slightly before watering again.");
+    let terminal = events
+        .iter()
+        .find(|event| event["type"] == "RUN_FINISHED")
+        .expect("native assistant stream must finish");
+    let id = terminal["metadata"]["cpki_event_id"]
+        .as_str()
+        .expect("v2 must acknowledge the terminal event");
+    let read = client
+        .get(
+            origin
+                .join(&format!("/api/copilotkit/threads/{thread}/events"))
+                .unwrap(),
+        )
+        .header(reqwest::header::COOKIE, cookie)
+        .header("OpenBot-Organization", "default")
+        .send()
+        .unwrap();
+    assert_eq!(read.status(), 200);
+    let read: serde_json::Value = read.json().unwrap();
+    assert!(read["events"].as_array().unwrap().iter().any(|event| {
+        event["type"] == "RUN_FINISHED" && event["metadata"]["cpki_event_id"] == id
+    }));
+    println!("owned native front streamed {} strict aimock deltas and read back the same v2 terminal event", deltas.len());
+}
+
+const TERMINAL: &str = "/api/v2/organizations/default/computers/general-assistant/terminal";
+const SCREEN: &str = "/api/v2/organizations/default/computers/general-assistant/screen";
+type ComputerSocket = tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>;
+
+async fn connect_computer_socket(
+    origin: &tauri::Url,
+    path: &str,
+    source: Option<&tauri::Url>,
+    cookie: Option<&str>,
+) -> Result<ComputerSocket, tokio_tungstenite::tungstenite::Error> {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let mut address = origin.join(path).unwrap();
+    address.set_scheme("ws").unwrap();
+    let mut request = address.as_str().into_client_request().unwrap();
+    if let Some(source) = source {
+        request.headers_mut().insert(
+            "origin",
+            source.origin().ascii_serialization().parse().unwrap(),
+        );
+    }
+    if let Some(cookie) = cookie {
+        request
+            .headers_mut()
+            .insert("cookie", cookie.parse().unwrap());
+    }
+    let stream =
+        tokio::net::TcpStream::connect((address.host_str().unwrap(), address.port().unwrap()))
+            .await?;
+    let (socket, response) = tokio::time::timeout(
+        std::time::Duration::from_secs(12),
+        tokio_tungstenite::client_async(request, stream),
+    )
+    .await
+    .expect("native Computer socket HTTP handshake timed out")?;
+    assert_eq!(response.status(), 101);
+    assert!(!response.headers().contains_key("set-cookie"));
+    Ok(socket)
+}
+
+fn computer_socket_refusal(
+    origin: &tauri::Url,
+    path: &str,
+    source: Option<&tauri::Url>,
+    cookie: Option<&str>,
+) -> u16 {
+    use tokio_tungstenite::tungstenite::Error;
+    match tauri::async_runtime::block_on(connect_computer_socket(origin, path, source, cookie)) {
+        Err(Error::Http(response)) => response.status().as_u16(),
+        Err(_) | Ok(_) => panic!("expected an HTTP refusal from the native front"),
+    }
+}
+
+fn prove_native_terminal(
+    client: &reqwest::blocking::Client,
+    origin: &tauri::Url,
+    cookie: &str,
+) -> ComputerSocket {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::{Error, Message};
+    let computer = TERMINAL.strip_suffix("/terminal").unwrap();
+    let status = client
+        .get(origin.join(computer).unwrap())
+        .header("cookie", cookie)
+        .send()
+        .unwrap()
+        .status();
+    assert_eq!(
+        status, 200,
+        "the stock BFF must have this managed guest computer"
+    );
+    let mut socket = match tauri::async_runtime::block_on(connect_computer_socket(
+        origin,
+        TERMINAL,
+        Some(origin),
+        Some(cookie),
+    )) {
+        Ok(socket) => {
+            println!("actual signed-in native Terminal handshake HTTP 101");
+            socket
+        }
+        Err(Error::Http(response)) => panic!(
+            "actual signed-in native Terminal handshake returned HTTP {} instead of 101",
+            response.status()
+        ),
+        Err(_) => {
+            panic!("actual signed-in native Terminal did not complete its WebSocket handshake")
+        }
+    };
+    assert_eq!(
+        computer_socket_refusal(origin, TERMINAL, Some(origin), None),
+        403
+    );
+    assert_eq!(
+        computer_socket_refusal(origin, TERMINAL, None, Some(cookie)),
+        403
+    );
+    let foreign = tauri::Url::parse("http://example.invalid").unwrap();
+    assert_eq!(
+        computer_socket_refusal(origin, TERMINAL, Some(&foreign), Some(cookie)),
+        403
+    );
+    assert_eq!(
+        computer_socket_refusal(
+            origin,
+            &format!("{computer}/control"),
+            Some(origin),
+            Some(cookie)
+        ),
+        501
+    );
+    let ask = |verb: &str, body: serde_json::Value| {
+        let response = client
+            .post(origin.join(&format!("{computer}/control/{verb}")).unwrap())
+            .header("cookie", cookie)
+            .header("origin", origin.origin().ascii_serialization())
+            .header("idempotency-key", uuid::Uuid::new_v4().to_string())
+            .json(&body)
+            .send()
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            200,
+            "the stock Computer control {verb} should succeed"
+        );
+        response.json::<serde_json::Value>().unwrap()
+    };
+    let requested = ask(
+        "request",
+        serde_json::json!({"reason":"Native Terminal transport fixture", "source":"manual"}),
+    );
+    let id = requested["request"]["id"]
+        .as_str()
+        .expect("stock control request ID");
+    let taken = ask("take", serde_json::json!({"requestId":id}));
+    assert_eq!(taken["holder"], "human");
+    tauri::async_runtime::block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(18), async {
+            let mut output = Vec::new();
+            let mut sent = false;
+            while let Some(frame) = socket.next().await {
+                match frame.expect("managed terminal frame should arrive") {
+                    Message::Text(text) => {
+                        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+                        if value["type"] == "ready" && !sent {
+                            let input = serde_json::json!({"type":"input", "data":"printf 'openbot-native-%s\\n' 'terminal-roundtrip'\r"});
+                            socket.send(Message::Text(input.to_string().into())).await.unwrap();
+                            sent = true;
+                        }
+                    }
+                    Message::Binary(bytes) => {
+                        let ack = serde_json::json!({"type":"ack", "bytes":bytes.len()});
+                        socket.send(Message::Text(ack.to_string().into())).await.unwrap();
+                        output.extend_from_slice(&bytes);
+                        if sent && String::from_utf8_lossy(&output).contains("openbot-native-terminal-roundtrip") {
+                            return;
+                        }
+                    }
+                    Message::Close(_) => break,
+                    _ => (),
+                }
+            }
+            panic!("managed terminal closed before the shell output arrived");
+        }).await.expect("managed terminal did not return the stock shell output");
+    });
+    println!(
+        "stock Terminal control accepted one harmless input and returned managed QEMU shell output"
+    );
+    socket
+}
+
+fn prove_native_screen(origin: &tauri::Url, cookie: &str) -> ComputerSocket {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::{Error, Message};
+    let mut socket = match tauri::async_runtime::block_on(connect_computer_socket(
+        origin,
+        SCREEN,
+        Some(origin),
+        Some(cookie),
+    )) {
+        Ok(socket) => {
+            println!("actual signed-in native Screen handshake HTTP 101");
+            socket
+        }
+        Err(Error::Http(response)) => panic!(
+            "actual signed-in native Screen handshake returned HTTP {} instead of 101",
+            response.status()
+        ),
+        Err(_) => panic!("actual signed-in native Screen did not complete its WebSocket handshake"),
+    };
+    assert_eq!(
+        computer_socket_refusal(origin, SCREEN, Some(origin), None),
+        403
+    );
+    assert_eq!(
+        computer_socket_refusal(
+            origin,
+            "/api/v2/organizations/default/computers/no-such-native-fixture-bot/screen",
+            Some(origin),
+            Some(cookie)
+        ),
+        404
+    );
+    let (width, height, format) = tauri::async_runtime::block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(25), async {
+            while let Some(frame) = socket.next().await {
+                match frame.expect("managed screen frame should arrive") {
+                    Message::Text(text) => {
+                        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+                        if value["type"] == "hello" && value["viewSize"] == true {
+                            let size =
+                                serde_json::json!({"type":"view-size", "width":800, "height":500});
+                            socket
+                                .send(Message::Text(size.to_string().into()))
+                                .await
+                                .unwrap();
+                        }
+                        if value["type"] == "frame" {
+                            socket
+                                .send(Message::Text(r#"{"type":"frame-received"}"#.into()))
+                                .await
+                                .unwrap();
+                            let pixels = STANDARD
+                                .decode(
+                                    value["data"]
+                                        .as_str()
+                                        .expect("stock frame must have image data"),
+                                )
+                                .unwrap();
+                            let width = value["width"].as_u64().expect("stock frame width");
+                            let height = value["height"].as_u64().expect("stock frame height");
+                            assert!((1..=8192).contains(&width) && (1..=8192).contains(&height));
+                            let format = match value["format"].as_str() {
+                                Some("png") => {
+                                    assert!(
+                                        pixels.starts_with(b"\x89PNG\r\n\x1a\n")
+                                            && pixels
+                                                .ends_with(b"\x00\x00\x00\x00IEND\xaeB\x60\x82")
+                                    );
+                                    "PNG"
+                                }
+                                None => {
+                                    assert!(
+                                        pixels.starts_with(b"\xff\xd8\xff")
+                                            && pixels.ends_with(b"\xff\xd9")
+                                    );
+                                    "JPEG"
+                                }
+                                _ => panic!("unexpected stock screen format"),
+                            };
+                            return (width, height, format);
+                        }
+                        assert_ne!(
+                            value["type"], "error",
+                            "stock managed Screen reported an error"
+                        );
+                    }
+                    Message::Close(_) => break,
+                    _ => (),
+                }
+            }
+            panic!("managed screen closed before a stock frame arrived");
+        })
+        .await
+        .expect("managed screen did not return a stock frame")
+    });
+    println!("stock managed QEMU Screen sent a valid {width}×{height} {format} frame, and the BFF refused an unknown Bot");
+    socket
+}
+
+fn prove_computer_socket_live(socket: &mut ComputerSocket) {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+    tauri::async_runtime::block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(4), async {
+            let marker = bytes::Bytes::from_static(b"native-computer-socket-live");
+            socket.send(Message::Ping(marker.clone())).await.unwrap();
+            while let Some(frame) = socket.next().await {
+                match frame.expect("Computer socket must still be live immediately before Stop") {
+                    Message::Pong(payload) if payload == marker => return,
+                    Message::Close(_) => break,
+                    _ => (),
+                }
+            }
+            panic!("Computer socket closed before ordinary Stop");
+        })
+        .await
+        .expect("Computer socket must answer just before ordinary Stop");
+    });
+}
+
+fn prove_computer_socket_stopped(
+    socket: &mut ComputerSocket,
+    origin: &tauri::Url,
+    cookie: &str,
+    path: &str,
+) {
+    use futures_util::StreamExt;
+    use std::io::ErrorKind;
+    use tokio_tungstenite::tungstenite::{error::ProtocolError, Error, Message};
+    tauri::async_runtime::block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(4), async {
+            loop {
+                match socket.next().await {
+                    None
+                    | Some(Ok(Message::Close(_)))
+                    | Some(Err(Error::ConnectionClosed | Error::AlreadyClosed))
+                    | Some(Err(Error::Protocol(ProtocolError::ResetWithoutClosingHandshake))) => {
+                        return
+                    }
+                    Some(Err(Error::Io(error)))
+                        if matches!(
+                            error.kind(),
+                            ErrorKind::ConnectionAborted
+                                | ErrorKind::ConnectionReset
+                                | ErrorKind::UnexpectedEof
+                        ) =>
+                    {
+                        return
+                    }
+                    Some(Err(error)) => {
+                        panic!("unexpected Computer socket error after ordinary Stop: {error}")
+                    }
+                    Some(Ok(_)) => (),
+                }
+            }
+        })
+        .await
+        .expect("ordinary Stop must close the live Computer connection");
+    });
+    assert_eq!(
+        computer_socket_refusal(origin, path, Some(origin), Some(cookie)),
+        503
+    );
+    println!("ordinary Stop closed the live Computer socket {path} and refused a new upgrade with HTTP 503");
+}
+
+fn prepare_root_is_not_legacy(home: &Path, directory: &Path) -> bool {
+    !home.join("OpenBot").exists()
+        && directory
+            == home
+                .canonicalize()
+                .unwrap()
+                .join("OpenBot-native/embedded-postgres")
+}
+
+#[test]
+fn saved_connected_startup_ignores_missing_native_resources() {
+    let resources = test_support::temp_root("missing-native-resources");
+    fs::create_dir_all(&resources).unwrap();
+    let pin = "669b9163dd5917cd0a583cf85ff186cc7d69175fec9cb33dcdfe7be423b56b452";
+    let missing = native_vnext::Profile::verify(&resources, pin)
+        .err()
+        .expect("the manifest is missing");
+    let shell = Shell::default();
+    assert!(shell.native_vnext.set(Err(missing)).is_ok());
+    let app = tauri::test::mock_builder()
+        .manage(shell)
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let connected = initialize_local_installation(app.handle(), true);
+    println!("saved Connected with missing native resources: {connected:?}");
+    assert!(matches!(connected, Ok(None)));
+    assert!(app.state::<Shell>().selected_root.lock().unwrap().is_none());
+    assert!(initialize_local_installation(app.handle(), false).is_err());
+    fs::remove_dir_all(resources).unwrap();
+}
