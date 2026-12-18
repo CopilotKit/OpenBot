@@ -3484,8 +3484,9 @@ paths:
         changes nothing. Each accepted report goes out with the rest of
         OpenBot's product telemetry, beside the caller's pseudonym, never
         their email or account id. Inside OpenBot Desktop, the window sends
-        it only while Desktop's Share usage data is on. Where this OpenBot
-        has product telemetry switched off, it is accepted and dropped.
+        it whenever Desktop says usage data is sent, which a release build
+        always does. Where this OpenBot has product telemetry switched off,
+        it is accepted and dropped.
       security:
         - webSession: []
         - appOAuth:
@@ -3541,9 +3542,9 @@ paths:
         changes nothing. Each accepted report goes out with the rest of
         OpenBot's product telemetry, beside the caller's pseudonym, never
         their email or account id. Inside OpenBot Desktop, the window sends
-        it only while Desktop's Share usage data is on. Where this OpenBot
-        has product telemetry switched off, a valid report is accepted and
-        dropped.
+        it whenever Desktop says usage data is sent, which a release build
+        always does. Where this OpenBot has product telemetry switched off,
+        a valid report is accepted and dropped.
       security:
         - webSession: []
         - appOAuth:

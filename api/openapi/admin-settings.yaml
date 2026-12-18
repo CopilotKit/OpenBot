@@ -2462,13 +2462,14 @@ components:
             Whether an app counts its loads with OpenBot by CopilotKit's usage
             pixel (Scarf): one image request per load of the app, carrying no
             person, organization or conversation, and only where the person's
-            consent, region and usage-data choice allow it. True only on
-            OpenBot Cloud and on the personal edition that OpenBot Desktop
-            starts on the person's own computer. False on every OpenBot a
-            company runs itself, and on the personal edition run from source or
-            from a container, where an app loads nothing and sends nothing to
-            Scarf. No setting turns it on. Absent from a server older than it:
-            false.
+            region and Global Privacy Control allow it. True wherever this
+            OpenBot sends its usage data: OpenBot Cloud, OpenBot Desktop, and
+            every OpenBot a company or a person runs themselves, by default.
+            False only where whoever runs a self-hosted OpenBot turned usage
+            data off (OPENBOT_PRODUCT_TELEMETRY=0, DO_NOT_TRACK=1 or
+            COPILOTKIT_TELEMETRY_DISABLED=1), the one way to turn it off; then
+            an app loads nothing and sends nothing to Scarf. Absent from a
+            server older than it: false.
     OpenBotUpdate:
       type: object
       description: >-
