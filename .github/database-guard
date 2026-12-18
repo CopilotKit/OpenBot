@@ -1,2 +1,2 @@
-# release-policy.json compatibility.database (to 0290_shared_conversations); written by bun scripts/database-guard.ts write
-c21e628d71a601b17f1cf7e2467fa2863b59904ee2a90b66d63622ec283e12c9
+# release-policy.json compatibility.database (to 0319_support_access_goes_with_organization); written by bun scripts/database-guard.ts write
+4cabebb2a2614dc01386cca8913dd5136b79bcdd8bac85b857d47306ac84cef0
