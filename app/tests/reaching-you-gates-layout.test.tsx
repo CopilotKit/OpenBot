@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { ME_PATH, meResponse } from "./accounts-api";
 import {
   DEPLOYMENT_PATH,
@@ -10,10 +11,10 @@ import {
   MY_CAPABILITIES_PATH,
   myCapabilitiesResponse,
 } from "./admin-settings-api";
-import { launchBrowserEngines, selectedEngines } from "./browser-engines";
-import { browserBuild } from "./browser-bundle";
-import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { answerBotsList } from "./bots-api";
+import { browserBuild } from "./browser-bundle";
+import { launchBrowserEngines, selectedEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
 import { notificationsResponse } from "./notifications-api";
 import { still } from "./page-still";
@@ -289,24 +290,24 @@ describe.skipIf(!asked)("Reaching you says why each way is off", () => {
               });
             }
             // In every scene here no way is on for the person: nothing above the rows names one.
-            expect(
-              await page
-                .getByText("Bots reach you in OpenBot for now.")
-                .isVisible(),
+            await expectSettled(() =>
+              page.getByText("Bots reach you in OpenBot for now.").isVisible(),
             ).toBe(true);
-            expect(
-              await page.getByText(/In a Slack or Teams channel/).count(),
+            await expectSettled(() =>
+              page.getByText(/In a Slack or Teams channel/).count(),
             ).toBe(0);
             for (const [title, says, link] of scene.rows) {
               const row = page
                 .locator("[data-slot='item']")
                 .filter({ hasText: title });
-              expect(await row.getByText(says).isVisible()).toBe(true);
+              await expectSettled(() => row.getByText(says).isVisible()).toBe(
+                true,
+              );
               const rowBox = await row.boundingBox();
               // Base UI gives a Button drawn as a link role="button": found as the anchor it is.
               const links = row.locator("a");
               if (!link) {
-                expect(await links.count()).toBe(0);
+                await expectSettled(() => links.count()).toBe(0);
                 continue;
               }
               const button = row.locator("a", { hasText: link.name });
