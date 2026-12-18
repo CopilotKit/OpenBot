@@ -38,6 +38,7 @@ import {
 } from "bun:test";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -273,6 +274,77 @@ function githubScriptProblems(path: string, text: string): string[] {
       (step) =>
         `${path}: github-script step "${String(step.name ?? step.uses)}" calls GitHub's API with a client that tries nothing again; call it from a step through scripts/gh.sh, or a script on scripts/fetch-retry.ts`,
     );
+}
+
+/**
+ * EVERY GITHUB API CALL GOES THROUGH ONE OF THE TWO RETRIES: scripts/gh.sh (GH in scripts/gh.ts)
+ * for `gh`, scripts/fetch-retry.ts for HTTP. On 17 Dec 2026 a Guards sweep that shares these rules
+ * died on "gh api graphql failed: unexpected end of JSON input": GitHub cut a GraphQL answer short,
+ * and the sweep's own loop around gh.sh tried only a 5xx or a timeout. The rules above
+ * let a gh call pass on a `# retried:` or `# not a download:` line, or a generic `retry`, none of
+ * which knows a rate limit's wait or an answer cut short; and they read only CI's own folders. So,
+ * in every workflow, action and script outside the product's sources (tests and their fakes
+ * excepted), with no mark excusing it:
+ * - a gh call to the API runs through scripts/gh.sh, never `gh` itself (not as a fallback either);
+ * - no curl, wget or PowerShell request goes to api.github.com: `bash scripts/gh.sh api` instead;
+ * - no fetch() goes to api.github.com: fetchWithRetry;
+ * - no Octokit client outside github-script (whose steps githubScriptProblems holds to no call).
+ * The only gh calls written out by hand are the marked copies of gh.sh, where it can't run (a job
+ * with no checkout, the Windows signing runner), each held to its words below.
+ */
+const API_SCANNED =
+  /^(\.github\/|scripts\/|desktop\/scripts\/|server\/scripts\/|e2e\/|tests\/|[^/]+$).*\.(sh|[cm]?[jt]s|ya?ml|ps1)$/;
+const API_NOT_SCANNED =
+  /\.test\.[cm]?[jt]s$|(^|\/)fixtures?\/|\.fixtures?\b|fakes?\.ts$|(^|\/)fake-|stand-in|(^|\/)node_modules\//;
+const GH_COPY = "scripts/ci-downloads.test.ts holds this copy to its words";
+const GH_SHELL_CALL = new RegExp(String.raw`(^|[\s"'\`(|;&$/[])${GH_API}`);
+const GH_TS_CALL =
+  /(^|[[(,\s])["'`]gh["'`]\s*(,|\])(?!\s*["'`]auth["'`])|\$`gh\s/;
+const VIA_GH_SH = /gh\.sh\b|\$\{?GH_SH\b|\.\.\.GH\b/;
+const GITHUB_API =
+  /api\.github\.com|\$\{?GITHUB_API_URL\b|env\.GITHUB_API_URL\b/;
+
+export function githubApiProblems(path: string, text: string): string[] {
+  if (text.includes(GH_COPY)) return [];
+  const found: string[] = [];
+  const isScript = /\.[cm]?[jt]s$/.test(path);
+  for (const { text: line, at } of commands(text)) {
+    if (comment(line)) continue;
+    const where = `${path}:${at}`;
+    if (PERSON_RUN.test(where)) continue;
+    const gh = isScript ? GH_TS_CALL.test(line) : GH_SHELL_CALL.test(line);
+    if (
+      gh &&
+      !VIA_GH_SH.test(line) &&
+      !/\bgh release (download|list)\b/.test(line)
+    )
+      found.push(
+        `${where}: a GitHub API call that goes around scripts/gh.sh (GH in scripts/gh.ts), the one retry that rides out a 5xx, a cut-short answer and a rate limit`,
+      );
+    if (
+      GITHUB_API.test(line) &&
+      /(^|[\s"'`(|;&$])(curl|wget)\s|Invoke-(WebRequest|RestMethod)\b/.test(
+        line,
+      )
+    )
+      found.push(
+        `${where}: a request to GitHub's API by hand; call it through scripts/gh.sh api`,
+      );
+    if (isScript && GITHUB_API.test(line) && /(^|[^.\w])fetch\(/.test(line))
+      found.push(
+        `${where}: a fetch() of GitHub's API; use fetchWithRetry (scripts/fetch-retry.ts)`,
+      );
+    if (
+      !/\.ya?ml$/.test(path) &&
+      /\bnew Octokit\b|\bgetOctokit\(|["']@octokit\/(rest|core|request|graphql)["']/.test(
+        line,
+      )
+    )
+      found.push(
+        `${where}: an Octokit client; call GitHub through scripts/gh.sh or fetchWithRetry`,
+      );
+  }
+  return found;
 }
 
 /** Rules that need the whole file: k3d pulls its own helper images unless the file did first. */
@@ -958,6 +1030,97 @@ const { data: pulls } =
     const local = `const fs = require("node:fs");
 fs.writeFileSync(process.env.RUNNER_TEMP + "/x.env", "x=1\\n");`;
     expect(problems(".github/workflows/ci.yml", step(local))).toEqual([]);
+  });
+
+  test("every GitHub API call goes through scripts/gh.sh or fetchWithRetry, with no mark excusing one", () => {
+    const found = files
+      .filter((path) => API_SCANNED.test(path) && !API_NOT_SCANNED.test(path))
+      .filter((path) => existsSync(join(ROOT, path)))
+      .flatMap((path) =>
+        githubApiProblems(path, readFileSync(join(ROOT, path), "utf8")),
+      );
+    expect(found).toEqual([]);
+  });
+
+  test("the GitHub API rule catches the calls that went around the retries on main, 17 Dec 2026, and their kin", () => {
+    const red: [string, string][] = [
+      // scripts/guards-on-tip.ts, the gh it fell back to.
+      ["scripts/guards-on-tip.ts", '  : ["gh"];'],
+      // .github/workflows/internal-build.yml: a generic retry around a bare gh, excused by a mark.
+      // (It listed the run's artifacts; the path is $LIST here, since scripts/ci-diagnostic-steps.test.ts
+      // reads this file for workflows that name it, and would take the path for theirs.)
+      [
+        ".github/workflows/internal-build.yml",
+        `          # retried: scripts/ci-diagnostic.sh's --tries 5
+          bash scripts/ci-diagnostic.sh --tries 5 --within 60 "Installer links" -- \\
+            bash -c 'gh api "$LIST" --paginate \\
+              > "$RUNNER_TEMP/installers.tsv"'`,
+      ],
+      // gh in a loop of its own, excused by a mark.
+      [
+        "scripts/x.ts",
+        `    // retried: this loop, a 5xx three times and a rate limit waited out within its budget.
+    const result = Bun.spawnSync(["gh", "api", path], {`,
+      ],
+      // A live check's own fetch of GitHub's API.
+      [
+        "scripts/x.ts",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: a line of TypeScript, as the rule reads it.
+        "  const response = await fetch(`https://api.github.com${path}`, {",
+      ],
+      [
+        "scripts/x.sh",
+        'curl -fsSL --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/advisories"',
+      ],
+      [
+        "scripts/x.sh",
+        'retry gh api "repos/$REPOSITORY/actions/runs" --jq .total_count',
+      ],
+      ["scripts/x.ts", 'import { Octokit } from "@octokit/rest";'],
+      [
+        "scripts/x.ps1",
+        'Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases"',
+      ],
+    ];
+    for (const [path, text] of red)
+      expect([text, githubApiProblems(path, text).length]).toEqual([text, 1]);
+    const fine: [string, string][] = [
+      [
+        "scripts/x.ts",
+        '  const result = Bun.spawnSync([...GH, "api", path], {',
+      ],
+      [
+        "scripts/x.ts",
+        '  Bun.spawnSync(["gh", "auth", "token"]).stdout.toString().trim();',
+      ],
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: a line of TypeScript, as the rule reads it.
+      ["scripts/x.ts", "throw new Error(`gh api ${path} failed`);"],
+      [
+        "scripts/x.ts",
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: a line of TypeScript, as the rule reads it.
+        "const response = await fetchWithRetry(`${api}/repos/${repo}/pulls`);",
+      ],
+      [
+        "scripts/x.ts",
+        'const api = process.env.GITHUB_API_URL ?? "https://api.github.com";',
+      ],
+      [
+        "scripts/x.sh",
+        'bash scripts/gh.sh api "repos/$GITHUB_REPOSITORY/actions/runs" --paginate',
+      ],
+      [
+        "scripts/x.sh",
+        'bash scripts/retry.sh gh release download "$tag" --dir d',
+      ],
+      // A copy of gh.sh's loop where gh.sh can't run, held to its words by the test below.
+      [
+        ".github/workflows/stop-run.yml",
+        `# scripts/ci-downloads.test.ts holds this copy to its words
+info=$(retry gh api "repos/$REPOSITORY/actions/runs/$RUN_ID")`,
+      ],
+    ];
+    for (const [path, text] of fine)
+      expect([text, githubApiProblems(path, text)]).toEqual([text, []]);
   });
 
   test("every copy of scripts/gh.sh's words for a blip is the script's own", () => {
