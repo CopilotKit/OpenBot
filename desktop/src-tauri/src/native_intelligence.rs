@@ -750,7 +750,7 @@ pub(super) fn run(command: &mut Command, step: &str) -> Result<Output, Problem> 
 
 fn lifecycle(detail: impl std::fmt::Display) -> Problem {
     Problem::with(
-        "OpenBot could not start its local backend.",
+        "OpenBot could not start on this computer.",
         detail.to_string(),
     )
 }
