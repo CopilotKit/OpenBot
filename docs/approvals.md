@@ -129,6 +129,11 @@ card show as they happen, with no reload, for any Bot.
 | **Always allow for this Bot** | The Bot does it now, and does the same action again in any conversation from now on without asking: the same Bot, the same tool (in your own browser, the same site) and the same account. Another Bot still asks. It is saved as one of your rules in Settings → Approvals, which names the Bot, and you can remove it there. The answered card says **Always allowed for** and the Bot's name. |
 | **Deny** | The Bot doesn't do it, and is told you said no. |
 
+A card offers only the answers OpenBot will take on that action, in the web app, OpenBot Desktop and
+OpenBot Mobile alike. Where an answer isn't there, it's because it can't be given
+on that card: a link the Bot found (below), something that asks every time, or **Always allow for
+this Bot** when your admin switched **Custom rules** off for you.
+
 Every action run under one of these answers is still on the audit trail. A conversation answer's
 row says **Allowed for this conversation**.
 

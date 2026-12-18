@@ -325,7 +325,8 @@ export default function TasksScreen() {
       const details = change
         ? []
         : actionDetails(request.action.target, request.action.args);
-      const choices = approvalChoices(request.action);
+      // Exactly the answers the server takes on it, where it says (`allowedDecisions`).
+      const choices = approvalChoices(request.action, request.allowedDecisions);
       // Allow once and Deny side by side (I did it myself and Don't do it for a hand-off); the standing answers,
       // when the server takes them, quieter under them.
       const lasting = (choice: PhoneDecision) =>

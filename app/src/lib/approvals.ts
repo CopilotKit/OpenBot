@@ -148,6 +148,11 @@ export type ApprovalQueueData = {
      * missing from a server from before it said so).
      */
     left?: { done: boolean; message: string; answer: string; kind?: string };
+    /**
+     * The answers the server takes on it, in the order a card offers them: what every card offers
+     * (`offeredChoices` in shared/standing-rule.ts). Missing from a server from before it said.
+     */
+    allowedDecisions?: ApprovalDecision[];
     action: {
       botId: string;
       toolRef: string;

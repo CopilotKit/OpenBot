@@ -221,11 +221,24 @@ export function handsOff(action: ApprovalActionWords): boolean {
   return action.policy?.behaviour === "hand_off";
 }
 
+const PHONE_DECISIONS: readonly string[] = Object.keys(DECISION_LABELS);
+
 /**
- * The answers offered, in the web app's order: for a hand-off, I did it myself and Don't do it; otherwise Allow once,
- * the two standing answers where the server takes them, and Deny.
+ * The answers offered, in order: exactly the ones the server takes on the request (`allowedDecisions`), as the web
+ * card offers them (shared/standing-rule.ts `offeredChoices`, of which this is a copy). A link a Bot found offered
+ * Always allow, which the server refused (dogfooding, 18 Dec 2026): the phone worked its answers out for itself, and a
+ * build older than the server's rule offered what it refused. A value the phone doesn't know is left off. From a
+ * server from before the list: for a hand-off, I did it myself and Don't do it; otherwise Allow once, the two
+ * standing answers where the server takes them, and Deny.
  */
-export function approvalChoices(action: ApprovalActionWords): PhoneDecision[] {
+export function approvalChoices(
+  action: ApprovalActionWords,
+  allowedDecisions?: readonly string[],
+): PhoneDecision[] {
+  if (allowedDecisions)
+    return allowedDecisions.filter((choice): choice is PhoneDecision =>
+      PHONE_DECISIONS.includes(choice),
+    );
   if (handsOff(action)) return ["handled", "deny"];
   return ["allow_once", ...standingChoices(action), "deny"];
 }
