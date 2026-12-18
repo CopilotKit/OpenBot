@@ -64,13 +64,16 @@ jobs:
       # To comment on that pull request (a pull request's comments are an issue's).
       issues: write
     steps:
+      # The commit this file came from, never `main`, which can move on before this step runs
+      # (scripts/workflow-script-commit.test.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: |
             scripts/main-red-revert.ts
             scripts/timed-out.ts
+            scripts/run-order.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
