@@ -1,0 +1,230 @@
+//! Intake for an existing operator-issued deployment license. Verification through
+//! the packaged vNext verifier is separate from proving the running API is entitled.
+
+use crate::{problem::Problem, vault};
+use serde::{Deserialize, Serialize};
+use std::{
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
+use zeroize::Zeroizing;
+
+const VAULT_NAME: &str = "NATIVE_OPERATOR_LICENSE";
+const ORGANIZATION_BINDING: &str = "NATIVE_OPERATOR_ORGANIZATION";
+const TOKEN_LIMIT: usize = 16_384;
+const RESPONSE_LIMIT: usize = 4_096;
+const VERIFICATION_LIMIT: Duration = Duration::from_secs(10);
+static IMPORT: Mutex<()> = Mutex::new(());
+
+/// Constructed only from artifacts verified by the native resource manifest.
+pub struct Verifier {
+    bun: PathBuf,
+    script: PathBuf,
+}
+
+/// The public view omits the credential and signed organization identity.
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "status",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Status {
+    Missing,
+    Valid { expires_at: String },
+    Expired { expires_at: String },
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "status",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+enum Verification {
+    Valid { org_id: String, expires_at: String },
+    Expired { org_id: String, expires_at: String },
+    Invalid,
+}
+
+/// Signed provenance for the native launcher only. It is never a renderer input or output.
+pub struct VerifiedLicense {
+    pub organization_id: String,
+    pub expires_at: String,
+    token: Zeroizing<String>,
+}
+
+impl VerifiedLicense {
+    /// Only set this on the owned Intelligence process, never the OpenBot child.
+    pub fn configure_intelligence_child(&self, child: &mut Command) {
+        child
+            .env_remove("BAKED_LICENSE_KEYS_JSON")
+            .env_remove("BAKED_MASTER_PUBLIC_KEY")
+            .env("COPILOTKIT_LICENSE_TOKEN", self.token.as_str());
+    }
+}
+
+impl Verifier {
+    pub fn from_verified_resources(bun: PathBuf, script: PathBuf) -> Self {
+        Self { bun, script }
+    }
+
+    /// Import into an already resolved, owned native installation root. Compare with the
+    /// previous verified organization even if the previous license has since expired.
+    pub fn import(
+        &self,
+        root: &Path,
+        token: Zeroizing<String>,
+        expected_org: Option<&str>,
+    ) -> Result<Status, Problem> {
+        let _guard = IMPORT.lock().map_err(|_| verifier_failed())?;
+        let token = bounded_token(&token)?;
+        let Verification::Valid { org_id, expires_at } = self.verify(token)? else {
+            return Err(credential_refused());
+        };
+        require_bound_org(root, expected_org, &org_id)?;
+        if let Some(previous) = vault::recall(root, VAULT_NAME)?.map(Zeroizing::new) {
+            match self.verify(bounded_token(&previous)?)? {
+                Verification::Valid {
+                    org_id: previous_org,
+                    ..
+                }
+                | Verification::Expired {
+                    org_id: previous_org,
+                    ..
+                } => {
+                    require_org(Some(&previous_org), &org_id)?;
+                }
+                Verification::Invalid => return Err(credential_refused()),
+            }
+        }
+        // Save scope before the active token. If the latter write fails, retrying with
+        // a license issued to the same organization remains possible.
+        vault::remember(root, ORGANIZATION_BINDING, &org_id)?;
+        vault::remember(root, VAULT_NAME, token)?;
+        Ok(Status::Valid { expires_at })
+    }
+
+    /// Status is only for the held credential. Service readiness also requires the live
+    /// App API entitlement and an authenticated Platform v2 run.
+    pub fn status(&self, root: &Path, expected_org: Option<&str>) -> Result<Status, Problem> {
+        let Some(token) = vault::recall(root, VAULT_NAME)?.map(Zeroizing::new) else {
+            return Ok(Status::Missing);
+        };
+        match self.verify(bounded_token(&token)?)? {
+            Verification::Valid { org_id, expires_at } => {
+                require_bound_org(root, expected_org, &org_id)?;
+                Ok(Status::Valid { expires_at })
+            }
+            Verification::Expired { org_id, expires_at } => {
+                require_bound_org(root, expected_org, &org_id)?;
+                Ok(Status::Expired { expires_at })
+            }
+            Verification::Invalid => Err(credential_refused()),
+        }
+    }
+
+    pub fn verify_for_launch(
+        &self,
+        root: &Path,
+        expected_org: Option<&str>,
+    ) -> Result<VerifiedLicense, Problem> {
+        let token = vault::recall(root, VAULT_NAME)?
+            .map(Zeroizing::new)
+            .ok_or_else(credential_refused)?;
+        let Verification::Valid { org_id, expires_at } = self.verify(bounded_token(&token)?)?
+        else {
+            return Err(credential_refused());
+        };
+        require_bound_org(root, expected_org, &org_id)?;
+        Ok(VerifiedLicense {
+            organization_id: org_id,
+            expires_at,
+            token,
+        })
+    }
+
+    fn verify(&self, token: &str) -> Result<Verification, Problem> {
+        let mut child = Command::new(&self.bun)
+            .env_clear()
+            .arg("--no-env-file")
+            .arg("--config=/dev/null")
+            .arg(&self.script)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| verifier_failed())?;
+
+        let mut input = child.stdin.take().expect("piped stdin");
+        let writer_token = Zeroizing::new(token.to_owned());
+        // A stalled helper may never drain its input. The wait below times out and reaps
+        // the child even if this bounded pipe write is blocked.
+        let writer = thread::spawn(move || input.write_all(writer_token.as_bytes()));
+        let deadline = Instant::now() + VERIFICATION_LIMIT;
+        let result = loop {
+            match child.try_wait() {
+                Ok(Some(exit)) => break Ok(exit),
+                Ok(None) if Instant::now() < deadline => {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break Err(verifier_failed());
+                }
+            }
+        };
+        let write_result = writer.join().map_err(|_| verifier_failed())?;
+        if !result?.success() || write_result.is_err() {
+            return Err(verifier_failed());
+        }
+
+        let mut output = Vec::new();
+        child
+            .stdout
+            .take()
+            .expect("piped stdout")
+            .take((RESPONSE_LIMIT + 1) as u64)
+            .read_to_end(&mut output)
+            .map_err(|_| verifier_failed())?;
+        if output.len() > RESPONSE_LIMIT {
+            return Err(verifier_failed());
+        }
+        serde_json::from_slice(&output).map_err(|_| verifier_failed())
+    }
+}
+
+fn bounded_token(input: &str) -> Result<&str, Problem> {
+    if input.len() > TOKEN_LIMIT || input.trim().is_empty() {
+        return Err(credential_refused());
+    }
+    Ok(input.trim())
+}
+
+fn require_org(expected: Option<&str>, found: &str) -> Result<(), Problem> {
+    if expected.is_some_and(|org| org != found) {
+        return Err(Problem::refusal(
+            "The deployment license belongs to a different organization.",
+        ));
+    }
+    Ok(())
+}
+
+fn require_bound_org(root: &Path, expected: Option<&str>, found: &str) -> Result<(), Problem> {
+    require_org(expected, found)?;
+    require_org(vault::recall(root, ORGANIZATION_BINDING)?.as_deref(), found)
+}
+
+fn credential_refused() -> Problem {
+    Problem::refusal("Enter a valid self-hosted deployment license issued to your organization.")
+}
+
+fn verifier_failed() -> Problem {
+    Problem::refusal("OpenBot could not verify this deployment license.")
+}

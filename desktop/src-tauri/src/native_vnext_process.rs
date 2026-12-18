@@ -1,0 +1,358 @@
+//! Direct native sidecar ownership for the macOS Self-Contained launcher.
+//!
+//! The caller supplies a manifest-verified executable and an installation-private directory.
+//! This module does not read credentials, adopt processes, or turn an HTTP response into a lease
+//! on an origin. A connection is returned only after the held child accepted that exact socket.
+
+use std::ffi::OsString;
+use std::io::{self, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const INTERVAL: Duration = Duration::from_millis(25);
+const POLL_SOCKET: Duration = Duration::from_millis(250);
+const VERIFY_CONNECTION: Duration = Duration::from_millis(400);
+const INVENTORY_TIMEOUT: Duration = Duration::from_secs(2);
+const STOP_GRACE: Duration = Duration::from_secs(1);
+
+/// A direct invocation prepared by the signed-resource and installation-root validator.
+pub struct Launch<'a> {
+    pub executable: &'a Path,
+    pub directory: &'a Path,
+    pub args: &'a [OsString],
+    pub env: &'a [(OsString, OsString)],
+    pub port: u16,
+    pub health_path: &'a str,
+    pub timeout: Duration,
+}
+
+/// Ownership lasts only as long as this process holds a live child handle.
+pub struct OwnedChild {
+    child: Child,
+    address: SocketAddrV4,
+    secondary_address: Option<SocketAddrV4>,
+}
+
+impl OwnedChild {
+    pub fn launch(spec: Launch<'_>) -> io::Result<Self> {
+        Self::launch_with_vm_registration(spec, |_, _| Ok(())).map(|(owned, ())| owned)
+    }
+
+    /// Let the private VM channels register the exact child before they or guest health block.
+    pub fn launch_with_vm_registration<Registration>(
+        spec: Launch<'_>,
+        register: impl FnOnce(u32, Instant) -> io::Result<Registration>,
+    ) -> io::Result<(Self, Registration)> {
+        validate_launch(&spec)?;
+        let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, spec.port);
+        let reservation = TcpListener::bind(address)?;
+        let deadline = Instant::now() + spec.timeout;
+        let mut command = Command::new(spec.executable);
+        command
+            .args(spec.args)
+            .current_dir(spec.directory)
+            .env_clear()
+            .envs(spec.env.iter().map(|(key, value)| (key, value)))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+
+        // A port can be taken between release and bind. Validate the actual accepted connection
+        // before issuing even the public health request.
+        drop(reservation);
+        let mut owned = Self {
+            child: command.spawn()?,
+            address,
+            secondary_address: None,
+        };
+        let registration = register(owned.child.id(), deadline)?;
+        loop {
+            let mut stream = owned.open_owned_connection(deadline)?;
+            if fixed_health_check(&mut stream, spec.health_path, deadline).unwrap_or(false) {
+                owned.assert_running()?;
+                return Ok((owned, registration));
+            }
+            pause_until(deadline)?;
+        }
+    }
+
+    /// Every sensitive request needs a newly verified socket, or must reuse this verified socket.
+    /// This check does not authorize a later browser navigation to the same port.
+    pub fn open_owned_connection(&mut self, deadline: Instant) -> io::Result<TcpStream> {
+        self.connect_owned(self.address, deadline)
+    }
+
+    /// Register a second literal loopback listener only after verifying that this child owns it.
+    pub fn register_secondary_listener(&mut self, port: u16, deadline: Instant) -> io::Result<()> {
+        if port == 0 || port == self.address.port() || self.secondary_address.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid secondary native listener",
+            ));
+        }
+        let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
+        self.connect_owned(address, deadline)?;
+        self.secondary_address = Some(address);
+        Ok(())
+    }
+
+    /// Verify each socket independently, even after the secondary listener has been registered.
+    pub fn open_owned_secondary_connection(&mut self, deadline: Instant) -> io::Result<TcpStream> {
+        let address = self.secondary_address.ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotConnected, "no secondary native listener")
+        })?;
+        self.connect_owned(address, deadline)
+    }
+
+    /// Confirm that this child opened the exact connection a local listener already accepted.
+    pub fn verify_outbound_peer(
+        &mut self,
+        peer: SocketAddr,
+        local: SocketAddr,
+        deadline: Instant,
+    ) -> io::Result<()> {
+        let (SocketAddr::V4(peer), SocketAddr::V4(local)) = (peer, local) else {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        };
+        if *peer.ip() != Ipv4Addr::LOCALHOST || *local.ip() != Ipv4Addr::LOCALHOST {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.assert_running()?;
+        let expected = format!("n{peer}->{local}");
+        let sockets = tcp_names(self.child.id(), peer.port(), remaining(deadline)?)?;
+        if !sockets.lines().any(|line| line == expected) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        self.assert_running()
+    }
+
+    fn connect_owned(&mut self, address: SocketAddrV4, deadline: Instant) -> io::Result<TcpStream> {
+        loop {
+            self.assert_running()?;
+            let timeout = remaining(deadline)?.min(POLL_SOCKET);
+            match TcpStream::connect_timeout(&address.into(), timeout) {
+                Ok(stream) => {
+                    let client = stream.local_addr()?;
+                    let expected = format!("n{address}->{client}");
+                    let literal_listener = format!("n{address}");
+                    let candidate_deadline = deadline.min(Instant::now() + VERIFY_CONNECTION);
+                    while let Ok(timeout) = remaining(candidate_deadline) {
+                        self.assert_running()?;
+                        let sockets = match tcp_names(self.child.id(), address.port(), timeout) {
+                            Ok(sockets) => sockets,
+                            Err(error) if error.kind() == io::ErrorKind::TimedOut => break,
+                            Err(error) => return Err(error),
+                        };
+                        if sockets.lines().any(|line| line == expected)
+                            && sockets.lines().any(|line| line == literal_listener)
+                        {
+                            self.assert_running()?;
+                            return Ok(stream);
+                        }
+                        // A port forward can accept and close sockets before its guest service
+                        // boots. Retry a new socket after this bounded verification attempt.
+                        if pause_until(candidate_deadline).is_err() {
+                            break;
+                        }
+                    }
+                }
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::ConnectionRefused
+                            | io::ErrorKind::ConnectionReset
+                            | io::ErrorKind::ConnectionAborted
+                            | io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    pause_until(deadline)?;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    fn assert_running(&mut self) -> io::Result<()> {
+        if self.child.try_wait()?.is_some() {
+            Err(io::Error::new(
+                io::ErrorKind::ConnectionAborted,
+                "native sidecar exited",
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Reap the direct child after a service-specific graceful shutdown request.
+    pub fn wait_for_exit(&mut self, timeout: Duration) -> io::Result<bool> {
+        wait_for_exit(&mut self.child, timeout)
+    }
+
+    /// Stop only our direct child. Subprocess graphs and cross-session recovery require separate
+    /// ownership records and are outside this local handle's authority.
+    pub fn stop(&mut self) -> io::Result<()> {
+        if self.child.try_wait()?.is_some() {
+            return Ok(());
+        }
+        // This is a direct, unreaped child. A zombie retains its PID until this handle waits.
+        let result = unsafe { libc::kill(self.child.id() as libc::pid_t, libc::SIGTERM) };
+        if result != 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(libc::ESRCH) {
+                return Err(error);
+            }
+        }
+        if !wait_for_exit(&mut self.child, STOP_GRACE)? {
+            match self.child.kill() {
+                Err(error) if error.kind() != io::ErrorKind::InvalidInput => return Err(error),
+                _ => (),
+            }
+            if !wait_for_exit(&mut self.child, STOP_GRACE)? {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "native sidecar did not exit",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for OwnedChild {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
+fn validate_launch(spec: &Launch<'_>) -> io::Result<()> {
+    if spec.port == 0
+        || spec.timeout.is_zero()
+        || spec.timeout > Duration::from_secs(120)
+        || !spec.health_path.starts_with('/')
+        || !spec.health_path.bytes().all(|byte| byte.is_ascii_graphic())
+        || !spec.executable.is_absolute()
+        || spec.executable.canonicalize()? != spec.executable
+        || !spec.executable.is_file()
+        || !spec.directory.is_absolute()
+        || spec.directory.canonicalize()? != spec.directory
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid native launch configuration",
+        ));
+    }
+    let directory = spec.directory.metadata()?;
+    if !directory.is_dir()
+        || directory.permissions().mode() & 0o077 != 0
+        || directory.uid() != unsafe { libc::geteuid() }
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "native sidecar requires a private owned directory",
+        ));
+    }
+    Ok(())
+}
+
+fn tcp_names(pid: u32, port: u16, timeout: Duration) -> io::Result<String> {
+    let mut lsof = Command::new("/usr/sbin/lsof")
+        .args([
+            "-nP",
+            "-a",
+            "-p",
+            &pid.to_string(),
+            &format!("-iTCP:{port}"),
+            "-Fn",
+        ])
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    if !wait_for_exit(&mut lsof, timeout.min(INVENTORY_TIMEOUT))? {
+        let _ = lsof.kill();
+        let _ = lsof.wait();
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "native socket ownership check timed out",
+        ));
+    }
+    let status = lsof.wait()?;
+    let mut names = String::new();
+    if let Some(output) = lsof.stdout.take() {
+        output.take(32768).read_to_string(&mut names)?;
+    }
+    if !status.success() {
+        if status.code() == Some(1) && names.is_empty() {
+            return Ok(names);
+        }
+        return Err(io::Error::other(
+            "native socket ownership inspection failed",
+        ));
+    }
+    // The PID selector is required even though only this child PID was requested.
+    if names
+        .lines()
+        .next()
+        .is_some_and(|line| line != format!("p{pid}"))
+    {
+        return Err(io::Error::other(
+            "native socket ownership output did not identify the child",
+        ));
+    }
+    Ok(names)
+}
+
+fn fixed_health_check(stream: &mut TcpStream, path: &str, deadline: Instant) -> io::Result<bool> {
+    stream.set_write_timeout(Some(remaining(deadline)?.min(POLL_SOCKET)))?;
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+    )?;
+    let mut prefix = [0; 13];
+    let mut count = 0;
+    while count < prefix.len() {
+        stream.set_read_timeout(Some(remaining(deadline)?.min(POLL_SOCKET)))?;
+        let read = stream.read(&mut prefix[count..])?;
+        if read == 0 {
+            return Ok(false);
+        }
+        count += read;
+    }
+    Ok(&prefix == b"HTTP/1.1 200 " || &prefix == b"HTTP/1.0 200 ")
+}
+
+fn remaining(deadline: Instant) -> io::Result<Duration> {
+    let duration = deadline.saturating_duration_since(Instant::now());
+    if duration.is_zero() {
+        Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "native sidecar did not become ready",
+        ))
+    } else {
+        Ok(duration)
+    }
+}
+
+fn pause_until(deadline: Instant) -> io::Result<()> {
+    thread::sleep(remaining(deadline)?.min(INTERVAL));
+    Ok(())
+}
+
+fn wait_for_exit(child: &mut Child, timeout: Duration) -> io::Result<bool> {
+    let deadline = Instant::now() + timeout;
+    while child.try_wait()?.is_none() {
+        if pause_until(deadline).is_err() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+#[path = "native_vnext_process_tests.rs"]
+mod tests;

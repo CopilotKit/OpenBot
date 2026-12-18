@@ -32,6 +32,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=PATH");
     build_identity();
     bundled_cli();
+    bundled_native_vnext();
     onepassword_helper();
     pin_deployment();
     // The one way the OpenBot app's own page reaches the shell: an inline plugin whose commands get
@@ -144,6 +145,30 @@ fn main() {
             ),
     )
     .expect("the Tauri build failed")
+}
+
+fn bundled_native_vnext() {
+    use sha2::{Digest, Sha256};
+    const NAME: &str = "OPENBOT_BUNDLED_NATIVE_VNEXT";
+    println!("cargo:rerun-if-env-changed={NAME}");
+    match std::env::var(NAME).as_deref() {
+        Err(std::env::VarError::NotPresent) => return,
+        Ok("1") => {}
+        _ => panic!("{NAME} must be unset or 1"),
+    }
+    assert_eq!(
+        std::env::var("TARGET").as_deref(),
+        Ok("aarch64-apple-darwin"),
+        "{NAME} requires aarch64-apple-darwin"
+    );
+    let path = "native-vnext/manifest.json";
+    println!("cargo:rerun-if-changed={path}");
+    let manifest =
+        std::fs::read(path).expect("the native vNext build needs native-vnext/manifest.json");
+    println!(
+        "cargo:rustc-env=OPENBOT_BUNDLED_NATIVE_VNEXT_MANIFEST_SHA256={:x}",
+        Sha256::digest(manifest)
+    );
 }
 
 /**

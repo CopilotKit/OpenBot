@@ -63,10 +63,12 @@ export type Temporary = Allowed & {
 };
 
 /**
- * The addresses outside the API that stay, by where they start. An address allowed for good that
- * is not in the API's place must start with one of these. The server keeps serving exactly these.
+ * The addresses outside the API that stay. A path names one address, while a prefix names a group.
  */
-export const STAYS: { prefix: string; rule: Rule; why: string }[] = [
+export const STAYS: ({ rule: Rule; why: string } & (
+  | { path: string }
+  | { prefix: string }
+))[] = [
   {
     prefix: "/api/auth",
     rule: "sign-in-protocol",
@@ -91,6 +93,11 @@ export const STAYS: { prefix: string; rule: Rule; why: string }[] = [
     prefix: "/api/copilotkit",
     rule: "runtime",
     why: "the CopilotKit runtime, which carries runs",
+  },
+  {
+    path: "/api/intelligence/client/websocket",
+    rule: "socket",
+    why: "the OpenBot relay address for the Recorder capture channel described in api/asyncapi.yaml",
   },
   {
     prefix: "/api/agent-tools",
@@ -478,6 +485,79 @@ export const ALLOWED: Allowed[] = [
     what: "/api/install/codes",
     rule: "sign-in-protocol",
     why: "Desktop asks the OpenBot on this computer for a one-use code to enter with, sending its install's token in a header so the token is never in an address",
+  },
+  // Desktop's native services and relays.
+  {
+    file: "desktop/src-tauri/src/native_intelligence.rs",
+    what: /^\/api\/(health|v2\/runtime\/project|entitlements\/runtime)$/,
+    rule: "third-party",
+    why: "the owned Intelligence App API's health, scoped project and runtime entitlement checks",
+  },
+  {
+    file: "desktop/src-tauri/src/native_openbot.rs",
+    what: /^\/api\/v2\/organizations\/default\/(bots|deployment)$/,
+    rule: "hand-built-v2",
+    why: "the owned OpenBot startup checks use the published listBots and getDeployment operations from Rust",
+  },
+  {
+    file: "desktop/src-tauri/src/native_openbot.rs",
+    what: "/health",
+    rule: "before-sign-in",
+    why: "checks that the owned OpenBot listener is up before entry",
+  },
+  {
+    file: "desktop/src-tauri/src/native_openbot.rs",
+    what: /^\/health\/(ready|working)$/,
+    rule: "third-party",
+    why: "the owned RustFS and Computer processes' readiness checks, respectively",
+  },
+  {
+    file: "desktop/src-tauri/src/native_computer_vm.rs",
+    what: "/health/working",
+    rule: "third-party",
+    why: "waits for the managed guest's Computer service to be ready",
+  },
+  {
+    file: "desktop/src-tauri/src/native_recorder.rs",
+    what: /^\/api\/v2\/organizations\/default\/(recorder\/(me|learning|activity)|recorder-connections\/current)$/,
+    rule: "hand-built-v2",
+    why: "the Rust guest relay matches the published Recorder identity, Learning, activity and disconnect operations before forwarding",
+  },
+  {
+    file: "desktop/src-tauri/src/native_recorder.rs",
+    what: "/api/copilotkit/trajectory/",
+    rule: "runtime",
+    why: "matches the CopilotKit trajectory capture-pass route in the guest relay",
+  },
+  {
+    file: "desktop/src-tauri/src/native_recorder.rs",
+    what: "/api/intelligence/client/websocket",
+    rule: "socket",
+    why: "matches the exact OpenBot relay address for the managed Recorder's capture socket",
+  },
+  {
+    file: "desktop/src-tauri/src/native_owned_front.rs",
+    what: /^\/api\/install\/(codes|enter)$/,
+    rule: "sign-in-protocol",
+    why: "the native Desktop front requests a one-use entry code and serves the matching entry request",
+  },
+  {
+    file: "desktop/src-tauri/src/native_owned_front.rs",
+    what: /^\/api\/install\/?$/,
+    rule: "transport",
+    why: "the native front uses these selectors to refuse other installation requests",
+  },
+  {
+    file: "desktop/src-tauri/src/native_owned_front.rs",
+    what: /^(\/api\/?|\/\.well-known\/)$/,
+    rule: "transport",
+    why: "the native front uses these selectors to choose the protected upstream",
+  },
+  {
+    file: "desktop/src-tauri/src/native_owned_front.rs",
+    what: "/api/v2/organizations/",
+    rule: "socket",
+    why: "the native front checks this prefix with the terminal and screen channel suffixes in api/asyncapi.yaml",
   },
   {
     file: "scripts/start.sh",

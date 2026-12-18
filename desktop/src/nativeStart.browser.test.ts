@@ -1,0 +1,390 @@
+import { describe, expect } from "bun:test";
+import { test } from "../../tests/support/browser-test";
+import {
+  asked,
+  browser,
+  open,
+  type Page,
+  settled,
+  withSetupWindow,
+} from "./setupLayout.browser.harness";
+import type { DesktopStatus } from "./StatusWindow";
+
+withSetupWindow();
+
+async function requestStartInStatus(page: Page, pending: boolean) {
+  await open(page, "?stopped#status");
+  const app = page.getByRole("region", { name: "App" });
+  await app.waitFor();
+  await page.evaluate(async (pending) => {
+    const control = globalThis.__workbench;
+    if (!control) throw new Error("Status fixture was not loaded.");
+    const stopped = (await control.call("desktop_status")) as DesktopStatus;
+    control.setAnswer("desktop_status", {
+      mode: "value",
+      value: {
+        ...stopped,
+        native: true,
+        engine: null,
+        intelligenceStack: null,
+      },
+    });
+    control.setAnswer(
+      "start_openbot_from_status",
+      pending ? { mode: "never" } : { mode: "value", value: null },
+    );
+    control.emit("status:refresh", null);
+  }, pending);
+  await settled(page);
+  await app.getByRole("button", { name: "Start", exact: true }).click();
+  await page.getByText("Starting OpenBot…", { exact: true }).waitFor();
+}
+
+async function statusState(page: Page) {
+  await settled(page);
+  return page
+    .getByRole("region", { name: "App" })
+    .getByRole("button", { name: "Start", exact: true })
+    .evaluate((button) => ({
+      state: button.closest("section")?.querySelector(".status-state")
+        ?.textContent,
+      startEnabled: !(button as HTMLButtonElement).disabled,
+    }));
+}
+
+describe.skipIf(!asked)("native Self-Contained startup", () => {
+  for (const [width, height] of [
+    [375, 667],
+    [430, 932],
+    [1440, 900],
+  ] as const) {
+    test(`model selection starts owned services at ${width}x${height}`, async () => {
+      // Use the desktop model chooser, then inspect the native Start screen at each size.
+      const page = (await browser.newPage({
+        viewport: { width: 1440, height: 900 },
+      })) as Page & {
+        setViewportSize(viewport: {
+          width: number;
+          height: number;
+        }): Promise<void>;
+        waitForFunction(
+          predicate: () => boolean,
+          arg: undefined,
+          options: { timeout: number },
+        ): Promise<unknown>;
+      };
+      const inlineStatus = await browser.newPage({
+        viewport: { width, height },
+      });
+      const retryStatus = await browser.newPage({
+        viewport: { width, height },
+      });
+      const askFromStatus = async () => {
+        await page.evaluate(() => {
+          const control = globalThis.__workbench;
+          if (!control?.listenerCount("setup:start"))
+            throw new Error("The setup window is not listening for Status.");
+          control.setAnswer("take_start_asked", {
+            mode: "script",
+            run: () => {
+              control.clearAnswer("take_start_asked");
+              return true;
+            },
+          });
+          control.emit("setup:start", null);
+        });
+        await settled(page);
+      };
+      const lifecycle = () =>
+        page.evaluate(() =>
+          globalThis.__workbench
+            ?.calls()
+            .map(({ command }) => command)
+            .filter((command) =>
+              /^(start_stack|show_openbot|run_local_eval|set_up_local_eval|connect_local_eval)$/.test(
+                command,
+              ),
+            ),
+        );
+      const statusCompletions = () =>
+        page.evaluate(() =>
+          (globalThis.__workbench?.calls() ?? [])
+            .filter(({ command }) => command === "start_from_status_ended")
+            .map(({ args }) => args?.native === true),
+        );
+      const relayStatusCompletions = async (status: Page, from: number) => {
+        const completions = (await statusCompletions()).slice(from);
+        for (const native of completions) {
+          await status.evaluate((native) => {
+            globalThis.__workbench?.emit(
+              native ? "status:native-start-ended" : "status:refresh",
+              null,
+            );
+          }, native);
+        }
+        return completions.length;
+      };
+      try {
+        await open(page);
+        await page.evaluate(() => {
+          const control = globalThis.__workbench;
+          control?.setAnswer("native_operator_license_status", {
+            mode: "value",
+            value: { status: "valid" },
+          });
+          for (const legacy of [
+            "run_local_eval",
+            "set_up_local_eval",
+            "connect_local_eval",
+          ]) {
+            control?.setAnswer(legacy, {
+              mode: "fail",
+              problem: {
+                said: "Legacy setup cannot start this native installation.",
+              },
+            });
+          }
+          control?.setAnswer("start_stack", { mode: "never" });
+        });
+        await page
+          .getByRole("button", { name: "Install", exact: true })
+          .click();
+        await page
+          .getByText("Deployment license verified.", { exact: true })
+          .waitFor({ timeout: 4_000 });
+        console.log("Actual renderer displayed verified native account.");
+        await page
+          .getByRole("button", { name: "Continue", exact: true })
+          .click();
+        await page
+          .getByRole("heading", { name: "Connect your AI" })
+          .waitFor({ timeout: 4_000 });
+        console.log("Actual renderer displayed model setup.");
+        await askFromStatus();
+        expect(await statusCompletions()).toEqual([true]);
+        expect(await lifecycle()).toEqual([]);
+        await page
+          .getByText("Anthropic", { exact: true })
+          .waitFor({ timeout: 4_000 });
+        await page.getByText("Anthropic", { exact: true }).click();
+        await page
+          .getByRole("tab", { name: "Use an API key", exact: true })
+          .waitFor({ timeout: 4_000 });
+        await page
+          .getByRole("tab", { name: "Use an API key", exact: true })
+          .click();
+        await page
+          .getByLabel("Anthropic API key", { exact: true })
+          .waitFor({ timeout: 4_000 });
+        await page
+          .getByLabel("Anthropic API key", { exact: true })
+          .fill("isolated-model-fixture");
+        await page
+          .getByRole("button", { name: "Continue", exact: true })
+          .click();
+        console.log("Actual renderer accepted model choice.");
+        try {
+          await page
+            .getByText("Starting the local services…", {
+              exact: true,
+            })
+            .waitFor({ timeout: 5_000 });
+        } catch (error) {
+          const commands = await page.evaluate(() =>
+            globalThis.__workbench
+              ?.calls()
+              .map(({ command }) => command)
+              .filter((command) =>
+                /engine|local_eval|start_stack/.test(command),
+              ),
+          );
+          throw new Error(
+            `Native Start did not appear. Runtime commands: ${commands?.join(", ")}`,
+            { cause: error },
+          );
+        }
+
+        const calls = await page.evaluate(() =>
+          globalThis.__workbench
+            ?.calls()
+            .filter(({ command }) => command === "start_stack"),
+        );
+        expect(calls).toHaveLength(1);
+        expect(calls?.[0]?.args).toMatchObject({
+          root: expect.any(String),
+          apiUrl: "",
+          gatewayWsUrl: "",
+          model: { provider: "anthropic", login: "api-key" },
+        });
+        expect(
+          await page.getByText("OpenBot’s local services are running.").count(),
+        ).toBe(0);
+        await page.setViewportSize({ width, height });
+        await settled(page);
+        const shots = process.env.OPENBOT_APP_SHOTS;
+        if (shots)
+          await page.screenshot({
+            path: `${shots}/native-start-${width}x${height}.png`,
+          });
+
+        const inlineFrom = (await statusCompletions()).length;
+        await requestStartInStatus(inlineStatus, false);
+        await askFromStatus();
+        expect(await lifecycle()).toEqual(["start_stack"]);
+        await page.evaluate(() => {
+          globalThis.__workbench?.setAnswer("start_stack", {
+            mode: "fail",
+            problem: { said: "The owned service could not start." },
+          });
+        });
+        await page
+          .getByText("The owned service could not start.", {
+            exact: true,
+          })
+          .waitFor();
+        const inlineCompletions = await relayStatusCompletions(
+          inlineStatus,
+          inlineFrom,
+        );
+        const inlineResult = await statusState(inlineStatus);
+        expect(
+          await page.getByText("OpenBot’s local services are running.").count(),
+        ).toBe(0);
+        await page.evaluate(() => {
+          globalThis.__workbench?.setAnswer("start_stack", { mode: "never" });
+        });
+        const retryFrom = (await statusCompletions()).length;
+        await requestStartInStatus(retryStatus, true);
+        await askFromStatus();
+        await page.waitForFunction(
+          () => {
+            const calls = globalThis.__workbench?.calls() ?? [];
+            return (
+              calls.filter(({ command }) => command === "start_stack").length >
+                1 ||
+              calls.some(({ command }) => command === "set_up_local_eval")
+            );
+          },
+          undefined,
+          { timeout: 4_000 },
+        );
+        await askFromStatus();
+        expect(await lifecycle()).toEqual(["start_stack", "start_stack"]);
+        await retryStatus.evaluate(() => {
+          globalThis.__workbench?.emit("status:refresh", null);
+        });
+        const unrelatedRefresh = await statusState(retryStatus);
+        expect(
+          await page.evaluate(() =>
+            globalThis.__workbench
+              ?.calls()
+              .filter(({ command }) => command === "start_stack")
+              .map(({ args }) => args),
+          ),
+        ).toEqual([calls?.[0]?.args, calls?.[0]?.args]);
+        expect((await statusCompletions()).slice(retryFrom)).toEqual([]);
+        await page.evaluate(() => {
+          globalThis.__workbench?.setAnswer("start_stack", {
+            mode: "fail",
+            problem: { said: "The Status retry could not start." },
+          });
+        });
+        await page.getByText("The Status retry could not start.").waitFor();
+        const earlyCompletions = await relayStatusCompletions(
+          retryStatus,
+          retryFrom,
+        );
+        await retryStatus.evaluate(() => {
+          globalThis.__workbench?.setAnswer("start_openbot_from_status", {
+            mode: "value",
+            value: null,
+          });
+        });
+        const earlyResult = await statusState(retryStatus);
+        expect({
+          inlineCompletions,
+          inlineResult,
+          unrelatedRefresh,
+          earlyCompletions,
+          earlyResult,
+        }).toEqual({
+          inlineCompletions: 1,
+          inlineResult: { state: "Stopped", startEnabled: true },
+          unrelatedRefresh: { state: "Starting", startEnabled: false },
+          earlyCompletions: 1,
+          earlyResult: { state: "Stopped", startEnabled: true },
+        });
+        await page.evaluate(() => {
+          globalThis.__workbench?.setAnswer("start_stack", {
+            mode: "value",
+            value: null,
+          });
+        });
+        await page.getByRole("button", { name: "Retry", exact: true }).click();
+        await page
+          .getByText("OpenBot’s local services are running.", {
+            exact: true,
+          })
+          .waitFor();
+        expect(
+          await page.evaluate(() =>
+            globalThis.__workbench
+              ?.calls()
+              .some(({ command }) => command === "show_openbot"),
+          ),
+        ).toBe(false);
+
+        await settled(page);
+        if (shots)
+          await page.screenshot({
+            path: `${shots}/native-ready-${width}x${height}.png`,
+          });
+        const openOpenBot = page.getByRole("button", {
+          name: "Open OpenBot",
+          exact: true,
+        });
+        await openOpenBot.waitFor({ timeout: 4_000 });
+        await page.evaluate(() => {
+          globalThis.__workbench?.setAnswer("show_openbot", {
+            mode: "fail",
+            problem: { said: "The window could not open." },
+          });
+        });
+        await openOpenBot.click();
+        const openFailure = page.getByText("The window could not open.", {
+          exact: true,
+        });
+        await openFailure.waitFor({ timeout: 4_000 });
+        await page.evaluate(() => {
+          globalThis.__workbench?.setAnswer("show_openbot", {
+            mode: "value",
+            value: null,
+          });
+        });
+        await openOpenBot.click();
+        await openFailure.waitFor({ state: "hidden", timeout: 4_000 });
+        await page.waitForFunction(
+          () =>
+            globalThis.__workbench
+              ?.calls()
+              .filter(({ command }) => command === "show_openbot").length === 2,
+          undefined,
+          { timeout: 4_000 },
+        );
+        expect(await lifecycle()).toEqual([
+          "start_stack",
+          "start_stack",
+          "start_stack",
+          "show_openbot",
+          "show_openbot",
+        ]);
+      } finally {
+        await Promise.all([
+          page.close(),
+          inlineStatus.close(),
+          retryStatus.close(),
+        ]);
+      }
+    }, 30_000);
+  }
+});

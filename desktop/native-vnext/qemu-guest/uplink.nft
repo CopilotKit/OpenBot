@@ -1,0 +1,20 @@
+table inet openbot_vnext_uplink {
+    chain return_route {
+        type filter hook prerouting priority mangle; policy accept;
+        iifname "openbot-egress" ct mark 0x4f42 ct state established,related meta mark set 0x4f42
+    }
+
+    chain guest_input {
+        type filter hook input priority filter; policy accept;
+        iifname "openbot-egress" ct mark 0x4f42 ct state established,related accept
+        iifname "openbot-egress" ip6 hoplimit 255 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept
+        iifname "openbot-egress" drop
+    }
+
+    chain guest_output {
+        type filter hook output priority filter; policy accept;
+        oifname "openbot-egress" meta mark 0x4f42 socket cgroupv2 level 1 "openbotvnext.slice" ct mark set 0x4f42 accept
+        oifname "openbot-egress" ip6 hoplimit 255 icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } accept
+        oifname "openbot-egress" drop
+    }
+}
