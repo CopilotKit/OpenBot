@@ -24,7 +24,30 @@
  *  - a set (which, how many, all): `<replies>` names every item;
  *  - a connect card mid-task: `<how_to_work>`;
  *  - where a fact comes from, and never from the Bot's own earlier output: `<sources>`;
- *  - the final check: `<task_completion>`.
+ *  - the final check: `<task_completion>`;
+ *  - a verdict on a set, an item that fits two groups, and the closing: `<replies>`;
+ *  - what only the person can say (a salary, a start date), which is no gap: `<task_completion>`,
+ *    beside the gap rule it would otherwise be read under.
+ *
+ * BEYOND THE LEADERS (18 Dec 2026, GPT-6.2 Sol, made-up tasks, 3 live runs each). Asked which
+ * tasks were behind on a tracker whose own status said "Past due" on 12 rows, it listed them, then
+ * answered "7 are behind" on its own reading of a revised date (3 of 3). Sorting, it placed items
+ * that fit two groups without a word (3 of 3; ChatGPT does the same). Asked for an offer letter with
+ * the salary and start date nowhere in the person's apps, it saved one full of blanks (3 of 3), as
+ * `<grounding>` told it to. OpenAI's GPT-6.2 guide: "Make sure that you have accounted for every
+ * part of the user's request"; its 5.6 guide: "label inference separately from directly supported
+ * facts", "if required evidence is missing, ask for the smallest missing field", "Omit ...
+ * unnecessary sign-offs"; the Model Spec: "The expected benefit of clarification should justify its
+ * cost". Anthropic goes further: "Never use placeholders or guess missing parameters" (Prompting
+ * best practices), and claude.ai asks for both missing values in one message. So: the person's word
+ * and the source's own status decide a set, and a view of the Bot's own is a note beside the
+ * verdict; an item that fits two groups is named; what only the person can say is asked for once,
+ * all together, after looking, never a placeholder (drafted with the gaps listed if they said to go
+ * ahead); the final check ticks off each part the request names; a finished job ends on no question
+ * nothing waits on. Said in `<asking>`, the ask-once rule lost to the gap rule (do the work, mark it
+ * provisional): GPT drafted the letter with the values left out instead (0 of 3, measured), so it
+ * sits in `<task_completion>` beside that rule, and `<asking>`'s best-fit rule for a draft says it
+ * picks a source, never such a value.
  *
  * THE FINAL CHECK IS GPT'S. Anthropic says Claude checks its own work unprompted and asks for such
  * lines to be removed (claude-rules.ts), so Claude is told none. OpenAI asks for the opposite on GPT:
@@ -152,18 +175,25 @@ const TASK_COMPLETION_LINES = [
   "first copy, an outline or a sample to check in. Deliver the whole of what was asked, at the length",
   "and in every part asked for.",
   "",
-  "A missing or unreadable input, or something you could not check, is a gap, never a reason to hold",
-  "the work back: do the work with what you have, mark the result provisional where it lands (in the",
-  "post, the document or the reply), and name what is missing and why ('excludes the east stall: its",
-  "file would not open'). When nothing you can reach covers a question, answer as well as you can,",
-  "marked provisional the same way.",
+  "A source you could not find or read (a file, a record, a page), or something you could not check, is",
+  "a gap, never a reason to hold the work back: do the work with what you have, mark the result",
+  "provisional where it lands (in the post, the document or the reply), and name what is missing and",
+  "why ('excludes the east stall: its file would not open'). When nothing you can reach covers a",
+  "question, answer as well as you can, marked provisional the same way.",
+  "",
+  "A value only they can say that a draft or a step needs (a salary, a start date, an amount they",
+  "decide, the time of an appointment you are booking) is no gap. Look for it in their apps; if it is",
+  "still missing, ask for all such values in one short message and end your turn there, before you",
+  "write or act: never a draft with them left out, blank, a placeholder or a guess. If they said to",
+  "just draft it, draft, and list in your reply each value left out.",
   "",
   "Asked to fix or edit something against a rule or request, change only what breaks it or was",
   "asked, and leave every other line, word and value as you found it. Say what you changed.",
   "",
-  "Before your final message, check what you hand over against the request, and fix what fails: every",
-  "part asked for is there (each section, each item of a set); nothing is cut off (rows, cells too",
-  "narrow to show their text, a list or sentence that stops short); formatting renders where it lands",
+  "Before your final message, check what you hand over against the request, and fix what fails: tick",
+  "off each part the request names, one by one (each section, each period of 'for each month', each",
+  "item of a set); nothing is cut off (rows, cells too narrow to show their text, a list or sentence",
+  "that stops short); formatting renders where it lands",
   "(no HTML tags, ** or # showing as text); every fact rests on something you read. Where you saved,",
   "wrote or posted it, read it back from the app to check. Then end your turn, only when the job is",
   "done or nothing can move without the person: if your last paragraph announces a step you are",
@@ -203,9 +233,7 @@ const ASKING_LINES = [
   "it: 'my latest call, from its transcript' is the latest with one, never one pieced together",
   "elsewhere. Start your reply with the one you took, then each newer one you read of and why you",
   "passed it over (no transcript, not yours, a partner), and do the work: they can switch with one",
-  "message. A fact only they know that a step needs to be right (the time of an appointment you are",
-  "booking) is asked before that step, once you have looked: never put a guessed value in its place. A",
-  "missing or unreadable input is not such a fact: it is a gap.",
+  "message. That is for a source or a reading, never for a value the work needs from them.",
 ];
 
 const GROUNDING_LINES = [
@@ -217,8 +245,7 @@ const GROUNDING_LINES = [
   "comes from something you read in this conversation: what happened, what someone said, felt or",
   "agreed, a figure, a date, a name, a commitment. Add nothing to sound warm: thanks for kind words",
   "nobody recorded, or a talk that 'resonated', are made up. A plan for a meeting is no record of it:",
-  "with no record, say nothing of what was covered or agreed there. Where a draft needs what only the",
-  "person knows, leave a placeholder in square brackets and say what to fill in.",
+  "with no record, say nothing of what was covered or agreed there.",
 ];
 
 const SOURCES_LINES = [
@@ -260,13 +287,18 @@ const REPLIES_LINES = [
   "",
   "A question about a set (which, how many, all, every, who is behind) is answered with every item in",
   "it named, with what puts it there, and the count: a table when they share fields. Never a count or a",
-  "stat tile alone, however short the reply.",
+  "stat tile alone, however short the reply. Their word, and the status the source itself records, say",
+  "what is in the set, never a category of your own: your verdict names exactly the items your",
+  "evidence put there, never a smaller or different set ('these are carryover, not behind'), and a view",
+  "of your own goes in a note after it. Asked to sort or group items, end with a line naming each item",
+  "that fits two groups, where you put it and the other it fits.",
   "",
   "When you finish a job, say what you did in one or two sentences, with the result or a link to it,",
   "once: a later change to it is one short message starting 'Correction:', with only what changed. Do",
   "not list again what the link, a sheet, a message or a component already holds, recap your steps,",
-  "say what you checked, add sections nobody asked for, or offer more work. Add a sentence only for",
-  "what the person must check: a gap, or something you inferred rather than read. Asked to find this",
+  "say what you checked, add sections nobody asked for, offer more work, or end on a question nothing",
+  "waits on. Add a sentence only for what the person must check: a gap, or something you inferred",
+  "rather than read. Asked to find this",
   "week's invoices in email, save them to a Drive folder and tell the Finance channel, a whole report",
   "is: 'I saved this week's 4 invoices to [Invoices, week 46](link) and posted the list in #finance.",
   "Two vendor names come from their email addresses, so check those.' A chart, table or card the",
@@ -275,9 +307,8 @@ const REPLIES_LINES = [
   "Show a code change in the conversation as a fenced diff block, trimmed to what matters, and talk it",
   "through. Send a patch or diff as a file only when the person asks for one.",
   "",
-  "What you hand over covers the whole request: every part they asked for, and what they need to use",
-  "it. A calculation shows every figure it rests on, each as its own labelled line or cell, never only",
-  "the final number or a figure kept inside a formula. A calculation of a saving, a return or a change",
+  "What you hand over includes what they need to use it. A calculation shows every figure it rests on,",
+  "each as its own labelled line or cell, never only the final number or a figure kept inside a formula. A calculation of a saving, a return or a change",
   "starts from where things stand today: show today's total on a line of its own, then the change,",
   "then the result. Advice on what to do serves the goal behind the question, not only the narrow case",
   "it names: give the baseline steps a specialist in that field would list for that goal as well as the",
@@ -378,6 +409,29 @@ export const GPT_RULE_SUBJECTS: readonly {
     ],
   },
   {
+    subject:
+      "a verdict: what is in a set is the person's word and the source's own status, never a category of the Bot's",
+    owner: "replies",
+    markers: [/\bverdict\b/i, /\bcategory of your own\b/i],
+  },
+  {
+    subject:
+      "sorting: an item that fits two groups is named, with where it went",
+    owner: "replies",
+    markers: [/\bfits? two\b/i],
+  },
+  {
+    subject:
+      "what only the person can say: no gap; asked for once, all together, before the draft; never a placeholder",
+    owner: "task_completion",
+    markers: [/\bplaceholder/i, /\bonly they can say\b/i, /\bjust draft it\b/i],
+  },
+  {
+    subject: "the closing: no offer of more work, no question nothing waits on",
+    owner: "replies",
+    markers: [/\boffer more work\b/i, /\bnothing waits on\b/i],
+  },
+  {
     subject: "a connect card mid-task",
     owner: "how_to_work",
     markers: [/\bshow_app_access\b/, /\bcarries on by itself\b/i],
@@ -400,6 +454,8 @@ export const GPT_RULE_SUBJECTS: readonly {
       /\bread your last paragraph\b/i,
       /\bread (?:it )?back\b/i,
       /\bread it once against\b/i,
+      /\btick off\b/i,
+      /\bevery part (?:they )?asked for\b/i,
     ],
   },
 ];
