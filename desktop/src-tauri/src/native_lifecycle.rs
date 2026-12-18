@@ -147,7 +147,7 @@ pub(super) fn enrollment_blocker(profile: &Profile, selected: &Path) -> Problem 
 fn ensure_provider(profile: &Profile) -> Result<(), Problem> {
     if profile.provider_name() == "pglite" {
         return Err(Problem::refusal(
-            "PGlite cannot apply the required Intelligence migrations in this build. Use the embedded PostgreSQL build.",
+            "PGlite cannot apply the required backend migrations in this build. Use the embedded PostgreSQL build.",
         ));
     }
     Ok(())

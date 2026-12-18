@@ -117,7 +117,7 @@ impl Profile {
             || !is_hex(&manifest.intelligence_commit, 40)
         {
             return Err(invalid_package(
-                "Unsupported manifest format, target or Intelligence commit.",
+                "Unsupported manifest format, target or backend commit.",
             ));
         }
         for required in [APP_API, OPENBOT_SERVER, manifest.provider.executable()] {

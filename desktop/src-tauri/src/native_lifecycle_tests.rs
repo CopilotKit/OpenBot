@@ -98,7 +98,7 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             serde_json::json!({"root": legacy, "attempt": "native-connection"}),
         )
         .unwrap_err()["said"],
-        "Connecting a separate Intelligence installation is unavailable for this native profile."
+        "Connecting a separate backend is unavailable for this native installation."
     );
     assert_eq!(
         invoke(
@@ -106,7 +106,7 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             serde_json::json!({"root": legacy, "attempt": "native-apps"}),
         )
         .unwrap_err()["said"],
-        "Connecting CopilotKit apps is unavailable for this native installation."
+        "Connecting apps is unavailable for this native installation."
     );
     assert_eq!(
         invoke(
@@ -127,7 +127,7 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         let refusal = prepare().unwrap_err();
         assert_eq!(
             refusal["said"],
-            "PGlite cannot apply the required Intelligence migrations in this build. Use the embedded PostgreSQL build."
+            "PGlite cannot apply the required backend migrations in this build. Use the embedded PostgreSQL build."
         );
         assert!(!home.join("OpenBot-native").exists());
         assert!(!home.join("OpenBot").exists());

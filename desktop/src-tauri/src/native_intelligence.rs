@@ -89,7 +89,7 @@ impl Intelligence {
             Ok(metadata) if private_file(&metadata) && metadata.len() < 256 => {
                 Some(fs::read_to_string(&org_file).map_err(lifecycle)?)
             }
-            Ok(_) => return Err(lifecycle("Unsafe Intelligence organization record.")),
+            Ok(_) => return Err(lifecycle("Unsafe backend organization record.")),
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => return Err(lifecycle(error)),
         };
@@ -163,13 +163,13 @@ impl Intelligence {
         create_private(&objects, true)?;
         let metadata = fs::symlink_metadata(&objects).map_err(lifecycle)?;
         if !metadata.is_dir() || !private_owner(&metadata) {
-            return Err(lifecycle("Unsafe native Intelligence object directory."));
+            return Err(lifecycle("Unsafe native backend object directory."));
         }
         let port = free_port()?;
         let capture_port = recorder.then(free_port).transpose()?;
         if capture_port == Some(port) {
             return Err(lifecycle(
-                "Could not reserve distinct native Intelligence ports.",
+                "Could not reserve distinct native backend ports.",
             ));
         }
         let origin = format!("http://127.0.0.1:{port}");
@@ -224,7 +224,7 @@ impl Intelligence {
             health_path: "/api/health",
             timeout: TIMEOUT,
         })
-        .map_err(|error| lifecycle(format!("Owned Intelligence listener: {error}")))?;
+        .map_err(|error| lifecycle(format!("Owned backend listener: {error}")))?;
         drop(env);
         prove_active_entitlement(&mut api, &key, &license.organization_id)?;
         if let Some(capture_port) = capture_port {
@@ -309,10 +309,10 @@ impl Intelligence {
         let stack = report
             .stack
             .as_ref()
-            .ok_or_else(|| lifecycle("The owned Intelligence stack is missing."))?;
+            .ok_or_else(|| lifecycle("The owned backend is missing."))?;
         if stack.app_paths.as_slice() != [root.to_string_lossy().as_ref()] {
             return Err(lifecycle(
-                "Native Intelligence belongs to a different installation.",
+                "The backend belongs to a different installation.",
             ));
         }
         if let Some(openbot) = &mut self.openbot {
@@ -367,7 +367,7 @@ fn prepare_database(
     };
     run(
         base(Path::new("/bin/sh")).arg(migrations.join("migrate.sh")),
-        "Apply Intelligence migrations",
+        "Apply backend migrations",
     )?;
     let guard = profile.verified_resource("intelligence/bin/buffer-guard", true)?;
     // This installation owns a freshly initialized private Unix-socket cluster.
@@ -390,7 +390,7 @@ fn prepare_database(
             .env("PSQL_DATABASE_URL", owner)
             .env("RUNTIME_DATABASE_URL", runtime)
             .env("RUNTIME_ROLE", "desktop_intelligence_role"),
-        "Provision an unprivileged Intelligence login",
+        "Provision an unprivileged backend database login",
     )?;
 
     let bootstrap = migrations.join("bootstrap-self-hosted.sh");
@@ -689,7 +689,7 @@ fn receipt_keys(root: &Path) -> Result<PathBuf, Problem> {
     let path = root.join("intelligence-receipt-keys.json");
     match fs::symlink_metadata(&path) {
         Ok(metadata) if private_file(&metadata) => return Ok(path),
-        Ok(_) => return Err(lifecycle("Unsafe native Intelligence receipt keys.")),
+        Ok(_) => return Err(lifecycle("Unsafe native backend receipt keys.")),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(lifecycle(error)),
     }
@@ -750,7 +750,7 @@ pub(super) fn run(command: &mut Command, step: &str) -> Result<Output, Problem> 
 
 fn lifecycle(detail: impl std::fmt::Display) -> Problem {
     Problem::with(
-        "OpenBot could not start its native Intelligence service.",
+        "OpenBot could not start its local backend.",
         detail.to_string(),
     )
 }

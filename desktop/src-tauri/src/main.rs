@@ -6109,7 +6109,7 @@ async fn start_stack<R: tauri::Runtime>(
                     *owned = Some(native_intelligence::Intelligence::launch(profile, &root)?);
                     remember_selected_root(&shell, &root);
                 }
-                let intelligence = owned.as_mut().expect("native Intelligence is owned");
+                let intelligence = owned.as_mut().expect("native backend is owned");
                 let model = start_stack_credential(&root, model)?;
                 let mut stored_front = shell.native_front.lock().unwrap();
                 if stored_front.is_none() {
@@ -14107,7 +14107,7 @@ async fn native_intelligence_command<R: tauri::Runtime>(
     desktop_connected::local_only(&app)?;
     if action == local_eval::Action::Start && security_floor_block(&app).is_some() {
         return Err(Problem::refusal(
-            "Update OpenBot before starting its native Intelligence service.",
+            "Update OpenBot before starting its local backend.",
         ));
     }
     tauri::async_runtime::spawn_blocking(move || {
@@ -14120,7 +14120,7 @@ async fn native_intelligence_command<R: tauri::Runtime>(
                 != Some(expected.as_str())
             {
                 return Err(Problem::refusal(
-                    "That Intelligence stack belongs to a different native installation.",
+                    "That backend belongs to a different native installation.",
                 ));
             }
         }
@@ -14138,23 +14138,23 @@ async fn native_intelligence_command<R: tauri::Runtime>(
             }
             local_eval::Action::Status => owned
                 .as_mut()
-                .ok_or_else(|| Problem::refusal("Native Intelligence is stopped."))?
+                .ok_or_else(|| Problem::refusal("The local backend is stopped."))?
                 .report(),
             local_eval::Action::Stop => {
                 let report = owned
                     .as_mut()
-                    .ok_or_else(|| Problem::refusal("Native Intelligence is stopped."))?
+                    .ok_or_else(|| Problem::refusal("The local backend is stopped."))?
                     .stop()?;
                 owned.take();
                 Ok(report)
             }
             local_eval::Action::Update => Err(Problem::refusal(
-                "Native Intelligence updates require a verified application bundle.",
+                "Local backend updates require a verified OpenBot app.",
             )),
         }
     })
     .await
-    .map_err(|error| Problem::with("Could not manage native Intelligence.", error.to_string()))?
+    .map_err(|error| Problem::with("Could not manage the local backend.", error.to_string()))?
 }
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -14190,7 +14190,7 @@ async fn connect_copilotkit_apps<R: tauri::Runtime>(
         desktop_connected::local_only(&app)?;
         native_profile(&app)?;
         return Err(Problem::refusal(
-            "Connecting CopilotKit apps is unavailable for this native installation.",
+            "Connecting apps is unavailable for this native installation.",
         ));
     }
     let root = stack::root_from(&root);
@@ -14282,7 +14282,7 @@ async fn connect_local_eval<R: tauri::Runtime>(
         desktop_connected::local_only(&app).map_err(ConnectError::Unconnected)?;
         native_profile(&app).map_err(ConnectError::Unconnected)?;
         return Err(ConnectError::Unconnected(Problem::refusal(
-            "Connecting a separate Intelligence installation is unavailable for this native profile.",
+            "Connecting a separate backend is unavailable for this native installation.",
         )));
     }
     let root = stack::root_from(&root);
