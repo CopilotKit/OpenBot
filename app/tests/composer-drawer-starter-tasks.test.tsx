@@ -120,15 +120,20 @@ test("while the Bot waits on an answer, nothing is drawn between its question an
   expect(drawer?.nextElementSibling).toBe(composer(view));
   // The starter tasks step aside while the question is out.
   expect(view.queryByRole("region", { name: "Starter tasks" })).toBeNull();
-  // The notifications offer is still made, above the question rather than over its edge.
-  const offer = column(view).querySelector("[data-notify-prompt]");
-  expect(offer).not.toBeNull();
-  expect(
-    offer && drawer
-      ? offer.compareDocumentPosition(drawer) & Node.DOCUMENT_POSITION_FOLLOWING
-      : 0,
-  ).toBeTruthy();
+  // The notification offer waits until the question is answered or dismissed.
+  expect(column(view).querySelector("[data-notify-prompt]")).toBeNull();
   expect(view.getByRole("button", { name: "Send answer" })).toBeTruthy();
+
+  view.rerender(
+    <ConversationView
+      channelId="c-1"
+      messages={MESSAGES}
+      onSubmit={() => {}}
+    />,
+  );
+  expect(
+    view.getByRole("button", { name: "Enable notifications" }),
+  ).toBeTruthy();
 });
 
 /*

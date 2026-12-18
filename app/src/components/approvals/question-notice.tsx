@@ -39,6 +39,11 @@ export const ANSWER_PROMPT = {
   label: "Type your answer",
 } as const;
 
+/** A single written answer can go straight into the composer. */
+export function questionUsesComposer({ parts }: WaitingQuestion): boolean {
+  return !parts?.length || (parts.length === 1 && !parts[0]?.options?.length);
+}
+
 /**
  * The question this conversation's Bot is waiting on, if one is: the newest open question asked in
  * this conversation. While there is one, what the person sends here is their answer to it.
@@ -232,13 +237,12 @@ function QuestionParts({
 }
 
 /**
- * The composer's drawer while the Bot waits on the person: what it asked and why, so the answer is
+ * The prompt while the Bot waits on the person: what it asked and why, so the answer is
  * written with the question in view however far the conversation has scrolled. Dismiss puts it down
  * with nothing sent.
  *
- * A question asked whole is answered by sending from the composer. A question asked in parts, one
- * or several, is answered in the drawer, one decision at a time; a reply sent from the composer
- * instead answers it whole, in the person's own words.
+ * A single written answer uses the composer. Choices and multiple questions have a questionnaire
+ * in the drawer, where a reply from the composer can still answer the whole question.
  */
 export function QuestionNotice({
   question,
@@ -257,31 +261,53 @@ export function QuestionNotice({
   const dismiss = useMutation(
     dismissPersonQuestionMutationOptions(queryClient),
   );
-  const parts = question.parts?.length ? question.parts : undefined;
+  const usesComposer = questionUsesComposer(question);
+  const part = usesComposer ? question.parts?.[0]?.question.trim() : undefined;
+  const detail = part && part !== question.question.trim() ? part : undefined;
   return (
     <section
       aria-label={`${botName} is waiting on your answer`}
-      className="flex gap-2.5 px-3 pt-2.5 pb-2"
+      className="space-y-1 px-3 py-2"
     >
-      <BotOrb name={botName} seed={avatarSeed} size={20} />
-      <div className="flex max-h-80 min-w-0 flex-1 flex-col gap-1 overflow-y-auto">
-        <p className="text-muted-foreground text-xs">
-          <span className="font-medium text-foreground">{botName}</span> is
-          waiting on your answer
-        </p>
-        <p className="whitespace-pre-wrap text-sm leading-snug [overflow-wrap:anywhere]">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <BotOrb name={botName} seed={avatarSeed} size={18} />
+          <p className="truncate text-muted-foreground text-xs">
+            <span className="font-medium text-foreground">{botName}</span> is
+            waiting on your answer
+          </p>
+        </div>
+        {/* Dismissing while a stored conversation is joining would refetch it mid-replay. */}
+        <Button
+          aria-label="Dismiss question"
+          className="-mr-1.5 shrink-0 text-muted-foreground"
+          disabled={dismiss.isPending || disabled}
+          onClick={() => dismiss.mutate({ id: question.id })}
+          size="icon-sm"
+          title="Dismiss without answering"
+          type="button"
+          variant="ghost"
+        >
+          <IconX />
+        </Button>
+      </div>
+      <div className="max-h-56 space-y-1.5 overflow-y-auto pb-0.5 [overflow-wrap:anywhere]">
+        <p className="whitespace-pre-wrap text-sm leading-snug">
           {question.question}
         </p>
+        {detail ? (
+          <p className="whitespace-pre-wrap text-sm leading-snug">{detail}</p>
+        ) : null}
         {question.why ? (
-          <p className="whitespace-pre-wrap text-muted-foreground text-sm [overflow-wrap:anywhere]">
+          <p className="whitespace-pre-wrap text-muted-foreground text-xs">
             {question.why}
           </p>
         ) : null}
-        {parts ? (
+        {!usesComposer && question.parts ? (
           <QuestionParts
             disabled={disabled}
             onAnswered={onAnswered}
-            parts={parts}
+            parts={question.parts}
           />
         ) : null}
         {dismiss.error ? (
@@ -290,21 +316,6 @@ export function QuestionNotice({
           </p>
         ) : null}
       </div>
-      {/*
-       * Not while `disabled` either: dismissing moves on whatever waits on the question, and its
-       * re-read of every query lands mid-join, under the stored copy drawn while the join replays.
-       */}
-      <Button
-        aria-label="Dismiss question"
-        className="-mt-1 -mr-1"
-        disabled={dismiss.isPending || disabled}
-        onClick={() => dismiss.mutate({ id: question.id })}
-        size="icon-sm"
-        title="Dismiss without answering"
-        variant="ghost"
-      >
-        <IconX />
-      </Button>
     </section>
   );
 }

@@ -23,6 +23,7 @@ import {
   type CommandOption,
   Composer,
   type ComposerDraft,
+  type ComposerProps,
   type DroppedAttachments,
   type QueueAction,
   type QueuedMessage,
@@ -92,6 +93,7 @@ export function ConversationView({
   busy = false,
   notice,
   attached,
+  answerPrompt,
   composerPrompt,
   agents = [],
   commands,
@@ -146,9 +148,11 @@ export function ConversationView({
    * the composer, and tucked under it, so the two read as one control.
    */
   attached?: ReactNode;
+  /** A question answered directly in the composer. */
+  answerPrompt?: ComposerProps["answerPrompt"];
   /**
    * What the empty box says, and what a screen reader calls it, when the next message is not a new
-   * request: an answer to the question in `attached`. Absent, the composer's own "Ask anything".
+   * request: an answer to a Bot's question. Absent, the composer's own "Ask anything".
    */
   composerPrompt?: { placeholder: string; label: string };
   agents?: readonly AgentOption[];
@@ -1066,7 +1070,9 @@ export function ConversationView({
          * so what a notification is for is plain. Read off the transcript, so the conversation a
          * first message from home opens offers it too.
          */}
-        {messages.some((message) => message.role === "user") ? (
+        {!attached &&
+        !answerPrompt &&
+        messages.some((message) => message.role === "user") ? (
           <NotifyPrompt />
         ) : null}
         {/*
@@ -1082,7 +1088,9 @@ export function ConversationView({
          * cannot take a message yet or at all: the brief placeholder (`/start`), or one whose Bot was
          * deleted.
          */}
-        {disabled ||
+        {attached ||
+        answerPrompt ||
+        disabled ||
         starting ||
         stopped ||
         // A turn refused here is said under its message, and counts as an error the same way.
@@ -1111,10 +1119,11 @@ export function ConversationView({
           >
             {attached}
           </div>
-        ) : (
+        ) : answerPrompt ? null : (
           starterSuggestions
         )}
         <Composer
+          answerPrompt={answerPrompt}
           key={composerOpening}
           modelPicker={modelPicker}
           {...(composerPrompt ?? {})}

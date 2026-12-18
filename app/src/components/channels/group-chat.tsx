@@ -11,6 +11,7 @@ import {
 import {
   ANSWER_PROMPT,
   QuestionNotice,
+  questionUsesComposer,
   type WaitingQuestion,
 } from "@/components/approvals/question-notice";
 import { ReadOnlyComposerLine } from "@/components/bot-admin/sharing/read-only";
@@ -78,7 +79,7 @@ import { AccessLost } from "./access-lost";
 import { ChannelAvatar } from "./avatar";
 import { ConnectAppCard } from "./connect-app-card";
 import { RestoringTranscript } from "./chat-transcript";
-import { Composer, toAgentOptions } from "./composer";
+import { Composer, type ComposerDraft, toAgentOptions } from "./composer";
 import { ComposerColumn, transcriptColumn } from "./conversation-columns";
 import { PictureFileCard } from "./generated-image-card";
 import { firstUnreadLine, openOnRow, rowIn } from "./opening-place";
@@ -489,6 +490,20 @@ export function GroupChat({
       </div>
     );
 
+  const inlineQuestion = question && questionUsesComposer(question);
+  const acceptsAnswer = (draft: ComposerDraft) =>
+    answersQuestion(shared, { asker: askerId }, draft);
+  const questionNotice =
+    question && !readOnly ? (
+      <QuestionNotice
+        key={question.id}
+        avatarSeed={asker?.avatarSeed || (askerId ?? question.id)}
+        botName={(askerId && names.get(askerId)) || asker?.name || "A Bot"}
+        onAnswered={(text) => answerTo(text, question)}
+        question={question}
+      />
+    ) : undefined;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/*
@@ -688,19 +703,12 @@ export function GroupChat({
           </div>
         ) : null}
         {/* The same drawer a conversation with one Bot draws its question in. */}
-        {question && !readOnly ? (
+        {questionNotice && !inlineQuestion ? (
           <div
             className="mx-5 -mb-4 rounded-t-2xl border border-border border-b-0 bg-muted pb-4"
             data-slot="composer-drawer"
           >
-            <QuestionNotice
-              avatarSeed={asker?.avatarSeed || (askerId ?? question.id)}
-              botName={
-                (askerId && names.get(askerId)) || asker?.name || "A Bot"
-              }
-              onAnswered={(text) => answerTo(text, question)}
-              question={question}
-            />
+            {questionNotice}
           </div>
         ) : null}
         {shared && typing ? (
@@ -717,6 +725,11 @@ export function GroupChat({
         ) : (
           <Composer
             agents={mentionable}
+            answerPrompt={
+              inlineQuestion && questionNotice
+                ? { content: questionNotice, acceptsDraft: acceptsAnswer }
+                : undefined
+            }
             className="relative mt-auto w-full"
             commands={[]}
             compact
@@ -738,10 +751,7 @@ export function GroupChat({
             {...(shared ? { onTyping: sayTyping } : {})}
             onSubmit={async (draft) => {
               if (!draft.text) return;
-              if (
-                question &&
-                answersQuestion(shared, { asker: askerId }, draft)
-              ) {
+              if (question && acceptsAnswer(draft)) {
                 await answerTo(draft.text, question);
                 return;
               }
