@@ -244,14 +244,13 @@ export function plan(
   /**
    * Its runs in a row with no pass before this one. A state from before `dry` was kept: none, when
    * it shows a pass since its last failure (a run in a row passed first time, or a last failure that
-   * passed on its retry); else nothing vouches that it passes, so it is counted as broken already,
-   * as the list counts it (scripts/flaky-tests.ts, recordOf()).
+   * passed on its retry); else one, its last run, which is all that is known, as the list counts
+   * it (scripts/flaky-tests.ts, recordOf()). Counted as BROKEN_AFTER, a test that fails one run in
+   * ten was released the first time both its goes failed.
    */
   const dryOf = (state: State): number =>
     state.dry ??
-    (state.streak > 0 || state.last?.outcome !== "quarantined-failed"
-      ? 0
-      : BROKEN_AFTER - 1);
+    (state.streak > 0 || state.last?.outcome !== "quarantined-failed" ? 0 : 1);
 
   /**
    * An open issue this did not write yet (ci-watch.ts opens them too, for a job that failed and then
