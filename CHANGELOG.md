@@ -8,6 +8,13 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+**Bots.**
+
+- **Finish keeps the time zone a sentence already named.** Completing New routine from Finish
+  saved the time you picked in the browser's time zone, even when the sentence had named another.
+  The form now shows and saves that zone, the same one the box uses when it makes the routine
+  itself. A routine started from the form, with no sentence, still uses the browser's zone.
+
 ## 1.2.25
 
 **Artifacts.**

@@ -1,3 +1,4 @@
+import { scheduleZoneNamed } from "@openbot/shared/scheduled-time";
 import { useSelector } from "@tanstack/react-form";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, linkOptions, useNavigate } from "@tanstack/react-router";
@@ -195,7 +196,15 @@ export function NewRoutinePage({
   const triggerSources = personal
     ? "Linear, Sentry, PagerDuty, email and webhooks"
     : "Slack, Linear, Sentry, PagerDuty, email and webhooks";
-  const timeZone = browserTimeZone();
+  // Finish opens this page with the zone the sentence named. The box writes that
+  // zone when it makes the routine itself, so the time added here is saved in the
+  // same one, and named where this device keeps another clock. With no draft, the
+  // browser's zone stays.
+  const timeZone = draft?.timezone?.trim() || browserTimeZone();
+  const otherZone = scheduleZoneNamed({
+    zone: timeZone,
+    device: browserTimeZone(),
+  });
   // A check-in for a Bot that reports to the Chief of Staff looks on its schedule, not its own.
   const reportsToChiefOfStaff = useReportsToChiefOfStaff();
   // A write was saved, or its answer was lost. Lock the form to prevent duplicate work.
@@ -662,8 +671,9 @@ export function NewRoutinePage({
                     )}
                   </form.Field>
                 ) : starts === "schedule" ? (
-                  // The time is the browser's own, so its zone goes unsaid: it is the reader's.
+                  // A browser's time goes unsaid: it is the reader's. A sentence's other clock is named.
                   <ScheduleWhen
+                    describe={otherZone ? `, ${otherZone}.` : undefined}
                     disabled={saved}
                     form={form}
                     lead={startsSelect}
