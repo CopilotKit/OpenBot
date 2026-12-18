@@ -29,9 +29,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "city"
-              ]
+              "required": ["city"]
             },
             "cache_control": {
               "type": "ephemeral"
@@ -98,9 +96,7 @@
       "body": {
         "model": "gpt-6.2-sol",
         "stream": true,
-        "include": [
-          "reasoning.encrypted_content"
-        ],
+        "include": ["reasoning.encrypted_content"],
         "tools": [
           {
             "type": "function",
@@ -112,9 +108,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "city"
-              ]
+              "required": ["city"]
             },
             "description": "Current weather for a city.",
             "strict": null
@@ -180,9 +174,7 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "city"
-                ]
+                "required": ["city"]
               }
             }
           }
@@ -230,9 +222,7 @@
       "body": {
         "model": "grok-4.3",
         "stream": true,
-        "include": [
-          "reasoning.encrypted_content"
-        ],
+        "include": ["reasoning.encrypted_content"],
         "tools": [
           {
             "type": "function",
@@ -244,9 +234,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "city"
-              ]
+              "required": ["city"]
             },
             "description": "Current weather for a city.",
             "strict": null
@@ -309,9 +297,7 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "city"
-                ]
+                "required": ["city"]
               }
             }
           }

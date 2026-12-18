@@ -15,6 +15,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
+import { type RunModel, runHarnessProfile } from "../src/models.ts";
 import { always, fakeProvider } from "./fake-provider.ts";
 import { conversation, run, WEATHER_TOOL, withEngine } from "./helpers.ts";
 import { modelGateway, type Provider } from "./model-gateway.ts";
@@ -35,11 +36,42 @@ type Case = {
 
 /** One built-in Bot per family, on the route and effort the server sends it on. */
 const CASES: Case[] = [
-  { family: "claude", model: "claude-opus-5-5", via: "anthropic", effort: "medium" },
-  { family: "gpt", model: "gpt-6.2-sol", via: "openai", effort: "medium", policy: "openai-api" },
-  { family: "gemini", model: "gemini-3.1-pro", via: "openai", effort: "high", policy: "gemini-api" },
-  { family: "grok", model: "grok-4.3", via: "openai", policy: "xai-api" },
-  { family: "unknown", model: "acme-large-1", via: "openai" },
+  {
+    family: "claude",
+    model: "claude-opus-5-5",
+    via: "anthropic",
+    effort: "medium",
+    profile: "claude",
+  },
+  {
+    family: "gpt",
+    model: "gpt-6.2-sol",
+    via: "openai",
+    effort: "medium",
+    policy: "openai-api",
+    profile: "gpt",
+  },
+  {
+    family: "gemini",
+    model: "gemini-3.1-pro",
+    via: "openai",
+    effort: "high",
+    policy: "gemini-api",
+    profile: "default",
+  },
+  {
+    family: "grok",
+    model: "grok-4.3",
+    via: "openai",
+    policy: "xai-api",
+    profile: "default",
+  },
+  {
+    family: "unknown",
+    model: "acme-large-1",
+    via: "openai",
+    profile: "default",
+  },
 ];
 
 /** Headers that differ run to run or by Node version, never by what the engine decided. */
@@ -58,6 +90,12 @@ const VOLATILE = new Set([
   "x-stainless-runtime",
   "anthropic-version",
 ]);
+
+/** A run as a server from before profiles sends it: no profile named, so the engine resolves it. */
+const unnamed = (entry: Case): Case => {
+  const { profile: _, ...rest } = entry;
+  return rest;
+};
 
 async function requestsFor(entry: Case) {
   const fake = await fakeProvider(always({ text: "Done." }));
@@ -123,7 +161,8 @@ async function requestsFor(entry: Case) {
 
 test("every family's built-in Bot sends the model gateway what it sent on 1.2.25", async () => {
   const seen: Record<string, unknown> = {};
-  for (const entry of CASES) seen[entry.family] = await requestsFor(entry);
+  for (const entry of CASES)
+    seen[entry.family] = await requestsFor(unnamed(entry));
   if (process.env.RECORD_HARNESS_BASELINE === "1") {
     writeFileSync(BASELINE, `${JSON.stringify(seen, null, 2)}\n`);
     return;
@@ -132,10 +171,59 @@ test("every family's built-in Bot sends the model gateway what it sent on 1.2.25
     string,
     unknown
   >;
-  for (const entry of CASES)
+  for (const entry of CASES) {
+    // As a server from before profiles sends the run, and as today's server does, naming it.
     assert.deepEqual(
       seen[entry.family],
       recorded[entry.family],
       `${entry.family}: the gateway request changed`,
     );
+    assert.deepEqual(
+      await requestsFor(entry),
+      recorded[entry.family],
+      `${entry.family}: naming the ${entry.profile} profile changed the gateway request`,
+    );
+  }
+});
+
+test("a run's profile is the one the server named, else its model's, and nothing else", () => {
+  for (const entry of CASES) {
+    // Named by the server, it decides; not named, the model resolves the same profile.
+    assert.equal(
+      runHarnessProfile({ openbotHarnessProfile: entry.profile }, entry.model),
+      entry.profile,
+    );
+    assert.equal(runHarnessProfile({}, entry.model), entry.profile);
+  }
+  // A `provider:model` name is the model it names; a value that is no profile is no profile.
+  assert.equal(runHarnessProfile({}, "anthropic:claude-opus-5-5"), "claude");
+  assert.equal(
+    runHarnessProfile({ openbotHarnessProfile: "fast" }, "gpt-6.2-sol"),
+    "gpt",
+  );
+  assert.equal(runHarnessProfile({}, ""), "default");
+});
+
+test("each provider's model setup is handed the run's profile", async () => {
+  for (const entry of CASES) {
+    let handed: RunModel | undefined;
+    await withEngine(
+      {
+        env: { OPENAI_API_KEY: "sk-unused" },
+        makeModel: (run) => {
+          handed = run;
+          throw new Error("stop here");
+        },
+      },
+      async (base) => {
+        await run(
+          base,
+          conversation({
+            forwardedProps: { openbotModel: { model: entry.model } },
+          }),
+        );
+      },
+    );
+    assert.equal(handed?.profile, entry.profile, entry.family);
+  }
 });
