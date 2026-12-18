@@ -1418,6 +1418,8 @@ export const DecideConversationApprovalBody = zod.object({
 
 export const decideConversationApprovalResponseActionPolicySiteMax = 253;
 
+export const decideConversationApprovalResponseAllowedDecisionsMax = 5;
+
 export const DecideConversationApprovalResponse = zod
   .object({
     id: zod.string().min(1),
@@ -1555,6 +1557,25 @@ export const DecideConversationApprovalResponse = zod
           .describe("Why an action asks, as the card that asks about it says."),
       })
       .describe("The action an approval is about."),
+    allowedDecisions: zod
+      .array(
+        zod
+          .enum([
+            "allow_once",
+            "allow_conversation",
+            "allow_always",
+            "deny",
+            "handled",
+          ])
+          .describe(
+            "What a person answers an approval with. allow_once runs it this once. allow_conversation runs it and the same action for the rest of the conversation. allow_always runs it and saves a rule of the person's own. deny declines it. handled answers an action handed to the person: they did it themselves, so it is never run for them.",
+          ),
+      )
+      .max(decideConversationApprovalResponseAllowedDecisionsMax)
+      .optional()
+      .describe(
+        "The answers decideApproval accepts on this approval from the person it belongs to, in the order a card offers them. A card offers exactly these and no others: any other answer is refused. allow_once and deny on most; allow_conversation and allow_always too where the action may be allowed beyond this once; handled and deny on an action handed to the person. A link the Bot found (action.policy.source link) never lists allow_always. An app leaves off a value it doesn't know. Missing from a server from before it said; an app then works the answers out from action.policy, as it did before.",
+      ),
   })
   .describe("One action a Bot asked a person about before running it.");
 
@@ -1913,6 +1934,8 @@ export const ListConversationWaitsQueryParams = zod.object({
 
 export const listConversationWaitsResponseWaitsItemApprovalActionPolicySiteMax = 253;
 
+export const listConversationWaitsResponseWaitsItemApprovalAllowedDecisionsMax = 5;
+
 export const listConversationWaitsResponseWaitsMax = 200;
 
 export const listConversationWaitsResponseNextCursorMax = 4096;
@@ -2134,6 +2157,27 @@ export const ListConversationWaitsResponse = zod.object({
                     ),
                 })
                 .describe("The action an approval is about."),
+              allowedDecisions: zod
+                .array(
+                  zod
+                    .enum([
+                      "allow_once",
+                      "allow_conversation",
+                      "allow_always",
+                      "deny",
+                      "handled",
+                    ])
+                    .describe(
+                      "What a person answers an approval with. allow_once runs it this once. allow_conversation runs it and the same action for the rest of the conversation. allow_always runs it and saves a rule of the person's own. deny declines it. handled answers an action handed to the person: they did it themselves, so it is never run for them.",
+                    ),
+                )
+                .max(
+                  listConversationWaitsResponseWaitsItemApprovalAllowedDecisionsMax,
+                )
+                .optional()
+                .describe(
+                  "The answers decideApproval accepts on this approval from the person it belongs to, in the order a card offers them. A card offers exactly these and no others: any other answer is refused. allow_once and deny on most; allow_conversation and allow_always too where the action may be allowed beyond this once; handled and deny on an action handed to the person. A link the Bot found (action.policy.source link) never lists allow_always. An app leaves off a value it doesn't know. Missing from a server from before it said; an app then works the answers out from action.policy, as it did before.",
+                ),
             })
             .optional()
             .describe(
