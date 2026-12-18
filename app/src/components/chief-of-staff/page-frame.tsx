@@ -3,15 +3,17 @@ import {
   sayClock,
   sayNext,
 } from "@openbot/shared/scheduled-time";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { QueryObserver, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import { IconEye, IconSettings } from "@/components/icons";
 import { WHOLE_ROWS } from "@/components/layout/page-parts";
 import { PageShell } from "@/components/layout/page-shell";
 import {
+  followLook,
   sayLookAnswer,
   sayLookFailed,
+  useLookFollowed,
 } from "@/components/proactivity/look-answer";
 import { Button } from "@/components/ui/button";
 import {
@@ -141,13 +143,13 @@ export function useChiefOfStaff() {
 
 /** Look now and Settings, the header's two actions. */
 function HeaderActions({ chief }: { chief: Configured | null }) {
-  const look = useLookNow();
+  const look = useLookNow(chief);
   // A look paused at its limit waits on the person on the Tasks list; Look now starts a new one.
-  const running = lookRunning(chief?.lastRun);
+  const running = look.looking;
   /*
    * Nothing is said under the buttons: what Look now answers is a toast (`sayLookAnswer`), so the
-   * header never moves. A look already running is the look the person wants: pressing opens it in
-   * Chat, here and when the server finds one this page didn't know of yet.
+   * header never moves. A look already running, or the one it queued, is the look the person wants:
+   * pressing opens it in Chat, here and when the server finds one this page didn't know of yet.
    */
   return (
     <div className="flex items-center gap-2">
@@ -161,12 +163,13 @@ function HeaderActions({ chief }: { chief: Configured | null }) {
         <span className="max-sm:sr-only">Settings</span>
       </Button>
       <Button
+        aria-busy={look.isPending || running}
         data-look-now
         disabled={!chief || look.isPending}
         onClick={() => {
           if (!chief) return;
           if (running) look.open();
-          else look.press(chief.checkInId);
+          else look.press();
         }}
         size="lg"
       >
@@ -178,23 +181,46 @@ function HeaderActions({ chief }: { chief: Configured | null }) {
 }
 
 /**
- * Look now for the Chief of Staff, wherever it is pressed: its answer said in a toast, and a look
- * already under way opened in Chat, its conversation.
+ * Look now for the Chief of Staff, wherever it is pressed: its answer said in a toast, a look already
+ * under way opened in Chat, its conversation, and a look it queued followed until it ends, then what
+ * it found said, with Open to All tasks (`followLook`). `looking` is true from the press until that
+ * look ends, wherever it was pressed: every Look now reads as working until then.
  */
-export function useLookNow() {
+export function useLookNow(chief: Configured | null | undefined) {
   const navigate = useNavigate();
   const look = useMutation(lookNowMutationOptions(queryClient));
+  const followed = useLookFollowed(chief?.checkInId);
   const open = () => {
     void navigate({ to: "/chief-of-staff" });
   };
+  const found = () => {
+    void navigate({ to: "/chief-of-staff/tasks" });
+  };
   return {
     isPending: look.isPending,
+    looking: lookRunning(chief?.lastRun) || followed,
     open,
-    press: (checkInId: string) =>
-      look.mutate(checkInId, {
-        onSuccess: (answer) => sayLookAnswer(answer, open),
+    press: () => {
+      if (!chief) return;
+      const before = chief.lastRun?.startedAt ?? null;
+      const pressedAt = Date.now();
+      look.mutate(chief.checkInId, {
+        onSuccess: (answer) =>
+          sayLookAnswer(answer, open, () =>
+            followLook({
+              checkInId: chief.checkInId,
+              before,
+              pressedAt,
+              runs: new QueryObserver(queryClient, {
+                ...chiefOfStaffQueryOptions(),
+                select: (state) => state.chiefOfStaff?.lastRun ?? null,
+              }),
+              found,
+            }),
+          ),
         onError: sayLookFailed,
-      }),
+      });
+    },
   };
 }
 

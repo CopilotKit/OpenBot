@@ -85,7 +85,7 @@ export function DecisionCard({
   submitting?: boolean;
   /** Why the last answer didn't go, kept whole so a hold is drawn calmly (lib/load-failure.tsx). */
   error?: Failure | null;
-  /** The button's word, where it isn't the picked answer's (onboarding's first task: "Continue"). */
+  /** The button's label when it shouldn't echo the picked answer. */
   submitLabel?: string;
   /** Laid over the card's own classes, for a place that sets its width (onboarding's first task). */
   className?: string;

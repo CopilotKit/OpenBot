@@ -122,7 +122,7 @@ Every step is `shown` when it comes on screen, with `position` and `total` (wher
 | `ai` | `connect_failed` | `reason` (`sign_in_failed`, `code_refused`, `wrong_page_pasted` or `connect_failed`), `ai_connects`, `ai_provider`, `ai_method`, `status` (the HTTP status) |
 | `ai` | `skipped`, `add_more`, `change` | none |
 | `apps` | `listed` | `count` |
-| `apps` | `app_pressed` | `app` (its key, such as `gmail`), `added` |
+| `apps` | `app_pressed` | `app` (its key from OpenBot's catalogue or the directory, such as `gmail`; `custom` for a server added by its address, whose id an admin chose), `added` |
 | `apps` | `app_connected`, `sign_in_blocked` | `app` |
 | `apps` | `failed` | `app`, `reason`: `add_failed`, `connect_failed` or `needs_key` |
 | `preferences` | `vigilant_changed` | `on` |

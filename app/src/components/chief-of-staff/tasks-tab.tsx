@@ -725,7 +725,7 @@ function TasksEmpty({
   chief: Configured | null;
   noBots: boolean;
 }) {
-  const look = useLookNow();
+  const look = useLookNow(chief);
   const clock = usePersonClock();
   if (noBots)
     return (
@@ -773,14 +773,20 @@ function TasksEmpty({
       <PageEmpty
         action={
           chief ? (
-            // Its answer is a toast, as the header's is (`useLookNow`): nothing here moves.
+            // Its answer is a toast, as the header's is (`useLookNow`): nothing here moves. A look it
+            // queued reads as working until it ends, then says what it found.
             <Button
-              disabled={look.isPending}
-              onClick={() => look.press(chief.checkInId)}
+              aria-busy={look.isPending || look.looking}
+              disabled={look.isPending || look.looking}
+              onClick={() => look.press()}
               size="sm"
               variant="outline"
             >
-              {look.isPending ? "Starting…" : "Look now"}
+              {look.isPending
+                ? "Starting…"
+                : look.looking
+                  ? "Looking…"
+                  : "Look now"}
             </Button>
           ) : null
         }

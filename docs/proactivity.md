@@ -137,7 +137,11 @@ Neither list shows routine runs. A routine's runs are on its page: open **Routin
 and choose the routine (see [See how a routine went](routines.md#see-how-a-routine-went)). Made and
 Done each link there.
 
-**Look now**, in its conversation's header, has it look at once. Its **Settings** say when it last
+**Look now**, in its conversation's header and at the top of **All tasks**, has it look across your
+Bots and apps at once, instead of waiting for its next scheduled look. The button reads
+**Looking…** until the look ends, wherever you go meanwhile. Then a note says what it found, with
+**Open** to see it on **All tasks**, or that nothing from it needs you, or why it couldn't look. If it
+looked a few minutes ago, or is looking already, it says so instead. Its **Settings** say when it last
 looked and when it looks next.
 
 Or ask any of your Bots in a conversation: "set up my Chief of Staff, but leave Finance out". It
