@@ -4,6 +4,7 @@
 import type { AttachmentLimits } from "./attachmentLimits";
 import type { DeploymentAuthProvidersItem } from "./deploymentAuthProvidersItem";
 import type { DeploymentEdition } from "./deploymentEdition";
+import type { FeaturesNotSetUp } from "./featuresNotSetUp";
 import type { MinimumClients } from "./minimumClients";
 
 /**
@@ -94,12 +95,16 @@ export interface Deployment {
   runStateByReference?: boolean;
   /** Whether, where `runPartsByReference` is true, a run may leave out the older part of its conversation, so a client that holds only the newest messages of a long conversation (the newest page of the thread's messages, and the older pages the person scrolled back to) need not read and send the rest. The run then sends `openbotRunParts.history`, `{ "before": "<id>" }`, where the id is its first message's, and that message is one the conversation's stored history holds. The server puts every stored message before it back in front of the run's messages before the run goes anywhere, so the conversation each Bot is sent is the one the client would have sent whole. A message the stored history doesn't hold is refused like a part the server doesn't hold, 409 RUN_PARTS_NEEDED, and nothing runs: read the whole history and send the run again with every message. Absent or false, send every message, as an OpenBot from before this refuses a run that names its history (400). */
   runHistoryByReference?: boolean;
+  /** Whether createConversation takes `run`: the conversation's first run, started on the server in the same request that makes the conversation, so the Bot starts answering without a second round trip (as ChatGPT and the AI SDK's chat template start a new chat's answer with the request that creates it). Absent or false, an OpenBot from before this refuses `run` (400): create the conversation, then post its first run to the chat runtime. */
+  firstRunInCreate?: boolean;
   /** Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can't make one right now, which the list's creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn't ask. */
   managedWindowsComputers?: boolean;
   /** Whether an organization here may let people make their own Windows computer: getWindowsComputerSettings, updateWindowsComputerSettings and createMyWindowsComputer, and canCreate on getWindowsComputer. Absent or false, those operations answer 404, so an app shows no such switch or button and doesn't ask. */
   windowsComputerSelfService?: boolean;
   /** Whether shared conversations are offered to the caller: several people and one or more Bots that work for the conversation. It is answered for the signed-in caller, so two people in one organization may read different values: the server offers it to the people its configuration names, in an organization whose administrators haven't switched it off (getSharedConversationsSetting). Read without signing in, it is absent. Absent or false, an app shows nothing of shared conversations, the operations that serve only them answer 403 with the code SHARED_CONVERSATIONS_OFF, and the events socket sends this person none of their frames. Read it again after signing in as someone else. */
   sharedConversations?: boolean;
+  /** Whether Bot Admin is offered to the caller: the place to create, share, configure and govern Bots, with roles on each Bot (owner, Bot admin, User). It is answered for the signed-in caller, in the organization the request names: the server offers it to the organizations its configuration names, and to nobody else. Read without signing in, it is absent. Absent or false, an app shows nothing of Bot Admin and keeps every Bot screen as it was, and the operations that serve only Bot Admin answer 403 with the code BOT_ADMIN_OFF. An app shows it only when this is exactly true. Read it again after signing in as someone else or switching organization. */
+  botAdmin?: boolean;
   attachmentLimits?: AttachmentLimits;
   /** Whether a file can be uploaded in parts (createAttachmentUpload, uploadAttachmentPart and completeAttachmentUpload), so that no one request has to carry the whole file over a slow connection. Absent or false, as from an older OpenBot, send each file in one request with uploadConversationAttachment. */
   attachmentUploadsInParts?: boolean;
@@ -109,6 +114,8 @@ export interface Deployment {
   attachmentsSentWithMessage?: boolean;
   /** Whether listConversationFiles answers: one list of a conversation's files (what people attached and what Bots sent), the artifacts made in it, the links said in it and the websites its Bots read. Absent or false, as from an older OpenBot, an app doesn't offer the conversation's Files and links panel. */
   conversationFiles?: boolean;
+  /** Whether the organization has instructions every Bot in it gets (getOrganizationInstructions, updateOrganizationInstructions): an administrator writes them, and every member can read them. Absent or false, as from an older OpenBot, those operations answer 404 and an app shows no such screen. */
+  organizationInstructions?: boolean;
   /**
    * The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can't use it: when they are all newer than the app's, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.
    * @minItems 1
@@ -146,4 +153,5 @@ export interface Deployment {
   openbotUpdates?: boolean;
   /** Whether an app counts its loads with OpenBot by CopilotKit's usage pixel (Scarf): one image request per load of the app, carrying no person, organization or conversation, and only where the person's consent, region and usage-data choice allow it. True only on OpenBot Cloud and on the personal edition that OpenBot Desktop starts on the person's own computer. False on every OpenBot a company runs itself, and on the personal edition run from source or from a container, where an app loads nothing and sends nothing to Scarf. No setting turns it on. Absent from a server older than it: false. */
   usagePixel?: boolean;
+  notSetUp?: FeaturesNotSetUp;
 }

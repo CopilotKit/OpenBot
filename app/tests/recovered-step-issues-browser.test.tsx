@@ -9,6 +9,7 @@ import {
   DRAFTS_DONE,
   EMAIL_DONE,
   EMAIL_GAVE_UP,
+  MISSING_FILE_DONE,
 } from "./recovered-step-issues.data";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
@@ -44,11 +45,12 @@ const ORIGIN = "http://openbot.test";
 const WIDTHS = [390, 1000] as const;
 const THEMES = ["light", "dark"] as const;
 const ISSUES = /^\d+ issues?$/;
-type Turn = "email" | "stopped" | "drafts";
+type Turn = "email" | "stopped" | "drafts" | "missing";
 const LAST_WORDS: Record<Turn, string> = {
   email: EMAIL_DONE,
   stopped: EMAIL_GAVE_UP,
   drafts: DRAFTS_DONE,
+  missing: MISSING_FILE_DONE,
 };
 
 async function bundle(): Promise<string> {
@@ -230,7 +232,7 @@ describe.skipIf(!asked)("a step the Bot got past in its turn", () => {
               const line =
                 turn === "email"
                   ? page.getByText(/^Used /).first()
-                  : page.getByText(/ran a command and used Google Sheets$/);
+                  : page.getByText(/ran a command and used Google Sheets$/i);
               await line.click();
               const steps = page.getByRole("list", { name: "Tool steps" });
               await steps.waitFor();
@@ -247,6 +249,30 @@ describe.skipIf(!asked)("a step the Bot got past in its turn", () => {
               await page.close();
             }
           }, 60_000);
+
+        // Staging, 16 Dec: "Read 2 files and saved a file", though the first read found no file.
+        test(`a read that found no file is not counted as a file read, in ${engine}, ${theme}, at ${width}px`, async () => {
+          const page = await open(engine, theme, width, "missing");
+          try {
+            await shoot(page, `recovered-missing-${name}`);
+            const line = page.locator("details.tool-line > summary").first();
+            await expectSettled(() => line.textContent()).toMatch(
+              /^Read 1 file and saved a file$/,
+            );
+            await expectSettled(() => page.getByText(ISSUES).count()).toBe(0);
+            expect(await overflows(page)).toBe(false);
+            await line.click();
+            const steps = page.getByRole("list", { name: "Tool steps" });
+            await steps.waitFor();
+            await expectSettled(() => steps.getByRole("listitem").count()).toBe(
+              3,
+            );
+            await shoot(page, `recovered-missing-opened-${name}`);
+            expect(await overflows(page)).toBe(false);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
 
         test(`a step the Bot stopped at is still counted, in ${engine}, ${theme}, at ${width}px`, async () => {
           const page = await open(engine, theme, width, "stopped");

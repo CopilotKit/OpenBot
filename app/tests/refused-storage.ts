@@ -52,6 +52,31 @@ export function refuseStorage(kind: Kind, how: Refusal): void {
 }
 
 /**
+ * The browser's storage as it was, with every write written down: for a test that holds a writer to
+ * writing only when what it keeps changes (app/tests/local-storage-writes.test.ts). Gives back the
+ * writes, key and value, in order, as they happen.
+ */
+export function recordStorageWrites(kind: Kind): Array<[string, string]> {
+  const at = theWindow();
+  const own = at[kind];
+  // A storage of the DOM's own kind, holding what the window's held, in its place for this test.
+  const recording = new at.Storage();
+  for (const key of Object.keys(own))
+    recording.setItem(key, own.getItem(key) ?? "");
+  const writes: Array<[string, string]> = [];
+  const write = recording.setItem.bind(recording);
+  Object.defineProperty(recording, "setItem", {
+    configurable: true,
+    value: (key: string, value: string) => {
+      writes.push([key, String(value)]);
+      write(key, value);
+    },
+  });
+  Object.defineProperty(at, kind, { configurable: true, get: () => recording });
+  return writes;
+}
+
+/**
  * The browser gives the storage and reads it, but refuses to change it: a write throws as a full
  * storage's does (QuotaExceededError), and so does a removal or a clear, as a storage the person
  * blocked after the page loaded does.

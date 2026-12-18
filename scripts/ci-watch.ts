@@ -102,6 +102,7 @@ import {
 } from "./ci-tick";
 import { fetchWithRetry } from "./fetch-retry";
 import { GH } from "./gh";
+import { isNewer } from "./run-order";
 
 export {
   type Budgets,
@@ -160,8 +161,48 @@ export function flakyInRun(jobs: Job[], latestAttempt: number): Job[] {
 }
 
 /**
- * The jobs that failed in an earlier run of this workflow on the same commit and passed in this
- * one. `earlier` is each earlier run's jobs.
+ * Events whose runs take inputs the run does not show: a dispatched run, whose inputs can point it
+ * at other code on the same commit, or a run started by another run. Two of them on one commit need
+ * not be the same code.
+ */
+const INPUTS_UNSEEN = new Set([
+  "workflow_dispatch",
+  "repository_dispatch",
+  "workflow_run",
+]);
+
+/**
+ * Whether an earlier run tested the same code as this one, so a failure there and a pass here is a
+ * flake: "a passing and a failing result with the same code" (Google Testing Blog, 2016), "for the
+ * same commit" (Datadog). The same commit and the same event, and an event whose inputs the run
+ * shows. On 17 Dec 2026 a failed dispatched run and passing ones with other inputs, on one commit,
+ * opened 25 "Flaky test" issues for tests that had never flaked.
+ */
+export function sameCode(
+  run: { event: string; head_sha: string },
+  earlier: { event: string; head_sha: string },
+): boolean {
+  return (
+    earlier.head_sha === run.head_sha &&
+    earlier.event === run.event &&
+    !INPUTS_UNSEEN.has(run.event)
+  );
+}
+
+/**
+ * More tests than this failing in one job is one outage (a service down, a broken build), not that
+ * many flaky tests: it is filed as the job's issue, once, never an issue a test.
+ */
+export const MASS_FAILURE = 10;
+
+/** Whether the tests one job's log names failing are one outage (MASS_FAILURE). */
+export function oneOutage(tests: string[]): boolean {
+  return tests.length > MASS_FAILURE;
+}
+
+/**
+ * The jobs that failed in an earlier run of this workflow on the same code (sameCode()) and passed
+ * in this one. `earlier` is each earlier run's jobs.
  */
 export function flakyAcrossRuns(current: Job[], earlier: Job[][]): Job[] {
   const passed = new Set(
@@ -818,7 +859,7 @@ async function main() {
         json<{ workflow_runs: Run[] }>([
           `repos/${repository}/actions/workflows/${run.workflow_id}/runs?head_sha=${run.head_sha}&status=failure&per_page=20`,
         ]).workflow_runs
-      ).filter((r) => r.id !== run.id && r.created_at < run.created_at);
+      ).filter((r) => r.id !== run.id && isNewer(run, r) && sameCode(run, r));
       const current = jobs.filter((j) => j.run_attempt === latest);
       flaky.push(
         ...flakyAcrossRuns(
@@ -833,7 +874,22 @@ async function main() {
         const log = await jobLog(repository, job.id);
         const tests = failingTests(log);
         const failedAt = `https://github.com/${repository}/actions/runs/${run.id}/job/${job.id}`;
-        if (tests.length) {
+        if (oneOutage(tests)) {
+          // One outage, filed once as the job's: never an issue for each test it took down.
+          say(
+            upsertIssue(
+              repository,
+              "flaky-test",
+              `Flaky job: ${run.name} / ${quiet(jobKey(job.name), 150)}`,
+              FLAKY_JOB_BODY,
+              `[Failed](${failedAt}) with ${tests.length} tests failing at once, then passed: ${where}. That many at once is one cause, not ${tests.length} flaky tests; the first: ${tests
+                .slice(0, 3)
+                .map((t) => quiet(t, 120))
+                .join("; ")}.`,
+              dryRun,
+            ),
+          );
+        } else if (tests.length) {
           for (const test of tests) {
             say(
               upsertIssue(

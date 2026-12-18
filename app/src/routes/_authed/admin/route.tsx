@@ -2,6 +2,7 @@ import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { PlanBanner } from "@/components/layout/plan-banner";
+import { SupportSessionBanner } from "@/components/layout/support-session-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { BotListScopeProvider } from "@/lib/agents/list-scope";
@@ -36,6 +37,7 @@ function RouteComponent() {
           "md:peer-data-[variant=inset]:peer-data-[state=expanded]:rounded-l-none",
         )}
       >
+        <SupportSessionBanner />
         <ConnectionBanner />
         <PlanBanner />
         {/* Admin's screens list every Bot in the organization (lib/agents/list-scope.tsx). */}

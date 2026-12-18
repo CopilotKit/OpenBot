@@ -250,6 +250,13 @@ function Sidebar({
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
+              /*
+               * The sheet is drawn outside the wrapper that sets the strip's width, so it sets it too.
+               * Without it the strip in a phone's sheet was as wide as its widest name: 70px while
+               * "Chief of Staff" was on it, 48px once it wasn't, and the version under the avatar
+               * wrapped to four lines in Safari.
+               */
+              "--sidebar-width-icon": SIDEBAR_WIDTH_ICON,
             } as React.CSSProperties
           }
           side={side}

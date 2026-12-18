@@ -2144,10 +2144,10 @@ describe.concurrent.skipIf(!asked)(
 );
 
 /*
- * A ChatGPT plan signed in to by an earlier version went through Codex's sign-in, which a ChatGPT
- * plan's engine (the OpenAI Agents SDK, on OpenAI's Sign in with ChatGPT) can't use. The AI step
- * says so above the one button that fixes it, and the saved sign-in is not offered. A saved sign-in
- * from Sign in with ChatGPT is, and the step names the Bot it runs on.
+ * A ChatGPT plan signed in to by an earlier version went through Codex's sign-in, which OpenBot
+ * can't use: it reaches the plan with OpenAI's Sign in with ChatGPT. The AI step says so above the
+ * one button that fixes it, and the saved sign-in is not offered. A saved sign-in from Sign in with
+ * ChatGPT is, and the step says nothing about the Bot, which the plan never changes.
  * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of each, light and dark.
  */
 describe.concurrent.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
@@ -2190,7 +2190,7 @@ describe.concurrent.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
       }
     }, 30_000);
 
-    test(`a saved ChatGPT sign-in runs on the OpenAI Agents SDK (${colorScheme})`, async () => {
+    test(`a saved ChatGPT sign-in is offered and leaves the Bot as it is (${colorScheme})`, async () => {
       const page = await browser.newPage({
         viewport: { width: 1000, height: 800 },
         colorScheme,
@@ -2202,7 +2202,12 @@ describe.concurrent.skipIf(!asked)("Connect your AI on a ChatGPT plan", () => {
           await page.screenshot({
             path: `${shots}/chatgpt-saved-sign-in-${colorScheme}.png`,
           });
-        await page.getByText("Your Bot will use OpenAI Agents SDK.").waitFor();
+        await page
+          .getByText("will be checked when you start", { exact: false })
+          .waitFor();
+        await expectSettled(() =>
+          page.getByText("Your Bot will use", { exact: false }).count(),
+        ).toBe(0);
         await expectSettled(() =>
           page
             .getByText("ChatGPT's sign-in has changed", { exact: false })

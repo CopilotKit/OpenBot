@@ -168,6 +168,7 @@ servers:
     description: An OpenBot server on this machine (the default local port).
 tags:
   - { name: Bots, description: "The Bots a person can see: their own, those shared with them, the ones an administrator assigned them, and the ones that come with OpenBot." }
+  - { name: Bot admin, description: "Bot admin: where the people who administer Bots set them up, share them and see how they are used. Only where the organization has it (the deployment's botAdmin)." }
   - { name: Team Bots, description: "Bots their owners published to the team, or to named people and directory groups, and the ones an administrator assigned to a group. Each person's conversations with a Team Bot are private to them." }
   - { name: Reactions, description: "The reactions a Bot leaves on a person's message in place of a line of its own, when the message only needs an acknowledgement." }
   - { name: Audit events, description: "The audit trail: what people and Bots did in the organization, and what its policy refused, newest first. Only an administrator can read it. It is read-only: events are written by what they record, never through the API." }
@@ -187,7 +188,9 @@ tags:
   - { name: Apps, description: "The apps the organization has added for its Bots to use, from the directory of apps it can add or by a server's address, and how apps are set up here." }
   - { name: Connections, description: "A person's connections to apps: the accounts they signed in with so their Bots can act there for them, and an app's one shared account when an administrator connects it for everybody." }
   - { name: Bot grants, description: "What each Bot may use: the app actions, skills and other Bots it was given, and each app as it stands for the person asking." }
+  - { name: Bot connectors, description: "Bot admin: each app a Bot uses, with one level per action (Allowed, Ask first or Off), and adding an app to a Bot. A level is checked when the Bot calls the action, from its very next call; it never changes the tools a conversation started with. Only for organizations Bot admin is on for." }
   - { name: App access requests, description: "A person asking an administrator to turn an app on, give it to a Bot, or connect its shared account." }
+  - { name: Bot app requests, description: "Bot admin: the app access requests for one Bot, or for every Bot a person manages, grouped by app with everybody who asked. An organization admin approves one, which turns the app on, adds it to the Bot and sets its changes to Ask first; the Bot's owner or a Bot admin may decline. Everybody who asked is told. Only for organizations Bot admin is on for." }
   - { name: Components, description: "The charts, cards and other components a Bot draws in a conversation instead of answering in text. Most come with OpenBot, and an admin can write more in Playground. An admin decides what each tells the model, which Bots may draw it and which data it may read." }
   - { name: Skills, description: "Named instructions a person runs by typing / in a conversation. Anybody can write their own, and an admin writes the organization's. A skill adds no access: a Bot that runs one uses only the apps it can already use." }
   - { name: Devices, description: "The phones a person signed in to the OpenBot app on and turned notifications on for, which their Bots send push notifications to." }
@@ -218,6 +221,7 @@ tags:
   - { name: Memory, description: "The facts a person's Bots remember about them, and the app actions those facts are read in from. Each person's are theirs alone: an administrator can't read them either." }
   - { name: Agents, description: "The agents an organization's Bots hand work to: OpenBot's own, a framework OpenBot runs, or an agent somebody runs at its own address. An administrator adds the organization's, and anybody may add a private one for their own Bots. A Bot's delegation says whether it works on one agent or hands work to several, and which." }
   - { name: CopilotKit management, description: "Connecting a self-hosted OpenBot to CopilotKit's management service, which keeps it up to date in the company's own cluster through an agent installed there. Only the administrators of the organization `default` manage it, and only on the team edition a company runs itself." }
+  - { name: Support access, description: "Letting OpenBot by CopilotKit support set up Bots in an organization for a limited time, and the support session staff work in. An admin of the organization turns it on for 4 hours, 24 hours or 7 days and can turn it off at any moment. A support session can't read conversations, credentials or traces, and everything it does or is refused is on the organization's audit trail. Offered only where Bot Admin is." }
   - { name: Web push, description: "The browsers a person turned notifications on in, which their Bots send push notifications to through each browser's own push service, and the key a browser subscribes with." }
   - { name: Moving to OpenBot Cloud, description: "Moving what a person has in an OpenBot on their own computer to an organization on OpenBot Cloud: exporting it there as a bundle, importing the bundle on Cloud, and checking that everything arrived before anything is removed. Connections to apps never carry their sign-in, and a model key moves only when the person chooses, sealed to the import." }
   - { name: Artifacts, description: "The documents, decks, dashboards, sheets, diagrams and pages a Bot or a person makes, each kept with every version: v1, v2, v3 and on. A save built on an older version is refused, a restore adds a new version, and nothing is ever lost from the history." }
@@ -232,7 +236,17 @@ tags:
   - { name: Token usage, description: "How many tokens the organization's model calls used, by person, team, Bot or model, over days, weeks or months, and the same as a CSV file. Counts only, never what was written or answered. An administrator reads everybody's; anybody else reads their own." }
   - { name: Imports, description: "Bringing a person's history in from another assistant, such as ChatGPT, Claude or Grok: uploading what they exported there, importing it, and reading what came in. Importing again later adds what is new and updates what changed, and nothing is ever made twice. No sign-in, key or password ever comes across." }
   - { name: Event wake-ups, description: "Events from an app that wake a Bot's check-in, not only its clock: an email, a Slack message, a pull request. Each may carry a condition in plain words, checked by a small model call on the one event before any look, so an event that doesn't match costs no look. Events close together wake one look, and each person is held to 30 events an hour and 720 a day." }
+  - { name: Bot routines and triggers, description: "Bot Admin: everything that starts one Bot on its own, whoever set it up (its routines, goals, check-ins, goal triggers and event wake-ups), with pause, resume and each one's run history. Only a Bot's owner, its Bot admins and organization admins see them, and only where Bot Admin is on. Never what anybody said in a conversation." }
+  - { name: Bot instructions and skills, description: "Bot Admin: a Bot's determined/ folder, its INSTRUCTIONS.md and the skills it offers, file by file, and the models people may use with it. An edit reaches the Bot's next conversation and never changes another Bot. Offered only where the deployment's botAdmin is true." }
+  - { name: Bot routine events, description: "Bot Admin: routines a Bot runs each time one of its connected apps sends an event, such as a new email. Only apps the Bot can use are offered, each routine listens on its maker's own account and runs as them, one run per event and never twice for the same one, at most 30 events an hour and 720 a day per person. Only a Bot's owner, its Bot admins and organization admins, and only where Bot Admin is on." }
+  - { name: Bot routine drafts, description: "Bot Admin: a routine for a Bot drafted from a description, paused; where its runs post; a test that runs it now with the output only to the tester, warned before any write to an app and with writes simulated if asked; and changing it. Only a Bot's owner, its Bot admins and organization admins, and only where Bot Admin is on." }
   - { name: Enterprise history sync, description: "An organization's Claude Enterprise or ChatGPT Enterprise conversations brought into OpenBot and kept in step every hour, read with an admin's compliance key. Each member's history goes to the person with the same verified email; projects become Bots. Only an admin connects, pauses or disconnects one, and the key never comes back out." }
+  - { name: Bot access, description: "Who has which role on a Bot in Bot Admin: its one owner, and the people and teams it is shared with as a User or a Bot admin. A person's role is the highest of every grant that reaches them. Offered only where getDeployment's botAdmin is true; everywhere else these operations answer 403 BOT_ADMIN_OFF." }
+  - { name: Bot folders, description: "Part of Bot admin: the Org library an organization's admins curate, each person's own My bots, the folders inside both, and where each Bot sits. Folders only organize: a folder never shares a Bot, and moving one never changes who can see or use it." }
+  - { name: Bot sharing, description: "Bot Admin: whether a Bot shares its conversations and what it learns with the people it is shared with, at which level for each person and team, the conversations a Bot shares with a person, and a conversation's private marker. A person's private chats are never shared. Offered only where getDeployment says botAdmin." }
+  - { name: Bot Admin usage, description: "How much each Bot is used, for a Bot's Activity tab and Bot Admin home: conversations, people, runs and failures, the runs routines and check-ins started and the events their condition skipped, and estimated spend, over 7, 30 or 90 days beside the days before. Counts only, never what was written or answered." }
+  - { name: Bot Admin spend limit, description: "A monthly spend limit on each Bot, in US dollars, against the same estimated spend Bot Admin usage gives. A Bot over its limit refuses new conversations and runs (BOT_SPEND_LIMIT_REACHED) until the first of the next month (UTC) or until an organization admin raises it; replies already running finish. Only the organization's admins set, change or remove it." }
+  - { name: Bot Admin audit, description: "A Bot's audit log and traces, for its Activity tab in Bot Admin: its conversation events and the changes made to it, each run's steps with their models, tools, timings and tokens, exports as JSON, OpenTelemetry (experimental) and a readable transcript, and the Bot's compliance file. Only for the organization's admins. Never what anybody wrote, except what the Bot learned (each person's learned items and its own learned skills) in the compliance file, and every export is on the audit trail." }
 paths:
   /api/v2/organizations/{organizationId}/reactions: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1reactions' }
   /api/v2/organizations/{organizationId}/bots: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots' }
@@ -269,6 +283,7 @@ paths:
   /api/v2/organizations/{organizationId}/settings: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings' }
   /api/v2/organizations/{organizationId}/settings/stop-inactive-computers: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1stop-inactive-computers' }
   /api/v2/organizations/{organizationId}/settings/apps: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1apps' }
+  /api/v2/organizations/{organizationId}/instructions: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1instructions' }
   /api/v2/organizations/{organizationId}/settings/model-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1model-allowlist' }
   /api/v2/organizations/{organizationId}/settings/mcp-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1mcp-allowlist' }
   /api/v2/organizations/{organizationId}/settings/windows-allowlist: { $ref: './admin-settings.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1settings~1windows-allowlist' }
@@ -307,6 +322,7 @@ paths:
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/bots/{botId}: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1bots~1{botId}' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/bots: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1bots' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/messages/{messageId}/stop: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1messages~1{messageId}~1stop' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/messages/{messageId}/share: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1messages~1{messageId}~1share' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/messages: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1messages' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/refused-turns: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1refused-turns' }
   /api/v2/organizations/{organizationId}/conversations/{conversationId}/files: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1files' }
@@ -388,6 +404,13 @@ paths:
   /api/v2/organizations/{organizationId}/bots/{botId}/apps/{appId}/approve: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1apps~1{appId}~1approve' }
   /api/v2/organizations/{organizationId}/apps/{appId}/team-grants: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1apps~1{appId}~1team-grants' }
   /api/v2/organizations/{organizationId}/people/{personId}/giveable-apps: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1giveable-apps' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/connectors: { $ref: './bot-admin-connectors.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1connectors' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/connectors/{appId}: { $ref: './bot-admin-connectors.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1connectors~1{appId}' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/connectors/{appId}/levels: { $ref: './bot-admin-connectors.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1connectors~1{appId}~1levels' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/app-requests: { $ref: './bot-admin-app-requests.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1app-requests' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/app-requests/approve: { $ref: './bot-admin-app-requests.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1app-requests~1approve' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/app-requests/decline: { $ref: './bot-admin-app-requests.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1app-requests~1decline' }
+  /api/v2/organizations/{organizationId}/bot-admin/app-requests: { $ref: './bot-admin-app-requests.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-admin~1app-requests' }
   /api/v2/organizations/{organizationId}/app-access-requests: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1app-access-requests' }
   /api/v2/organizations/{organizationId}/app-access-requests/{appAccessRequestId}: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1app-access-requests~1{appAccessRequestId}' }
   /api/v2/organizations/{organizationId}/app-access-requests/{appAccessRequestId}/approve: { $ref: './bot-grants.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1app-access-requests~1{appAccessRequestId}~1approve' }
@@ -486,9 +509,13 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/approval-rules/{approvalRuleId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1approval-rules~1{approvalRuleId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/conversation-grants: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1conversation-grants' }
   /api/v2/organizations/{organizationId}/people/{personId}/conversation-grants/{conversationGrantId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1conversation-grants~1{conversationGrantId}' }
+  /api/v2/organizations/{organizationId}/people/{personId}/tool-permissions: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1tool-permissions' }
+  /api/v2/organizations/{organizationId}/people/{personId}/tool-permissions/{appId}/{toolName}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1tool-permissions~1{appId}~1{toolName}' }
   /api/v2/organizations/{organizationId}/people/{personId}/approval-modes/{conversationId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1approval-modes~1{conversationId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/computer-steps: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1computer-steps' }
   /api/v2/organizations/{organizationId}/approval-settings: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1approval-settings' }
+  /api/v2/organizations/{organizationId}/tool-permissions: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1tool-permissions' }
+  /api/v2/organizations/{organizationId}/tool-permissions/{appId}/{toolName}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1tool-permissions~1{appId}~1{toolName}' }
   /api/v2/organizations/{organizationId}/approval-rules: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1approval-rules' }
   /api/v2/organizations/{organizationId}/approval-rules/{approvalRuleId}: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1approval-rules~1{approvalRuleId}' }
   /api/v2/organizations/{organizationId}/approval-rules/translate: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1approval-rules~1translate' }
@@ -517,6 +544,11 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/host-access/stop: { $ref: './approvals.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1host-access~1stop' }
   /api/v2/organizations/{organizationId}/bots/test-connection: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1test-connection' }
   /api/v2/organizations/{organizationId}/bots/read: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1read' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/determined: { $ref: './bot-admin-instructions.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1determined' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/determined/instructions: { $ref: './bot-admin-instructions.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1determined~1instructions' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/determined/skills: { $ref: './bot-admin-instructions.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1determined~1skills' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/determined/skills/{skillId}/file: { $ref: './bot-admin-instructions.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1determined~1skills~1{skillId}~1file' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/models: { $ref: './bot-admin-instructions.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1models' }
   /api/v2/organizations/{organizationId}/bots/{botId}/duplicate: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1duplicate' }
   /api/v2/organizations/{organizationId}/bots/{botId}/hide: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1hide' }
   /api/v2/organizations/{organizationId}/bots/{botId}/unhide: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1unhide' }
@@ -527,6 +559,10 @@ paths:
   /api/v2/organizations/{organizationId}/bots/{botId}/remove-key: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1remove-key' }
   /api/v2/organizations/{organizationId}/bots/{botId}/report-decline: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1report-decline' }
   /api/v2/organizations/{organizationId}/bots/{botId}/handoff: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1handoff' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/model-gateway: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1model-gateway' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/access: { $ref: './bot-admin-access.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1access' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/access/grants/{principalType}/{principalId}: { $ref: './bot-admin-access.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1access~1grants~1{principalType}~1{principalId}' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/access/check: { $ref: './bot-admin-access.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1access~1check' }
   /api/v2/organizations/{organizationId}/bots/{botId}/lifecycle: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1lifecycle' }
   /api/v2/organizations/{organizationId}/bots/{botId}/pause: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1pause' }
   /api/v2/organizations/{organizationId}/bots/{botId}/resume: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1resume' }
@@ -540,6 +576,7 @@ paths:
   /api/v2/organizations/{organizationId}/team-bots/{botId}/group-assignments/{group}: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1team-bots~1{botId}~1group-assignments~1{group}' }
   /api/v2/organizations/{organizationId}/team-bots/{botId}/answer-consent: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1team-bots~1{botId}~1answer-consent' }
   /api/v2/organizations/{organizationId}/people/{personId}/clear-team-bot-consents: { $ref: './bots.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1clear-team-bot-consents' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/access/owner: { $ref: './bot-admin-roles.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1access~1owner' }
   /api/v2/organizations/{organizationId}/computers: { $ref: './computers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers' }
   /api/v2/organizations/{organizationId}/computers/stop: { $ref: './computers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1stop' }
   /api/v2/organizations/{organizationId}/computers/reset: { $ref: './computers.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1computers~1reset' }
@@ -659,6 +696,9 @@ paths:
   /api/v2/organizations/{organizationId}/people/{personId}/learning-proposals/{proposalId}/reject: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1learning-proposals~1{proposalId}~1reject' }
   /api/v2/organizations/{organizationId}/people/{personId}/learning-insights/{insightId}/evidence: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1learning-insights~1{insightId}~1evidence' }
   /api/v2/organizations/{organizationId}/people/{personId}/learning-runs: { $ref: './learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1learning-runs' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/learned: { $ref: './bot-admin-learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1learned' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/learned/{learnedScope}/{skillName}: { $ref: './bot-admin-learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1learned~1{learnedScope}~1{skillName}' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/learned/global/{skillName}/move-to-determined: { $ref: './bot-admin-learning.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1learned~1global~1{skillName}~1move-to-determined' }
   /api/v2/organizations/{organizationId}/people/{personId}/memories: { $ref: './memory.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1memories' }
   /api/v2/organizations/{organizationId}/people/{personId}/memories/{memoryId}: { $ref: './memory.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1memories~1{memoryId}' }
   /api/v2/organizations/{organizationId}/people/{personId}/memory-sources: { $ref: './memory.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1memory-sources' }
@@ -673,6 +713,8 @@ paths:
   /api/v2/organizations/{organizationId}/bots/{botId}/delegation: { $ref: './agents.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1delegation' }
   /api/v2/organizations/{organizationId}/management: { $ref: './management.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1management' }
   /api/v2/organizations/{organizationId}/management/enrollment: { $ref: './management.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1management~1enrollment' }
+  /api/v2/organizations/{organizationId}/support-access: { $ref: './bot-admin-support.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1support-access' }
+  /api/v2/organizations/{organizationId}/support-session: { $ref: './bot-admin-support.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1support-session' }
   /api/v2/organizations/{organizationId}/export-estimate: { $ref: './moves.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1export-estimate' }
   /api/v2/organizations/{organizationId}/exports: { $ref: './moves.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1exports' }
   /api/v2/organizations/{organizationId}/exports/{exportId}: { $ref: './moves.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1exports~1{exportId}' }
@@ -741,6 +783,7 @@ paths:
   /api/v2/organizations/{organizationId}/attachment-uploads/{uploadId}/complete: { $ref: './conversations.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1attachment-uploads~1{uploadId}~1complete' }
   /api/v2/organizations/{organizationId}/token-usage: { $ref: './token-usage.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1token-usage' }
   /api/v2/organizations/{organizationId}/token-usage/export: { $ref: './token-usage.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1token-usage~1export' }
+  /api/v2/organizations/{organizationId}/bot-admin/summary: { $ref: './bot-admin-home.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-admin~1summary' }
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff' }
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/set-up: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1set-up' }
   /api/v2/organizations/{organizationId}/people/{personId}/chief-of-staff/coverage: { $ref: './chief-of-staff.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1people~1{personId}~1chief-of-staff~1coverage' }
@@ -777,6 +820,32 @@ paths:
   /api/v2/organizations/{organizationId}/check-ins/{checkInId}/event-wake-up-test: { $ref: './proactivity-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1check-ins~1{checkInId}~1event-wake-up-test' }
   /api/v2/organizations/{organizationId}/event-wake-up-sources: { $ref: './proactivity-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1event-wake-up-sources' }
   /api/v2/organizations/{organizationId}/event-wake-up-checks: { $ref: './proactivity-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1event-wake-up-checks' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/routines-and-triggers: { $ref: './bot-admin-routines.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1routines-and-triggers' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/routines-and-triggers/{itemKind}/{itemId}/pause: { $ref: './bot-admin-routines.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1routines-and-triggers~1{itemKind}~1{itemId}~1pause' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/routines-and-triggers/{itemKind}/{itemId}/resume: { $ref: './bot-admin-routines.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1routines-and-triggers~1{itemKind}~1{itemId}~1resume' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/routines-and-triggers/{itemKind}/{itemId}/runs: { $ref: './bot-admin-routines.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1routines-and-triggers~1{itemKind}~1{itemId}~1runs' }
+  /api/v2/organizations/{organizationId}/bot-folders: { $ref: './bot-admin-folders.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-folders' }
+  /api/v2/organizations/{organizationId}/bot-folders/{folderId}: { $ref: './bot-admin-folders.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-folders~1{folderId}' }
+  /api/v2/organizations/{organizationId}/bot-places: { $ref: './bot-admin-folders.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-places' }
+  /api/v2/organizations/{organizationId}/bot-places/{botId}: { $ref: './bot-admin-folders.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-places~1{botId}' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/sharing: { $ref: './bot-admin-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1sharing' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/sharing/principals/{principalType}/{principalId}: { $ref: './bot-admin-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1sharing~1principals~1{principalType}~1{principalId}' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/shared-conversations: { $ref: './bot-admin-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1shared-conversations' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/join: { $ref: './bot-admin-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1join' }
+  /api/v2/organizations/{organizationId}/conversations/{conversationId}/audience: { $ref: './bot-admin-sharing.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1conversations~1{conversationId}~1audience' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/routine-events: { $ref: './bot-admin-routine-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1routine-events' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/routine-triggers: { $ref: './bot-admin-routine-events.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1routine-triggers' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/routines/drafts: { $ref: './bot-admin-routine-drafts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1routines~1drafts' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/routines/{routineId}: { $ref: './bot-admin-routine-drafts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1routines~1{routineId}' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/routines/{routineId}/tests: { $ref: './bot-admin-routine-drafts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1routines~1{routineId}~1tests' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/routines/{routineId}/tests/{testId}: { $ref: './bot-admin-routine-drafts.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1routines~1{routineId}~1tests~1{testId}' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/usage: { $ref: './bot-admin-usage.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1usage' }
+  /api/v2/organizations/{organizationId}/bot-usage: { $ref: './bot-admin-usage.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bot-usage' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/spend-limit: { $ref: './bot-admin-spend.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1spend-limit' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/audit-log: { $ref: './bot-admin-audit.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1audit-log' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/runs/{runId}/timeline: { $ref: './bot-admin-audit.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1runs~1{runId}~1timeline' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/runs/{runId}/timeline/export: { $ref: './bot-admin-audit.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1runs~1{runId}~1timeline~1export' }
+  /api/v2/organizations/{organizationId}/bots/{botId}/compliance-export: { $ref: './bot-admin-audit.yaml#/paths/~1api~1v2~1organizations~1{organizationId}~1bots~1{botId}~1compliance-export' }
 components:
   securitySchemes:
     webSession:
@@ -978,6 +1047,8 @@ components:
             token-usage:read: Read how many tokens the signed-in person's model calls used, and for an administrator everybody's in the organization.
             assistant-imports:read: Read the signed-in person's imports from other assistants and what each brought in, and their reminder to import a fresh export.
             assistant-imports:write: Upload and import the signed-in person's exports from other assistants, and change their reminder to import a fresh export.
+            bot-sharing:read: Read a Bot's sharing, when the signed-in person may manage the Bot's access.
+            bot-sharing:write: Change a Bot's sharing and each person's and team's level, when the signed-in person may manage the Bot's access.
     apiKey:
       type: http
       scheme: bearer
@@ -1545,6 +1616,13 @@ components:
             On PLAN_REQUIRED, where an owner or an admin goes in the browser to
             add a card, or to update it after a failed payment. Null for a
             member, who asks an admin.
+        resetsAt:
+          type: string
+          format: date-time
+          description: >-
+            On BOT_SPEND_LIMIT_REACHED, when the Bot's monthly spend limit
+            resets and it runs again without an admin raising it: 00:00 UTC on
+            the first of next month.
         addSeatUrl:
           type: [string, 'null']
           format: uri-reference

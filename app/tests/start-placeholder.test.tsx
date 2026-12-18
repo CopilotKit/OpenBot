@@ -30,7 +30,7 @@ import { deploymentKeys } from "@/lib/deployment/queries";
 import { queryClient as appQueryClient } from "@/query-client";
 import { Route as HomeRoute } from "@/routes/_authed/_app/index";
 import { Route as StartRoute } from "@/routes/_authed/_app/start.$startId";
-import { CONVERSATIONS_PATH, ROUTE_PATH } from "./conversations-api";
+import { CONVERSATIONS_PATH } from "./conversations-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -62,9 +62,11 @@ const knowledge: AgentProfile = {
   mine: true,
   name: "Knowledge",
   roleDescription: "Answers company questions.",
+  // The person's own General Assistant: where a message nobody was named for goes.
   systemOwned: false,
+  packageBotId: "general-assistant",
   title: "Company Knowledge",
-  visibility: "public",
+  visibility: "private",
   id: "knowledge",
 };
 
@@ -194,28 +196,30 @@ test("a placeholder nothing is being started under, after a reload, goes home", 
 });
 
 test("sent from home, left before it was made, and come back to: the conversation opens", async () => {
-  let picked: (response: Response) => void = () => undefined;
+  // The conversation is made only when told to, so the person can leave before it is.
+  let make: () => void = () => undefined;
   const made: string[] = [];
   answer = async (url, init) => {
-    if (url === ROUTE_PATH)
-      return new Promise<Response>((resolve) => {
-        picked = resolve;
-      });
     if (url === CONVERSATIONS_PATH && init?.method === "POST") {
       made.push(String(init.body));
-      return Response.json(
-        {
-          conversation: {
-            id: "channel-made",
-            name: "Knowledge",
-            botIds: ["knowledge"],
-            threadId: "thread-made",
-            active: true,
-            lastMessageAt: null,
-          },
-        },
-        { status: 201 },
-      );
+      return new Promise<Response>((resolve) => {
+        make = () =>
+          resolve(
+            Response.json(
+              {
+                conversation: {
+                  id: "channel-made",
+                  name: "Knowledge",
+                  botIds: ["knowledge"],
+                  threadId: "thread-made",
+                  active: true,
+                  lastMessageAt: null,
+                },
+              },
+              { status: 201 },
+            ),
+          );
+      });
     }
     throw new Error(`Unexpected fetch: ${url}`);
   };
@@ -230,18 +234,10 @@ test("sent from home, left before it was made, and come back to: the conversatio
     expect(view.router.state.location.pathname).toStartWith("/start/"),
   );
 
-  // Off to home's own link while the Bot is being picked; the conversation is made behind it.
-  await view.router.navigate({ to: "/" });
-  picked(
-    Response.json({
-      botId: "knowledge",
-      name: "Knowledge",
-      reason: "matched",
-      fallback: false,
-      viaMention: false,
-    }),
-  );
+  // Off to home's own link while the conversation is being made; it is made behind it.
   await waitFor(() => expect(made).toHaveLength(1));
+  await view.router.navigate({ to: "/" });
+  make();
   // Not pulled back to it.
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(view.router.state.location.pathname).toBe("/");

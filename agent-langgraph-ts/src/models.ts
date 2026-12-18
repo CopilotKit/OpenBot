@@ -28,20 +28,12 @@ import { ChatGoogle } from "@langchain/google";
 import { ChatOpenAI } from "@langchain/openai";
 import {
   type ForwardedRoom,
-  type RoomRule,
   readForwardedRoom,
-  roomRuleFor,
 } from "../../shared/context-room.ts";
 import {
-  contextWindowFor,
-  priceCliffTokens,
-} from "../../shared/context-window.ts";
-import {
-  providerBehind,
   ROUTE_IDS,
   type RouteId,
   type RoutePolicy,
-  type RouteQuestion,
   routeFor,
   routePolicy,
 } from "../../shared/model-call-policy.ts";
@@ -55,13 +47,9 @@ import {
   responsesByRoute,
   statelessFields,
 } from "../../shared/openai-api.ts";
+import { startingOutputCap } from "../../shared/output-limit.ts";
 import { reasoningTagsFetch } from "../../shared/reasoning-tags.ts";
-import {
-  anthropicRoute,
-  withContextEditing,
-  withKeptThinking,
-} from "./context-room.ts";
-import { deferringFetch } from "./deferred-tools.ts";
+import { anthropicRoute, withKeptThinking } from "./context-room.ts";
 import { HarnessRunError, MODEL_UNREACHABLE } from "./errors.ts";
 import { failedStreamFetch } from "./failed-stream.ts";
 import { PlanHarnessChatModel } from "./plan-model.ts";
@@ -115,33 +103,16 @@ export type RunModel = {
   /** The run's own stop, which cancels a Claude plan's query. */
   signal?: AbortSignal;
   /**
-   * The context window of the model the server chose, when it says (`openbotContextWindow`): where
-   * the run clears its old tool results (context-room.ts).
+   * The context window of the model the server chose, when it says (`openbotContextWindow`): what a
+   * provider's refusal teaches is read against it (shared/learned-window.ts).
    */
   contextWindow?: number;
   /**
-   * The room the server made in what it sent this run (`forwardedProps.openbotContextRoom`), when
-   * it made one: Anthropic's own clearing is then asked for only where the server stepped aside for
-   * it (`native: "clearing"`), so a request is not made room in twice (context-room.ts).
+   * The room the host made in what it sent this run (`forwardedProps.openbotContextRoom`), when it
+   * made one: whether it edited what it sent, for Claude's thinking binding (run.ts).
    */
   room?: ForwardedRoom;
-  /**
-   * The tools OpenBot named as waiting behind `search_tools` (deferred-tools.ts): sent through the
-   * model gateway marked `defer_loading`, which the gateway loads each provider's own way.
-   */
-  deferredTools?: ReadonlySet<string>;
 };
-
-/**
- * Whether this run's model calls go through OpenBot's model gateway with the run's own pass: only
- * there are tools marked `defer_loading` loaded the provider's way (deferred-tools.ts).
- */
-export function throughGateway(run: RunModel, env: Env): boolean {
-  return (
-    !!gatewayUrl(env) &&
-    (run.route?.via === "openai" || run.route?.via === "anthropic")
-  );
-}
 
 export const ROUTES = new Set([
   "openai",
@@ -535,26 +506,11 @@ function anthropicModel(
   fetch?: typeof globalThis.fetch,
 ): BaseChatModel {
   const baseUrl = env.ANTHROPIC_BASE_URL?.trim() || undefined;
-  // Anthropic clears old tool results on its side, so a long run stays inside the window
-  // (context-room.ts), unless the server made room in what it sent and did not step aside for it; a
-  // model that writes progress updates between tool calls is asked for their text, so a long job
-  // shows its lines (progress-updates.ts), and each step reads the prefix the step before it wrote
-  // from Anthropic's prompt cache (prompt-cache.ts); each unless a proxy at this address has
-  // already refused it.
-  const clearing = !run.room || run.room.native === "clearing";
-  const editing = (claude: ChatAnthropic) =>
-    clearing
-      ? withContextEditing(
-          claude,
-          // Late on a large window, as Claude Code compacts, and a step below the model's price
-          // cliff (shared/context-window.ts).
-          runClearTrigger(run, env, run.contextWindow),
-          anthropicRoute(
-            claude,
-            run.route?.via === "claude-plan" ? "claude" : undefined,
-          ),
-        )
-      : claude;
+  // Never Anthropic's clearing of old tool results: Claude Code sends none, and clearing is the
+  // host's (context-room.ts). A model that writes progress updates between tool calls is asked for
+  // their text, so a long job shows its lines (progress-updates.ts), and each step reads the prefix
+  // the step before it wrote from Anthropic's prompt cache (prompt-cache.ts); each unless a proxy at
+  // this address has already refused it.
   // And, on a route whose thinking is bound to the history before it (the provider table's
   // `history_before_must_be_unchanged`), each block sent back whose prefix changed is dropped, not
   // refused (thinking-binding.ts).
@@ -574,28 +530,29 @@ function anthropicModel(
     );
   return onRoute(
     withPromptCache(
-      editing(
-        thinkingKept(
-          bound(
-            withProgressUpdates(
-              new ChatAnthropic({
-                model,
-                apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
-                maxRetries: 0,
-                ...(baseUrl ? { anthropicApiUrl: baseUrl } : {}),
-                ...(fetch ? { clientOptions: { fetch } } : {}),
-                ...(ANTHROPIC_EFFORTS.has(run.effort)
-                  ? { outputConfig: { effort: run.effort as never } }
-                  : {}),
-                // Said outright for a model that thinks adaptively anyway, so the request is the same. Left
-                // out, @langchain/anthropic checks its own default (`disabled`, which it never sends) against
-                // Opus 5's rule that disabled thinking can't run at xhigh or max, and throws before asking:
-                // a person who picked Opus 5.5 at Extra high got "The Bot stopped" and no answer.
-                ...(thinksByDefault(model)
-                  ? { thinking: { type: "adaptive" } }
-                  : {}),
-              }),
-            ),
+      thinkingKept(
+        bound(
+          withProgressUpdates(
+            new ChatAnthropic({
+              model,
+              apiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
+              maxRetries: 0,
+              // The model's own largest answer, as Claude Code asks for, not the library's default
+              // (16,384 with the model's thinking inside it): shared/output-limit.ts.
+              maxTokens: startingOutputCap(model),
+              ...(baseUrl ? { anthropicApiUrl: baseUrl } : {}),
+              ...(fetch ? { clientOptions: { fetch } } : {}),
+              ...(ANTHROPIC_EFFORTS.has(run.effort)
+                ? { outputConfig: { effort: run.effort as never } }
+                : {}),
+              // Said outright for a model that thinks adaptively anyway, so the request is the same. Left
+              // out, @langchain/anthropic checks its own default (`disabled`, which it never sends) against
+              // Opus 5's rule that disabled thinking can't run at xhigh or max, and throws before asking:
+              // a person who picked Opus 5.5 at Extra high got "The Bot stopped" and no answer.
+              ...(thinksByDefault(model)
+                ? { thinking: { type: "adaptive" } }
+                : {}),
+            }),
           ),
         ),
       ),
@@ -688,109 +645,6 @@ function bareModel(model: string): string {
     : model;
 }
 
-/** The address this engine sends a provider's calls to, where the deployment sets one. */
-function baseUrlOf(provider: string, env: Env): string | undefined {
-  const url =
-    provider === "anthropic"
-      ? env.ANTHROPIC_BASE_URL
-      : provider === "google"
-        ? env.GOOGLE_GENERATIVE_AI_BASE_URL
-        : env.OPENAI_BASE_URL;
-  return url?.trim() || undefined;
-}
-
-/**
- * The route this run's calls take, as the provider behind them answers it (shared/model-call-policy.ts
- * `providerBehind`): what the run's price cliff is read from.
- *
- *  - Routed by the server through OpenBot's gateway: a plan's sign-in names its route; otherwise the
- *    gateway's address names no provider, and the model's family does (Grok on an xAI connection).
- *  - A ChatGPT plan's engine: that plan.
- *  - Otherwise the provider and address this deployment calls, a `provider:model` keeping its
- *    provider: a key on xAI's own address, and the xAI sign-in's proxy at `/api/model-provider/v1`,
- *    which is the gateway too.
- */
-export function runRouteQuestion(run: RunModel, env: Env): RouteQuestion {
-  const gateway = gatewayUrl(env);
-  const route = run.route;
-  if (gateway && route) {
-    const model = bareModel(run.model);
-    if (route.via === "claude-plan" || route.via === "chatgpt-plan")
-      return {
-        signIn: route.via === "claude-plan" ? "claude" : "chatgpt",
-        model,
-      };
-    return providerBehind(
-      {
-        provider: route.via,
-        model: model || spec(env).providers[route.via]?.default_model,
-      },
-      true,
-    );
-  }
-  if (env.CHATGPT_PLAN_HARNESS_URL?.trim())
-    return { signIn: "chatgpt", model: bareModel(run.model) };
-  const settings = botSettings(env);
-  const named = run.model || settings.model;
-  const separator = named.indexOf(":");
-  const prefix =
-    separator > 0 ? PROVIDER_ALIASES[named.slice(0, separator)] : undefined;
-  const provider = prefix ?? settings.provider;
-  return providerBehind({
-    provider,
-    baseUrl: baseUrlOf(provider, env),
-    model: prefix ? named.slice(separator + 1) : named,
-  });
-}
-
-/**
- * Past how many input tokens this run clears its old tool results: the shared trigger for its
- * window, a step below its model's price cliff on the route it takes (Grok 4 from 200,000 prompt
- * tokens, Claude Haiku 5.5 from 100,000). The one place this engine reads it, for Anthropic's own
- * clearing and for the room it keeps itself. The window is the one the server sent, else the shared
- * table's for the run's model (`contextWindowFor`), so a model whose listing names no window
- * (OpenAI's names none) clears where its real window says, not at the unknown window's 100,000.
- */
-export function runClearTrigger(
-  run: RunModel,
-  env: Env,
-  window: unknown,
-): number {
-  return runRoomRule(run, env, window).trigger;
-}
-
-/**
- * The rule this run's route keeps its history by (`roomRuleFor`, shared/context-room.ts): on the
- * OpenAI routes Codex's, every result cut once and nothing cleared below the window's edge; on
- * every other route the table's, past the trigger of {@link runClearTrigger}, as before.
- */
-export function runRoomRule(
-  run: RunModel,
-  env: Env,
-  window: unknown,
-): RoomRule {
-  const question = runRouteQuestion(run, env);
-  const rule = roomRuleFor({
-    route: routeFor(question),
-    ...(question.model ? { model: question.model } : {}),
-    window: contextWindowFor(question.model, window),
-    priceCliffTokens: priceCliffTokens(question),
-  });
-  /*
-   * BEHIND OPENBOT'S MODEL GATEWAY, ON A ROUTE THAT COMPACTS, NEVER A CLEARING ON THIS SIDE'S OWN
-   * ESTIMATE. The gateway compacts at the route's point and holds every request under the hard cap,
-   * results that would pass it not added; a clearing here on an estimate past the hard cap rewrites
-   * the history the gateway's compaction was made for, so it sent the whole history uncompacted
-   * (staging, candidate-20261213-123: a GPT run cleared to 897,000 and refused three times). Claude
-   * Code and Codex clear no tool results mid-run. Where the provider still counted a request past
-   * the point, or refused one, the room makes room as before; and a run calling its provider itself
-   * keeps the hard cap, the only guard it has.
-   */
-  return rule.kind === "compact" && run.route?.token && gatewayUrl(env)
-    ? { ...rule, hardCap: Number.POSITIVE_INFINITY }
-    : rule;
-}
-
 /**
  * The model the server's route names for this run, or undefined where there is no route (or no
  * gateway, as on a deployment from before the live connection), which is today's environment.
@@ -846,18 +700,13 @@ function routedModel(run: RunModel, env: Env): BaseChatModel | undefined {
   // gateway says it ran out (shared/model-pass.ts). A renewed-and-resent call is one call to the
   // client and to retry.ts. One pass for the run: the model is built once a run. The renewal carries
   // this engine's own secret, and an engine without one does not renew.
-  // The run's waiting tools marked `defer_loading` on every call, for the gateway to load each
-  // provider's own way (deferred-tools.ts).
-  const fetch = deferringFetch(
-    passFetch(
-      new RunPass(
-        route.token,
-        route.refresh ?? "",
-        env.MANAGED_AGENT_TOKEN ?? "",
-      ),
-      ownRetriesFetch,
+  const fetch = passFetch(
+    new RunPass(
+      route.token,
+      route.refresh ?? "",
+      env.MANAGED_AGENT_TOKEN ?? "",
     ),
-    run.deferredTools ?? new Set(),
+    ownRetriesFetch,
   );
   if (route.via === "anthropic")
     return anthropicModel(

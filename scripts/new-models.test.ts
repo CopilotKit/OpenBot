@@ -69,8 +69,8 @@ test("a model a provider released yesterday that the lock doesn't know is new, o
   );
   expect(key?.released).toBe("2026-12-11");
   expect(key?.from).toContain("models.dev");
-  // Listed by OpenAI's own list too, as recorded that day.
-  expect(key?.from).toContain("recorded 2026-12-12");
+  // Listed by OpenAI's own list too, as last recorded (refreshed 2026-12-18 for Gemini Helium).
+  expect(key?.from).toContain("recorded 2026-12-18");
   expect([...(key?.hiddenOn ?? [])].sort()).toEqual(openaiEngines);
   // A ChatGPT plan: the plan's engine has no word on it, and OpenAI holds it back from 0.167.0.
   const plan = found.find(

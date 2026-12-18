@@ -221,6 +221,9 @@ function OrganizationRow({
             // Room on the right for the check, which the menu's item spacing would take back.
             className={cn(className, "pr-8")}
             closeOnClick
+            // Which organization the row is, whatever it is called on screen: the person's own one
+            // reads "Personal", not its name (organizationLabel), so a row is found by its id.
+            data-organization-id={organization.id}
             disabled={disabled}
             ref={ref}
             value={organization.id}

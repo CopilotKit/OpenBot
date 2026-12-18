@@ -13,7 +13,7 @@ RUN pip install --no-cache-dir --require-hashes --no-deps -r requirements.txt
 COPY agent-claude-sdk/src ./src
 # A run's own key to OpenBot's model gateway, shared by every Python harness (src/run_model_proxy.py),
 # and the one context room every engine keeps, with the table it reads (src/replay.py).
-COPY shared/run_model_key.py shared/reasoning_tags.py shared/reasoning-tags.json shared/context_room.py shared/context_window.py shared/model_call_policy.py shared/model-call-policy.json /shared/
+COPY shared/run_model_key.py shared/reasoning_tags.py shared/reasoning-tags.json shared/context_room.py shared/context_window.py shared/model_call_policy.py shared/model-call-policy.json shared/app_note.py /shared/
 # Each step's thinking, carried in OpenBot's one format on the route the provider table gives
 # (src/session.py).
 COPY shared/reasoning_carry.py shared/progress_update.py shared/progress-update-rule.json /shared/

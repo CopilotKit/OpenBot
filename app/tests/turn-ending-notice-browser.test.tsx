@@ -6,6 +6,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import type { ApprovalQueueData, ApprovalSettingsData } from "@/lib/approvals";
+import { OUTPUT_LIMIT_MESSAGE } from "@openbot/shared/output-limit";
 import { TURN_INTERRUPTED } from "@/lib/copilot/stopped-turn";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -171,7 +172,25 @@ const STORED_LEFT = [
   },
 ];
 
-type Ending = "declined" | "failed" | "stopped" | "left";
+/*
+ * The answer kept reaching the model's output limit, carried on three times (every Bot's: the
+ * server's output-limit carry-on): the words so far on screen, and the sentence every engine ends with.
+ */
+const CUT_WORK = [
+  ...WORK.slice(0, -2),
+  {
+    type: "TEXT_MESSAGE_CONTENT",
+    messageId: "said",
+    delta: `${SAID} More. More. More.`,
+  },
+  { type: "TEXT_MESSAGE_END", messageId: "said" },
+];
+const STORED_CUT_WORK = [
+  ...STORED_WORK.slice(0, -1),
+  { id: "said", role: "assistant", content: `${SAID} More. More. More.` },
+];
+
+type Ending = "declined" | "failed" | "stopped" | "left" | "limit";
 const SCENES: Record<
   Ending,
   { recorded: unknown[]; stored: unknown[]; role: "alert" | "status" }
@@ -208,6 +227,27 @@ const SCENES: Record<
     role: "status",
   },
   left: { recorded: LEFT_RUN, stored: STORED_LEFT, role: "alert" },
+  limit: {
+    recorded: [
+      ...CUT_WORK,
+      {
+        type: "RUN_ERROR",
+        message: OUTPUT_LIMIT_MESSAGE,
+        metadata: { failureReason: "output_limit" },
+      },
+    ],
+    stored: STORED_CUT_WORK,
+    role: "alert",
+  },
+};
+
+/** The notice each ending is drawn as: a turn left on a refusal, as declined; the limit, as failed. */
+const DRAWN_AS: Record<Ending, string> = {
+  declined: "declined",
+  failed: "failed",
+  stopped: "stopped",
+  left: "declined",
+  limit: "failed",
 };
 
 let scene: { recorded: unknown[]; stored: unknown[]; left: boolean } = {
@@ -495,7 +535,7 @@ describe.skipIf(!asked)("how a turn ended, said once under it", () => {
               await expectSettled(() => notices.count()).toBe(1);
               await expectSettled(() =>
                 notices.first().getAttribute("data-ending"),
-              ).toBe(ending === "left" ? "declined" : ending);
+              ).toBe(DRAWN_AS[ending]);
               await expectSettled(() =>
                 notices.first().getByRole(said.role).count(),
               ).toBe(1);

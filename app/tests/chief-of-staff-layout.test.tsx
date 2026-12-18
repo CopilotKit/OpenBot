@@ -7,15 +7,15 @@ import {
 } from "@openbot/shared/chief-of-staff-schedule";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { addStyle } from "./page-style";
 import { test } from "./renderer-crash";
 import { cutRowWords } from "./row-words";
-import { addStyle } from "./page-style";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * The Chief of Staff's screens and the card `suggest_next_step` draws, laid out in a real browser:
@@ -137,32 +137,17 @@ const WHOLE = new Set([
   "instructions",
 ]);
 
-/** The page's header: its three tabs, Look now, and Settings, there by role and name. */
-const header = async (page: Page) => {
-  const tabs = await page.getByRole("tab").allTextContents();
-  expect(tabs.map((tab) => tab.replace(/\d+$/, "").trim())).toEqual([
-    "Chat",
-    "Tasks",
-    "Made",
-  ]);
-  // What the tab shows starts 32px under the tabs, as under the Bots page's tabs: its first
-  // section's own 48px top never stacks on that.
-  const below = await page.evaluate(() => {
-    const nav = document.querySelector(
-      'nav[aria-label="Chief of Staff pages"]',
-    );
-    const first = nav?.parentElement?.querySelector(
-      ':scope > nav[aria-label="Chief of Staff pages"] ~ *:not(:empty)',
-    );
-    const words = first?.querySelector("h2, p, [data-slot]") ?? first;
-    if (!nav || !words) return null;
-    return Math.round(
-      words.getBoundingClientRect().top - nav.getBoundingClientRect().bottom,
-    );
-  });
-  expect(below).not.toBeNull();
-  expect(below ?? 0).toBeLessThanOrEqual(40);
-  // The header's own Look now (an empty Tasks tab offers a second one).
+/**
+ * The page's header. Its page is its conversation now, so All tasks and Made are pages of their own
+ * with no tabs, each with a way back to it. All tasks keeps Look now and Settings, by role and name.
+ */
+const header = async (page: Page, { lookNow }: { lookNow: boolean }) => {
+  await expectSettled(() => page.getByRole("tab").count()).toBe(0);
+  await expectSettled(() =>
+    page.locator('a[href="/chief-of-staff"]').count(),
+  ).toBeGreaterThan(0);
+  if (!lookNow) return;
+  // The header's own Look now (an empty list offers a second one).
   await expectSettled(() =>
     page
       .getByRole("banner")
@@ -175,12 +160,14 @@ const header = async (page: Page) => {
       .getAttribute("href"),
   ).toBe("/chief-of-staff/settings");
 };
+const tasksHeader = (page: Page) => header(page, { lookNow: true });
+const madeHeader = (page: Page) => header(page, { lookNow: false });
 
 const SCREENS: Record<string, Screen> = {
   tasks: {
     ready: "Draft the Q4 renewal forecast",
     check: async (page) => {
-      await header(page);
+      await tasksHeader(page);
       await expectSettled(() =>
         page.getByRole("button", { name: "Work on it" }).count(),
       ).toBeGreaterThan(0);
@@ -209,13 +196,13 @@ const SCREENS: Record<string, Screen> = {
   },
   "tasks-empty": {
     ready: "Nothing needs you",
-    check: header,
+    check: tasksHeader,
   },
   // A Bot the person lost: which Bot, how many items, why and who to ask, above the list.
   "tasks-lost-bot": {
     ready: "3 items from Pipeline Bot are off your list",
     check: async (page) => {
-      await header(page);
+      await tasksHeader(page);
       // Named by its Bot, so a screen reader says which Bot it is about.
       await expectSettled(() =>
         page
@@ -243,7 +230,7 @@ const SCREENS: Record<string, Screen> = {
   made: {
     ready: "Q4 pipeline review",
     check: async (page) => {
-      await header(page);
+      await madeHeader(page);
       await expectSettled(() =>
         page.getByRole("link", { name: /Monday brief/ }).getAttribute("href"),
       ).toBe("/artifacts/a1");
@@ -251,7 +238,7 @@ const SCREENS: Record<string, Screen> = {
   },
   "made-empty": {
     ready: "Nothing made yet",
-    check: header,
+    check: madeHeader,
   },
   settings: {
     ready: "Bots you start using join switched on.",
@@ -770,8 +757,63 @@ for (const engine of engines)
             } finally {
               await running.close();
             }
+            /*
+             * FOUND IN DOGFOODING (18 Dec 2026): a queued look greyed Look now and said nothing. It
+             * reads as working until the look ends, then says what it found, moving nothing.
+             */
+            const queued = await open(
+              engine,
+              "look-queued",
+              width,
+              "Look now",
+              theme,
+            );
+            try {
+              const look = queued.locator("[data-look-now]");
+              const header = () =>
+                queued.evaluate(() => {
+                  const box = document
+                    .querySelector('[data-slot="page-header"]')
+                    ?.getBoundingClientRect();
+                  return box
+                    ? [Math.round(box.top), Math.round(box.height)]
+                    : null;
+                });
+              const before = await header();
+              await look.click();
+              await still(queued);
+              const looking = shot(engine, theme, width, "look-now-looking");
+              if (looking)
+                await queued.screenshot({
+                  path: looking,
+                  animations: "disabled",
+                });
+              await expectSettled(() => look.getAttribute("aria-busy")).toBe(
+                "true",
+              );
+              expect(await header()).toEqual(before);
+              await queued.evaluate(() =>
+                (window as unknown as { endLook: () => void }).endLook(),
+              );
+              await queued.locator('[data-slot="toast"]').waitFor();
+              await queued.getByRole("button", { name: "Open" }).waitFor();
+              await expectSettled(() => look.getAttribute("aria-busy")).toBe(
+                "false",
+              );
+              await still(queued);
+              expect(await header()).toEqual(before);
+              expect((await pastTheWindow(queued)).out).toEqual([]);
+              const found = shot(engine, theme, width, "look-now-found");
+              if (found)
+                await queued.screenshot({
+                  path: found,
+                  animations: "disabled",
+                });
+            } finally {
+              await queued.close();
+            }
           }
-      }, 240_000);
+      }, 360_000);
 
       /*
        * EVERY PAUSED RUN LANDS IN NEEDS YOU WITH A WAY TO ANSWER. A run nobody was watching that

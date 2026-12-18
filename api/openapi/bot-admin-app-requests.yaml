@@ -1,0 +1,630 @@
+# Bot app requests (Bot admin): the people asking for an app a Bot doesn't have, grouped by app,
+# for the Bot's owner, its Bot admins and the organization's admins to review on the Bot's
+# Connectors tab and on Bot admin home.
+#
+# These are the app access requests a person files from a conversation (Request access on the card a
+# Bot puts up for an app it can't use) or from the Bot's Apps page, read per Bot and grouped: one row
+# per app, naming everybody who asked. Approving one turns the app on for the organization where it
+# isn't yet, adds it to the Bot, and sets every action that changes something to Ask first. Only an
+# organization admin approves, because approving reaches the whole organization. The Bot's owner and
+# its Bot admins may decline. Everybody who asked is told the outcome, with the reviewer's note.
+#
+# Bot admin is behind its gate: outside it every operation here answers 403 BOT_ADMIN_OFF, and app
+# access requests behave exactly as the App access requests operations describe.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+paths:
+  /api/v2/organizations/{organizationId}/bots/{botId}/app-requests:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+    get:
+      tags: [Bot app requests]
+      operationId: getBotAppRequests
+      summary: Read the app requests for a Bot
+      description: >-
+        Return the requests waiting for apps this Bot doesn't have, one group
+        per app with everybody who asked, oldest first, and the groups
+        approved or declined in the last 30 days, newest first, at most 20.
+        Only the Bot's owner, a Bot admin or an organization admin may read
+        them. Each group says whether the caller may approve or decline it.
+        Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [bot-grants:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The Bot's app requests.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotAppRequestInbox'
+              examples:
+                dealDesk:
+                  $ref: '#/components/examples/BotAppRequestInboxExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotAppRequestsForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/BotNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/app-requests/approve:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+    post:
+      tags: [Bot app requests]
+      operationId: approveBotAppRequest
+      summary: Approve an app request for a Bot
+      description: >-
+        Approve everybody waiting for one app on this Bot, as one decision:
+        the app is turned on for the organization where it isn't yet, added to
+        the Bot, and every action that changes something is set to Ask first
+        on this Bot. Each person signs in to the app with their own account.
+        Only an organization admin may
+        approve, because it reaches the whole organization. Everybody who
+        asked is told it was approved. Recorded on the audit trail. A change
+        the app can't take yet (a set-up only an admin can finish) is refused,
+        and the requests keep waiting.
+      security:
+        - webSession: []
+        - appOAuth: [bot-grants:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotAppRequestApproval'
+            examples:
+              salesforce:
+                value: { appId: salesforce }
+      responses:
+        '200':
+          description: The group, as it stands after the decision.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotAppRequestDecision'
+              examples:
+                approved:
+                  $ref: '#/components/examples/BotAppRequestApprovedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotAppRequestsForbidden'
+        '404':
+          $ref: '#/components/responses/BotAppRequestNotFound'
+        '409':
+          $ref: '#/components/responses/BotAppRequestConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        '502':
+          $ref: './common.yaml#/components/responses/AppServiceFailed'
+        '503':
+          $ref: './common.yaml#/components/responses/AppDirectoryUnavailable'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bots/{botId}/app-requests/decline:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: './common.yaml#/components/parameters/BotId'
+    post:
+      tags: [Bot app requests]
+      operationId: declineBotAppRequest
+      summary: Decline an app request for a Bot
+      description: >-
+        Decline everybody waiting for one app on this Bot, as one decision,
+        with an optional note that everybody who asked is told. Nothing about
+        the app or the Bot changes, and anybody may ask again later. The Bot's
+        owner, a Bot admin or an organization admin may decline. Recorded on
+        the audit trail.
+      security:
+        - webSession: []
+        - appOAuth: [bot-grants:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotAppRequestDecline'
+            examples:
+              notion:
+                value:
+                  appId: notion
+                  note: The playbooks are moving to Drive next month.
+      responses:
+        '200':
+          description: The group, as it stands after the decision.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotAppRequestDecision'
+              examples:
+                declined:
+                  $ref: '#/components/examples/BotAppRequestDeclinedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotAppRequestsForbidden'
+        '404':
+          $ref: '#/components/responses/BotAppRequestNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/bot-admin/app-requests:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Bot app requests]
+      operationId: getBotAdminAppRequests
+      summary: Read the app requests for every Bot you manage
+      description: >-
+        Return the app requests waiting on every Bot the caller manages, for
+        Bot admin home: all of the organization's Bots for an organization
+        admin, and otherwise the Bots the caller owns or is a Bot admin of.
+        One group per Bot and app, oldest first, at most 100, with how many
+        groups wait in all; and the groups decided in the last 30 days, newest
+        first, at most 20. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [bot-grants:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The app requests on the Bots the caller manages.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotAppRequestInbox'
+              examples:
+                home:
+                  $ref: '#/components/examples/BotAppRequestInboxExample'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/BotAppRequestsForbidden'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  schemas:
+    BotAppRequestPerson:
+      type: object
+      required: [id, name, email]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        name:
+          type: [string, 'null']
+          description: The person's name, or null where they gave none or left.
+        email:
+          type: [string, 'null']
+    BotAppRequester:
+      type: object
+      description: One person waiting in a group, with what they said.
+      required: [requestId, person, note, urgent, askedAt]
+      properties:
+        requestId:
+          type: string
+          minLength: 1
+          description: Their app access request.
+        person:
+          $ref: '#/components/schemas/BotAppRequestPerson'
+        note:
+          type: [string, 'null']
+          maxLength: 500
+          description: What they said they need the app for, or null.
+        urgent:
+          type: boolean
+        askedAt:
+          type: string
+          format: date-time
+    BotAppRequestGroup:
+      type: object
+      description: >-
+        Everybody who asked for one app on one Bot, at one step, as one row to
+        decide.
+      required:
+        - bot
+        - appId
+        - appTitle
+        - logo
+        - kind
+        - actions
+        - status
+        - requesters
+        - askedAt
+        - urgent
+        - decidedBy
+        - decidedAt
+        - decisionNote
+        - requestersTold
+        - canApprove
+        - canDecline
+        - approveRefusal
+      properties:
+        bot:
+          type: object
+          required: [id, name]
+          properties:
+            id:
+              type: string
+              minLength: 1
+            name:
+              type: string
+        appId:
+          type: string
+          minLength: 1
+        appTitle:
+          type: string
+          description: The app's own name, such as Salesforce.
+        logo:
+          type: [string, 'null']
+        kind:
+          $ref: './bot-grants.yaml#/components/schemas/AppAccessRequestKind'
+        actions:
+          type: array
+          description: >-
+            The actions asked for, written <app id>/<action name>, by anybody
+            in the group. Empty when they asked for the app itself.
+          items:
+            type: string
+        status:
+          type: string
+          description: >-
+            waiting, approved or declined. Read a value you don't know as
+            declined.
+          x-extensible-enum: [waiting, approved, declined]
+        requesters:
+          type: array
+          description: Everybody in the group, the earliest first.
+          items:
+            $ref: '#/components/schemas/BotAppRequester'
+        askedAt:
+          type: string
+          format: date-time
+          description: When the latest of them asked.
+        urgent:
+          type: boolean
+          description: Somebody in the group marked it urgent.
+        decidedBy:
+          description: Who approved or declined it. Null while it waits.
+          oneOf:
+            - $ref: '#/components/schemas/BotAppRequestPerson'
+            - type: 'null'
+        decidedAt:
+          type: [string, 'null']
+          format: date-time
+        decisionNote:
+          type: [string, 'null']
+          maxLength: 500
+          description: What the reviewer told the people who asked, or null.
+        requestersTold:
+          type: boolean
+          description: Everybody who asked was told the outcome.
+        canApprove:
+          type: boolean
+          description: The caller may approve it now. Only an organization admin may.
+        canDecline:
+          type: boolean
+          description: >-
+            The caller may decline it now: the Bot's owner, a Bot admin or an
+            organization admin.
+        approveRefusal:
+          type: [string, 'null']
+          description: >-
+            Why the caller may not approve a group that waits, in a sentence
+            for them, with what they can do instead. Null where they may, and
+            for a group already decided.
+    BotAppRequestInbox:
+      type: object
+      required: [waiting, waitingTotal, handled]
+      properties:
+        waiting:
+          type: array
+          description: The groups waiting, the oldest first.
+          items:
+            $ref: '#/components/schemas/BotAppRequestGroup'
+        waitingTotal:
+          type: integer
+          minimum: 0
+          description: How many groups wait in all, which may be more than listed.
+        handled:
+          type: array
+          description: The groups decided in the last 30 days, the newest first.
+          items:
+            $ref: '#/components/schemas/BotAppRequestGroup'
+    BotAppRequestApproval:
+      type: object
+      additionalProperties: false
+      required: [appId]
+      properties:
+        appId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: The app the group asks for, as the group names it.
+        kind:
+          $ref: './bot-grants.yaml#/components/schemas/AppAccessRequestKind'
+    BotAppRequestDecline:
+      type: object
+      additionalProperties: false
+      required: [appId]
+      properties:
+        appId:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+          description: The app the group asks for, as the group names it.
+        kind:
+          $ref: './bot-grants.yaml#/components/schemas/AppAccessRequestKind'
+        note:
+          type: string
+          maxLength: 500
+          description: >-
+            What to tell everybody who asked. Left out or blank, they are told
+            it was declined, with no note.
+    BotAppRequestDecision:
+      type: object
+      required: [group, enabled, granted]
+      properties:
+        group:
+          $ref: '#/components/schemas/BotAppRequestGroup'
+        enabled:
+          type: boolean
+          description: The app was turned on for the organization.
+        granted:
+          type: array
+          description: The actions given to the Bot, written <app id>/<action name>.
+          items:
+            type: string
+  responses:
+    BotAppRequestsForbidden:
+      description: >-
+        Bot admin isn't on for this organization, or the caller may not do
+        this: only the Bot's owner, a Bot admin or an organization admin reads
+        and declines a Bot's app requests, and only an organization admin
+        approves one.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            botAdminOff:
+              value:
+                type: https://open.bot/errors/bot-admin-off
+                title: Bot admin isn't available.
+                status: 403
+                detail: Bot admin isn't available to you.
+                code: BOT_ADMIN_OFF
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            notAdmin:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only an org admin can approve this, because it turns Salesforce on for the whole organization. You can decline it.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotAppRequestNotFound:
+      description: >-
+        The Bot isn't one the caller can use, nobody is waiting for that app
+        on it, or the organization does not exist.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            none:
+              value:
+                type: https://open.bot/errors/app-access-request-not-found
+                title: Request not found.
+                status: 404
+                detail: Nobody is waiting for Salesforce on Deal Desk.
+                code: APP_ACCESS_REQUEST_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    BotAppRequestConflict:
+      description: >-
+        The app can't be turned on or added yet: it needs a set-up only an
+        admin can finish, or it lists no actions yet. The requests keep
+        waiting.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notReady:
+              value:
+                type: https://open.bot/errors/conflict
+                title: Conflict.
+                status: 409
+                detail: Salesforce needs an OAuth client. Add it on its page under Apps, then approve this request again.
+                code: CONFLICT
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    BotAppRequestInboxExample:
+      value:
+        waiting:
+          - bot: { id: bot_dealdesk, name: Deal Desk }
+            appId: salesforce
+            appTitle: Salesforce
+            logo: null
+            kind: enable
+            actions: []
+            status: waiting
+            requesters:
+              - requestId: req_1
+                person: { id: user_omar, name: Omar Haddad, email: omar@acme.test }
+                note: Renewals still live in Salesforce. I need opportunity history to prep QBRs.
+                urgent: false
+                askedAt: '2026-12-14T16:00:00Z'
+              - requestId: req_2
+                person: { id: user_lena, name: Lena Park, email: lena@acme.test }
+                note: null
+                urgent: false
+                askedAt: '2026-12-15T09:30:00Z'
+            askedAt: '2026-12-15T09:30:00Z'
+            urgent: false
+            decidedBy: null
+            decidedAt: null
+            decisionNote: null
+            requestersTold: false
+            canApprove: false
+            canDecline: true
+            approveRefusal: Only an org admin can approve this, because it turns Salesforce on for the whole organization. You can decline it.
+        waitingTotal: 1
+        handled:
+          - bot: { id: bot_dealdesk, name: Deal Desk }
+            appId: notion
+            appTitle: Notion
+            logo: null
+            kind: grant
+            actions: []
+            status: declined
+            requesters:
+              - requestId: req_3
+                person: { id: user_dev, name: Dev Patel, email: dev@acme.test }
+                note: Our deal playbooks are in Notion.
+                urgent: false
+                askedAt: '2026-12-11T10:00:00Z'
+            askedAt: '2026-12-11T10:00:00Z'
+            urgent: false
+            decidedBy: { id: user_maya, name: Maya Chen, email: maya@acme.test }
+            decidedAt: '2026-12-12T08:00:00Z'
+            decisionNote: The playbooks are moving to Drive next month.
+            requestersTold: true
+            canApprove: false
+            canDecline: false
+            approveRefusal: null
+    BotAppRequestApprovedExample:
+      value:
+        enabled: true
+        granted: [salesforce/SALESFORCE_GET_OPPORTUNITY, salesforce/SALESFORCE_UPDATE_OPPORTUNITY]
+        group:
+          bot: { id: bot_dealdesk, name: Deal Desk }
+          appId: salesforce
+          appTitle: Salesforce
+          logo: null
+          kind: enable
+          actions: []
+          status: approved
+          requesters:
+            - requestId: req_1
+              person: { id: user_omar, name: Omar Haddad, email: omar@acme.test }
+              note: Renewals still live in Salesforce.
+              urgent: false
+              askedAt: '2026-12-14T16:00:00Z'
+          askedAt: '2026-12-14T16:00:00Z'
+          urgent: false
+          decidedBy: { id: user_maya, name: Maya Chen, email: maya@acme.test }
+          decidedAt: '2026-12-16T10:00:00Z'
+          decisionNote: null
+          requestersTold: true
+          canApprove: false
+          canDecline: false
+          approveRefusal: null
+    BotAppRequestDeclinedExample:
+      value:
+        enabled: false
+        granted: []
+        group:
+          bot: { id: bot_dealdesk, name: Deal Desk }
+          appId: notion
+          appTitle: Notion
+          logo: null
+          kind: grant
+          actions: []
+          status: declined
+          requesters:
+            - requestId: req_3
+              person: { id: user_dev, name: Dev Patel, email: dev@acme.test }
+              note: Our deal playbooks are in Notion.
+              urgent: false
+              askedAt: '2026-12-11T10:00:00Z'
+          askedAt: '2026-12-11T10:00:00Z'
+          urgent: false
+          decidedBy: { id: user_maya, name: Maya Chen, email: maya@acme.test }
+          decidedAt: '2026-12-16T10:00:00Z'
+          decisionNote: The playbooks are moving to Drive next month.
+          requestersTold: true
+          canApprove: false
+          canDecline: false
+          approveRefusal: null

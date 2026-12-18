@@ -446,6 +446,11 @@ class Sessions:
         if len(rows) < carried.rows or held_digest(rows[: carried.rows]) != carried.held:
             return None, None, fresh
         since = rows[carried.rows :]
+        # Something to go on with: the person's words, or a note OpenBot added in their role (a
+        # check after a silent ending, a nudge to carry on). A note goes on in the session as the
+        # prompt, as Claude Code's own notes go on in its session; replayed, the whole thread was
+        # sent again with nothing of it cached. Whose words they are is the replay's question
+        # (`_is_request`), not this one.
         if not any(row.role == "user" for row in since):
             return None, None, fresh
         # Turns another engine added since (another provider's model, say) go after the session as

@@ -11,6 +11,8 @@ import type {
   BotDeclineReport,
   BotHandoff,
   BotLifecycle,
+  BotModelGateway,
+  BotModelGatewayInput,
   BotPage,
   BotPause,
   BotReset,
@@ -515,6 +517,83 @@ export const getBotHandoff = async (
     ...options,
     method: "GET",
   });
+};
+
+export const getGetBotModelGatewayUrl = (
+  organizationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/model-gateway`;
+};
+
+/**
+ * Return whether an administrator let a connected Bot (an AG-UI agent this OpenBot doesn't run) call the organization's models through OpenBot, whether the Bot's address says it can, and so whether its next run gets a model. It is off until an administrator turns it on. A built-in Bot, or an engine this OpenBot runs, always uses OpenBot's models, and reads as not applying. Only the Bot's owner or an administrator may read it.
+ * @summary Read whether a connected Bot runs on this OpenBot's models
+ */
+export const getBotModelGateway = async (
+  organizationId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotModelGateway> => {
+  return apiRequest<BotModelGateway>(
+    getGetBotModelGatewayUrl(organizationId, botId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getUpdateBotModelGatewayUrl = (
+  organizationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/model-gateway`;
+};
+
+/**
+ * Turn on or off whether a connected Bot may call the organization's models through OpenBot. While it is on and the Bot's address says it can, each run of the Bot is sent the run's model and a short-lived credential for OpenBot's model gateway, and the organization pays for the calls, as for a built-in Bot. Turning it off stops it at once: credentials already sent are refused from then on. Changing the Bot's address turns it off. Saving the value it already has changes nothing. Every change is recorded on the audit trail. Only an administrator may change it. Turning it on for a Bot this OpenBot runs itself is refused with 409.
+ * @summary Let a connected Bot run on this OpenBot's models, or stop it
+ */
+export const updateBotModelGateway = async (
+  organizationId: string,
+  botId: string,
+  botModelGatewayInput: BotModelGatewayInput,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotModelGateway> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<BotModelGateway>(
+    getUpdateBotModelGatewayUrl(organizationId, botId),
+    {
+      ...options,
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(botModelGatewayInput),
+    },
+  );
 };
 
 export const getGetBotLifecycleUrl = (

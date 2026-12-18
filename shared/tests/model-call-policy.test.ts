@@ -278,6 +278,20 @@ describe("what every route says, once its extends are merged", () => {
     expect(anthropic.betas_accepted).toBeUndefined();
   });
 
+  test("only a Claude plan's main conversation asks the hour: an API key and every cloud stay at five minutes", () => {
+    // An hour re-writes the whole conversation at 2x base input, against 1.25x for five minutes, and
+    // Claude Code asks it only on a subscription within its plan (code.claude.com/docs/en/prompt-caching,
+    // "Which TTL each request gets"). Before 15 Dec 2026 the Anthropic and Bedrock rows also asked it
+    // ahead of a wait they expected to be long.
+    const askingTheHour = ROUTE_IDS.filter(
+      (id) => MODEL_CALL_ROUTES[id].cache.long_lifetime_when !== undefined,
+    );
+    expect(askingTheHour).toEqual(["claude-plan"]);
+    expect(MODEL_CALL_ROUTES["claude-plan"].cache.long_lifetime_when).toBe(
+      "main_thread_on_plan",
+    );
+  });
+
   test("a hint the gateway sends comes from the row: no row names a field it never sends", () => {
     for (const id of ROUTE_IDS) {
       const { cache } = MODEL_CALL_ROUTES[id];
@@ -310,6 +324,9 @@ describe("what every route says, once its extends are merged", () => {
     expect(MODEL_CALL_ROUTES["chatgpt-plan"].tools.off_step).toBe(
       "tool_choice_none",
     );
+    expect(MODEL_CALL_ROUTES["chatgpt-sign-in"].tools.off_step).toBe(
+      "tool_choice_none",
+    );
     for (const id of [
       "anthropic-api",
       "claude-plan",
@@ -335,6 +352,34 @@ describe("what every route says, once its extends are merged", () => {
     expect(continuation?.verified).toBe(true);
     // No named lanes on the Codex backend: lanes lost the socket on 2,448 of 3,226 staging calls.
     expect(continuation?.max_in_flight).toBe(1);
+  });
+
+  /**
+   * SIGN IN WITH CHATGPT IS OPENAI'S OWN API, WITH WHAT IT LEAVES OUT. OpenBot Desktop's ChatGPT
+   * sign-in calls api.openai.com/v1/responses through the server's model gateway, on OpenBot's own
+   * engine. OpenAI's preview limitations: Responses tool_search is not supported, additional_tools
+   * items are; WebSocket continuation is per connection and unchecked here; temperature and top_p are
+   * to be omitted.
+   */
+  test("Sign in with ChatGPT loads found tools as additional_tools, sends no hosted search, no continuation, no sampling", () => {
+    const row = MODEL_CALL_ROUTES["chatgpt-sign-in"];
+    expect(row.wire).toBe("openai.responses");
+    expect(row.provider).toBe("openai");
+    expect(row.tools.on_demand).toBe("additional_tools_item");
+    expect(row.continuation).toBeNull();
+    expect(row.speed_tier).toBeNull();
+    expect(row.reasoning.store).toBe(false);
+    expect(
+      routeFor({ signIn: "chatgpt-sign-in", model: "gpt-6.1-sol" }).id,
+    ).toBe("chatgpt-sign-in");
+    // A key at OpenAI's address is still OpenAI's API, never the sign-in's row.
+    expect(
+      routeFor({ baseUrl: "https://api.openai.com/v1", model: "gpt-6.1-sol" })
+        .id,
+    ).toBe("openai-api");
+    expect(routeFor({ provider: "openai", model: "gpt-6.1-sol" }).id).toBe(
+      "openai-api",
+    );
   });
 
   test("every route that caches by explicit marks says where they go, four at most", () => {
@@ -371,7 +416,7 @@ describe("what every route says, once its extends are merged", () => {
     }
   });
 
-  test("Claude behind OpenRouter keeps Claude's four marks, Gemini its one at the moving end", () => {
+  test("Claude behind OpenRouter keeps Claude's four marks; Gemini behind any proxy is sent none", () => {
     const claude = MODEL_CALL_ROUTES["openrouter-claude"].cache.marks;
     const compat = MODEL_CALL_ROUTES["compat-claude"].cache.marks;
     expect(claude?.places).toEqual([
@@ -385,9 +430,13 @@ describe("what every route says, once its extends are merged", () => {
     expect(MODEL_CALL_ROUTES["openrouter-claude"].context.room_rule).toBe(
       "claude_code",
     );
-    const gemini = MODEL_CALL_ROUTES["openrouter-gemini"].cache.marks;
-    expect(gemini).toEqual(MODEL_CALL_ROUTES["compat-gemini"].cache.marks);
-    expect(gemini?.places).toEqual(["moving_end"]);
+    // A cache_control mark on Gemini makes OpenRouter (and LiteLLM) create a paid explicit cache:
+    // live on 14 Dec 2026 it cost 15.6% more on a conversation's first call and read nothing implicit
+    // caching didn't. Gemini behind a proxy caches implicitly, as Gemini direct does.
+    for (const id of ["openrouter-gemini", "compat-gemini"] as const) {
+      const { cache } = MODEL_CALL_ROUTES[id];
+      expect([id, cache.mode, cache.marks]).toEqual([id, "automatic", null]);
+    }
     expect(MODEL_CALL_ROUTES.openrouter.cache.marks).toBeNull();
   });
 

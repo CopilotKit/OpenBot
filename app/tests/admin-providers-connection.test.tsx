@@ -12,6 +12,7 @@ import { compile } from "tailwindcss";
 import { parse } from "yaml";
 import type {
   AiConnection,
+  AiConnectionEntry,
   PersonalAiConnection,
 } from "@/lib/api/generated/model";
 import {
@@ -22,6 +23,7 @@ import {
   GetModelCatalogueResponse,
   GetPersonalAiConnectionResponse,
   GetPersonalAiSignInResponse,
+  ListAiConnectionsResponse,
   ReplaceAiConnectionBody,
   StartPersonalAiSignInBody,
   StartPersonalAiSignInResponse,
@@ -184,6 +186,10 @@ class FakeServer {
   kept = new Set<string>();
   /** Every page the app opened in a new tab. */
   opened: string[] = [];
+  /** The organization's list (listAiConnections), or null for an OpenBot older than it (404). */
+  list: AiConnectionEntry[] | null = null;
+  /** The sign-ins the organization's list offers. */
+  listSignIns: AiConnectionEntry["provider"][] = [];
 
   constructor() {
     // The organization's: OpenAI, by key, with Anthropic's key kept from before.
@@ -282,6 +288,18 @@ class FakeServer {
           };
         return { status: 200, json: this.connection };
       }
+    }
+    if (path === `${ORGANIZATION}/ai-connections` && method === "GET") {
+      if (!this.list) return { status: 404, json: { detail: "Not found." } };
+      if (this.role !== "admin") return { status: 403, json: NOT_ADMIN };
+      return {
+        status: 200,
+        json: ListAiConnectionsResponse.parse({
+          connections: this.list,
+          nextCursor: null,
+          signIns: this.listSignIns,
+        }),
+      };
     }
     if (path === SIGN_INS && method === "POST") {
       expect(request.headers()["idempotency-key"]?.length ?? 0).toBeGreaterThan(
@@ -880,18 +898,11 @@ describe.concurrent.skipIf(!asked)(
               .getByRole("button", { name: "Change", exact: true })
               .click();
             await dialog.getByRole("button", { name: /^Anthropic/ }).click();
-            // Their own Claude plan is kept for them: shared as it is, no sign-in again.
-            await dialog
-              .getByText("You're signed in with your Claude plan.")
-              .waitFor();
-            await style(page);
-            await shoot(page, "share-kept", engine, theme, window);
-            await dialog
-              .getByRole("tab", { name: "Use an API key", exact: true })
-              .click();
+            // Their own Claude plan is theirs alone: the organization's AI is Anthropic's key.
             await dialog
               .getByRole("checkbox", { name: "Use the saved key" })
               .click();
+            await expectSettled(() => dialog.getByRole("tab").count()).toBe(0);
             await dialog.getByLabel("Anthropic API key").fill(GOOD_KEY);
             await shoot(page, "dialog-change", engine, theme, window);
             await dialog.getByRole("button", { name: "Connect" }).click();
@@ -926,9 +937,6 @@ describe.concurrent.skipIf(!asked)(
               .getByRole("button", { name: /Not chosen yet/ })
               .click();
             await dialog.getByRole("button", { name: /^OpenAI/ }).click();
-            await dialog
-              .getByRole("tab", { name: "Use an API key", exact: true })
-              .click();
             const saved = dialog.getByRole("checkbox", {
               name: "Use the saved key",
             });
@@ -1153,7 +1161,7 @@ describe.concurrent.skipIf(!asked)(
     for (const engine of engines)
       for (const theme of THEMES)
         for (const window of [WIDE, PHONE])
-          test(`an admin signs in to Claude and shares it, in ${engine}, ${theme}, ${window.width}`, async () => {
+          test(`an admin is offered Anthropic's API key, never a Claude plan to sign in to for everyone, in ${engine}, ${theme}, ${window.width}`, async () => {
             const server = new FakeServer();
             // Nothing of their own: their runs use the organization's OpenAI key.
             server.personal = personalExample(
@@ -1179,88 +1187,33 @@ describe.concurrent.skipIf(!asked)(
               await dialog
                 .getByRole("button", { name: "Change", exact: true })
                 .click();
-              // No sign-in of their own yet: nothing to share in one press.
               await dialog
                 .getByRole("button", { name: /^Anthropic/ })
                 .waitFor();
               await expectSettled(() =>
                 dialog.getByRole("button", { name: /for everyone/ }).count(),
               ).toBe(0);
-              // Sign-in first, as Connect your AI offers it, with the key second.
-              await expectSettled(() =>
-                dialog
-                  .getByRole("button", { name: /^Anthropic/ })
-                  .textContent(),
-              ).toContain(
-                "Sign in with a Claude Pro, Max, Team or Enterprise plan.",
-              );
               await style(page);
               expect(await measured(page)).toEqual(FINE);
               await shoot(page, "share-list", engine, theme, window);
               await dialog.getByRole("button", { name: /^Anthropic/ }).click();
+              // A Claude plan is one person's sign-in: the organization's AI is Anthropic's key.
+              await dialog
+                .getByRole("checkbox", { name: "Use the saved key" })
+                .waitFor();
+              await expectSettled(() => dialog.getByRole("tab").count()).toBe(
+                0,
+              );
               await expectSettled(() =>
-                dialog.getByRole("tab").allTextContents(),
-              ).toEqual(["Sign in with my plan", "Use an API key"]);
-              // What sharing does, said before anything is connected.
-              await dialog
-                .getByText(
-                  "Bots across your organization will run on your Claude plan for everyone who hasn't connected their own AI.",
-                )
-                .waitFor();
-              const share = dialog.getByRole("button", {
-                name: "Use my Claude plan for everyone",
-              });
-              await expectSettled(() => share.isDisabled()).toBe(true);
+                dialog
+                  .getByRole("button", { name: /Sign in with Anthropic/ })
+                  .count(),
+              ).toBe(0);
               await style(page);
               expect(await measured(page)).toEqual(FINE);
-              await shoot(page, "share-sign-in", engine, theme, window);
-
-              await dialog
-                .getByRole("button", {
-                  name: "Sign in with Anthropic",
-                  exact: true,
-                })
-                .click();
-              const code = dialog.getByLabel("Code from your browser");
-              await code.waitFor();
-              await code.fill(`  ${CLAUDE_CODE}  `);
-              await style(page);
-              await shoot(page, "share-code", engine, theme, window);
-              await dialog
-                .getByRole("button", { name: "Finish", exact: true })
-                .click();
-              await dialog.getByText("Signed in to Anthropic.").waitFor();
-              // Claude's own page, opened where the server's sign-in said.
-              expect(server.opened).toContain(CLAUDE_SIGN_IN.url);
-              await style(page);
-              expect(await measured(page)).toEqual(FINE);
-              await shoot(page, "share-signed-in", engine, theme, window);
-              await share.click();
-              await connectedTo(dialog, "Anthropic").waitFor();
-              await dialog
-                .getByRole("status")
-                .getByText("Shared from your Claude plan.")
-                .waitFor();
-              await style(page);
-              await shoot(page, "share-connected", engine, theme, window);
-              await dialog.getByRole("button", { name: "Done" }).click();
-              // The row says whose it is and what it does.
-              await organization
-                .getByRole("button", {
-                  name: /Anthropic.*Shared from your Claude plan\. Bots across the organization run on it for everyone who hasn't connected their own AI\./,
-                })
-                .waitFor();
-              expect(await measured(page)).toEqual(FINE);
-              await shoot(page, "shared", engine, theme, window);
-
-              // The admin's own sign-in through OpenBot, then the organization's AI on it.
-              expect(server.signIns).toEqual([{ provider: "anthropic" }]);
-              expect(server.finishes).toEqual([{ code: CLAUDE_CODE }]);
-              expect(
-                server.writes.map((write) => [write.method, write.body]),
-              ).toEqual([["PUT", { provider: "anthropic", login: "plan" }]]);
-              // Their own AI never changed: still the organization's.
-              expect(server.personal?.uses).toBe("organization");
+              await shoot(page, "share-key", engine, theme, window);
+              expect(server.signIns).toEqual([]);
+              expect(server.writes).toEqual([]);
             } finally {
               await page.close();
             }
@@ -1269,7 +1222,7 @@ describe.concurrent.skipIf(!asked)(
     for (const engine of engines)
       for (const theme of THEMES)
         for (const window of [WIDE, PHONE])
-          test(`an admin with their own ChatGPT plan shares it in one step, in ${engine}, ${theme}, ${window.width}`, async () => {
+          test(`an admin with their own ChatGPT plan is never offered it for everyone, in ${engine}, ${theme}, ${window.width}`, async () => {
             const server = new FakeServer();
             server.personal = ownChatGptPlan();
             const page = await open(
@@ -1292,31 +1245,16 @@ describe.concurrent.skipIf(!asked)(
               await dialog
                 .getByRole("button", { name: "Change", exact: true })
                 .click();
-              const share = dialog.getByRole("button", {
-                name: "Use my ChatGPT plan for everyone",
-              });
-              await share.waitFor();
               await dialog
-                .getByText(
-                  "Bots across your organization will run on your ChatGPT plan for everyone who hasn't connected their own AI.",
-                )
+                .getByRole("button", { name: /^Anthropic/ })
                 .waitFor();
+              await expectSettled(() =>
+                dialog.getByRole("button", { name: /for everyone/ }).count(),
+              ).toBe(0);
               await style(page);
               expect(await measured(page)).toEqual(FINE);
               await shoot(page, "share-mine", engine, theme, window);
-              await share.click();
-              await connectedTo(dialog, "OpenAI").waitFor();
-              await dialog.getByRole("button", { name: "Done" }).click();
-              await organization
-                .getByRole("button", {
-                  name: /OpenAI.*Shared from your ChatGPT plan\./,
-                })
-                .waitFor();
-              // No sign-in again: the one kept for them, shared as it is.
-              expect(server.signIns).toEqual([]);
-              expect(
-                server.writes.map((write) => [write.method, write.body]),
-              ).toEqual([["PUT", { provider: "openai", login: "plan" }]]);
+              expect(server.writes).toEqual([]);
             } finally {
               await page.close();
             }
@@ -1327,9 +1265,14 @@ describe.concurrent.skipIf(!asked)(
         for (const window of [WIDE, PHONE])
           test(`AI providers says whose sign-in it is and when it stopped working, in ${engine}, ${theme}, ${window.width}`, async () => {
             const server = new FakeServer();
-            server.connection = GetAiConnectionResponse.parse(
-              spec.components.examples.AiConnectionSharedPlanExample?.value,
-            ) as AiConnection;
+            // A Claude plan Dana shared, as an OpenBot older than the list still answers it.
+            server.connection = GetAiConnectionResponse.parse({
+              ...(spec.components.examples.AiConnectionSharedSignInExample
+                ?.value as Record<string, unknown>),
+              provider: "anthropic",
+              login: "plan",
+              model: null,
+            }) as AiConnection;
             const page = await open(
               "/admin/providers",
               server,
@@ -1395,6 +1338,69 @@ describe.concurrent.skipIf(!asked)(
               }
             } finally {
               if (!page.isClosed()) await page.close();
+            }
+          }, 60_000);
+
+    for (const engine of engines)
+      for (const theme of THEMES)
+        for (const window of [WIDE, PHONE])
+          test(`a Claude plan that runs only for the person who signed in: a notice at the top leads to an API key, in ${engine}, ${theme}, ${window.width}`, async () => {
+            const server = new FakeServer();
+            server.personal = personalExample(
+              "PersonalAiConnectionOrganizationExample",
+            );
+            server.connection = GetAiConnectionResponse.parse({
+              ...server.connection,
+              provider: "anthropic",
+              login: "plan",
+              keySet: false,
+              ready: false,
+            }) as AiConnection;
+            server.listSignIns = ["xai"];
+            server.list = [
+              {
+                id: "anthropic",
+                provider: "anthropic",
+                login: "plan",
+                model: null,
+                endpointHost: null,
+                isDefault: true,
+                ready: false,
+                problem: {
+                  code: "personal-plan",
+                  detail:
+                    "A Claude plan is one person's sign-in, so it only runs Bots for the person who signed in. Connect an API key so Bots work for everyone.",
+                },
+                connectedAt: "2026-11-20T09:00:00.000Z",
+              },
+            ];
+            const page = await open(
+              "/admin/providers",
+              server,
+              engine,
+              theme,
+              window,
+            );
+            try {
+              const organization = section(page, "Organization's AI");
+              const notice = organization.getByRole("status").filter({
+                has: page.getByRole("link", { name: "Connect an API key" }),
+              });
+              await notice.waitFor();
+              await expectSettled(() =>
+                notice
+                  .getByRole("link", { name: "Connect an API key" })
+                  .getAttribute("href"),
+              ).toBe("/admin/providers/new");
+              // The plan's own row is listed, stopped, as it always was.
+              await organization
+                .getByRole("link", { name: /Claude plan/ })
+                .waitFor();
+              await style(page);
+              expect(await measured(page)).toEqual(FINE);
+              await shoot(page, "personal-plan", engine, theme, window);
+            } finally {
+              await page.close();
             }
           }, 60_000);
 

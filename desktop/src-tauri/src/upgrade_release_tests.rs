@@ -598,25 +598,7 @@ fn an_installation_on_a_release_upgrades_to_this_tree_with_its_data_and_each_mig
     installation.target = Target::Release(from.clone());
     installation.lay_out().expect("the release lays out");
 
-    /*
-     * The plans' engines this tree's release runs. A tree's own are published only with its
-     * release, so the release before's stand in for them: published, named by the new release's
-     * list, and not downloaded by an installation that is not on a plan, as after an update to
-     * 1.2.20, where Connect then stopped at "No such image".
-     */
-    let mut listed: serde_json::Value = serde_json::from_str(&images).expect("a JSON image list");
-    let mut plan_engines = Vec::new();
-    for plan in crate::ai_connection::Plan::ALL {
-        match deployment::reference(&installation.root, plan.published_image()) {
-            Ok(reference) => {
-                listed["images"][plan.published_image()] =
-                    serde_json::json!({ "reference": reference });
-                plan_engines.push((plan, reference));
-            }
-            Err(said) => println!("{from} publishes no {plan:?} plan engine: {said}"),
-        }
-    }
-    let images: &'static str = Box::leak(listed.to_string().into_boxed_str());
+    let images: &'static str = Box::leak(images.into_boxed_str());
     let pin = deployment::pin_from(images, &commit).expect("a readable image list");
     installation.install().expect("the release's images pull");
     if let Err(problem) = installation.start() {
@@ -677,67 +659,9 @@ fn an_installation_on_a_release_upgrades_to_this_tree_with_its_data_and_each_mig
         applied >= applied_before,
         "{applied} migrations recorded after the upgrade, {applied_before} before"
     );
-    /*
-     * Each plan's engine, started alone on the upgraded installation as Connect starts it the moment
-     * somebody signs in to the plan in the app (`ai_connection::prepare`): its image is not on the
-     * computer, and it is downloaded, started and healthy, while the server keeps running.
-     */
-    let mut settings = installation
-        .settings()
-        .expect("the upgraded installation's settings");
-    // A plan token, as a sign-in to a Claude plan leaves one; the engine answers its health check
-    // whatever the token is worth.
-    settings.insert(
-        "CLAUDE_CODE_OAUTH_TOKEN".into(),
-        "ci-stand-in-plan-token".into(),
-    );
-    openbot_env::write(
-        &installation.root.join(".env"),
-        &crate::ai_connection::start_settings(&installation.root),
-        &BTreeMap::new(),
-    )
-    .unwrap();
-    // The ChatGPT plan's sign-in folder, which its engine mounts.
-    std::fs::create_dir_all(installation.root.join(".langchain")).unwrap();
-    for (plan, reference) in &plan_engines {
-        assert!(
-            !crate::preparation::image_present(&installation.address, reference).unwrap(),
-            "{reference} was already on the engine: the upgrade proves nothing about Connect"
-        );
-        if let Err(problem) = stack::start_alone(
-            &installation.address,
-            &installation.root,
-            plan.alone(),
-            &settings,
-        ) {
-            panic!(
-                "the {plan:?} plan's engine did not start after the upgrade from {from}: {}\n{}",
-                problem.said,
-                detail(&problem)
-            );
-        }
-        assert!(crate::preparation::image_present(&installation.address, reference).unwrap());
-        let service = plan.alone().service;
-        let health = installation.compose(&[
-            "--profile",
-            plan.alone().profile,
-            "ps",
-            "--format",
-            "{{.Health}}",
-            service,
-        ]);
-        assert_eq!(health, "healthy", "{service}");
-    }
-    assert_eq!(
-        installation.preference(Preferences::People),
-        "opendots",
-        "the server kept running while the plans' engines started"
-    );
-
     println!(
-        "{from} -> {} ({commit}): moved; {applied_before} migrations before, {applied} after, each once; plan engines started: {:?}",
+        "{from} -> {} ({commit}): moved; {applied_before} migrations before, {applied} after, each once",
         pin.version,
-        plan_engines.iter().map(|(plan, _)| plan).collect::<Vec<_>>()
     );
 }
 

@@ -2,9 +2,9 @@
 
 Every new query answers from the whole thread the server sent; see `replay`.
 
-ag-ui-claude-sdk 0.1.5 returns a placeholder from its MCP tool, then sends
-the client's real result as a new user prompt. A synchronous PostToolUse hook
-replaces that placeholder before Claude sees it. AG-UI requests consume
+Each client tool's MCP handler answers a placeholder (`_forwarded_to_client`),
+and a synchronous PostToolUse hook replaces it with the client's real result,
+matched by tool-use ID, before Claude sees it. AG-UI requests consume
 segments of the same running SDK query, resolving hooks by tool-use ID, and a
 step that brings tools the query does not hold, or may call none, carries on
 the same query too (`_hold_step`), so its conversation and cache carry on.
@@ -77,7 +77,40 @@ from .replay import (
 from .run_model_proxy import query_environment, refresh
 from .session import NOT_CARRIED_EVENT, Sessions, StepContent, thinking_family
 
+# shared/, on the path `.replay` puts it on.
+from app_note import (  # noqa: E402
+    SYSTEM_REMINDER_CLOSE,
+    SYSTEM_REMINDER_OPEN,
+    is_app_note,
+    is_app_note_text,
+    is_person_message,
+)
+
 logger = logging.getLogger(__name__)
+
+
+def _trailing_user_messages(messages):
+    """The user messages a run ends on, after its last step or result: what came since."""
+    trailing = []
+    for message in reversed(messages):
+        if getattr(message, "role", None) != "user":
+            break
+        trailing.append(message)
+    return trailing[::-1]
+
+
+def _app_note_words(message):
+    """An app note's words, without its `<system-reminder>` tags: Claude Code wraps the context a
+    hook adds in its own, and escapes any tag it finds in it."""
+    content = message.content
+    text = (
+        content
+        if isinstance(content, str)
+        else "".join(getattr(part, "text", None) or "" for part in content or [])
+    )
+    if is_app_note_text(text):
+        text = text.strip().removeprefix(SYSTEM_REMINDER_OPEN).removesuffix(SYSTEM_REMINDER_CLOSE)
+    return text.strip()
 
 # The efforts `ClaudeAgentOptions.effort` takes (the CLI's `--effort`), read from the SDK itself.
 SDK_EFFORTS = frozenset(get_args(EffortLevel))
@@ -547,6 +580,9 @@ class _Turn:
     session_id: str | None = None
     # The query's session store: the session the thread carried, and what the turn adds to it.
     transcript: object = None
+    # Notes OpenBot added after the results a run brought (a reminder, a nudge to carry on), not
+    # yet handed to the query. The next result goes back with them beside it (`client_result`).
+    app_notes: list[str] = field(default_factory=list)
 
     def result(self, tool_id):
         if tool_id not in self.results:
@@ -776,6 +812,63 @@ class _OneReply:
         return StreamEvent(uuid="openbot-unstreamed", session_id="", event=event)
 
 
+# The event ag-ui-claude-sdk 0.3 sends with every assistant message: its blocks whole, thinking and
+# signatures included. Not passed on. Each step's thinking already reaches the caller once, in
+# OpenBot's own format, on the message it belongs to (`REASONING_ENCRYPTED_VALUE`, session.py), and
+# its words and calls as AG-UI events; this would send all of it again on every step, and the
+# thinking in the clear.
+RAW_ASSISTANT_CONTENT = "claude:assistant_content"
+
+# CLAUDE CODE'S OWN RETRIES, SAID AS EVERY OPENBOT ENGINE SAYS THEM. Claude Code asks a failing model
+# call again itself, and the gateway steps aside for it (`OWN_RETRIES`, run_model_proxy.py). Before
+# each wait it sends `system/api_retry` with the attempt, the retries it allows and the wait
+# (code.claude.com/docs/en/headless, "Handle API retries"), which ag-ui-claude-sdk passes on as a
+# CUSTOM event named for it. The person's app reads OpenBot's one form (docs/agent-frameworks.md):
+# `openbot.reconnecting` `{attempt, attempts, retryInMs}` before the wait, and `openbot.reconnected`
+# once the answer starts. Said in that form here, in place of Claude Code's.
+API_RETRY = "system:api_retry"
+RECONNECTING = "openbot.reconnecting"
+RECONNECTED = "openbot.reconnected"
+# What shows the answer has started: its words, its thinking or a call.
+_ANSWERING = ("TEXT_MESSAGE_", "TOOL_CALL_", "REASONING_", "THINKING_")
+
+
+def retrying_said(value) -> CustomEvent | None:
+    """Claude Code's `api_retry`, in OpenBot's form; None for one that says no attempt or wait."""
+    data = value if isinstance(value, dict) else {}
+    attempt, attempts, wait = (
+        data.get("attempt"),
+        data.get("max_retries"),
+        data.get("retry_delay_ms"),
+    )
+    if not all(isinstance(number, (int, float)) for number in (attempt, attempts, wait)):
+        return None
+    return CustomEvent(
+        type=EventType.CUSTOM,
+        name=RECONNECTING,
+        value={"attempt": int(attempt), "attempts": int(attempts), "retryInMs": int(wait)},
+    )
+
+
+def answering(event) -> bool:
+    kind = getattr(event.type, "value", str(event.type))
+    return any(kind.startswith(prefix) for prefix in _ANSWERING)
+
+# What one of OpenBot's tools answers inside Claude Code before the client's real result replaces it.
+FORWARDED_TO_CLIENT = "Tool call forwarded to client"
+
+
+def _forwarded_to_client(name, args):
+    """The MCP tool's own answer: a placeholder the PostToolUse hook replaces with the real result.
+
+    Upstream (0.3) can await the client's result inside the tool itself, but it hands the resolver
+    only the tool's name and arguments, which can't tell two parallel calls of one tool apart. The
+    hook is given the call's own id (`client_result` in `build_options`), so the real result is
+    matched there, as before.
+    """
+    return FORWARDED_TO_CLIENT
+
+
 def _results_kept_inline(input_data):
     """The `ag_ui` MCP server upstream builds, with each tool's results kept in the conversation up
     to `INLINE_RESULT_CHARS`.
@@ -787,7 +880,7 @@ def _results_kept_inline(input_data):
     tools = []
     for tool in input_data.tools or []:
         try:
-            converted = convert_agui_tool_to_claude_sdk(tool)
+            converted = convert_agui_tool_to_claude_sdk(tool, _forwarded_to_client)
         except Exception as error:  # Upstream leaves out a tool it cannot convert, and so does this.
             logger.warning("Failed to convert tool: %s", error)
             continue
@@ -916,7 +1009,8 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         options.env = {
             **(options.env or {}),
             UNKNOWN_MODEL_WINDOW: "1",
-            **query_environment(thread_id),
+            # A query that sends each call once leaves the retries to the gateway.
+            **query_environment(thread_id, owns_retries=not once),
         }
         if once:
             options.env[MAX_RETRIES] = "0"
@@ -986,14 +1080,20 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
             content = await turn.result(tool_use_id)
             if self._model_only:
                 content = fitted_result(content)
-            return {
-                "hookSpecificOutput": {
-                    "hookEventName": "PostToolUse",
-                    # At PostToolUse the CLI has removed the MCP response
-                    # envelope. Replacement is tool_result.content itself.
-                    "updatedMCPToolOutput": [{"type": "text", "text": content}],
-                }
+            output = {
+                "hookEventName": "PostToolUse",
+                # At PostToolUse the CLI has removed the MCP response
+                # envelope. Replacement is tool_result.content itself.
+                "updatedMCPToolOutput": [{"type": "text", "text": content}],
             }
+            # OpenBot's notes since the last step go beside the result, never inside it: Claude
+            # Code wraps a hook's `additionalContext` in a system reminder "next to the tool
+            # result" (https://code.claude.com/docs/en/hooks). The result's bytes stay the
+            # browser's.
+            notes, turn.app_notes = turn.app_notes, []
+            if notes:
+                output["additionalContext"] = "\n\n".join(notes)
+            return {"hookSpecificOutput": output}
 
         options.hooks = {
             **(options.hooks or {}),
@@ -1193,9 +1293,22 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
                     step["message"] = None
                     self._hand_to_browser(turn)
 
+        # Whether Claude Code is waiting to ask its model again (`API_RETRY`).
+        retrying = False
         async for event in super()._stream_claude_sdk(
             messages(), thread_id, run_id, input_data, set()
         ):
+            if event.type == EventType.CUSTOM and event.name == RAW_ASSISTANT_CONTENT:
+                continue
+            if event.type == EventType.CUSTOM and event.name == API_RETRY:
+                said = retrying_said(event.value)
+                if said is not None:
+                    retrying = True
+                    yield said
+                continue
+            if retrying and answering(event):
+                retrying = False
+                yield CustomEvent(type=EventType.CUSTOM, name=RECONNECTED, value={})
             if step["message"] is None:
                 if event.type == EventType.TEXT_MESSAGE_START:
                     step["message"] = event.message_id
@@ -1574,14 +1687,24 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         # waiting query took only that result, so the Bot carried on as if nothing had been
         # said, and the turn's snapshot then dropped the person's words from the thread. A
         # continuation that carries only tool results resumes.
-        person_spoke = (
-            turn is not None
-            and bool(input_data.messages)
-            and input_data.messages[-1].role == "user"
+        # A note OpenBot added after the results (a reminder to say a line, a nudge to carry on) is
+        # not the person speaking: the query resumes, and the note goes back beside the next
+        # result, as Claude Code puts its own reminders beside a tool's result. Read as the person,
+        # every reminder stopped the query and replayed the whole thread.
+        # A note with no result for the query to take goes to a fresh query from the thread, as
+        # before: there is nothing for it to go beside.
+        trailing = _trailing_user_messages(input_data.messages or [])
+        person_spoke = turn is not None and (
+            any(is_person_message(message) for message in trailing)
+            or (bool(trailing) and not self._pending_results(turn, input_data))
         )
         if person_spoke or (turn is not None and not await self._hold_step(turn, input_data)):
             await self.interrupt(thread_id)
             turn = None
+        if turn is not None:
+            turn.app_notes.extend(
+                _app_note_words(message) for message in trailing if is_app_note(message)
+            )
         if answer_only and turn is None:
             input_data = input_data.model_copy(update={"tools": []})
 

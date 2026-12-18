@@ -15,6 +15,10 @@ import {
   readTaskReport,
 } from "@openbot/shared/orchestration";
 import { personsOwnContent } from "@openbot/shared/persons-words";
+import {
+  readSubagentDone,
+  readSubagentLaunched,
+} from "@openbot/shared/subagent";
 import { leftOutOfTranscript } from "@openbot/shared/tool-steps";
 import { classifyAttachment } from "@/lib/channels/attachments";
 import { readBack } from "@/lib/copilot/live-window";
@@ -527,12 +531,24 @@ export function toVisibleChatItems(
     // Both passes over this array are guarded, not just this one: a guard on only the first would
     // move the throw into the flatMap below rather than remove it.
     if (!isReadableMessage(message)) continue;
-    if (isToolResult(message))
-      results.set(
-        message.toolCallId,
-        // A result cut short here and read back whole as its step was opened (`live-window.ts`).
-        readBack(message.toolCallId) ?? toolResultText(message.content),
-      );
+    /*
+     * A HELPER STARTED IN THE BACKGROUND (shared/subagent.ts `SubagentLaunched`): its call was
+     * answered at once, and its result comes later in a message of its own. The call is drawn as
+     * still working until that message is here, and then from the result it holds, as a helper that
+     * ran in place is drawn from its call's answer.
+     */
+    const done = readSubagentDone(message);
+    if (done) {
+      results.set(done.toolCallId, JSON.stringify(done.result));
+      continue;
+    }
+    if (isToolResult(message)) {
+      // A result cut short here and read back whole as its step was opened (`live-window.ts`).
+      const text =
+        readBack(message.toolCallId) ?? toolResultText(message.content);
+      if (text !== undefined && readSubagentLaunched(text)) continue;
+      results.set(message.toolCallId, text);
+    }
   }
   // A read the server answered with a pointer to an earlier call is drawn from that call's answer.
   resolvePointers(results);
@@ -670,6 +686,8 @@ export function toVisibleChatItems(
      * bail below meant the turn rendered as silence.
      */
     if (message.role === "activity") {
+      // A background helper's result is drawn on the call that started it, never as a row of its own.
+      if (readSubagentDone(message)) return [];
       // A canvas surface with nothing in it yet (no root): no card that would open an empty canvas.
       if (isEmptyCanvasSurface(message)) return [];
       return [{ kind: "activity", id: message.id, message }];

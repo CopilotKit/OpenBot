@@ -348,7 +348,11 @@ describe("guards.yml and guards-sweep.yml", () => {
   test("they run on the pull request merged onto main's tip, and a newer push ends an older one", () => {
     const steps = guardsWf.jobs.guards?.steps ?? [];
     const run = steps.map((s) => s.run ?? "").join("\n");
-    expect(run).toContain("git fetch --quiet --filter=blob:none origin main");
+    // Onto the pull request's own base, main for one into main (scripts/guard-base.test.ts).
+    expect(run).toContain('base=$(bash scripts/guard-base.sh "$BASE_REF")');
+    expect(run).toContain(
+      'git fetch --quiet --filter=blob:none origin "$base"',
+    );
     expect(run).toMatch(/merge --quiet --no-edit "\$tip"/);
     expect(run).toContain("bun scripts/guards-on-tip.ts run");
     // Every run runs every guard: no input or setting narrows it (11 December 2026, #3540).
@@ -359,7 +363,12 @@ describe("guards.yml and guards-sweep.yml", () => {
     const guardStep = steps.find((s) =>
       s.run?.includes("guards-on-tip.ts run"),
     ) as { env?: Record<string, string> } | undefined;
-    expect(Object.keys(guardStep?.env ?? {})).toEqual(["PARALLEL"]);
+    // FLAKY_TESTS_REQUIRE narrows nothing: it makes the go fixture fail, never skip, when the
+    // job's pinned Go is missing (scripts/go-pins.test.ts).
+    expect(guardStep?.env ?? {}).toEqual({
+      PARALLEL: "4",
+      FLAKY_TESTS_REQUIRE: "go",
+    });
     const script = readFileSync(join(ROOT, "scripts/guards-on-tip.ts"), "utf8");
     expect(script).not.toMatch(/process\.env\.ONLY|`only=/);
     // Only a newer push ends a run; the sweep's dispatch never ends the pull request's own run

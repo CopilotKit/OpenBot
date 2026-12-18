@@ -248,6 +248,8 @@ test("a change to who is in it is a line of its own, with an action that can gro
     "bot_added",
     "bot_removed",
     "started_from",
+    // Bot admin: a person joins a conversation its Bot shares with them (joinSharedConversation).
+    "joined",
   ]);
   expect(event.properties.action.enum).toBeUndefined();
 });
