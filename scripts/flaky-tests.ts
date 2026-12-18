@@ -64,6 +64,17 @@ export const RELEASE_AFTER = 60;
 export const REVIEW_DAYS = 14;
 
 /**
+ * A TEST THAT NEVER PASSES IS BROKEN, NOT FLAKY. A flaky test "exhibits both a passing and a failing
+ * result with the same code" (Google Testing Blog, 2016); Bazel marks a `flaky` test failed "only if
+ * it fails each time"; Trunk never quarantines a test whose status is Broken, "they represent real
+ * failures". So the list excuses a test only while it also passes: one set aside that passed no
+ * attempt, first go or retry, in this many runs in a row is broken. The watch closes its issue
+ * (scripts/flaky-tests-watch.ts), the list leaves it off, and its failures count. Ten runs is twenty
+ * attempts without one pass.
+ */
+export const BROKEN_AFTER = 10;
+
+/**
  * A test's name as an issue title holds it: no mention pings anybody, no backtick ends a code span,
  * and at most 180 characters (scripts/ci-watch.ts names its issues the same way).
  */
@@ -458,7 +469,7 @@ async function runCapturingStdout(
 export async function runWithRerun(
   kind: "cargo" | "go",
   command: string[],
-  quarantine: Map<string, unknown>,
+  quarantine: Map<string, QuarantineEntry>,
   root = "",
 ): Promise<{ verdict: Verdict; exitCode: number }> {
   const parse = kind === "cargo" ? parseLibtest : parseGoJson;
@@ -526,7 +537,18 @@ export function readableBunEnv(
 // ---------------------------------------------------------------------------------------------
 // The quarantine.
 
-export type QuarantineEntry = { number: number; url: string };
+export type QuarantineEntry = {
+  number: number;
+  url: string;
+  /** The test's file, as its issue's state names it: what a name every file shares is held to. */
+  file?: string;
+  /**
+   * Runs in a row, up to the last one its issue counted, in which the test passed no attempt.
+   * Missing when its issue cannot say (a state from before this was kept whose last run failed
+   * every attempt): then nothing vouches that it passes, and it excuses nothing.
+   */
+  dry?: number;
+};
 export type Quarantine = {
   /** By identity(test name). */
   tests: Map<string, QuarantineEntry>;
@@ -537,7 +559,81 @@ export type Quarantine = {
    * outage): a spent API quota never drops the quarantine.
    */
   stale?: string;
+  /** Tests whose issue is open but that passed no attempt in BROKEN_AFTER runs: left off. */
+  broken?: string[];
 };
+
+/** A name every file can give a failure, so it is held to its file (bun's hook and file errors). */
+export function sharedName(name: string): boolean {
+  return (
+    name === UNNAMED ||
+    name.endsWith(` > ${UNNAMED}`) ||
+    name === "(an error no test owns)"
+  );
+}
+
+/** Whether the list's entry is this test's: by name, and by file for a name every file shares. */
+export function holds(
+  entry: QuarantineEntry | undefined,
+  test: { name: string; file: string },
+): boolean {
+  if (!entry) return false;
+  return !sharedName(test.name) || (!!entry.file && entry.file === test.file);
+}
+
+/**
+ * Whether the list's entry excuses this test's failure, in a run where it passed no attempt: the
+ * entry is the test's, and it passed an attempt within BROKEN_AFTER runs, counting this one.
+ */
+export function excuses(
+  entry: QuarantineEntry | undefined,
+  test: { name: string; file: string },
+): boolean {
+  if (!entry || !holds(entry, test)) return false;
+  return typeof entry.dry === "number" && entry.dry + 1 < BROKEN_AFTER;
+}
+
+/**
+ * The test's file and its runs without a pass, from its issue's state block. A state that keeps
+ * `dry` gives it; one from before that shows a pass by a run in a row passed first time (`streak`),
+ * or a last failure that passed on its retry; with neither, its last run is the one known without a
+ * pass, so `dry` is 1 (the watch counts on from there, scripts/flaky-tests-watch.ts).
+ */
+export function recordOf(
+  body: string | null | undefined,
+): Pick<QuarantineEntry, "file" | "dry"> {
+  const json = new RegExp(`<!-- ${STATE_MARK} (\\{.*?\\}) -->`, "s").exec(
+    body ?? "",
+  )?.[1];
+  let state: {
+    file?: string;
+    dry?: number;
+    streak?: number;
+    last?: { outcome?: string };
+  } = {};
+  try {
+    state = json ? JSON.parse(json) : {};
+  } catch {
+    state = {};
+  }
+  const file = typeof state.file === "string" ? { file: state.file } : {};
+  if (typeof state.dry === "number") return { ...file, dry: state.dry };
+  if ((state.streak ?? 0) > 0) return { ...file, dry: 0 };
+  if (state.last?.outcome !== "quarantined-failed") return { ...file, dry: 0 };
+  return { ...file, dry: 1 };
+}
+
+/** The next page's address from GitHub's `Link` header (docs.github.com, "Using pagination"). */
+export function nextPage(link: string | null): string | undefined {
+  for (const part of (link ?? "").split(",")) {
+    const match = /<([^>]+)>\s*;\s*rel="next"/.exec(part);
+    if (match) return match[1];
+  }
+  return undefined;
+}
+
+/** The most pages of 100 open flaky-test issues the list reads before it says it cannot. */
+export const MOST_PAGES = 30;
 
 /**
  * What marks an issue scripts/flaky-tests-watch.ts opened, reopened or took on from a recorded
@@ -579,6 +675,7 @@ type QuarantineFile = {
   tests: Record<string, QuarantineEntry>;
   error?: string;
   stale?: string;
+  broken?: string[];
 };
 
 /**
@@ -605,6 +702,7 @@ export function readQuarantine(
       tests: new Map(Object.entries(file.tests ?? {})),
       ...(file.error ? { error: file.error } : {}),
       ...(file.stale ? { stale: file.stale } : {}),
+      ...(file.broken?.length ? { broken: file.broken } : {}),
     };
   } catch (error) {
     return {
@@ -616,12 +714,14 @@ export function readQuarantine(
 
 /**
  * The open `flaky-test` issues named "Flaky test: <name>" that the watch opened, reopened or took
- * on (marked()), read from GitHub with GH_TOKEN (issues: read) in ONE request: the first hundred,
- * newest first. CI makes it once a run (ci.yml's `changes`), so a run costs one request however
- * many jobs it has. An issue without the mark (ci-watch.ts's, or one from before the watch) sets
- * nothing aside until a run records its test failing and then passing. Any failure to read them (a
- * rate limit, an error, no answer within 10 seconds) is said, never thrown: nothing is set aside,
- * and every failure counts.
+ * on (marked()), read from GitHub with GH_TOKEN (issues: read): every page of them, following
+ * GitHub's `Link` header (docs.github.com, "Using pagination in the REST API"), a request a page.
+ * Reading only the first hundred let new issues push marked ones off it, and the list shrank with
+ * no word said. CI makes it once a run (ci.yml's `changes`). An issue without the mark (ci-watch.ts's,
+ * or one from before the watch) sets nothing aside until a run records its test failing and then
+ * passing; a marked one whose test passed no attempt in BROKEN_AFTER runs is left off (`broken`).
+ * Any failure to read a page (a rate limit, an error, no answer within 10 seconds) is said, never
+ * thrown, and never leaves a shorter list: nothing is set aside, and every failure counts.
  */
 export async function fetchQuarantine(
   env: Record<string, string | undefined> = process.env,
@@ -640,9 +740,16 @@ export async function fetchQuarantine(
     };
   }
   try {
-    {
+    let url: string | undefined =
+      `${api}/repos/${repository}/issues?labels=${LABEL}&state=open&per_page=100`;
+    for (let page = 1; url; page++) {
+      if (page > MOST_PAGES)
+        return {
+          tests: new Map(),
+          error: `the open ${LABEL} issues run past ${MOST_PAGES} pages of 100, more than this reads`,
+        };
       const response = await fetchWithRetry(
-        `${api}/repos/${repository}/issues?labels=${LABEL}&state=open&per_page=100`,
+        url,
         {
           headers: {
             Authorization: `Bearer ${token}`,
@@ -653,11 +760,13 @@ export async function fetchQuarantine(
         { timeoutMs: 10_000, maxRateLimitWaitMs: 0 },
       );
       if (!response.ok) {
+        // Never the pages read so far alone: a shorter list would count tests set aside.
         return {
           tests: new Map(),
-          error: `GitHub answered HTTP ${response.status}${(await rateLimited(response)) ? " (rate limit)" : ""}`,
+          error: `GitHub answered HTTP ${response.status}${(await rateLimited(response)) ? " (rate limit)" : ""} for page ${page} of the open ${LABEL} issues`,
         };
       }
+      url = nextPage(response.headers.get("link"));
       const issues = (await response.json()) as IssueListing[];
       for (const issue of issues) {
         if (
@@ -671,14 +780,25 @@ export async function fetchQuarantine(
         const seen = tests.get(name);
         // Two issues of one title: the oldest is the one every run writes to.
         if (!seen || issue.number < seen.number) {
-          tests.set(name, { number: issue.number, url: issue.html_url });
+          tests.set(name, {
+            number: issue.number,
+            url: issue.html_url,
+            ...recordOf(issue.body),
+          });
         }
       }
     }
   } catch (error) {
     return { tests: new Map(), error: (error as Error).message };
   }
-  return { tests };
+  // A test that passed no attempt in BROKEN_AFTER runs is broken, not flaky: left off the list.
+  const broken: string[] = [];
+  for (const [name, entry] of tests)
+    if ((entry.dry ?? 0) >= BROKEN_AFTER) {
+      tests.delete(name);
+      broken.push(name);
+    }
+  return { tests, ...(broken.length ? { broken } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -721,7 +841,7 @@ export type Verdict = {
 export function judge(
   run: BunRun,
   exitCode: number,
-  quarantine: Map<string, unknown>,
+  quarantine: Map<string, QuarantineEntry>,
 ): Verdict {
   const observations: Observation[] = [];
   const failed: BunTest[] = [];
@@ -749,7 +869,7 @@ export function judge(
       continue;
     }
     const id = identity(test.name);
-    const setAside = quarantine.has(id);
+    const setAside = holds(quarantine.get(id), test);
     if (test.status === "pass" && test.attempt > 1) {
       observations.push({ outcome: "flaky", name: id, file: test.file });
     } else if (test.status === "pass" && setAside) {
@@ -769,9 +889,10 @@ export function judge(
       }
     }
   }
-  const counting = failed.filter(
-    (test) => !quarantine.has(identity(test.name)),
-  );
+  const entryOf = (test: BunTest) => quarantine.get(identity(test.name));
+  const counting = failed.filter((test) => !excuses(entryOf(test), test));
+  // Set aside, but with no pass in BROKEN_AFTER runs counting this one, or none on record: broken.
+  const broken = counting.filter((test) => holds(entryOf(test), test));
   const failures = counting.map((test) => test.name);
   if (exitCode === 0) {
     return { blocking: false, observations, failures };
@@ -785,6 +906,8 @@ export function judge(
     reason = `bun counted ${run.counts.fail} failure(s) and named ${failed.length + excused}`;
   } else if (failed.length === 0 && excused === 0) {
     reason = `bun exited with ${exitCode} and named no failing test`;
+  } else if (broken.length > 0) {
+    reason = `${broken.length} test(s) set aside passed no attempt in ${BROKEN_AFTER} runs in a row, or have no pass on record: broken, not flaky, so they count (${broken.map((test) => test.name).join("; ")})${counting.length > broken.length ? `, and ${counting.length - broken.length} more failing test(s) are not set aside` : ""}`;
   } else if (counting.length > 0) {
     reason = `${counting.length} failing test(s) are not set aside`;
   }
@@ -908,6 +1031,10 @@ export function report(verdict: Verdict, quarantine: Quarantine): string {
     out.push(
       `Flaky tests: ${quarantine.tests.size} set aside (open ${LABEL} issues${quarantine.stale ? `, as the last good read had them: this run's read failed, ${quarantine.stale}` : ""}).`,
     );
+    if (quarantine.broken?.length)
+      out.push(
+        `Flaky tests: ${quarantine.broken.length} more have open issues but passed no attempt in ${BROKEN_AFTER} runs: broken, not flaky, so not set aside (${quarantine.broken.join("; ")}).`,
+      );
   }
   for (const observation of verdict.observations) {
     out.push(`Flaky tests: ${noteLine(observation)}`);
@@ -984,6 +1111,7 @@ export async function writeQuarantine(
     tests: Object.fromEntries(quarantine.tests),
     ...(quarantine.error ? { error: quarantine.error } : {}),
     ...(quarantine.stale ? { stale: quarantine.stale } : {}),
+    ...(quarantine.broken?.length ? { broken: quarantine.broken } : {}),
   };
   // One line: CI hands it on as a job output.
   writeFileSync(path, `${JSON.stringify(file)}\n`);

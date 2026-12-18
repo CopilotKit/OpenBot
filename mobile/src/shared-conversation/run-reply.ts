@@ -6,6 +6,7 @@
  * what the line shows until the run ends and the saved line replaces it. An event that arrives twice on one connection
  * is dropped by its `cpki_event_id`. A join again replays the run from its start, so each connection folds its own.
  */
+import { withoutOpenBotNotes } from "../shared-copy/tool-name";
 
 /** An AG-UI event as the gateway's `ag_ui_event` carries it. */
 export type RunEvent = {
@@ -14,7 +15,19 @@ export type RunEvent = {
   metadata?: { cpki_event_id?: string };
 };
 
-export type RunStep = { id: string; name: string; done: boolean };
+/**
+ * One tool call of the run, as far as it has come: its arguments as they stream (TOOL_CALL_ARGS deltas, joined), and
+ * what it answered once TOOL_CALL_RESULT says. `done` is its arguments in (TOOL_CALL_END) or its answer. A shared line
+ * draws each step as a conversation of one draws that call (./line-draws.ts), so a chart is drawn while its arguments
+ * arrive and the saved line takes its place after.
+ */
+export type RunStep = {
+  id: string;
+  name: string;
+  done: boolean;
+  arguments: string;
+  result?: string;
+};
 
 export type RunReply = {
   text: string;
@@ -32,6 +45,30 @@ export const EMPTY_REPLY: RunReply = {
 
 const textOf = (value: unknown) => (typeof value === "string" ? value : "");
 
+/**
+ * A tool's answer as a saved step reads one: its text without OpenBot's notes to the model (../shared-copy/tool-name),
+ * or a connected Bot's parts as JSON.
+ */
+const resultOf = (value: unknown) =>
+  typeof value === "string"
+    ? withoutOpenBotNotes(value)
+    : value === undefined || value === null
+      ? ""
+      : JSON.stringify(value);
+
+function withStep(
+  reply: RunReply,
+  event: RunEvent,
+  change: (step: RunStep) => RunStep,
+): RunReply {
+  const id = textOf(event.toolCallId);
+  if (!reply.steps.some((step) => step.id === id)) return reply;
+  return {
+    ...reply,
+    steps: reply.steps.map((step) => (step.id === id ? change(step) : step)),
+  };
+}
+
 function drawn(reply: RunReply, event: RunEvent): RunReply {
   switch (event.type) {
     case "TEXT_MESSAGE_CONTENT":
@@ -43,19 +80,32 @@ function drawn(reply: RunReply, event: RunEvent): RunReply {
         ...reply,
         steps: [
           ...reply.steps,
-          { id, name: textOf(event.toolCallName), done: false },
+          {
+            id,
+            name: textOf(event.toolCallName),
+            done: false,
+            arguments: "",
+          },
         ],
       };
     }
+    case "TOOL_CALL_ARGS": {
+      const delta = textOf(event.delta);
+      if (!delta) return reply;
+      return withStep(reply, event, (step) => ({
+        ...step,
+        arguments: step.arguments + delta,
+      }));
+    }
     case "TOOL_CALL_END":
+      return withStep(reply, event, (step) => ({ ...step, done: true }));
     case "TOOL_CALL_RESULT": {
-      const id = textOf(event.toolCallId);
-      return {
-        ...reply,
-        steps: reply.steps.map((step) =>
-          step.id === id ? { ...step, done: true } : step,
-        ),
-      };
+      const result = resultOf(event.content);
+      return withStep(reply, event, (step) => ({
+        ...step,
+        done: true,
+        result,
+      }));
     }
     case "RUN_FINISHED":
       return { ...reply, ended: "finished" };

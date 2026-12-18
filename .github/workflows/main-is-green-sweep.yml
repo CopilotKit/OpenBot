@@ -17,6 +17,12 @@ on:
 
 permissions: {}
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   sweep:
     name: main is green sweep
@@ -42,9 +48,12 @@ jobs:
       # To read the watched statuses on main's commits (WATCHED_STATUSES).
       statuses: read
     steps:
+      # The commit this file came from (main's head when the event fired), never `main`: main can
+      # move on before this step runs, and its scripts may import a file this list doesn't name
+      # (scripts/workflow-script-commit.test.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: |
             scripts/main-is-green.ts

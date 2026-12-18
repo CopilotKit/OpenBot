@@ -80,6 +80,12 @@ env:
   OPENBOT_RELEASE_REPOSITORY: ${{ github.repository }}
   OPENBOT_RELEASE_CHANNEL: ${{ vars.OPENBOT_RELEASE_CHANNEL || 'stable' }}
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # A test is not run again on code that already passed it (the rule publishing keeps,
   # scripts/release-ci-gate.ts). A release's signing run is on a tree its release PR already ran the
@@ -125,6 +131,10 @@ jobs:
     # Depot's Windows Server 2025, with the 4 cores GitHub's standard runner had; a fork's run
     # keeps GitHub's own.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-2025' || 'depot-windows-2025-4' }}
+    # Windows' own shell, not the workflow's bash (scripts/shell-parse.test.ts).
+    defaults:
+      run:
+        shell: pwsh
     permissions:
       contents: read
       # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
@@ -263,6 +273,7 @@ jobs:
           # tries that again too: five tries, then this step fails.
           for ($attempt = 1; ; $attempt++) {
             try {
+              # not cached: a release signing job, with no caches by the rule above (scripts/ci-tool-cache.test.ts)
               Invoke-WebRequest 'https://github.com/vcsjones/AzureSignTool/releases/download/v7.0.1/AzureSignTool-x64.exe' -OutFile $tool -MaximumRetryCount 5 -RetryIntervalSec 5
               break
             } catch {

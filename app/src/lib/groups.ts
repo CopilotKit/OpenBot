@@ -18,6 +18,7 @@ import {
   removeConversationMember,
   respondToConversationQuestion,
   sendConversationMessage,
+  sharePrivateAnswer,
   stopConversationTurn,
 } from "@/lib/api/generated/conversations/conversations";
 import type {
@@ -102,8 +103,32 @@ function groupMessageOf(
       : { answeredBy: message.answeredBy }),
     ...(message.consent === undefined ? {} : { consent: message.consent }),
     ...(message.runId ? { runId: message.runId } : {}),
+    ...(message.private
+      ? {
+          private: {
+            personId: message.private.personId,
+            state: message.private.state,
+            ...(message.private.apps?.length
+              ? { apps: [...message.private.apps] }
+              : {}),
+            ...(message.private.connectApp
+              ? { connectApp: { ...message.private.connectApp } }
+              : {}),
+          },
+        }
+      : {}),
     ...(message.steps?.length
-      ? { steps: message.steps.map((step) => ({ name: step.name })) }
+      ? {
+          steps: message.steps.map((step) => ({
+            name: step.name,
+            ...(step.id ? { id: step.id } : {}),
+            ...(step.arguments === undefined
+              ? {}
+              : { arguments: step.arguments }),
+            ...(step.result === undefined ? {} : { result: step.result }),
+            ...(step.cut ? { cut: true as const } : {}),
+          })),
+        }
       : {}),
     ...(message.files?.length
       ? {
@@ -118,6 +143,16 @@ function groupMessageOf(
       : {}),
   };
 }
+
+/** One tool call a Bot's line made, as the API answers it (`ConversationStep`). */
+export type GroupStep = {
+  name: string;
+  id?: string;
+  arguments?: string;
+  result?: string;
+  /** Its arguments or answer were too long to keep whole: drawn as its plain line, never its card. */
+  cut?: true;
+};
 
 /** One line of a group conversation: a person's message (`agentId` null) or one Bot's reply. */
 export type GroupMessage = {
@@ -156,8 +191,25 @@ export type GroupMessage = {
   sending?: true;
   /** A shared conversation's Bot line once it has started: the run it is, to follow it live. */
   runId?: string;
-  /** The tools a shared conversation's Bot line used, by name, in order. */
-  steps?: { name: string }[];
+  /**
+   * The tools a Bot's line used, in order, with each call's id, arguments and answer, drawn as a
+   * conversation of one draws them (`BotTurnSteps`). An older server sends the names alone.
+   */
+  steps?: GroupStep[];
+  /**
+   * A Bot's reply from one person's own apps (their own inbox, say), in a shared conversation: theirs
+   * alone until they share it. For anyone else the server sends no words, only whose it is and
+   * whether it was kept or shared.
+   */
+  private?: {
+    personId: string;
+    /** `held`, `kept` or `shared`; the list can grow, and an unknown state is drawn as held. */
+    state: string;
+    /** The apps it used, by name, as everyone may see them. */
+    apps?: string[];
+    /** The app the person still has to connect, sent to them alone. */
+    connectApp?: { appId: string; title: string };
+  };
 };
 export type GroupPerson = {
   userId: string;
@@ -165,6 +217,11 @@ export type GroupPerson = {
   name: string | null;
   /** Made the group; the one who may take others out of it. */
   creator: boolean;
+  /**
+   * Bot Admin: what they may do in a shared conversation they came into through a Bot's audience,
+   * `read` (read only) or `read_reply`. Absent for everyone else, who may post as always.
+   */
+  access?: string;
 };
 export type GroupBot = { id: string; name: string };
 export type GroupConversation = {
@@ -240,6 +297,7 @@ function membersOf(members: ConversationMember[]) {
         email: member.email ?? "",
         name: member.name,
         creator: member.creator ?? false,
+        ...(member.access ? { access: member.access } : {}),
       })),
     membersReadAt: Date.now(),
   };
@@ -513,7 +571,7 @@ export function sendGroupMessageMutationOptions(
         {
           fallback: "Your message could not be sent to the group.",
           // The cards this app draws, for the turns the server starts (lib/copilot/drawn-cards.ts).
-          headers: drawnCardsHeaders(),
+          headers: drawnCardsHeaders(queryClient),
         },
       );
     },
@@ -553,7 +611,7 @@ export function sendGroupMessageMutationOptions(
      * Not sent: taken off again, and only it, so a read that landed meanwhile keeps what it brought.
      * Its words go back in the box, with why above it.
      */
-    onError: (_error, input) => {
+    onError: (error, input) => {
       queryClient.setQueryData<GroupConversation>(
         groupKeys.detail(channelId),
         (now) =>
@@ -562,6 +620,7 @@ export function sendGroupMessageMutationOptions(
             messages: now.messages.filter((line) => line.id !== input.id),
           },
       );
+      noteSharedRefusal(queryClient, error);
     },
     // Read again behind the screen, which already shows the message (`in-background.ts`).
     onSettled: () => {
@@ -661,7 +720,7 @@ export function addGroupMemberMutationOptions(
               }),
       );
     },
-    onError: (_error, person) => {
+    onError: (error, person) => {
       queryClient.setQueryData<GroupConversation>(
         key,
         (now) =>
@@ -670,6 +729,7 @@ export function addGroupMemberMutationOptions(
             people: now.people.filter((one) => one.userId !== person.userId),
           },
       );
+      noteSharedRefusal(queryClient, error);
     },
     // Read again once the last add in flight is settled, so a read can't take a later one's row away.
     onSettled: () => {
@@ -771,6 +831,18 @@ export const SHARED_CONVERSATION_PERSON_UNAVAILABLE =
   "SHARED_CONVERSATION_PERSON_UNAVAILABLE";
 /** Only the person who asked a Bot may stop that turn, answer its question or approve its action. */
 export const CONVERSATION_ONLY_ASKER = "CONVERSATION_ONLY_ASKER";
+/**
+ * Bot Admin: someone who may only read a shared conversation (its Bot's sharing gives them Read)
+ * asked to post, reply, add someone or answer a Bot in it.
+ */
+export const CONVERSATION_READ_ONLY = "CONVERSATION_READ_ONLY";
+
+/** Whether a member's access lets them only read: anything but `read_reply` that is set. */
+export function readOnlyMember(
+  person: Pick<GroupPerson, "access"> | undefined,
+): boolean {
+  return person?.access !== undefined && person.access !== "read_reply";
+}
 
 /**
  * A shared conversation's failure in the person's words, by the server's code, never its bare
@@ -786,6 +858,8 @@ export function sharedFailureSaid(
       return "Shared conversations aren't available to you right now.";
     if (error.code === CONVERSATION_ONLY_ASKER)
       return "Only the person who asked that Bot can do this.";
+    if (error.code === CONVERSATION_READ_ONLY)
+      return "You can read this conversation, but not post in it.";
   }
   return failureSaid(error);
 }
@@ -817,14 +891,35 @@ export function readAgainIfGone(
     );
 }
 
-/** After a refusal as not offered, read the person's offer again so nothing offers it any more. */
+/**
+ * After a refusal as not offered, read the person's offer again so nothing offers it any more.
+ *
+ * After a refusal as read only, read the conversation's members again (and the conversation): the
+ * person's level was lowered while it was open, so the box gives way to the read-only line at
+ * once, for every write that can be refused so (a message, an answer, a Stop, adding someone),
+ * rather than each refusal being a fresh error under a box that keeps offering to send.
+ */
 export function noteSharedRefusal(queryClient: QueryClient, error: unknown) {
-  if (error instanceof ClientError && error.code === SHARED_CONVERSATIONS_OFF)
+  if (!(error instanceof ClientError)) return;
+  if (error.code === SHARED_CONVERSATIONS_OFF)
     inBackground(
       queryClient.invalidateQueries({
         queryKey: [...deploymentKeys.all, "shared-conversations"],
       }),
     );
+  if (error.code === CONVERSATION_READ_ONLY) {
+    queryClient.setQueriesData<GroupConversation>(
+      { queryKey: ["groups"] },
+      (now) =>
+        now && typeof now === "object" && "membersReadAt" in now
+          ? { ...now, membersReadAt: 0 }
+          : now,
+    );
+    inBackground(
+      queryClient.invalidateQueries({ queryKey: ["groups"] }),
+      queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+    );
+  }
 }
 
 /** What a member needs to follow one Bot's running turn in a shared conversation on the gateway. */
@@ -892,6 +987,48 @@ export function stopTurnMutationOptions(
       }
     },
     onSettled: () => settleShared(queryClient, channelId),
+    onError: (error) => noteSharedRefusal(queryClient, error),
+  });
+}
+
+/**
+ * Share with the chat, or Keep to me, on an answer from the person's own apps: theirs to decide,
+ * and only theirs (the server refuses anyone else, CONVERSATION_ONLY_ASKER). The line the server
+ * answers is written into the transcript at once, so the buttons go as the press lands.
+ */
+export function sharePrivateAnswerMutationOptions(
+  queryClient: QueryClient,
+  channelId: string,
+) {
+  return mutationOptions({
+    mutationFn: async (variables: {
+      messageId: string;
+      decision: "share" | "keep";
+    }): Promise<GroupMessage> =>
+      groupMessageOf(
+        channelId,
+        await sharePrivateAnswer(
+          organizationId(),
+          channelId,
+          variables.messageId,
+          { decision: variables.decision },
+          once(),
+          { fallback: "That answer could not be shared." },
+        ),
+      ),
+    onSuccess: (line) => {
+      queryClient.setQueryData<GroupConversation>(
+        groupKeys.detail(channelId),
+        (held) =>
+          held && {
+            ...held,
+            messages: held.messages.map((message) =>
+              message.id === line.id ? line : message,
+            ),
+          },
+      );
+      inBackground(settleShared(queryClient, channelId));
+    },
     onError: (error) => noteSharedRefusal(queryClient, error),
   });
 }

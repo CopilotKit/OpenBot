@@ -10,27 +10,31 @@
 A modular, self-hostable workspace for AI coworkers.<br>
 Choose your models. Bring your agents. Own your infrastructure.
 
-<a href="https://my.open.bot"><img src="docs/assets/readme/sign-up-openbot-cloud.svg" alt="Sign up for OpenBot Cloud" width="320"></a>
-
-Official website: [open.bot](https://open.bot) · [Docs](docs/README.md) · [**OpenBot for Business →**](https://dashboard.operations.copilotkit.ai/early-access/openbot?platform=business&ref=github&utm_source=github&utm_medium=readme&utm_campaign=openbot-early-access) · [Deploy on Kubernetes](#deploy-on-kubernetes) · [Run from source](#run-from-source)
-
 <a href="https://trendshift.io/repositories/175080"><img src="https://trendshift.io/api/badge/repositories/175080" alt="GitHub Trending: Repository Of The Day" height="54"></a>
 &nbsp;
 <a href="https://www.producthunt.com/products/copilotkit?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-openbot-3"><img alt="OpenBot on Product Hunt" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1232008&amp;theme=light"></a>
 
-<a href="https://downloads.copilotkit.ai/latest/OpenBot-mac-arm64.dmg"><img src="docs/assets/readme/download-mac-apple-silicon.svg" alt="Download for Mac (Apple silicon)" width="120"></a>
-<a href="https://downloads.copilotkit.ai/latest/OpenBot-mac-x64.dmg"><img src="docs/assets/readme/download-mac-intel.svg" alt="Download for Mac (Intel)" width="120"></a>
-<a href="https://downloads.copilotkit.ai/latest/OpenBot-windows-x64-setup.exe"><img src="docs/assets/readme/download-windows.svg" alt="Download for Windows" width="120"></a>
-<a href="https://go.copilotkit.ai/openbot-iphone"><img src="docs/assets/readme/download-iphone.svg" alt="Download OpenBot Mobile for iPhone on the App Store" width="120"></a>
-<a href="https://go.copilotkit.ai/openbot-android"><img src="docs/assets/readme/download-android.svg" alt="Get OpenBot Mobile for Android on Google Play" width="120"></a>
+<a href="https://go.open.bot/openbot-cloud#gh-light-mode-only"><img src="docs/assets/readme/platform-web-light.svg" alt="Try OpenBot Cloud" height="48"></a>
+<a href="https://go.open.bot/openbot-mac#gh-light-mode-only"><img src="docs/assets/readme/platform-mac-light.svg" alt="Download for Mac (Apple silicon)" height="48"></a>
+<a href="https://go.copilotkit.ai/openbot-windows#gh-light-mode-only"><img src="docs/assets/readme/platform-windows-light.svg" alt="Download for Windows" height="48"></a>
+<a href="https://go.copilotkit.ai/openbot-iphone#gh-light-mode-only"><img src="docs/assets/readme/platform-iphone-light.svg" alt="Get OpenBot Mobile for iOS on the App Store" height="48"></a>
+<a href="https://go.copilotkit.ai/openbot-android#gh-light-mode-only"><img src="docs/assets/readme/platform-android-light.svg" alt="Get OpenBot Mobile for Android on Google Play" height="48"></a>
+<a href="https://go.open.bot/openbot-cloud#gh-dark-mode-only"><img src="docs/assets/readme/platform-web-dark.svg" alt="Try OpenBot Cloud" height="48"></a>
+<a href="https://go.open.bot/openbot-mac#gh-dark-mode-only"><img src="docs/assets/readme/platform-mac-dark.svg" alt="Download for Mac (Apple silicon)" height="48"></a>
+<a href="https://go.copilotkit.ai/openbot-windows#gh-dark-mode-only"><img src="docs/assets/readme/platform-windows-dark.svg" alt="Download for Windows" height="48"></a>
+<a href="https://go.copilotkit.ai/openbot-iphone#gh-dark-mode-only"><img src="docs/assets/readme/platform-iphone-dark.svg" alt="Get OpenBot Mobile for iOS on the App Store" height="48"></a>
+<a href="https://go.copilotkit.ai/openbot-android#gh-dark-mode-only"><img src="docs/assets/readme/platform-android-dark.svg" alt="Get OpenBot Mobile for Android on Google Play" height="48"></a>
 
-<sub><a href="https://github.com/CopilotKit/OpenBot/releases/latest"><img src="https://img.shields.io/github/v/release/CopilotKit/OpenBot?style=flat-square&amp;label=latest&amp;labelColor=3A3466&amp;color=6E6AE0" alt="Latest release" align="absmiddle"></a> &nbsp;Notarized for Mac · signed for Windows · no terminal or developer tools needed</sub>
+[Website](https://go.open.bot/openbot-website) · [Docs](docs/README.md) · [**OpenBot for Business →**](https://go.open.bot/openbot-business) · [Kubernetes](#deploy-on-kubernetes) · [Run from source](#run-from-source)
+
+<a href="https://github.com/CopilotKit/OpenBot/releases/latest"><img src="https://img.shields.io/github/v/release/CopilotKit/OpenBot?style=flat-square&amp;label=latest&amp;labelColor=18181B&amp;color=3F3F46" alt="Latest release"></a>
 
 From [CopilotKit](https://www.copilotkit.ai), creators of [AG-UI](https://github.com/ag-ui-protocol/ag-ui).
 
 </div>
 
-https://github.com/user-attachments/assets/c60f07da-8b6d-46eb-a573-17fc1e65a644
+https://github.com/user-attachments/assets/6a82c300-4be5-4866-99d1-4671ca165231
+
 
 <p align="center"><sub>Watch a Bot use its browser and tools, answer with interactive results, and wait for your approval before it sends. Take over when it needs you, and connect the agents you already run.</sub></p>
 
@@ -544,8 +548,7 @@ Full reference: [docs/configuration.md](docs/configuration.md).
 | `agent-computer`         | 4100                       | Chromium plus `/workspace` and browser profile.                                                  |
 | `agent-langgraph-agui`   | 4201 host / 4206 container | The managed Bot: the LangGraph harness the team edition's Risk Analyst runs on.                  |
 | `agent-langgraph-ts`     | 4215                       | The TypeScript LangGraph engine new Bots run on. Compose runs it in every edition.               |
-| `agent-harness`          | 4202 to 4216, per framework | The agent framework picked in OpenBot Desktop setup, behind the `harness` Compose profile.       |
-| `agent-claude-plan`, `agent-chatgpt-plan` | none on the host | The engines for a signed-in Claude or ChatGPT plan, which OpenBot Desktop starts when somebody signs in to one. |
+| `agent-harness`          | 4202 to 4217, per framework | The agent framework picked in OpenBot Desktop setup, behind the `harness` Compose profile.       |
 | `supervisor`             | 4500 host / 4300 container | Creates and manages one computer per person, and one per Isolated Bot.                           |
 | PostgreSQL               | 5432                       | Product data, policy, audit, credentials, grants, channels, and component metadata.              |
 | `object-storage`         | none on the host           | S3-compatible store with versioning, where artifacts and their versions are kept.                |

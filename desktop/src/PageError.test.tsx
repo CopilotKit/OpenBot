@@ -110,6 +110,29 @@ test("uncaught errors and unhandled rejections go to the log, once each", async 
   ]);
 });
 
+/*
+ * FOUND ON 1.2.24, a Mac: Sign in pressed four times, and nothing on screen changed. A press whose
+ * promise fails with nothing to catch it looks just the same, so the window says so where the person
+ * is, and Close puts it away.
+ */
+test("an error nothing caught is said on screen, over whatever screen is showing, until closed", async () => {
+  const view = within(root);
+  const rejection = new Event("unhandledrejection") as Event & {
+    reason?: unknown;
+  };
+  rejection.reason = new Error("a press that failed with nothing to catch it");
+  window.dispatchEvent(rejection);
+  // The sheet the first screen fell back to is an alert too: the notice is the one with Close.
+  const closable = () =>
+    view
+      .queryAllByRole("alert")
+      .map((alert) => within(alert).queryByRole("button", { name: "Close" }))
+      .find(Boolean);
+  await waitFor(() => expect(closable()).toBeTruthy());
+  closable()?.click();
+  await waitFor(() => expect(closable()).toBeUndefined());
+});
+
 test("a window with nothing drawn says so in its heartbeat", () => {
   // A window whose page drew only the ground behind its screens.
   root.id = "drawn";

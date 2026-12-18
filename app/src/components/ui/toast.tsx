@@ -120,12 +120,18 @@ function Toast({ className, ...props }: ToastPrimitive.Root.Props) {
   );
 }
 
+/**
+ * Its own height, never the toast's (no `h-full`). Base UI watches this box and sets the toast's height from
+ * it, in the same frame: a box that also followed the toast's height resized again in that frame, and WebKit
+ * reported "ResizeObserver loop completed" as a page error the moment a toast came up. Base UI's docs say the
+ * same, under "Varying heights": don't size the content to the root's height.
+ */
 function ToastContent({ className, ...props }: ToastPrimitive.Content.Props) {
   return (
     <ToastPrimitive.Content
       data-slot="toast-content"
       className={cn(
-        "flex h-full items-center gap-3 overflow-hidden p-4 transition-opacity duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] data-behind:opacity-0 data-expanded:opacity-100",
+        "flex items-center gap-3 overflow-hidden p-4 transition-opacity duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] data-behind:opacity-0 data-expanded:opacity-100",
         className,
       )}
       {...props}

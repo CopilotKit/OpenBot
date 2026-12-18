@@ -385,20 +385,36 @@ export function heldForRoom(report: LocalReport): Shortfall | null {
  * the approval page in the browser; this settles once the person approved it there (true) or it
  * did not finish (false).
  */
-export function signInToCopilotKit(): {
+export function signInToCopilotKit({
+  switchAccount = false,
+}: {
+  /**
+   * The CLI signs out first, so the sign-in opens the browser. Without it, a CLI signed in to
+   * another organization answers at once, still in that organization (`already_authenticated`).
+   */
+  switchAccount?: boolean;
+} = {}): {
   attempt: string;
   signedIn: Promise<boolean>;
+  /** Signed in already, with no browser: the CLI kept the sign-in it had. */
+  alreadySignedIn: Promise<boolean>;
 } {
   const attempt = crypto.randomUUID();
-  const signedIn = invoke<{ signedIn: boolean }>("sign_in_to_copilotkit", {
-    attempt,
-  }).then(
-    (answer) => answer.signedIn,
+  const answer = invoke<{ signedIn: boolean; alreadySignedIn?: boolean }>(
+    "sign_in_to_copilotkit",
+    { attempt, ...(switchAccount ? { switchAccount: true } : {}) },
+  ).then(
+    (answered) => answered,
     (rejection: unknown) => {
       throw failure(rejection);
     },
   );
-  return { attempt, signedIn };
+  const signedIn = answer.then((answered) => answered.signedIn);
+  const alreadySignedIn = answer.then(
+    (answered) => answered.signedIn && answered.alreadySignedIn === true,
+    () => false,
+  );
+  return { attempt, signedIn, alreadySignedIn };
 }
 
 /** The approval page a CopilotKit sign-in is waiting on, and the code that page shows. */

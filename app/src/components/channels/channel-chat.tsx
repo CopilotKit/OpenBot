@@ -8,6 +8,7 @@ import {
 import { equalJitter, fullJitter } from "@openbot/shared/retry-wait";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  type ReactNode,
   useCallback,
   useContext,
   useEffect,
@@ -44,7 +45,9 @@ import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
+import { LostBotNotice } from "@/components/channels/lost-bot-notice";
 import { ProgressRow } from "@/components/channels/progress-row";
+import { useRunStatus } from "@/components/channels/run-status";
 import {
   openComposerModelPicker,
   StoppedConnectionNotice,
@@ -76,6 +79,7 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useBotTakesModelChoice } from "@/lib/bot-agents/queries";
 import { attachmentUrl } from "@/lib/channels/attachments";
+import { useCatchUp } from "@/lib/channels/catch-up";
 import { runEndedIn } from "@/lib/channels/mark-read";
 import {
   carryOnInConversation,
@@ -90,7 +94,6 @@ import {
   conversationWorkNow,
   refusedTurnsQueryOptions,
 } from "@/lib/channels/queries";
-import { useCatchUp } from "@/lib/channels/catch-up";
 import { withRefusedTurns } from "@/lib/channels/refused-turns";
 import { rosterLineMatches, runReply } from "@/lib/channels/run-reply";
 import { onBotSaidOffTheList } from "@/lib/channels/said-off-the-list";
@@ -157,7 +160,6 @@ import {
   settleOlderPage,
   withSettled,
 } from "@/lib/copilot/live-window";
-import { useModelFallbacks } from "@/lib/copilot/model-fallback";
 import {
   askRunEnding,
   askRunGoing,
@@ -176,7 +178,7 @@ import {
   watchQuietRun,
 } from "@/lib/copilot/quiet-run";
 import { realtimeTrouble } from "@/lib/copilot/realtime-trouble";
-import { useReconnecting } from "@/lib/copilot/reconnecting";
+import { resumesAtOf } from "@/lib/copilot/reconnecting";
 import {
   repairUnansweredToolCalls,
   unansweredToolCalls,
@@ -202,6 +204,7 @@ import {
   refusedRun,
   requestNotMade,
   runErrorCode,
+  runErrorDetails,
   stoppedReason,
   THREAD_BUSY,
   TURN_CUT_OFF,
@@ -233,11 +236,11 @@ import {
 } from "@/lib/desktop/connection-lost";
 import { useClearWhenHoldEnds } from "@/lib/held-ends";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
+import { conversationModelQueryOptions } from "@/lib/models/queries";
 import {
-  conversationModelQueryOptions,
-  modelCatalogueQueryOptions,
-} from "@/lib/models/queries";
-import { useConversationModel } from "@/lib/models/run-model";
+  useConversationModel,
+  usePickerCatalogue,
+} from "@/lib/models/run-model";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import {
@@ -362,6 +365,8 @@ const STOP_FAILED = "Couldn't stop the Bot. Try again.";
 
 /** What a turn that never left the browser says, with the person's words back in the box. */
 const NOT_SENT = "Your message wasn't sent. Try again.";
+/** No turn's refusal drawn: the notice over the box says it for all of them. */
+const NO_REFUSALS: ReadonlyMap<string, string> = new Map();
 /** An answer to a Bot's own wait that never left this browser (`answerBotWait`). */
 const ANSWER_NOT_SENT = "Your answer wasn't sent. Try again.";
 
@@ -865,9 +870,15 @@ function authoredComponents(): ReadonlySet<string> {
 export function ChannelChat({
   channel,
   runtimeAgentId,
+  intro,
 }: {
   channel: AgentChannel;
   runtimeAgentId: string;
+  /**
+   * The top of the transcript in place of the Bot's own (`ConversationIntro`): the Chief of Staff's
+   * conversation says what lands in it instead of introducing a Bot already named above it.
+   */
+  intro?: ReactNode;
 }) {
   // The core attaches the frontend tool registry; direct agent runs do not.
   const { copilotkit } = useCopilotKit();
@@ -916,13 +927,17 @@ export function ChannelChat({
   useEffect(() => {
     void factsFor(queries, runtimeAgentId);
   }, [runtimeAgentId, queries]);
-  // The Bot waiting to try its model again, said on the turn's live line (`reconnecting.ts`).
-  const reconnecting = useReconnecting(agent);
-  // A turn the model declined that the Bot answered on another model, said above that answer.
-  // Subscribed here, before the join below starts, so a reload's replay draws it again. A move that
-  // holds for the conversation is read again by the picker, so it shows the model the next message
-  // runs on, and picking any other puts the conversation back on it.
-  const modelFallbacks = useModelFallbacks(agent, () => {
+  // What the run says about itself, as every screen showing a run hears it (`run-status.tsx`): the
+  // Bot waiting to try its model again, said on the turn's live line, and a turn answered on another
+  // model or without parts of the Bot that didn't load, said above that answer. Subscribed here,
+  // before the join below starts, so a reload's replay draws them again. A move that holds for the
+  // conversation is read again by the picker, so it shows the model the next message runs on, and
+  // picking any other puts it back.
+  const {
+    reconnecting,
+    fallbacks: modelFallbacks,
+    partsNotLoaded,
+  } = useRunStatus(agent, () => {
     void queryClient.invalidateQueries({
       queryKey: conversationModelQueryOptions(channel.id).queryKey,
     });
@@ -945,8 +960,14 @@ export function ChannelChat({
             role: "user",
             content: toMessageContent(pending.text.trim(), attachments),
           }
-        : seedMessage(pending.text, newId());
-    return { seed, text: pending.text, attachments };
+        : seedMessage(pending.text, pending.id ?? newId());
+    // A run already started with the conversation is sent as that message (`lib/copilot/first-run.ts`).
+    return {
+      seed,
+      text: pending.text,
+      attachments,
+      started: pending.id !== undefined,
+    };
   });
   const seed = first?.seed ?? null;
 
@@ -1210,10 +1231,23 @@ export function ChannelChat({
    * is over. A later turn starts from another message, so it is said only under the turn stopped.
    */
   const [stoppedByPerson, setStoppedByPerson] = useState<string | null>(null);
+  /** When the turn the person stopped would have gone on at a usage limit's reset (`stopResume`). */
+  const [stoppedResume, setStoppedResume] = useState<number | null>(null);
   // A hold is about now: said until the organization answers again, then gone (lib/held-ends.ts).
   useClearWhenHoldEnds(runError, () =>
     setRunError((shown) => (shown === runError ? null : shown)),
   );
+  /*
+   * A turn that failed reads the conversation again: if the person lost its Bot meanwhile (its share
+   * taken, or deleted), the server says so on the conversation (`unavailableBot`): a notice over the
+   * box to write in names the Bot and who to ask, and the box turns off.
+   */
+  useEffect(() => {
+    if (runError)
+      void queryClient.invalidateQueries({
+        queryKey: channelKeys.detail(channel.id),
+      });
+  }, [runError, channel.id]);
   /**
    * The turns of this mount the server refused for the person, by the id of the person's message:
    * the sentence it said (`refusedForPerson`). Unlike `runError`, the next turn doesn't clear one:
@@ -2210,10 +2244,8 @@ export function ChannelChat({
    * model.
    */
   const picksModel = useBotTakesModelChoice(botProfile);
-  const models = useQuery({
-    ...modelCatalogueQueryOptions(),
-    enabled: picksModel,
-  });
+  // This conversation's list: only what its Bot allows, where Bot Admin narrows it.
+  const models = usePickerCatalogue({ conversationId: channel.id }, picksModel);
   const runModel = useConversationModel(
     channel.id,
     picksModel ? models.data : undefined,
@@ -2816,6 +2848,19 @@ export function ChannelChat({
       current = false;
     };
   }, [carriedByServer, channel.id]);
+  /*
+   * A TURN THAT WENT ON BY ITSELF AT A USAGE LIMIT'S RESET IS NO LONGER ENDED BY THE LIMIT. Once the
+   * server carries it again, the notice that said when it would go on is put away for good: the turn
+   * is going, and how it ends is the server's run's to say.
+   */
+  useEffect(() => {
+    if (!carriedByServer) return;
+    setRunError((shown) =>
+      shown !== null && (shown as TurnEnding).resumesAt !== undefined
+        ? null
+        : shown,
+    );
+  }, [carriedByServer]);
 
   /**
    * Tell the roster what was just said. Failures here must not block the conversation.
@@ -3976,6 +4021,10 @@ export function ChannelChat({
       refused = false,
       /** The code the RUN_ERROR that ended it carried, kept with the sentence (`RunFailure`). */
       code?: string,
+      /** When the turn goes on by itself, as that RUN_ERROR said (`TurnEnding.resumesAt`). */
+      resumesAt?: number,
+      /** The Bot's own words under the sentence, for "Details" (`RunFailure.details`). */
+      details?: string,
     ) => {
       if (quietReplay.current) return;
       if (!awaitingReply.current && !(laterRun && turnsRef.current > 0)) return;
@@ -3993,11 +4042,12 @@ export function ChannelChat({
       if (refusedMessage === null) askHeld(lastStarted);
       const say = (sentence: Failure) => {
         if (refusedMessage === null)
-          // The same failure said again without its code keeps the code (`RunFailure`).
+          // The same failure said again without its code or details keeps them (`RunFailure`).
           return setRunError((shown) =>
-            shown?.code &&
+            (shown?.code || shown?.details) &&
             shown.message === sentence.message &&
-            !(sentence as RunFailure).code
+            !(sentence as RunFailure).code &&
+            !(sentence as RunFailure).details
               ? shown
               : sentence,
           );
@@ -4009,7 +4059,13 @@ export function ChannelChat({
           queryKey: channelKeys.refusedTurns(channel.id),
         });
       };
-      if (!truer) return say({ message, ...(code ? { code } : {}) });
+      if (!truer)
+        return say({
+          message,
+          ...(code ? { code } : {}),
+          ...(details ? { details } : {}),
+          ...(resumesAt !== undefined ? { resumesAt } : {}),
+        } as TurnEnding);
       void truer.then((sentence) => {
         // The next turn clears the failure; a sentence about the one before it is dropped.
         if (turnFailure.current !== message) return;
@@ -4053,6 +4109,8 @@ export function ChannelChat({
           // Or a turn the server keeps as refused: its Bot's engine couldn't take it.
           refusedForPerson(event?.message) || refusedRun(event),
           runErrorCode(event),
+          resumesAtOf(event, Date.now()),
+          runErrorDetails(event),
         );
       },
       onRunFailed: ({ error }) => {
@@ -4309,6 +4367,22 @@ export function ChannelChat({
       setRunError({ message: STOP_FAILED });
     });
   };
+  /**
+   * STOP FOR A TURN THAT GOES ON BY ITSELF AT A USAGE LIMIT'S RESET. No run is going while it waits,
+   * so it is the server's stop for the thread that takes the turn off its queue, as Stop does for a
+   * turn carried between two runs above. The notice says the turn was stopped at once; a Stop the
+   * server refused says so, and the turn still goes on.
+   */
+  const stopResume = (resumesAt: number) => {
+    const routed =
+      (agent as { runtimeAgentId?: string }).runtimeAgentId ?? agent.agentId;
+    if (!routed || !agent.threadId) return;
+    setStoppedResume(resumesAt);
+    stopCarriedTurn(routed, agent.threadId).catch(() => {
+      setStoppedResume((stopped) => (stopped === resumesAt ? null : stopped));
+      setRunError({ message: STOP_FAILED });
+    });
+  };
 
   /**
    * Component buttons speak as user turns without forcing every transcript card to re-render.
@@ -4359,7 +4433,11 @@ export function ChannelChat({
     // away. The transcript keeps the seeded message and the notice under it says what happened.
     // A `/` skill is still at the start of its words, where the server finds it.
     void sayRef
-      .current(pending.text, pending.attachments)
+      .current(
+        pending.text,
+        pending.attachments,
+        pending.started ? pending.seed : undefined,
+      )
       .catch(() => undefined);
 
     // Keep `seed` in state; transcriptMessages gives it up once the agent holds a user turn.
@@ -4563,7 +4641,14 @@ export function ChannelChat({
           (runError as TurnEnding).ending === undefined &&
           lastHeard !== null &&
           lastHeard.message === runError.message
-        ? { ...runError, ending: lastHeard.ending }
+        ? {
+            ...runError,
+            ending: lastHeard.ending,
+            // And when the turn goes on by itself, where its run said so (`TurnEnding.resumesAt`).
+            ...(lastHeard.resumesAt !== undefined
+              ? { resumesAt: lastHeard.resumesAt }
+              : {}),
+          }
         : runError;
   const stoppedTurn: TurnEnding | null =
     /*
@@ -4608,7 +4693,23 @@ export function ChannelChat({
    */
   const stopShown =
     !endsTurn && (agentWorking || runsInFlight > 0 || carriedByServer);
-  const shownEnding = stoppedTurn;
+  /*
+   * A Bot the person can no longer use is said once, by the notice over the box that names it and who
+   * to ask (`unavailableBot`). The turn it refused says nothing of its own under the messages then:
+   * two notices said the same thing. A server that doesn't name the Bot leaves the turn's own line as
+   * the only word, so the person is never told nothing.
+   *
+   * A TURN THAT GOES ON BY ITSELF AT A USAGE LIMIT'S RESET, STOPPED BY THE PERSON, ENDED STOPPED. Its
+   * notice said when it goes on, with Stop (`onStopResume`); once pressed, the turn is over.
+   */
+  const lostBot = channel.unavailableBot !== undefined;
+  const shownEnding = lostBot
+    ? null
+    : stoppedTurn?.resumesAt !== undefined &&
+        stoppedTurn.resumesAt === stoppedResume
+      ? stoppedAsSuch
+      : stoppedTurn;
+  const shownRefusals = lostBot ? NO_REFUSALS : refused.refusals;
   /*
    * Said under the turn, so not under its step as well: the step's own line gives way while the
    * turn's notice is up (`LeftSaidUnderTurn`).
@@ -4683,6 +4784,7 @@ export function ChannelChat({
                   channelId={channel.id}
                   disabled={
                     !channel.active ||
+                    Boolean(channel.unavailableBot) ||
                     historyLoading ||
                     agent.isRunning ||
                     turnsInFlight > 0 ||
@@ -4702,7 +4804,10 @@ export function ChannelChat({
             }
             intro={
               /* From the roster this screen already reads; nothing while it loads. */
-              botProfile ? <ConversationIntro agent={botProfile} /> : undefined
+              intro ??
+              (botProfile ? (
+                <ConversationIntro agent={botProfile} />
+              ) : undefined)
             }
             /*
              * THE TURN, not the run. `say` waits for the runtime agent and the join before a run starts,
@@ -4748,8 +4853,8 @@ export function ChannelChat({
                 />
               </>
             }
-            // Readiness is handled by `say`; deletion is the only disabled-chat state.
-            disabled={!channel.active}
+            // Readiness is handled by `say`. A deleted Bot, or one the person can no longer use, can't reply.
+            disabled={!channel.active || Boolean(channel.unavailableBot)}
             messages={withVoiceChats(
               transcript.map(shownAnswer),
               voiceArchive.entries,
@@ -4839,7 +4944,10 @@ export function ChannelChat({
                     {failureSaid(answer.error)}
                   </p>
                 ) : null}
-                {channel.active ? null : (
+                {/* Which Bot the person lost, why and who to ask, from the server's read. */}
+                {channel.unavailableBot ? (
+                  <LostBotNotice bot={channel.unavailableBot} />
+                ) : channel.active ? null : (
                   <p
                     className="pb-2 text-sm text-muted-foreground"
                     role="status"
@@ -4961,7 +5069,7 @@ export function ChannelChat({
              */
             stopped={shownEnding ?? undefined}
             // Each turn the server refused, under its own message, kept as later turns are sent.
-            refusals={refused.refusals}
+            refusals={shownRefusals}
             /*
              * A run on a connection that stopped working is refused, so this is drawn under the
              * latest refusal as well as under `stopped`; it draws nothing unless the server says
@@ -4970,7 +5078,7 @@ export function ChannelChat({
              * sentence: OpenBot's gateway refuses its model calls in those words.
              */
             stoppedNotice={
-              shownEnding !== null || refused.refusals.size > 0 ? (
+              shownEnding !== null || shownRefusals.size > 0 ? (
                 <>
                   {/*
                    * The Bot's agent refused its key: the way to the key, under the turn, for
@@ -4987,7 +5095,7 @@ export function ChannelChat({
                     onlyWhenSaid={!picksModel}
                     said={[
                       ...(shownEnding !== null ? [shownEnding.message] : []),
-                      ...refused.refusals.values(),
+                      ...shownRefusals.values(),
                     ]}
                   />
                 </>
@@ -5003,17 +5111,21 @@ export function ChannelChat({
              */
             carryOn={
               shownEnding !== null &&
+              // Nor one that goes on by itself at a usage limit's reset: there is nothing to press.
+              shownEnding.resumesAt === undefined &&
               // A turn the server could not carry on after a decision carries on as one cut off.
               (shownEnding === leftEnding || carriesOn(shownEnding.message))
                 ? CARRY_ON
                 : undefined
             }
+            onStopResume={stopResume}
             // Work OpenBot stopped at a limit is carried on the same way, from its note's Continue.
             continueStopped={CARRY_ON}
             stoppedDismissed={stoppedDismissal.dismissed}
             onDismissStopped={stoppedDismissal.dismiss}
             reconnecting={reconnecting ?? unheard}
             modelFallbacks={modelFallbacks}
+            partsNotLoaded={partsNotLoaded}
             /*
              * What the server says this conversation waits on: a Bot its Bot asked, a routine.
              * Hidden while this tab's own turn is going, which already shows itself and would

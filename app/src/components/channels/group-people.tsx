@@ -7,6 +7,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
+import { ReadOnlyTag } from "@/components/bot-admin/sharing/read-only";
 import { InviteField } from "@/components/channels/invite-field";
 import { IconUser, IconUserPlus, IconUsers } from "@/components/icons";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
@@ -31,6 +32,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { useSharedConversations } from "@/lib/deployment/queries";
 import {
   addGroupBotMutationOptions,
@@ -38,6 +40,7 @@ import {
   type GroupPersonToAdd,
   groupMemberWriteKeys,
   groupQueryOptions,
+  readOnlyMember,
   removeGroupBotMutationOptions,
   removeGroupMemberMutationOptions,
   sharedFailureSaid,
@@ -287,6 +290,11 @@ function SharedPeople({ channelId }: { channelId: string }) {
     bots.length > 1 &&
     (iCreated || mine.some((bot) => bot.id === botId && bot.mine));
   const error = add.error ?? remove.error ?? addBot.error ?? removeBot.error;
+  // Bot Admin's read only: tagged in the list, and a person who may only read adds nobody.
+  const botAdmin = useBotAdmin();
+  const iReadOnly =
+    botAdmin &&
+    readOnlyMember(people.find((person) => person.userId === me?.id));
 
   return (
     <>
@@ -322,6 +330,7 @@ function SharedPeople({ channelId }: { channelId: string }) {
                           : person.email}
                     </ItemDescription>
                   </ItemContent>
+                  {botAdmin && readOnlyMember(person) ? <ReadOnlyTag /> : null}
                   {removable ? (
                     <ItemActions>
                       <Button
@@ -371,56 +380,59 @@ function SharedPeople({ channelId }: { channelId: string }) {
             </Fragment>
           ))}
         </div>
-        <div className="grid gap-2">
-          {/*
+        {iReadOnly ? null : (
+          <div className="grid gap-2">
+            {/*
             Somebody is added from the organization's own members, found as they are typed:
             nobody outside it can be found or added here.
           */}
-          <InviteField
-            bots={invitable}
-            onInvite={(choice) => {
-              setAdded(null);
-              if (choice.kind === "bot") {
-                const { bot } = choice;
-                addBot.mutate(bot.id, {
-                  onSuccess: () =>
-                    setAdded(
-                      `${bot.name} was added. Everyone here can ask it now.`,
-                    ),
-                });
-                return;
+            <InviteField
+              bots={invitable}
+              onInvite={(choice) => {
+                setAdded(null);
+                if (choice.kind === "bot") {
+                  const { bot } = choice;
+                  addBot.mutate(bot.id, {
+                    onSuccess: () =>
+                      setAdded(
+                        `${bot.name} was added. Everyone here can ask it now.`,
+                      ),
+                  });
+                  return;
+                }
+                const { person } = choice;
+                add.mutate(
+                  {
+                    userId: person.id,
+                    email: person.email,
+                    name: person.name ?? null,
+                  },
+                  {
+                    onSuccess: () =>
+                      setAdded(`${personName(person)} was added.`),
+                  },
+                );
+              }}
+              pending={add.isPending || addBot.isPending}
+              placeholder="Add a person or a Bot"
+              sharesBots
+              unavailable={(person) =>
+                inIt.has(person.id) ||
+                inIt.has(person.email.toLowerCase()) ||
+                adding.has(person.id)
+                  ? "In this conversation"
+                  : person.email.trim()
+                    ? null
+                    : "Hasn't signed in yet"
               }
-              const { person } = choice;
-              add.mutate(
-                {
-                  userId: person.id,
-                  email: person.email,
-                  name: person.name ?? null,
-                },
-                {
-                  onSuccess: () => setAdded(`${personName(person)} was added.`),
-                },
-              );
-            }}
-            pending={add.isPending || addBot.isPending}
-            placeholder="Add a person or a Bot"
-            sharesBots
-            unavailable={(person) =>
-              inIt.has(person.id) ||
-              inIt.has(person.email.toLowerCase()) ||
-              adding.has(person.id)
-                ? "In this conversation"
-                : person.email.trim()
-                  ? null
-                  : "Hasn't signed in yet"
-            }
-          />
-          {added ? (
-            <p className="text-muted-foreground text-xs" role="status">
-              {added}
-            </p>
-          ) : null}
-        </div>
+            />
+            {added ? (
+              <p className="text-muted-foreground text-xs" role="status">
+                {added}
+              </p>
+            ) : null}
+          </div>
+        )}
         {error ? (
           <p className="text-destructive text-sm" role="alert">
             {sharedFailureSaid(error)}

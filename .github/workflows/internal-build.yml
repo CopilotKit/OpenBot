@@ -20,6 +20,12 @@ concurrency:
   group: internal-build-${{ github.ref }}
   cancel-in-progress: false
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # The manifest version names the build after its commit. Twelve characters is enough to tell two
   # builds apart and short enough to read in an installer's About box.
@@ -81,7 +87,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts/ci-diagnostic.sh
+          sparse-checkout: |
+            scripts/ci-diagnostic.sh
+            scripts/gh.sh
           sparse-checkout-cone-mode: false
       # Diagnostic (scripts/ci-diagnostic.sh): the links read back the run's artifacts, which the
       # artifact service can miss for a while after they were uploaded. Tried again, then a warning:
@@ -105,9 +113,10 @@ jobs:
             echo "Installers, kept 30 days:"
             echo
           } >> "$GITHUB_STEP_SUMMARY"
-          # retried: scripts/ci-diagnostic.sh's --tries 5
+          # GitHub's blips are scripts/gh.sh's to ride out; --tries 5 waits for artifacts the run has
+          # only just uploaded to be listed.
           bash scripts/ci-diagnostic.sh --tries 5 --within 60 "Installer links" -- \
-            bash -c 'gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --paginate \
+            bash -c 'bash scripts/gh.sh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --paginate \
               --jq ".artifacts[] | select(.name | startswith(\"openbot-desktop-\")) | \"\(.name)\t\(.id)\"" \
               > "$RUNNER_TEMP/installers.tsv"'
           if [ -s "$RUNNER_TEMP/installers.tsv" ]; then

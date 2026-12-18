@@ -57,12 +57,20 @@ for bot in "${bots[@]}"; do
   fi
   # Every platform the images and CI run on (linux amd64 and arm64) and a developer's Mac, at the
   # images' Python. Run from the Bot's folder, so the files name each other by relative path.
+  # A Bot's overrides.txt, when it has one, replaces what a package of its own asks for (uv's
+  # --override), for both locks. For a package that pins a dependency to one exact version the Bot
+  # has to run newer; the file says which and why.
+  override=()
+  if [ -f "$bot/overrides.txt" ]; then
+    override=(--override overrides.txt)
+  fi
   for name in requirements requirements-test; do
     [ -f "$bot/$name.in" ] || continue
     echo "$bot/$name.txt"
     (
       cd "$bot"
       uv pip compile "$name.in" \
+        ${override[@]+"${override[@]}"} \
         --quiet \
         --universal \
         --python-version 3.12 \

@@ -32,7 +32,19 @@ type ToolItem = Extract<VisibleChatItem, { kind: "tool" }>;
  *
  * A REFUSAL IS A DECISION (a rule's, a boundary's or the person's) and stays an issue unless the same
  * call was made again in that turn and went through, as it does once the person allows it. While a
- * turn is still running nothing in it is got past yet: what the Bot does next is not known.
+ * turn is still running nothing in it is got past yet, what the Bot does next is not known, with one
+ * exception: a call that failed and that the Bot then made again, to the same tool, and that went
+ * through. That retry is known to have made it good the moment its answer arrives.
+ *
+ * WHY THE RETRY COUNTS AT ONCE. FOUND IN THE HARNESS ROUND'S LIVE PROOFS: a Bot called a settings
+ * tool with arguments it got wrong, called it again correctly, and its "Couldn't be read" card stood
+ * above the card that worked, live and after a reload. A failed attempt the Bot retried sits inside
+ * the line of work in every leader: ChatGPT keeps a turn's tool calls inside its "Worked for" section
+ * (calls drawn outside it are reported as a bug, community.openai.com, Sep 2026), Cursor folds a
+ * finished turn's steps into "Worked for", Claude folds them into a summary of what it ran, and Claude
+ * Code shows a failed call as a one-line error under the call, never as a result card. So the card a
+ * step draws gives way to its line of work once it is got past (`ToolRow`'s `workAlone`), where it
+ * stood, as a line of steps that was got past keeps its place with no issue counted.
  *
  * Keyed on the tools' answers alone, so a connected AG-UI Bot's steps are read exactly as a built-in
  * Bot's are.
@@ -65,7 +77,7 @@ export function recoveredSteps(
       live = false;
       continue;
     }
-    if (item.kind !== "tool" || live) continue;
+    if (item.kind !== "tool") continue;
     const step = stepDetails(item);
     const name = item.toolCall.function.name;
     const message = item.messageId ?? item.id;
@@ -77,7 +89,9 @@ export function recoveredSteps(
       continue;
     }
     if (step.pending || step.interrupted) continue;
-    const after = step.refused ? succeededLater.get(name) : workedLater;
+    // While the turn runs, only a failure the same tool then got through counts as made good.
+    if (live && (step.refused || !step.failed)) continue;
+    const after = step.refused || live ? succeededLater.get(name) : workedLater;
     if ((step.failed || step.refused) && after && beyond(after, message))
       recovered.add(item.id);
   }

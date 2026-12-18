@@ -26,6 +26,8 @@
  * server's and the engines' (the deferred-tools mechanism).
  */
 
+import { LOAD_SKILL_TOOL } from "./load-skill";
+
 /** `search_tools` and `call_found_tool`, which every run that has anything waiting is sent. */
 const SEARCH_PAIR = ["search_tools", "call_found_tool"] as const;
 
@@ -57,6 +59,12 @@ export const MAIN_FRONT_TOOLS: readonly string[] = Object.freeze([
   ...MOST_USED,
   "ask_person",
   "read_guide",
+  /*
+   * The Bot's skills, listed in its description. Claude Code keeps its Skill tool loaded on every
+   * request, main run and subagent alike, beside its shell and file tools: a skill found only by a
+   * search would be a skill the Bot never knew it had.
+   */
+  LOAD_SKILL_TOOL,
   "render_ui",
   "read_ui_guide",
   "run_subagent",
@@ -69,6 +77,7 @@ export const HELPER_FRONT_TOOLS: readonly string[] = Object.freeze([
   ...SEARCH_PAIR,
   ...MOST_USED.filter((name) => name !== "update_plan"),
   "read_guide",
+  LOAD_SKILL_TOOL,
 ]);
 
 /** Whether a tool is sent up front on this kind of run (besides the research search and fetch). */

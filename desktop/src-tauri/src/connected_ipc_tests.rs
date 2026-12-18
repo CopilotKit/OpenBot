@@ -1728,7 +1728,7 @@ mod connected_ipc {
             Err(local_eval::Failure::Unavailable)
         );
         assert_eq!(
-            tauri::async_runtime::block_on(desktop_page::licence_sign_in(handle())),
+            tauri::async_runtime::block_on(desktop_page::licence_sign_in(handle(), None)),
             Err(local_eval::Failure::Unavailable)
         );
         let shown = tauri::async_runtime::block_on(show_openbot(shell.handle().clone()))

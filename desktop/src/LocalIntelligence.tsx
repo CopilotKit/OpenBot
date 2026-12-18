@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { engineWaitMs } from "./CopilotKitAccount";
 import { CopilotKitSignInWait } from "./CopilotKitSignInWait";
 import { ExternalLink } from "./ExternalLink";
@@ -298,6 +298,14 @@ type State = {
    * waited for Retry after the space was freed.
    */
   held: string | null;
+  /**
+   * The person's last press (Retry, Sign in, Accept) ended exactly where it began: the same stop,
+   * for the same reason. Said with the next step, never drawn again as if nothing happened. On a Mac
+   * on 1.2.24, Sign in to the licence's organization redrew the same card four times, and the
+   * person read it as a button that did nothing. How many presses in a row did, 0 for none, so a
+   * second press says so too.
+   */
+  again: number;
 };
 
 const idle: State = {
@@ -319,7 +327,22 @@ const idle: State = {
   updating: false,
   services: null,
   held: null,
+  again: 0,
 };
+
+/** A stop, by what the person reads and can do about it, to tell a press that changed nothing. */
+function stopKey(state: State): string | null {
+  if (state.running || state.at === null) return null;
+  if (state.blocked === null && state.problem === null) return null;
+  return JSON.stringify([
+    state.at,
+    state.blocked?.said ?? null,
+    state.blocked?.reason ?? null,
+    state.blocked?.licenceOrganization ?? null,
+    state.blocked?.signedInOrganization ?? null,
+    state.problem?.said ?? null,
+  ]);
+}
 
 /**
  * The row an update of the back end that did not happen is said on, under the back end's row. Named
@@ -515,8 +538,18 @@ export function useLocalSequence({
   // The agreement version the person accepted, carried to the next setup and spent once it works.
   const accepted = useRef<string | null>(null);
 
+  // The stop the person's last press began from, until the run it started stops again.
+  // With how many presses before it had already ended there.
+  const pressedFrom = useRef<{ stop: string; again: number } | null>(null);
+
   function update(patch: Partial<State>) {
     now.current = { ...now.current, ...patch };
+    const stoppedAt = stopKey(now.current);
+    const pressed = pressedFrom.current;
+    if (pressed && stoppedAt !== null) {
+      now.current.again = stoppedAt === pressed.stop ? pressed.again + 1 : 0;
+      pressedFrom.current = null;
+    }
     setState(now.current);
   }
 
@@ -1102,6 +1135,7 @@ export function useLocalSequence({
       updateFailed: null,
       updateBroke: false,
       held: null,
+      again: 0,
     });
     const { root } = latest.current;
     let id = latest.current.stack;
@@ -1277,9 +1311,14 @@ export function useLocalSequence({
     }, 0);
   }
 
+  /** A press that runs the stopped step again: Retry, and what a sign-in or Accept carries on to. */
   function retry() {
     const { at } = now.current;
-    if (at) void run(at);
+    if (!at) return;
+    const stop = stopKey(now.current);
+    pressedFrom.current =
+      stop === null ? null : { stop, again: now.current.again };
+    void run(at);
   }
 
   function tryAgain() {
@@ -1571,6 +1610,7 @@ export function LocalIntelligence({
       )}
       {handOff && !journeying && <StatusLine>{handOff}</StatusLine>}
       <LocalNeeds sequence={sequence} />
+      <SameAsBefore sequence={sequence} />
       {stopped && problem && !waitingOn && !room && !failedFirst && (
         <Failure problem={problem} />
       )}
@@ -1695,6 +1735,7 @@ export function LocalStatus({
             ? "OpenBot did not start"
             : "Setup stopped"}
       </h2>
+      <SameAsBefore sequence={sequence} />
       {needs ? (
         <LocalNeeds sequence={sequence} explain />
       ) : (
@@ -1783,10 +1824,46 @@ export function LocalNeeds({
         licenceOrganization={sequence.blocked?.licenceOrganization}
         signedInOrganization={sequence.blocked?.signedInOrganization}
         said={explain ? (sequence.blocked?.said ?? null) : null}
+        again={sequence.again}
         onSignedIn={sequence.retry}
       />
     );
   return null;
+}
+
+/** What a press that changed nothing says, beside the stop it ended in again: `times` in a row. */
+export function sameAsBeforeSaid(times: number): string {
+  return times > 1
+    ? `That didn't change anything, ${times} times in a row. Copy the logs and get setup help.`
+    : "That didn't change anything. If it keeps happening, get setup help.";
+}
+
+/**
+ * The person's last press ended in the same stop it began from (`again`): said, with the next step,
+ * so the screen never looks as if the press did nothing. A licence of another organization says its
+ * own next step in its card (`LicenceElsewhere`).
+ */
+function SameAsBefore({ sequence }: { sequence: LocalSequence }) {
+  if (!sequence.stopped || sequence.again === 0) return null;
+  if (otherOrganization(sequence)) return null;
+  return (
+    <div className="local-needs" role="status">
+      <p>{sameAsBeforeSaid(sequence.again)}</p>
+      <SetupHelp />
+    </div>
+  );
+}
+
+/** The licence is another organization's than the sign-in's, both by name. */
+function otherOrganization(sequence: LocalSequence): boolean {
+  const blocked = sequence.blocked;
+  return (
+    (blocked?.reason === "other-organization" ||
+      blocked?.reason === "licence-unverified") &&
+    Boolean(blocked.licenceOrganization) &&
+    Boolean(blocked.signedInOrganization) &&
+    blocked.licenceOrganization !== blocked.signedInOrganization
+  );
 }
 
 function needsPerson(sequence: LocalSequence): boolean {
@@ -1807,10 +1884,17 @@ function needsPerson(sequence: LocalSequence): boolean {
  * CopilotKit sign-in is one for every app on the computer, so a sign-in in a terminal to another
  * organization moves OpenBot's too (a Mac on 1.2.23: four days of Retry that could never work).
  *
- * The licence names another organization than the sign-in: Sign in to that one, and renewing runs
- * again, as JetBrains' IDEs ask for the account that holds the licence and Docker Desktop for an
- * account in the organization. Anything else (the same organization, or a name not known) has no
- * step here that could change the answer: get setup help, with the logs. No Retry.
+ * The licence names another organization than the sign-in: switch to that one, then sign in to
+ * it, and renewing runs again, as JetBrains' IDEs ask for the account that holds the licence and
+ * Claude Code has you choose the organization in the browser. Anything else (the same organization,
+ * or a name not known) has no step here that could change the answer: get setup help, with the
+ * logs. No Retry.
+ *
+ * Two steps, because the sign-in alone could not move it. The CLI keeps a sign-in that still works
+ * (`already_authenticated`), so Sign in signs it out first (`switchAccount`). And the approval page
+ * signs in to the organization the browser has open, with no way to name another, so the person
+ * switches the browser to the licence's organization first (`ORGANIZATION_SWITCH_URL`). A sign-in
+ * that still lands in the other organization says so, with the same steps (`again`).
  *
  * The names come from the licence and the sign-in, never ids or emails, and are shown as text.
  */
@@ -1818,12 +1902,15 @@ function LicenceElsewhere({
   licenceOrganization,
   signedInOrganization,
   said,
+  again = 0,
   onSignedIn,
 }: {
   licenceOrganization?: string;
   signedInOrganization?: string;
   /** What stopped, where no row says it (`LocalStatus`). */
   said: string | null;
+  /** How many sign-ins in a row still landed in the other organization. */
+  again?: number;
   onSignedIn: () => void;
 }) {
   if (
@@ -1835,7 +1922,28 @@ function LicenceElsewhere({
       <SignInToCopilotKit
         onSignedIn={onSignedIn}
         renewal
-        message={`This OpenBot's license belongs to ${licenceOrganization}, and you're signed in to ${signedInOrganization}. Sign in to ${licenceOrganization} to renew it.`}
+        switchAccount
+        message={
+          again > 0
+            ? `You're still signed in to ${signedInOrganization}${again > 1 ? `, after ${again} sign-ins` : ""}. The sign-in goes to the organization your browser has open, so switch it to ${licenceOrganization} first:`
+            : `This OpenBot's license belongs to ${licenceOrganization}, and you're signed in to ${signedInOrganization}. To renew it:`
+        }
+        role={again > 0 ? "status" : undefined}
+        steps={
+          <ol className="licence-steps">
+            <li>
+              Switch your browser to {licenceOrganization}.{" "}
+              <ExternalLink href={ORGANIZATION_SWITCH_URL}>
+                Switch organization
+              </ExternalLink>
+            </li>
+            <li>
+              Sign in to {licenceOrganization}, and approve the sign-in in{" "}
+              {licenceOrganization}.
+            </li>
+          </ol>
+        }
+        confirmSwitch={`This signs OpenBot on this computer out of ${signedInOrganization}, then opens the sign-in for ${licenceOrganization}.`}
         label={`Sign in to ${licenceOrganization}`}
       />
     );
@@ -1854,6 +1962,14 @@ function LicenceElsewhere({
     </div>
   );
 }
+
+/**
+ * Where a person switches the organization their browser signs in to, which the approval page binds
+ * a sign-in to: the CopilotKit dashboard's organization chooser, at the address the pinned CLI's
+ * sign-in uses.
+ */
+export const ORGANIZATION_SWITCH_URL =
+  "https://dashboard.operations.copilotkit.ai/org";
 
 /** The backend is gone: Retry would only ask again about it, so setting up again is the one way on. */
 function backendLost(sequence: LocalSequence): boolean {
@@ -1890,6 +2006,10 @@ function SignInToCopilotKit({
   renewal = false,
   now = false,
   message,
+  steps,
+  role,
+  switchAccount = false,
+  confirmSwitch,
   label = "Sign in to OpenBot",
 }: {
   onSignedIn: () => void;
@@ -1899,12 +2019,22 @@ function SignInToCopilotKit({
   now?: boolean;
   /** What the card says, where it says more than why to sign in (`LicenceElsewhere`). */
   message?: string;
+  /** What to do, in order, under the message (`LicenceElsewhere`). */
+  steps?: ReactNode;
+  /** `status` where the message says a press ended where it began. */
+  role?: "status";
+  /** The CLI signs out first, to sign in to another organization (`signInToCopilotKit`). */
+  switchAccount?: boolean;
+  /** With `switchAccount`: what signing out does, asked before it runs, with Cancel. */
+  confirmSwitch?: string;
   /** The button, where the sign-in is to one organization in particular. */
   label?: string;
 }) {
   /** The sign-in being waited on, if one is. */
   const [waiting, setWaiting] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  /** The person pressed the sign-in, and is asked first whether to sign out (`confirmSwitch`). */
+  const [confirming, setConfirming] = useState(false);
   const attempt = useRef<string | null>(null);
   // Leaving stops the wait for the browser.
   useEffect(
@@ -1916,13 +2046,17 @@ function SignInToCopilotKit({
 
   async function signIn() {
     setFailed(null);
-    const started = signInToCopilotKit();
+    const started = signInToCopilotKit({ switchAccount });
     attempt.current = started.attempt;
     setWaiting(started.attempt);
     try {
       const signedIn = await started.signedIn;
       if (attempt.current !== started.attempt) return;
-      if (signedIn) onSignedIn();
+      // Asked to switch, and the CLI kept the sign-in it had: renewing again would only be
+      // refused again, so say it and offer the sign-in again.
+      if (signedIn && switchAccount && (await started.alreadySignedIn))
+        setFailed(SIGN_OUT_DID_NOT_TAKE);
+      else if (signedIn) onSignedIn();
       else setFailed("Sign-in did not finish. Try again.");
     } catch (error) {
       if (attempt.current !== started.attempt) return;
@@ -1961,29 +2095,69 @@ function SignInToCopilotKit({
   return (
     <div className="local-needs">
       <Lockup byCopilotKit size={22} />
-      <p>
+      <p role={role}>
         {message ??
           (renewal
             ? "Sign in to renew OpenBot's license."
             : "Sign in to finish setting up OpenBot.")}
       </p>
+      {steps}
       {waiting ? (
         <CopilotKitSignInWait
           attempt={waiting}
           waiting="Finish signing in to OpenBot in your browser…"
           onCancel={cancel}
         />
+      ) : confirming && confirmSwitch ? (
+        // Signing out is the person's to choose: said before anything signs out, with Cancel.
+        <div className="local-confirm">
+          <p>{confirmSwitch}</p>
+          <div className="row">
+            <button
+              type="button"
+              className="quiet"
+              onClick={() => setConfirming(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirming(false);
+                void signIn();
+              }}
+            >
+              Sign out and continue
+            </button>
+          </div>
+        </div>
       ) : (
         <div className="row">
-          <button type="button" onClick={signIn}>
+          <button
+            type="button"
+            onClick={() => {
+              if (confirmSwitch) {
+                setFailed(null);
+                setConfirming(true);
+              } else void signIn();
+            }}
+          >
             {label}
           </button>
         </div>
       )}
-      {failed && <p className="footnote">{failed}</p>}
+      {failed && (
+        <p className="footnote" role="alert">
+          {failed}
+        </p>
+      )}
     </div>
   );
 }
+
+/** A switch whose sign-out didn't take: the CLI answered with the sign-in it already had. */
+const SIGN_OUT_DID_NOT_TAKE =
+  "OpenBot couldn't sign out of the organization you're signed in to. Try again.";
 
 function AcceptTerms({
   refused,

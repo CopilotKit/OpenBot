@@ -138,6 +138,12 @@ concurrency:
 env:
   OPENBOT_RELEASE_REPOSITORY: ${{ github.repository }}
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # A test is not run again on code that already passed it (the rule publishing keeps,
   # scripts/release-ci-gate.ts). A release's signing run is on a tree its release PR and main's push

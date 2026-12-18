@@ -87,7 +87,7 @@ async function noticeOf(view: ReturnType<typeof arrive>): Promise<string> {
 
 const PERSONAL: Record<string, string> = {
   "no-broker":
-    "Connecting apps isn't set up yet, so nothing was recorded. Set it up in Settings under Setup.",
+    "Connecting apps isn't available on this OpenBot yet. Nothing was recorded. Set it up in Settings under Setup.",
   "not-permitted":
     "You can't connect that app's account anymore, so nothing was recorded. The app's setup changed while the authorization was open. Start again from the app's page.",
   "not-recorded":
@@ -96,7 +96,7 @@ const PERSONAL: Record<string, string> = {
 
 const TEAM: Record<string, string> = {
   "no-broker":
-    "Connecting apps isn't set up yet, so nothing was recorded. Ask an admin to set it up.",
+    "Connecting apps isn't available on this OpenBot yet. Nothing was recorded.",
   "not-permitted":
     "You can't connect that app's account anymore, so nothing was recorded. Your access or the app's setup changed while the authorization was open. Ask an admin if you expected to finish it.",
   "not-recorded":

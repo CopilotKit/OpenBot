@@ -1,3 +1,4 @@
+import { HOST_COMMANDS_LABELS } from "@openbot/shared/approval-settings-words";
 import { ruleTitle } from "@openbot/shared/tool-name";
 import {
   type UseMutationResult,
@@ -56,11 +57,8 @@ import { failureSaid } from "@/lib/load-failure";
  */
 export const TOOL_PATTERN_EXAMPLE = "composio-gmail/*";
 
-export const HOST_LABELS: Record<HostCommandPolicy, string> = {
-  ask: "Ask every time",
-  allow: "Always allow",
-  never: "Never",
-};
+export const HOST_LABELS: Record<HostCommandPolicy, string> =
+  HOST_COMMANDS_LABELS;
 
 /**
  * Which rules have a write out, by id: a behaviour being changed, or the rule being removed. Each
@@ -88,6 +86,7 @@ export function useRuleWrites() {
 export function LabelSelect<T extends string>({
   id,
   label,
+  describedBy,
   labels,
   value,
   disabled,
@@ -97,6 +96,8 @@ export function LabelSelect<T extends string>({
   id?: string;
   /** The trigger's accessible name, where no visible label names it. */
   label?: string;
+  /** The id of the sentence beside it that says what the choices mean. */
+  describedBy?: string;
   labels: Record<T, string>;
   value: T;
   disabled?: boolean;
@@ -112,7 +113,12 @@ export function LabelSelect<T extends string>({
       }}
       value={value}
     >
-      <SelectTrigger aria-label={label} className={className} id={id}>
+      <SelectTrigger
+        aria-describedby={describedBy}
+        aria-label={label}
+        className={className}
+        id={id}
+      >
         <SelectValue>{labels[value]}</SelectValue>
       </SelectTrigger>
       <SelectContent>

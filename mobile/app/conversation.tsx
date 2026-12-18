@@ -49,7 +49,6 @@ import {
   ORGANIZATION_ID,
 } from "../src/api";
 import { decideApproval } from "../src/api/generated/approvals/approvals";
-import { callComponentFunction } from "../src/api/generated/components/components";
 import {
   carryOnConversation,
   listConversationMembers,
@@ -64,7 +63,7 @@ import {
   approvalCard,
   approvalChoices,
   approvalTitle,
-  DECISION_WORDS,
+  decisionDescription,
   decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
@@ -73,7 +72,6 @@ import { authClient } from "../src/auth";
 import { type BrowserWait, waitStepsOf } from "../src/browser-wait";
 import { CarryOnGroup } from "../src/carry-on";
 import { useChatFiles, useChatModel } from "../src/chat-extras";
-import { NextStepCard } from "../src/check-ins";
 import {
   BotOrb,
   Composer,
@@ -98,7 +96,6 @@ import {
   Text,
 } from "../src/components";
 import {
-  AppAccessCard,
   AppCardsContext,
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
@@ -110,6 +107,7 @@ import {
   DrawnContext,
   type DrawnSetting,
   drawable,
+  readReportAs,
 } from "../src/gallery";
 import { attachingOffered, sendWaitsOn } from "../src/held-files";
 import {
@@ -152,6 +150,8 @@ import { conversationOf, showConversation } from "../src/on-screen";
 import { useLostConversation } from "../src/open-in-organization";
 import { measure, useOrbFlight, type ViewHandle } from "../src/orb-flight";
 import { suggestedItemOf } from "../src/proactivity";
+import { savedCards } from "../src/shared-conversation/line-draws";
+import { StepCard } from "../src/step-card";
 import { KINDS, queries } from "../src/queries";
 import { queryClient, readAgain } from "../src/query-client";
 import { withRefusedTurns } from "../src/refused-turns";
@@ -326,7 +326,8 @@ const keyOf = (item: Item) => item.key;
 function stepsOf(message: ConversationMessage): ConversationMessage[] | null {
   // An app the step couldn't use is drawn as its card, on a row of its own (../src/app-access.ts).
   if (message.role === "tool") return cardOf(message.text) ? null : [message];
-  if (drawable(message).length > 0) return null;
+  if (drawable(message).length > 0 || savedCards(message).length > 0)
+    return null;
   if (
     message.role === "bot" &&
     !message.text &&
@@ -1009,27 +1010,7 @@ function PlainConversation({
    * the Bots' names.
    */
   const readReport = useCallback<NonNullable<DrawnSetting["readReport"]>>(
-    async (botId, name, args) => {
-      try {
-        const result = await callComponentFunction(
-          ORGANIZATION_ID,
-          botId || agentId,
-          "showActivityReport",
-          { function: name, arguments: args },
-        );
-        return result.allowed
-          ? { allowed: true, data: result.data }
-          : { allowed: false, reason: result.reason ?? undefined };
-      } catch (failure) {
-        return {
-          allowed: false,
-          reason:
-            failure instanceof Error
-              ? failure.message
-              : "Couldn't read that data. Try again in a moment.",
-        };
-      }
-    },
+    (botId, name, args) => readReportAs(botId || agentId, name, args),
     [agentId],
   );
   const botName = useCallback(
@@ -2002,8 +1983,10 @@ const MessageLine = memo(function MessageLine({
   if (message.role === "bot") {
     const unfinished =
       message.status === "queued" || message.status === "running";
-    // The cards the Bot drew in this message, under what it said, in the order it drew them.
-    const drew = drawable(message).length > 0;
+    // The cards the Bot drew in this message, under what it said, in the order it drew them. A group's reply saves its
+    // steps (a group lists no tool lines): an app it couldn't use or an item it raised is drawn from them, as its card.
+    const raisedCards = savedCards(message);
+    const drew = drawable(message).length > 0 || raisedCards.length > 0;
     if (unfinished && !message.text && !drew)
       return (
         <MessageWorking
@@ -2018,6 +2001,14 @@ const MessageLine = memo(function MessageLine({
           {message.text ? (
             <Message from="bot" text={message.text} streaming={unfinished} />
           ) : null}
+          {raisedCards.map((card) => (
+            <StepCard
+              key={card.id}
+              text={card.text}
+              stepId={card.id}
+              here={here}
+            />
+          ))}
           {drew ? <DrawnCards message={message} /> : null}
         </View>
       ) : null;
@@ -2117,10 +2108,8 @@ const MessageLine = memo(function MessageLine({
     return said ?? <ToolLine count={0} />;
   }
   if (message.role === "tool") {
-    const card = appPromptOf(message.text);
-    if (card) return <AppAccessCard card={card} stepId={message.id} />;
-    const raised = suggestedItemOf(message.text);
-    if (raised) return <NextStepCard itemId={raised} here={here} />;
+    if (cardOf(message.text))
+      return <StepCard text={message.text} stepId={message.id} here={here} />;
     return message.text ? (
       <MessageEvent icon={IconTool} text={message.text} />
     ) : (
@@ -2215,7 +2204,7 @@ const ApprovalHere = memo(function ApprovalHere({
       options={approvalChoices(request.action).map((choice) => ({
         value: choice,
         label: decisionLabel(request.action, choice),
-        description: DECISION_WORDS[choice].description,
+        description: decisionDescription(request.action, choice),
       }))}
       onSubmit={(choice) => void onDecide(request.id, choice as PhoneDecision)}
     >

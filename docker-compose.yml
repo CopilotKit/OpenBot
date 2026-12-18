@@ -265,12 +265,15 @@ services:
       LANGGRAPH_TS_AG_UI_URL: ${LANGGRAPH_TS_AG_UI_URL:+http://agent-langgraph-ts:4215/}
       # The engine's service in this file, always named, because this file always defines it. Last
       # in that order, and never read where a harness was picked in setup: OpenBot Desktop never
-      # starts this service, runs the engine only as `agent-harness`, and on a plan or with an agent
-      # somebody brought runs none. No `depends_on` for the same reason: Desktop starts its services
-      # by name from images it pulled, and one would start an image it never did.
+      # starts this service, runs the engine only as `agent-harness`, and with an agent somebody
+      # brought runs none. No `depends_on` for the same reason: Desktop starts its services by name
+      # from images it pulled, and one would start an image it never did.
       LANGGRAPH_TS_COMPOSE_AG_UI_URL: http://agent-langgraph-ts:4215/
-      # Where a ChatGPT plan's model calls go: the LangGraph harness that holds the plan's token
-      # store, by name. Empty on every other sign-in. The token falls back to MANAGED_AGENT_TOKEN.
+      # Where a ChatGPT plan's model calls go when this server can't read the plan's token store
+      # itself: the LangGraph harness that holds it. Unused wherever the server holds the plan:
+      # CHATGPT_AUTH_FILE it can read (OPENBOT_CHATGPT_AUTH_DIR below) and OpenBot Desktop's sign-in
+      # (OPENBOT_CHATGPT_SIGN_IN_FILE below) are both served by its model gateway. The token falls
+      # back to MANAGED_AGENT_TOKEN.
       CHATGPT_PLAN_HARNESS_URL: ${CHATGPT_PLAN_HARNESS_URL:-}
       CHATGPT_PLAN_HARNESS_TOKEN: ${CHATGPT_PLAN_HARNESS_TOKEN:-}
       # These three have a container address only the deployment knows, so they take the shape
@@ -346,6 +349,20 @@ services:
       # at `.openbot/model-oauth.json` beside this one, and reaches the container through the mount
       # below, so a host path here becomes the mount's. Empty stays empty: no sign-in, no file.
       OPENBOT_MODEL_OAUTH_FILE: ${OPENBOT_MODEL_OAUTH_FILE:+/openbot/model-oauth.json}
+      # OpenBot Desktop's Sign in with ChatGPT record, for a ChatGPT plan: on the host at
+      # `.langchain/chatgpt-auth.json` beside this file, and reaching the container through the
+      # second mount below, so a host path here becomes the mount's. The server reads it and calls
+      # OpenAI's Responses API on the plan itself, through its model gateway, for every Bot on the
+      # one engine. It renews the token in place (a sibling renamed over the original, guarded by a
+      # `chatgpt-auth.json.lock/` directory beside it), which is why the directory is mounted, and
+      # read-write, rather than the file. Empty stays empty: no sign-in, no file.
+      OPENBOT_CHATGPT_SIGN_IN_FILE: ${OPENBOT_CHATGPT_SIGN_IN_FILE:+/openbot-chatgpt/chatgpt-auth.json}
+      # A ChatGPT plan set in `.env` (CHATGPT_AUTH_FILE, the token store a signed-in plan writes):
+      # CHATGPT_AUTH_FILE names it inside the LangGraph harness's container, and the server reads
+      # the file of that name in this folder, the same `.langchain` mounted below. The server calls
+      # the plan through its model gateway for every Bot and renews the token in place, holding the
+      # store's own lock file while it does.
+      OPENBOT_CHATGPT_AUTH_DIR: /openbot-chatgpt
       # The secret local Intelligence's Learning agent sends when it asks the person's Claude or
       # ChatGPT plan for a step (the server). OpenBot Desktop mints it
       # once per installation and gives it to this service and that agent alone.
@@ -355,10 +372,13 @@ services:
       # request. This token is how an engine proves itself there; OpenBot Desktop mints it once per
       # installation and gives it to this service and the engines below, never to a Bot's computer.
       MODEL_GATEWAY_TOKEN: ${MODEL_GATEWAY_TOKEN:-}
-      # The Claude plan's engine below, by name on this network, for the moment it is started; the
-      # ChatGPT plan's is CHATGPT_PLAN_HARNESS_URL above. OpenBot Desktop sets both whether or not
-      # one runs, so a plan picked in the app reaches its engine with no restart.
-      CLAUDE_PLAN_HARNESS_URL: ${CLAUDE_PLAN_HARNESS_URL:-}
+      # OpenBot Desktop's Claude plan sign-in, for a Claude plan: on the host at
+      # `.openbot/claude-plan-sign-in.json`, readable by the person alone, and reaching the container
+      # through the sign-in folder's mount below, so a host path here becomes the mount's. The server
+      # reads it on every model call and calls Claude on the plan itself, through its model gateway,
+      # for every Bot on the one engine. OpenBot Desktop writes it at every Start and when somebody
+      # signs in in the app, and empties it off the plan. Empty stays empty: no sign-in, no file.
+      OPENBOT_CLAUDE_SIGN_IN_FILE: ${OPENBOT_CLAUDE_SIGN_IN_FILE:+/openbot/claude-plan-sign-in.json}
       # Which connection the setup window chose (`{"provider":"anthropic","login":"plan"}`, never a
       # key) and when, so the server imports a newer choice made there and otherwise keeps the one
       # changed in the app. Neither is a secret.
@@ -410,6 +430,18 @@ services:
         target: /openbot
         bind:
           create_host_path: false
+      # OpenBot Desktop's Sign in with ChatGPT record (OPENBOT_CHATGPT_SIGN_IN_FILE above), or the
+      # ChatGPT plan's token store set in `.env` (OPENBOT_CHATGPT_AUTH_DIR above): the directory,
+      # read-write, for the same renewal by rename. Created when missing, unlike
+      # `.openbot`: `scripts/start.sh` and a plain `docker compose up` never make `.langchain`, and
+      # a strict mount would refuse the server on every one of them. The root-owned folder `.openbot`
+      # guards against never arises where the file is used: OpenBot Desktop makes `.langchain`
+      # itself, as the person, before every start.
+      - type: bind
+        source: ./.langchain
+        target: /openbot-chatgpt
+        bind:
+          create_host_path: true
     ports:
       # Two host ports, one process. The app's is the address a window is given: the server serves
       # the built app itself, so that one port reaches both halves on one origin. The server's is
@@ -747,9 +779,10 @@ services:
       # Which wire the harness speaks, for one that fixes it at start. OpenBot Desktop rewrites this
       # and restarts this container alone when the connection moves to the other family.
       BOT_PROVIDER: ${BOT_PROVIDER:-openai}
-      # The two plan engines, for a harness that sends its model calls to them per run (LangGraph
-      # TypeScript). NO PLAN TOKEN OR PLAN STORE HERE: each plan runs on an engine of its own below.
-      CLAUDE_PLAN_HARNESS_URL: ${CLAUDE_PLAN_HARNESS_URL:-}
+      # Where a ChatGPT plan's model calls go on a box configured by hand, for a harness that sends
+      # them there per run (LangGraph TypeScript): the LangGraph harness that holds that plan
+      # (`agent-langgraph-agui`). OpenBot Desktop's plans need none: the server's model gateway
+      # carries them. NO PLAN TOKEN OR PLAN STORE HERE.
       CHATGPT_PLAN_HARNESS_URL: ${CHATGPT_PLAN_HARNESS_URL:-}
       CHATGPT_PLAN_HARNESS_TOKEN: ${CHATGPT_PLAN_HARNESS_TOKEN:-}
       # Claude Code's tool search, on the Claude Agent SDK harness. Empty leaves it on, which is
@@ -763,79 +796,6 @@ services:
       BOT_MODEL: ${BOT_MODEL:-}
     extra_hosts:
       - "host.docker.internal:${OPENBOT_HOST_GATEWAY:-host-gateway}"
-
-  # A CLAUDE PLAN'S ENGINE: the Claude Agent SDK harness, holding the plan token and nothing else.
-  #
-  # Its own service, behind its own profile, so OpenBot Desktop starts it alone the moment somebody
-  # signs in to a Claude plan in the app, while the server, the database and every other Bot keep
-  # running (`docker compose --profile claude-plan up -d --no-deps agent-claude-plan`). The server
-  # reaches it by name (CLAUDE_PLAN_HARNESS_URL): built-in Bots and LangGraph TypeScript Bots send
-  # their model calls to its `/model`, and a picked Claude Agent SDK Bot is this engine.
-  #
-  # Busybox when nothing is set, as for `agent-harness`: never pulled or started while the profile is
-  # off, and the desktop writes the image before it turns the profile on.
-  #
-  # Behind `harness` too, the profile of the Bots OpenBot Desktop starts on demand, so the Stop that
-  # names it (`compose --profile harness ... down`) takes this down with them. Naming `harness` on
-  # `up` still starts only the services named.
-  agent-claude-plan:
-    profiles: ["claude-plan", "harness"]
-    image: ${CLAUDE_PLAN_IMAGE:-busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec}
-    pull_policy: missing
-    environment:
-      MANAGED_AGENT_TOKEN: ${MANAGED_AGENT_TOKEN:-}
-      OPENBOT_TOOL_URL: ${OPENBOT_TOOL_URL:-http://host.docker.internal:3001/api/agent-tools/call}
-      AGENT_TOOL_TOKEN: ${AGENT_TOOL_TOKEN:-}
-      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
-      # The server's model gateway, as every engine is told it. The plan's own calls go to Anthropic
-      # with the plan token, never through it.
-      OPENBOT_MODEL_GATEWAY_URL: ${OPENBOT_MODEL_GATEWAY_URL:-}
-      # Empty, and said so. The SDK prefers a key over the plan token, so a key here would quietly
-      # bill a person who signed in to a plan they already pay for; the harness refuses both.
-      ANTHROPIC_API_KEY: ""
-      ANTHROPIC_BASE_URL: ""
-      BOT_PROVIDER: anthropic
-      ENABLE_TOOL_SEARCH: ${ENABLE_TOOL_SEARCH:-}
-    extra_hosts:
-      - "host.docker.internal:${OPENBOT_HOST_GATEWAY:-host-gateway}"
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4212/health')"]
-      interval: 5s
-      timeout: 5s
-      retries: 24
-
-  # A CHATGPT PLAN'S ENGINE: the OpenAI Agents SDK over AG-UI (agent-openai-agents/), reading the
-  # plan's Sign in with ChatGPT credential record. Started alone, as `agent-claude-plan` above. The
-  # server reaches it by name (CHATGPT_PLAN_HARNESS_URL), and it is the plan's Bot.
-  agent-chatgpt-plan:
-    profiles: ["chatgpt-plan", "harness"]
-    image: ${CHATGPT_PLAN_IMAGE:-busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec}
-    pull_policy: missing
-    environment:
-      MANAGED_AGENT_TOKEN: ${MANAGED_AGENT_TOKEN:-}
-      OPENBOT_TOOL_URL: ${OPENBOT_TOOL_URL:-http://host.docker.internal:3001/api/agent-tools/call}
-      AGENT_TOOL_TOKEN: ${AGENT_TOOL_TOKEN:-}
-      # The store's path inside the mount below. The harness picks the plan's model from it.
-      CHATGPT_AUTH_FILE: /root/.langchain/chatgpt-auth.json
-      BOT_PROVIDER: openai
-      # The server's model gateway, as every engine is told it. The plan's own calls go to OpenAI
-      # with the plan's store, never through it.
-      OPENBOT_MODEL_GATEWAY_URL: ${OPENBOT_MODEL_GATEWAY_URL:-}
-    extra_hosts:
-      - "host.docker.internal:${OPENBOT_HOST_GATEWAY:-host-gateway}"
-    volumes:
-      # A bind mount, not a named volume, and read-write on purpose. The signed-in plan's access
-      # token expires within the hour and the harness renews it, so the renewal has to land back on
-      # this machine or every restart would replay a refresh token that had already been spent.
-      #
-      # The provider writes by atomically replacing the file with a sibling temporary file, so the
-      # mount has to be the containing directory rather than the file mount point.
-      - ./.langchain:/root/.langchain
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4216/health')"]
-      interval: 5s
-      timeout: 5s
-      retries: 24
 
   # The managed Bot: the one the deployment runs for itself, registered the way a customer's own Bot
   # is, as an AG-UI endpoint in the registry (the tenant package names it by MANAGED_AGENT_AG_UI_URL).
@@ -885,16 +845,17 @@ services:
       # `server` sets this to `http://server:3001/api/agent-tools/call`, for every Bot at once.
       OPENBOT_TOOL_URL: ${OPENBOT_TOOL_URL:-http://host.docker.internal:3001/api/agent-tools/call}
       AGENT_TOOL_TOKEN: ${AGENT_TOOL_TOKEN:-}
-      # A signed-in ChatGPT plan. LangChain's ChatGPT plan model is Python only, so on a plan this
-      # service holds it for the TypeScript engine and the server's own Bots, which reach it at
-      # CHATGPT_PLAN_HARNESS_URL. OpenBot Desktop starts it only then. Set only on a plan.
+      # A ChatGPT plan signed in on a box configured by hand (LangChain's own ChatGPT sign-in), for a
+      # Bot that runs on this harness. The server reads the same store itself, through the shared
+      # `.langchain` folder (OPENBOT_CHATGPT_AUTH_DIR), and serves the plan to every other Bot
+      # through its model gateway. Both take the store's lock file before renewing the token. Set
+      # only on such a plan. OpenBot Desktop's Sign in with ChatGPT does not use it.
       CHATGPT_AUTH_FILE: ${CHATGPT_AUTH_FILE:-}
     extra_hosts:
       - "host.docker.internal:${OPENBOT_HOST_GATEWAY:-host-gateway}"
     volumes:
       # The plan's token store, as the folder that holds it, read-write: the plan's access token is
-      # renewed in place, by writing a sibling and renaming it over the original. See the same mount
-      # on `agent-harness`.
+      # renewed in place, by writing a sibling and renaming it over the original.
       - ./.langchain:/root/.langchain
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4206/health')"]
@@ -934,9 +895,9 @@ services:
       GOOGLE_GENERATIVE_AI_BASE_URL: ${GOOGLE_GENERATIVE_AI_BASE_URL:-}
       # Empty when nobody named one: the server sends the model on every run.
       BOT_MODEL: ${BOT_MODEL:-}
-      # Where a plan's model calls go: the Claude plan's engine and the ChatGPT plan's. Empty where
-      # the deployment runs neither.
-      CLAUDE_PLAN_HARNESS_URL: ${CLAUDE_PLAN_HARNESS_URL:-}
+      # Where a ChatGPT plan's model calls go on a box configured by hand: the LangGraph harness
+      # that holds that plan. Empty where the deployment runs none. OpenBot Desktop's plans need
+      # none: the server's model gateway carries them.
       CHATGPT_PLAN_HARNESS_URL: ${CHATGPT_PLAN_HARNESS_URL:-}
       CHATGPT_PLAN_HARNESS_TOKEN: ${CHATGPT_PLAN_HARNESS_TOKEN:-}
       # No tool callback: this engine calls nothing back. Every OpenBot tool it calls ends its run

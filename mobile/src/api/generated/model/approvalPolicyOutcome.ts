@@ -10,12 +10,18 @@ import type { ApprovalPolicyOutcomeBehaviour } from "./approvalPolicyOutcomeBeha
 export interface ApprovalPolicyOutcome {
   behaviour: ApprovalPolicyOutcomeBehaviour;
   /**
-   * Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation or task.
+   * Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).
    * @minLength 1
    */
   source: string;
   reason: string;
   kind?: ApprovalActionKind;
-  /** The organization set this kind to ask every time, so the only answers are allow_once and deny. */
+  /** This asks every time, so the only answers are allow_once and deny: the organization set this kind to ask every time, or OpenBot asks every time for this change (an admin change, a change that widens access, a delete). `reason` says which, in the person's words. */
   closed?: boolean;
+  /**
+   * On a link ask (source link), the site of the address: its host name, in lower case. Present only where the person may allow the whole site: allow_conversation then allows this link and later links to this same host name in this conversation. A subdomain is another site. A link ask offers allow_once, deny and, with this, allow_conversation; never allow_always. Missing where an administrator or the person set the tool to ask every time, or switched people's own rules off: then only allow_once and deny.
+   * @minLength 1
+   * @maxLength 253
+   */
+  site?: string;
 }

@@ -49,6 +49,7 @@ import type {
   ConversationJoinToken,
   ConversationLastBotResponse,
   ConversationMemberPage,
+  ConversationMessage,
   ConversationMessagePage,
   ConversationNotFoundResponse,
   ConversationNotJoinableResponse,
@@ -71,6 +72,7 @@ import type {
   CreateConversationRequest,
   CreateConversationThreadHeaders,
   CreateTranscriptionHeaders,
+  CreatedConversation,
   DecideConversationApprovalHeaders,
   DecideConversationApprovalRequest,
   DeleteAttachmentHeaders,
@@ -98,6 +100,7 @@ import type {
   OrganizationNotFoundResponse,
   PayloadTooLargeResponse,
   PlanRequiredResponse,
+  PrivateAnswerNotFinishedResponse,
   QuestionAnswer,
   RecordConversationActivityHeaders,
   RefusedTurnPage,
@@ -116,6 +119,8 @@ import type {
   SentConversationMessage,
   ServerErrorResponse,
   ServiceUnavailableResponse,
+  SharePrivateAnswerHeaders,
+  SharePrivateAnswerRequest,
   SharedConversationRefusedResponse,
   SignalConversationBusyHeaders,
   StopConversationRunHeaders,
@@ -583,7 +588,7 @@ export const getCreateConversationUrl = (organizationId: string) => {
 };
 
 /**
- * Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to. With `shared` set to `true`, from a request that names the `shared-conversations` capability, it starts a shared conversation: the Bots work for the conversation, and the people named in `people` are in it from the start. Only a caller shared conversations are offered to (sharedConversations in getDeployment) may start one: anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. Each person must be offered them too: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, its problems naming each person who isn't, and nothing is started. `startedFrom` names the group or shared conversation the new one was started from, as when a person adds somebody to a group: the caller still names every Bot and person in `botIds` and `people`, and nothing is copied from it (no people, Bots or history). The server checks the caller is in it and records it; one they are not in is not found. The conversation named is not changed: a group is never made shared in place.
+ * Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. With `run`, where the deployment says `firstRunInCreate`, the conversation's first run starts in the same request, and the answer's `run` says how; a retry starts no second run. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to. With `shared` set to `true`, from a request that names the `shared-conversations` capability, it starts a shared conversation: the Bots work for the conversation, and the people named in `people` are in it from the start. Only a caller shared conversations are offered to (sharedConversations in getDeployment) may start one: anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. Each person must be offered them too: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, its problems naming each person who isn't, and nothing is started. `startedFrom` names the group or shared conversation the new one was started from, as when a person adds somebody to a group: the caller still names every Bot and person in `botIds` and `people`, and nothing is copied from it (no people, Bots or history). The server checks the caller is in it and records it; one they are not in is not found. The conversation named is not changed: a group is never made shared in place.
  * @summary Start a conversation
  */
 export const createConversation = async (
@@ -591,7 +596,7 @@ export const createConversation = async (
   createConversationRequest: CreateConversationRequest,
   headers: CreateConversationHeaders,
   options?: Parameters<typeof apiRequest>[1],
-): Promise<ConversationResponse> => {
+): Promise<CreatedConversation> => {
   const getHeaders = (
     h?: NonNullable<RequestInit["headers"]>,
   ): Record<string, string | readonly string[]> => {
@@ -613,7 +618,7 @@ export const createConversation = async (
     }
     return headers;
   };
-  return apiRequest<ConversationResponse>(
+  return apiRequest<CreatedConversation>(
     getCreateConversationUrl(organizationId),
     {
       ...options,
@@ -737,7 +742,7 @@ export const getRouteConversationMessageUrl = (organizationId: string) => {
 };
 
 /**
- * Say which of the caller's Bots should answer a message that names none: the Bot the message mentions, the one whose role fits it, or the caller's default when nothing decides. With botId it only confirms that Bot is one the caller can use. With skillSlugs only a Bot that offers every one of them is chosen. Nothing is sent and no conversation is made.
+ * Say which of the caller's Bots should answer a message: with botId, that Bot, once it is confirmed as one the caller can use; without it, the caller's default Bot: their own General Assistant, or in the personal edition its everyday Bot (the Bot that carries instructions), whichever Bot they talked to last. A caller with neither gets the Bot they last talked to, else their own first Bot, else the organization's. No model is asked, and a Bot's name in the text does not choose it. With skillSlugs, the default Bot when it offers every one of them, else the first Bot in the same order that does. Nothing is sent and no conversation is made. The apps choose the default Bot themselves and call this only to record a Bot the person chose.
  * @summary Choose the Bot for a message
  */
 export const routeConversationMessage = async (
@@ -4394,6 +4399,176 @@ export const useStopConversationTurn = <
     queryClient,
   );
 };
+export const getSharePrivateAnswerUrl = (
+  organizationId: string,
+  conversationId: string,
+  messageId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/messages/${encodeURIComponent(String(messageId))}/share`;
+};
+
+/**
+ * Share with the conversation a Bot's answer worked out with the asker's own apps (a reply whose private is set), or keep it to them. Only the person whose answer it is may decide: anyone else in the conversation is refused with 403 CONVERSATION_ONLY_ASKER. A kept answer can still be shared; a shared one stays shared, and sharing it again changes nothing. Only once the answer is finished: one the Bot is still working out is refused with 409 PRIVATE_ANSWER_NOT_FINISHED. A line that isn't a private answer is not found. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. Where the organization doesn't have Bot admin, refused with 403 BOT_ADMIN_OFF.
+ * @summary Share a private answer with the conversation, or keep it
+ */
+export const sharePrivateAnswer = async (
+  organizationId: string,
+  conversationId: string,
+  messageId: string,
+  sharePrivateAnswerRequest: SharePrivateAnswerRequest,
+  headers: SharePrivateAnswerHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationMessage> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<ConversationMessage>(
+    getSharePrivateAnswerUrl(organizationId, conversationId, messageId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(sharePrivateAnswerRequest),
+    },
+  );
+};
+
+export const getSharePrivateAnswerMutationKey = () =>
+  ["sharePrivateAnswer"] as const;
+
+export const getSharePrivateAnswerMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationTurnNotFoundResponse
+    | PrivateAnswerNotFinishedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sharePrivateAnswer>>,
+    TError,
+    SharePrivateAnswerMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof sharePrivateAnswer>>,
+  TError,
+  SharePrivateAnswerMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSharePrivateAnswerMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof sharePrivateAnswer>>,
+    SharePrivateAnswerMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, messageId, data, headers } =
+      props ?? {};
+
+    return sharePrivateAnswer(
+      organizationId,
+      conversationId,
+      messageId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SharePrivateAnswerMutationResult = NonNullable<
+  Awaited<ReturnType<typeof sharePrivateAnswer>>
+>;
+export type SharePrivateAnswerMutationBody = SharePrivateAnswerRequest;
+export type SharePrivateAnswerMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | SharedConversationRefusedResponse
+  | ConversationTurnNotFoundResponse
+  | PrivateAnswerNotFinishedResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type SharePrivateAnswerMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  messageId: string;
+  data: SharePrivateAnswerRequest;
+  headers: SharePrivateAnswerHeaders;
+};
+
+/**
+ * @summary Share a private answer with the conversation, or keep it
+ */
+export const useSharePrivateAnswer = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationTurnNotFoundResponse
+    | PrivateAnswerNotFinishedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof sharePrivateAnswer>>,
+      TError,
+      SharePrivateAnswerMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof sharePrivateAnswer>>,
+  TError,
+  SharePrivateAnswerMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getSharePrivateAnswerMutationOptions(options),
+    queryClient,
+  );
+};
 export const getListConversationMessagesUrl = (
   organizationId: string,
   conversationId: string,
@@ -4854,7 +5029,7 @@ export const getListRefusedTurnsUrl = (
 };
 
 /**
- * Return one page of the caller's own turns in the conversation that were refused before they ran, newest first: a model they may not run (MODEL_NOT_ALLOWED), a permission they don't have (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI connection that can't run now or no default connection to run on (AI_CONNECTION_STOPPED; getModelChoice's stopped says which), a Bot whose engine couldn't take the run (BOT_ENGINE_UNAVAILABLE), or an organization OpenBot's access to was removed, which an admin's next sign-in restores where the deployment can (ORGANIZATION_UNAVAILABLE). Each says what the turn was for (the person's message, or what a routine or a task asked) and why it was refused, in the words the refusal said. Nothing of a refused turn reaches the conversation's thread, so a client draws these into the transcript itself: each after the newest of afterMessageIds its thread holds (see RefusedTurn), or after the message named by afterMessageId from a server that doesn't say afterMessageIds, or after the thread's messages where neither names a message the thread holds. BOT_ENGINE_UNAVAILABLE is the exception: its run started, so the person's message is in the thread, and the run ended in a RUN_ERROR carrying the same code and words; a client draws the refusal under that message, once, and not as how the run ended. botId narrows the list to one Bot's. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * Return one page of the caller's own turns in the conversation that were refused before they ran, newest first: a model they may not run (MODEL_NOT_ALLOWED), a permission they don't have (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI connection that can't run now or no default connection to run on (AI_CONNECTION_STOPPED; getModelChoice's stopped says which), a Bot whose engine couldn't take the run (BOT_ENGINE_UNAVAILABLE), a Bot past its monthly spend limit in Bot Admin, until the limit resets or an admin raises it (BOT_SPEND_LIMIT_REACHED), or an organization OpenBot's access to was removed, which an admin's next sign-in restores where the deployment can (ORGANIZATION_UNAVAILABLE). Each says what the turn was for (the person's message, or what a routine or a task asked) and why it was refused, in the words the refusal said. Nothing of a refused turn reaches the conversation's thread, so a client draws these into the transcript itself: each after the newest of afterMessageIds its thread holds (see RefusedTurn), or after the message named by afterMessageId from a server that doesn't say afterMessageIds, or after the thread's messages where neither names a message the thread holds. BOT_ENGINE_UNAVAILABLE is the exception: its run started, so the person's message is in the thread, and the run ended in a RUN_ERROR carrying the same code and words; a client draws the refusal under that message, once, and not as how the run ended. botId narrows the list to one Bot's. A missing cursor starts at the newest page and nextCursor null ends the list.
  * @summary List the caller's turns in a conversation that were refused
  */
 export const listRefusedTurns = async (

@@ -11,10 +11,93 @@ A Bot asks you first, on a card, before some actions. What asks is decided in th
 2. **Rules.** Yours, the admin's in the team edition, and what you allowed for this conversation.
    The strictest one that matches wins, so a team rule that asks beats anything you allowed.
 3. **Auto-review**, when you or the admin turn it on.
-4. **Extra vigilant**, your own switch in Settings → Approvals. It is off unless you turn
-   it on, in both editions.
+4. **Ask before**, your own setting in Settings → Approvals: **Risky changes** unless you choose
+   **Every change**, in both editions. Onboarding's preferences offer the same **Ask before** row,
+   with the same two choices. Ask before chooses what would ask, not who answers: in Manual you
+   do, and in Auto OpenBot's safety check answers the routine edits Every change adds.
+
+When a Bot turns down one of your safety settings for you (Ask before to Risky changes,
+Auto-review off, Commands on your computer to Always allow, Approval mode to Auto), it asks you on
+a card every time, showing before and after, and it never does so in a routine. Turning a setting
+up follows your settings like any other change.
 
 A task started from something proactivity found asks before every change, whatever the above says.
+
+Around these sit two settings of your own: your [approval mode](#approval-mode-manual-or-auto),
+which decides who gives the go-ahead for what would ask, and [what you set for one
+action](#one-action-at-a-time), which holds for every one of your Bots.
+
+## Approval mode: Manual or Auto
+
+**Settings → Approvals → Approval mode** chooses who gives a Bot the go-ahead when a step would ask:
+
+| Mode | What happens |
+| --- | --- |
+| **Manual** | The Bot asks you on a card, as this page describes. |
+| **Auto** | OpenBot's safety check decides instead. What it finds safe goes ahead without a card. What it doesn't is held back: the Bot is told why, and carries on with what doesn't depend on it, or tells you what it needs. |
+| **Default** | You follow the mode your organization set for members who haven't chosen. The row says so. |
+
+Auto only decides sending, posting, and the ordinary changes Ask before or Auto-review would ask
+about. So with Ask before at **Every change** and Auto on, a routine edit is answered by the safety
+check, not by you; choose Manual to answer each one yourself. This is how Claude Cowork treats a
+tool that needs approval: in Manual it asks, and in Auto it "runs without asking you, unless an
+automated check flags the action as risky" ([Use Cowork safely](https://claude.com/docs/cowork/safety.md)).
+Deleting, sharing, paying, sign-in details and security settings ask you on a card in
+every mode, and so does a kind an admin closed, a rule that asks, and an action you set to
+**Always ask**. After three steps held back in a row, or twenty in one conversation, Auto asks you
+again on a card, as Claude Code's auto mode does. If the safety check gives no answer on a step (it
+ran out of time, couldn't be reached, answered in a way that couldn't be read, or its AI model
+declined to look because its provider's safeguards flagged the step), Auto holds the step back and
+tells the Bot why, as Claude Code does. A step held back because the provider declined to look
+doesn't count toward the three or the twenty.
+
+Auto is on by default for one person and for teams. On an enterprise plan it is off until an admin
+turns it on, as in Claude Cowork. In the team edition, **Admin → Approvals** sets the **Default mode
+for members**, and **Let members use Auto mode** turns Auto off for everybody. While
+it is off, everybody's Bots ask on a card, your own Approval mode row is greyed out and says an
+admin turned Auto off, and choosing Auto is refused.
+
+A Bot can read and change these for you: `update_my_settings` (`approvals.mode`) for your own mode,
+and, for an admin, `manage_approval_rules` with `settings` (`defaultMode`, `autoModeAvailable`).
+
+## One action at a time
+
+On an app's page (**Apps**, then the app), each action in **Tools** has a select of its own. It
+holds for every one of your Bots, as Claude Cowork's tool permissions do:
+
+| Setting | What it does |
+| --- | --- |
+| **Always allow** | Your Bots use it without asking, and without Auto's safety check. It never lifts deleting, sharing, paying, sign-in details or security settings: those still ask. |
+| **Needs approval** (the default) | Follows your approval mode, as above. |
+| **Always ask** | Asks on a card every time, in every mode, with Allow once and Deny only. |
+| **Blocked** | Your Bots never use it. A Bot that tries is told you blocked it. |
+
+While an admin has **Let members set personal rules** off, the selects are greyed out: an action
+you set to Always ask or Blocked still holds, and one set to Always allow doesn't apply until
+personal rules are back on.
+
+In the team edition an admin can set an action for everybody, on the app's page in **Admin → Apps**,
+as an Owner can for Claude's connectors on a Team or Enterprise plan:
+
+| Setting | What it does |
+| --- | --- |
+| **Members choose** (the default) | Each person's own setting applies. |
+| **Always ask** | Everybody's Bots ask on a card every time, with Allow once and Deny only. |
+| **Blocked** | No Bot in the organization uses it. A Bot that tries is told an admin blocked it. |
+
+The stricter of the admin's setting and yours applies: an action an admin set to Always ask can
+still be one you block. On your own list, an action an admin set shows their setting, greyed out,
+with **Set by your admin**. What you chose is kept, and applies again if the admin sets it back to
+Members choose.
+
+A Bot can list and set these for you with `manage_approval_rules` (`list_tool_permissions`,
+`set_tool_permission`), one action at a time. A change that loosens what asks shows before and
+after on a card first. For an admin, `scope: "organization"` lists and sets them for everybody, and
+always asks on a card first.
+
+On the audit trail, a decision made this way says so: **Allowed by auto mode**, **Held back by auto
+mode**, **Always allowed for this action**, **Blocked for this action**, or **Asked a person first:
+set to always ask**.
 
 ## Answering a card
 
@@ -49,11 +132,28 @@ card show as they happen, with no reload, for any Bot.
 Every action run under one of these answers is still on the audit trail. A conversation answer's
 row says **Allowed for this conversation**.
 
+**A link the Bot found itself** asks before the Bot opens it, with **Allow once**, **Allow all for
+this website** and **Deny**, as Claude Cowork asks about a website. Allow all for this website lets
+the Bot open links to that website (the same host name: `docs.example.com`, not
+`www.example.com`) for the rest of the conversation without asking. A link to any other website
+still asks, and nothing is saved past the conversation. The line above the message box says
+**Opening links on** and the website, with **Turn off**. Where the tool is set to Always ask, or an
+admin closed it, the card offers Allow once and Deny only.
+
 A Bot can tell you what you allowed in a conversation, and turn one off for you, with
 `manage_approval_rules` (`list_conversation_allows`, `remove_conversation_allow`): the same lines and
 the same **Turn off** as above the message box. Turning one off only makes the Bot ask again, so it
 follows your own approval settings rather than asking every time. No Bot can allow an action in a
 conversation: only your answer on a card does that.
+
+For Bot admin's changes, an allow reaches the same change in the same place only. Allowing a new
+folder in **My bots** doesn't allow renaming one, or making one in the **Org library**, which asks
+every time. Settings → Approvals names what each rule covers, such as "(create folder, My bots)".
+
+Some changes ask every time and offer only **Allow once** and **Deny**: what an admin closed (below),
+and OpenBot's own, such as a Bot admin change, a change that widens who can use something, or a
+delete. An allow that stays is refused for them, and the refusal says who set it: "Your admin set
+this" for an admin's, or the card's own reason for OpenBot's.
 
 An allow reaches a kind of action only when it was given on that kind's card. "Always allow for this Bot" on
 an ordinary click on a site does not let the Bot press that site's Send or Place your order button,
@@ -122,11 +222,11 @@ An app can also say a tool destroys something, whatever it is named: an MCP serv
 OpenBot records that when it lists the app's tools (`destructive` on `mcp_tools`), and such a tool
 asks as deleting does. Composio tags `HUBSPOT_ARCHIVE_CONTACT` this way. An action a broker says
 nothing about (no flag from Arcade, no label from Composio) is not destructive: it is an ordinary
-change, which asks only when Extra vigilant or a rule says so.
+change, which asks only when Ask before is at Every change or a rule says so.
 
 ## What doesn't ask
 
-With Extra vigilant off, a Bot reads and makes ordinary changes without asking: drafting
+With Ask before at Risky changes, a Bot reads and makes ordinary changes without asking: drafting
 an email, editing your documents, creating a calendar event for yourself, labelling mail, saving a
 page, writing a file on its own computer.
 
@@ -142,14 +242,14 @@ The thing it was made in (a folder, a parent page, a calendar) stays yours.
 It stops being the Bot's own once it reaches other people: sending, sharing or posting it asks as
 always, and after that, deleting it asks too. A change that also names something of yours asks. In
 another conversation it asks as before. Paying and account settings ask whatever the thing is. A
-kind an admin closed, a rule that asks, Auto-review and Extra vigilant still apply to it. This is
-how Claude Code treats what it made in a session: its auto mode deletes "the exact jobs Claude
-created earlier in the same session" and blocks destroying files "that existed before the session"
-([permission modes](https://code.claude.com/docs/en/permission-modes)).
+kind an admin closed, a rule that asks, Auto-review and Ask before at Every change still apply to
+it. This is how Claude Code treats what it made in a session: its auto mode deletes "the exact jobs
+Claude created earlier in the same session" and blocks destroying files "that existed before the
+session" ([permission modes](https://code.claude.com/docs/en/permission-modes)).
 
 A Bot's own computer is its scratch space. Writing, reading and deleting files there, and the
-commands it runs there, are not account actions and don't ask unless Extra vigilant,
-Auto-review or a rule says so. A folder on your own computer is different: the OpenBot desktop app
+commands it runs there, are not account actions and don't ask unless Ask before is at Every
+change, or Auto-review or a rule says so. A folder on your own computer is different: the OpenBot desktop app
 asks before every edit or command in it, and **Commands on your computer** in Settings → Approvals
 can refuse commands there altogether. Settings → Approvals says this above its switches.
 
@@ -175,4 +275,81 @@ card says it waited too long, and **Continue without it** lets it go on without 
   after it. Editors and filters use that for ordinary changes ("Remove filter", "Remove formatting").
 - **An app tool that names none of the words above and that its app doesn't mark destructive**, such
   as one that trashes mail by changing its labels (`GMAIL_BATCH_MODIFY_MESSAGES` with the `TRASH`
-  label). Turn on Auto-review or Extra vigilant, or add a rule, to cover it.
+  label). Turn on Auto-review, set Ask before to Every change, or add a rule, to cover it.
+
+## A Bot's connectors (Bot admin)
+
+Where your organization has Bot admin, each Bot has a **Connectors** tab: every app the Bot uses,
+one row each. A row shows the app, what it is, and how many of its actions are on and how many ask
+first ("4 of 5 actions on, 1 ask first").
+
+Open a row to see the app's actions, grouped **Read** and **Write**. Each action has one level:
+
+- **Allowed**: runs without asking.
+- **Ask first**: asks the person to confirm each time, with Allow once or Deny.
+- **Off**: the Bot can't do this. If it tries, it's told no and carries on without it.
+
+Press an action's level and pick another. There is nothing to save. The Bot's owner, a Bot admin or
+an admin can change levels; everyone else who can use the Bot sees them.
+
+**Defaults.** An app added to a Bot starts with reads and ordinary changes Allowed; sending,
+sharing, posting, paying, and changing sign-in or security settings Ask first; and deleting Off.
+
+**Bots you already had keep what they did.** On a Bot from before Bot admin, nothing changes until
+somebody sets a level: an action the Bot was given stays Allowed, and one it wasn't stays Off. Such
+an action is marked **As before**. Where that differs from the default, its level menu offers
+**Reset to default**, which sets the level a newly added app gets.
+
+**The organization's setting wins.** Where an admin set an action to Ask first or Off for every Bot,
+that level holds on this Bot too. The action shows it with a lock and "Set by your admin for every
+Bot". Allowed never loosens your own approval settings either: a Bot still asks where your rules or
+the kinds of action above say it must.
+
+**When a change holds.** From the Bot's very next action, in conversations already open too. The Bot
+keeps the same list of actions for the whole conversation: an action turned Off stays on the list
+and is refused when the Bot calls it.
+
+**Add connector** lists the apps your organization added that the Bot doesn't use yet. Press Add,
+and the app joins the Bot at its default levels, opened on the Connectors tab.
+
+**Computer.** The same tab has one switch, **Private computer for this Bot**: each person gets their
+own computer with a browser, used only by this Bot, and files and sign-ins stay between
+conversations. It is the Bot's Isolated switch under another name.
+
+You can also ask a Bot to do any of this: "set Gmail's Send email to Ask first on Deal Desk", or
+"add HubSpot to Deal Desk". It shows the change on a card, before and after, and asks you first.
+
+## App requests (Bot admin)
+
+When a Bot doesn't have an app a person needs, they ask for it from chat with **Request access** on
+the Bot's card, and can say what they need it for.
+
+**Who sees them.** The Bot's owner, its Bot admins and your organization's admins see the requests
+in a **Requests** section on the Bot's **Connectors** tab, under its connectors, and on the Bot
+admin home for every Bot they look after. Requests are grouped by app: one row per app on a Bot, with
+what the first person said, who asked ("Omar Haddad and 2 others"), when, and whether anybody
+marked it urgent. Under the rows, a line for each decision of the last 30 days says what was
+decided, such as "Salesforce approved and added" or "Notion declined, Dev was told", with the note
+they were given.
+
+**Approve.** Only an organization admin can approve, because it reaches everyone in the
+organization. Approving turns the app on for the organization, adds it to the Bot, and sets every
+action that changes something to **Ask first** on that Bot. Each person signs in to the app with
+their own account. For anybody else, Approve stays greyed out, with a sentence saying why and who
+to ask.
+
+**Decline.** The Bot's owner, a Bot admin or an admin can decline. Press **Decline**, add a note if
+you want (up to 500 characters), and press **Decline** under the note. Nothing about the app or the Bot
+changes, and anybody can ask again later.
+
+**Everybody who asked is told.** Approved or declined, each person who asked gets the outcome, with
+the note if there was one, through push, email, or Slack or Teams, as their notification settings
+say.
+
+**Without a request.** A Bot admin can add an app your organization already turned on from **Add
+connector** on the same tab, without anyone asking first.
+
+**From chat.** You can ask a Bot to do this too: "what app requests are waiting for Deal Desk?",
+"approve the Salesforce request for Deal Desk", or "decline Notion for Deal Desk and tell them to
+use Confluence". Approving or declining shows a card first and asks you, with Allow once or Deny.
+If you can't approve, the Bot says so and shows no card.

@@ -1,9 +1,6 @@
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
-import {
-  APPROVAL_CHOICES,
-  answeredWords,
-} from "@openbot/shared/approval-choices";
-import { offersStandingRule } from "@openbot/shared/standing-rule";
+import { answeredWords, choiceWords } from "@openbot/shared/approval-choices";
+import { standingChoices } from "@openbot/shared/standing-rule";
 import {
   approvalItemOf,
   approvalPhrase,
@@ -11,24 +8,30 @@ import {
 } from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ActionDetails,
   CommandPreview,
   commandOf,
   ShareItem,
 } from "@/components/approvals/action-details";
-import { LeftSaidUnderTurn } from "@/lib/copilot/left-said-under-turn";
 import { ShareText, shareOf } from "@/components/approvals/share-details";
 import { commentApprovalBodyFor } from "@/components/artifacts/comments/comment-approval-body";
 import { ToolLine } from "@/components/channels/tool-line";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import type { Tone } from "@/components/gallery/frame";
+import { ProposedChange } from "@/components/settings-tools/change-tense";
 import {
   SettingsChangeRows,
   settingsChangeOf,
 } from "@/components/settings-tools/settings-change-card";
-import { ProposedChange } from "@/components/settings-tools/change-tense";
 import { settingsApprovalBodyFor } from "@/components/settings-tools/settings-tool-card";
 import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
 import { useAppTitleOf } from "@/lib/apps/app-titles";
@@ -41,8 +44,17 @@ import {
   markDecided,
 } from "@/lib/approvals";
 import { noteAnswered } from "@/lib/computers/activity";
+import { LeftSaidUnderTurn } from "@/lib/copilot/left-said-under-turn";
 import { failureSaid } from "@/lib/load-failure";
 import { EASE_OUT } from "@/lib/motion";
+
+/**
+ * Whether a waiting approval's card is drawn somewhere else on this page, so a step's own line keeps
+ * its place while it waits: a shared conversation draws it above the message box, and only for the
+ * person who asked (`SharedWaits`), and a group sends the person to the Bot's page. Drawn in the line
+ * too, the person who asked saw the same card twice. What they answered is still said in the line.
+ */
+export const PendingCardsElsewhere = createContext(false);
 
 /**
  * A pending approval, drawn in the conversation where the action it holds would have been.
@@ -58,10 +70,9 @@ import { EASE_OUT } from "@/lib/motion";
  * However old the conversation is: its own approvals are read too (`useRequestsHere`).
  */
 /**
- * What each answer is called and does, from the one place every surface reads them
- * (shared/approval-choices.ts), each naming how far it reaches as the server saves it.
+ * What each answer is called and does comes from the one place every surface reads them
+ * (shared/approval-choices.ts `choiceWords`), each naming how far it reaches as the server saves it.
  */
-const CHOICE_WORDS = APPROVAL_CHOICES;
 const TONE: Record<ApprovalDecision, Tone> = {
   allow_once: "positive",
   allow_conversation: "positive",
@@ -130,7 +141,9 @@ export function InlineApproval({
   const request = toolCallId
     ? requests.find((candidate) => candidate.action.toolCallId === toolCallId)
     : undefined;
-  const pending = request?.status === "pending";
+  const elsewhere = useContext(PendingCardsElsewhere);
+  // Its card drawn elsewhere on the page (`PendingCardsElsewhere`): the line stays the step's own.
+  const pending = request?.status === "pending" && !elsewhere;
   /*
    * ASKED AGAIN, SO ANSWERED AGAIN. The server puts a request it could not carry out back in front of
    * the person (the answer ran out before it was used, or what it changes moved since), and the
@@ -159,13 +172,9 @@ export function InlineApproval({
     ? []
     : handOff
       ? ["handled", "deny"]
-      : [
-          "allow_once",
-          ...(offersStandingRule(request.action)
-            ? (["allow_conversation", "allow_always"] as ApprovalDecision[])
-            : []),
-          "deny",
-        ];
+      : ["allow_once", ...standingChoices(request.action), "deny"];
+  // A link's card allows its website, and says which (`standingChoices`).
+  const site = request?.action.policy?.site;
   /*
    * Whose computer, by the Bot's own name: the heading has no subject, so "its computer" read as the
    * person's own or some other one (dogfooding, 16 Dec 2026). "The Bot" while the name is loading,
@@ -200,7 +209,7 @@ export function InlineApproval({
   const botName = useBotNames();
   const named = request ? botName(request.action.botId) : "";
   const doneWords = (choice: ApprovalDecision) => ({
-    label: answeredWords(choice, named === GONE_BOT ? undefined : named),
+    label: answeredWords(choice, named === GONE_BOT ? undefined : named, site),
     tone: TONE[choice],
   });
   // What the person answered, once the inbox no longer has it waiting; a rule's own answer has none.
@@ -233,8 +242,8 @@ export function InlineApproval({
                 label:
                   handOff && choice === "deny"
                     ? "Don't do it"
-                    : CHOICE_WORDS[choice].label,
-                description: CHOICE_WORDS[choice].description,
+                    : choiceWords(choice, site).label,
+                description: choiceWords(choice, site).description,
               }))}
               submitting={decision.isPending}
               title={heading}
@@ -351,6 +360,8 @@ export function PendingApprovals({
   toolCallIds: readonly string[];
 }) {
   const requests = useRequestsHere();
+  // A waiting card drawn elsewhere on the page has nothing to draw beside the group.
+  const elsewhere = useContext(PendingCardsElsewhere);
   /*
    * And one already decided: the person's answer is said beside the group as its own line, since the
    * folded line ("Used Slack") says nothing of what they were asked or what they said. One whose
@@ -359,7 +370,9 @@ export function PendingApprovals({
   const asked = requests.filter(
     (request) =>
       request.action.toolCallId &&
-      (request.status === "pending" || request.decision || request.left),
+      ((request.status === "pending" && !elsewhere) ||
+        request.decision ||
+        request.left),
   );
   const ids = toolCallIds.filter((id) =>
     asked.some((request) => request.action.toolCallId === id),
@@ -369,7 +382,7 @@ export function PendingApprovals({
   const cards = asked.some(
     (request) =>
       ids.includes(request.action.toolCallId ?? "") &&
-      (request.status === "pending" || request.left),
+      ((request.status === "pending" && !elsewhere) || request.left),
   );
   return (
     <div className={cards ? "mt-2 space-y-2" : undefined}>

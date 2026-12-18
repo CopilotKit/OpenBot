@@ -42,8 +42,11 @@ import {
   reserveText,
 } from "./fetch-retry";
 import {
+  BROKEN_AFTER,
   LABEL,
+  MOST_PAGES,
   NOTE_TITLE,
+  nextPage,
   type Observation,
   type Outcome,
   parseNote,
@@ -67,6 +70,11 @@ export type State = {
   streak: number;
   /** Runs it failed in (and then passed, or failed while set aside), since it was set aside. */
   failures: number;
+  /**
+   * Runs in a row in which it passed no attempt, first go or retry. At BROKEN_AFTER it is broken,
+   * not flaky, and released. Missing in a state from before this was kept.
+   */
+  dry?: number;
   /** The last run it failed in. */
   last?: { run: number; url: string; outcome: Outcome };
   /** The runs already counted, newest last. */
@@ -152,8 +160,13 @@ export function renderBody(state: State): string {
     `- **Review by:** ${state.review}`,
     `- **Runs it failed in since then:** ${state.failures}${last}`,
     `- **Runs in a row it passed first time:** ${state.streak} of ${RELEASE_AFTER}`,
+    ...(state.dry
+      ? [
+          `- **Runs in a row it passed no attempt at all:** ${state.dry} of ${BROKEN_AFTER}`,
+        ]
+      : []),
     "",
-    `It is released by itself, and this issue closed, once it passes ${RELEASE_AFTER} runs in a row first time. Closing this by hand releases it too. It reopens if the test fails that way again.`,
+    `It is released by itself, and this issue closed, once it passes ${RELEASE_AFTER} runs in a row first time, or once it passes no attempt, first go or retry, in ${BROKEN_AFTER} runs in a row: then it is broken, not flaky, and its failures count. Closing this by hand releases it too. It reopens if the test fails and then passes again.`,
     "",
     `<!-- ${STATE_MARK} ${JSON.stringify(state)} -->`,
   ].join("\n");
@@ -225,8 +238,19 @@ export function plan(
     since,
     streak: 0,
     failures: 0,
+    dry: 0,
     runs: [],
   });
+  /**
+   * Its runs in a row with no pass before this one. A state from before `dry` was kept: none, when
+   * it shows a pass since its last failure (a run in a row passed first time, or a last failure that
+   * passed on its retry); else one, its last run, which is all that is known, as the list counts
+   * it (scripts/flaky-tests.ts, recordOf()). Counted as BROKEN_AFTER, a test that fails one run in
+   * ten was released the first time both its goes failed.
+   */
+  const dryOf = (state: State): number =>
+    state.dry ??
+    (state.streak > 0 || state.last?.outcome !== "quarantined-failed" ? 0 : 1);
 
   /**
    * An open issue this did not write yet (ci-watch.ts opens them too, for a job that failed and then
@@ -277,6 +301,7 @@ export function plan(
         // Released, then reopened by hand or by ci-watch.ts: set aside again, counted afresh.
         if (w.state.streak >= RELEASE_AFTER) w.state.streak = 0;
         w.state.streak += 1;
+        w.state.dry = 0;
         w.state.runs = [...w.state.runs, run.id].slice(-KEEP_RUNS);
         w.changed = true;
         if (w.state.streak >= RELEASE_AFTER) {
@@ -296,6 +321,9 @@ export function plan(
             ? "ran out of time closing down after every test in it passed"
             : "failed while set aside";
       if (!open) {
+        // Failed every attempt, set aside by a list read before its issue closed: no pass, so
+        // nothing to set aside again (a broken test stays released).
+        if (observation.outcome === "quarantined-failed") continue;
         const wasClosed = w.issue !== undefined;
         w.state = {
           ...fresh(observation.file, today),
@@ -325,6 +353,11 @@ export function plan(
         adopt(w, observation, run);
       }
       if (!w.state) continue;
+      // Failed every attempt while set aside: one more run with no pass. Passed on its retry (or
+      // every test passed, its teardown alone ran out of time): a pass.
+      const dry =
+        observation.outcome === "quarantined-failed" ? dryOf(w.state) + 1 : 0;
+      w.state.dry = dry;
       w.state.streak = 0;
       w.state.failures += 1;
       w.state.last = {
@@ -334,6 +367,15 @@ export function plan(
       };
       w.state.runs = [...w.state.runs, run.id].slice(-KEEP_RUNS);
       w.changed = true;
+      if (dry >= BROKEN_AFTER) {
+        // Broken, not flaky: released, so its failures count, as Trunk leaves a Broken test out of
+        // quarantine. A fail-then-pass reopens it.
+        w.close = true;
+        w.reopen = false;
+        w.comments.push(
+          `Passed no attempt, first go or retry, in ${dry} runs in a row, the last of them [run ${run.id}](${run.url}). That is broken, not flaky: released, so its failures fail CI${w.state.owner ? `; @${w.state.owner}, please fix it` : ""}. This reopens if it fails and then passes again.`,
+        );
+      }
     }
   }
 
@@ -410,6 +452,35 @@ export class GitHub {
   ) {}
 
   async call<T>(method: string, path: string, body?: unknown): Promise<T> {
+    return (await this.send<T>(method, path, body)).body;
+  }
+
+  /**
+   * Every page of a list, following GitHub's `Link: rel="next"` (docs.github.com, "Using
+   * pagination in the REST API"), each page one request. More than `most` pages is an error, never
+   * the pages read so far alone.
+   */
+  async list<T>(path: string, most = MOST_PAGES): Promise<T[]> {
+    const all: T[] = [];
+    let next: string | undefined = path;
+    for (let page = 1; next; page++) {
+      if (page > most)
+        throw new Error(`${path.split("?")[0]} runs past ${most} pages`);
+      const answer: { body: T[]; next?: string } = await this.send<T[]>(
+        "GET",
+        next,
+      );
+      all.push(...answer.body);
+      next = answer.next;
+    }
+    return all;
+  }
+
+  private async send<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<{ body: T; next?: string }> {
     if (this.requests >= MAX_REQUESTS) {
       throw new Spent(`it made the ${MAX_REQUESTS} requests one watch may`);
     }
@@ -417,7 +488,8 @@ export class GitHub {
       throw new Spent(reserveText(this.quota as Quota));
     }
     this.requests += 1;
-    const url = `${this.api}/${path}`;
+    // A Link header's next page is a whole address; anything else is a path under the API.
+    const url = /^https?:\/\//.test(path) ? path : `${this.api}/${path}`;
     const init: RequestInit = {
       method,
       headers: {
@@ -443,7 +515,11 @@ export class GitHub {
         `${method} ${path}: HTTP ${response.status}${(await rateLimited(response)) ? " (rate limit)" : ""}`,
       );
     }
-    return (await response.json()) as T;
+    const next = nextPage(response.headers.get("link"));
+    return {
+      body: (await response.json()) as T,
+      ...(next ? { next } : {}),
+    };
   }
 
   /** GraphQL's count, kept apart: its hour is its own, not the REST hour's. */
@@ -661,8 +737,8 @@ async function apply(
 }
 
 /**
- * Watches one finished run: reads its notes, and when it has any, the flaky-test issues (one
- * request), the owners of new tests' files (at most MAX_OWNERS), and writes what plan() says.
+ * Watches one finished run: reads its notes, and when it has any, the flaky-test issues (every page
+ * of the open ones, and the hundred closed most lately), the owners of new tests' files (at most MAX_OWNERS), and writes what plan() says.
  * Within MAX_REQUESTS in all. Returns what it did, a line each.
  */
 export async function watchRun(
@@ -681,12 +757,17 @@ export async function watchRun(
   const said = [
     `[Run ${run.id}](${run.html_url}) left ${observations.length} note(s).`,
   ];
-  const issues = (
-    await github.call<(Issue & { pull_request?: unknown })[]>(
+  // Every open issue, every page: one past the first hundred, missed, was opened again as a second
+  // issue of the same test. And the hundred closed most lately, which a fail-then-pass reopens.
+  const issues = [
+    ...(await github.list<Issue & { pull_request?: unknown }>(
+      `repos/${repository}/issues?labels=${LABEL}&state=open&per_page=100`,
+    )),
+    ...(await github.call<(Issue & { pull_request?: unknown })[]>(
       "GET",
-      `repos/${repository}/issues?labels=${LABEL}&state=all&sort=updated&direction=desc&per_page=100`,
-    )
-  ).filter((issue) => !issue.pull_request);
+      `repos/${repository}/issues?labels=${LABEL}&state=closed&sort=updated&direction=desc&per_page=100`,
+    )),
+  ].filter((issue) => !issue.pull_request);
   const known = new Set(issues.map((issue) => issue.title));
   const owners = new Map<string, string | null>();
   const unowned = [

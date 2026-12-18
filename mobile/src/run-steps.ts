@@ -428,7 +428,18 @@ export function stepLine(call: KnownCall, alone = false): StepLine {
  * opens to. An app is named, because which one was reached is the person's own fact.
  */
 export function summarise(lines: readonly StepLine[]): string {
-  const of = (kind: StepKind) => lines.filter((line) => line.kind === kind);
+  /*
+   * Never a step that didn't happen unless the line says so beside the count, as the web app counts (`countedSteps`):
+   * one that was blocked or didn't work is one of the line's issues ("1 issue"); one not started, not done yet or
+   * interrupted is not, so it is not counted.
+   */
+  const counted = lines.filter(
+    (line) =>
+      line.outcome !== "not-started" &&
+      line.outcome !== "not-yet" &&
+      line.outcome !== "interrupted",
+  );
+  const of = (kind: StepKind) => counted.filter((line) => line.kind === kind);
   const phrases: string[] = [];
   const files = of("file").length;
   if (files) phrases.push(`read ${plural(files, "file", "files")}`);
