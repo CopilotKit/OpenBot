@@ -1581,13 +1581,19 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   useEffect(() => {
     if (!startAsked) return;
     setStartAsked(false);
-    if (startOnOffer) {
+    if (nativeAccount) {
+      if (nativeStartInFlight.current) return;
+      if (startOnOffer && nativeLaunch?.at === "failed" && model) {
+        void startNative(model).finally(tellStatusWindowStartIsOver);
+        return;
+      }
+    } else if (startOnOffer) {
       startedForStatus.current = true;
       local.start();
-    } else {
-      // Spent: the Status window, saying Starting OpenBot…, is told no start is coming.
-      tellStatusWindowStartIsOver();
+      return;
     }
+    // Spent: the Status window, saying Starting OpenBot…, is told no start is coming.
+    tellStatusWindowStartIsOver();
   }, [startAsked]);
   useEffect(() => {
     if (!startedForStatus.current) return;

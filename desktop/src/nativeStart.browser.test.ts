@@ -32,6 +32,33 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
           options: { timeout: number },
         ): Promise<unknown>;
       };
+      const askFromStatus = async () => {
+        await page.evaluate(() => {
+          const control = globalThis.__workbench;
+          if (!control?.listenerCount("setup:start"))
+            throw new Error("The setup window is not listening for Status.");
+          control.setAnswer("take_start_asked", {
+            mode: "script",
+            run: () => {
+              control.clearAnswer("take_start_asked");
+              return true;
+            },
+          });
+          control.emit("setup:start", null);
+        });
+        await settled(page);
+      };
+      const lifecycle = () =>
+        page.evaluate(() =>
+          globalThis.__workbench
+            ?.calls()
+            .map(({ command }) => command)
+            .filter((command) =>
+              /^(start_stack|show_openbot|run_local_eval|set_up_local_eval|connect_local_eval)$/.test(
+                command,
+              ),
+            ),
+        );
       try {
         await open(page);
         await page.evaluate(() => {
@@ -68,6 +95,8 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
           .getByRole("heading", { name: "Connect your AI" })
           .waitFor({ timeout: 4_000 });
         console.log("Actual renderer displayed model setup.");
+        await askFromStatus();
+        expect(await lifecycle()).toEqual([]);
         await page
           .getByText("Anthropic", { exact: true })
           .waitFor({ timeout: 4_000 });
@@ -147,6 +176,39 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
           await page.getByText("OpenBot’s local services are running.").count(),
         ).toBe(0);
         await page.evaluate(() => {
+          globalThis.__workbench?.setAnswer("start_stack", { mode: "never" });
+        });
+        await askFromStatus();
+        await page.waitForFunction(
+          () => {
+            const calls = globalThis.__workbench?.calls() ?? [];
+            return (
+              calls.filter(({ command }) => command === "start_stack").length >
+                1 ||
+              calls.some(({ command }) => command === "set_up_local_eval")
+            );
+          },
+          undefined,
+          { timeout: 4_000 },
+        );
+        await askFromStatus();
+        expect(await lifecycle()).toEqual(["start_stack", "start_stack"]);
+        expect(
+          await page.evaluate(() =>
+            globalThis.__workbench
+              ?.calls()
+              .filter(({ command }) => command === "start_stack")
+              .map(({ args }) => args),
+          ),
+        ).toEqual([calls?.[0]?.args, calls?.[0]?.args]);
+        await page.evaluate(() => {
+          globalThis.__workbench?.setAnswer("start_stack", {
+            mode: "fail",
+            problem: { said: "The Status retry could not start." },
+          });
+        });
+        await page.getByText("The Status retry could not start.").waitFor();
+        await page.evaluate(() => {
           globalThis.__workbench?.setAnswer("start_stack", {
             mode: "value",
             value: null,
@@ -203,17 +265,8 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
           undefined,
           { timeout: 4_000 },
         );
-        const lifecycle = await page.evaluate(() =>
-          globalThis.__workbench
-            ?.calls()
-            .map(({ command }) => command)
-            .filter((command) =>
-              /^(start_stack|show_openbot|run_local_eval|set_up_local_eval|connect_local_eval)$/.test(
-                command,
-              ),
-            ),
-        );
-        expect(lifecycle).toEqual([
+        expect(await lifecycle()).toEqual([
+          "start_stack",
           "start_stack",
           "start_stack",
           "show_openbot",
