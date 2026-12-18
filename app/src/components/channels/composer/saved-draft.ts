@@ -155,6 +155,28 @@ export function writeSavedDraft(key: string, draft: SavedDraft | undefined) {
   }
 }
 
+/** The name a conversation's box keeps its unsent message under. */
+export function conversationDraftKey(conversationId: string): string {
+  return `conversation:${conversationId}`;
+}
+
+/**
+ * Put `words` in the box kept under `draftKey`, unsent, for the next time it opens: a link's `?ask=`
+ * for a conversation, as Home's box takes it. They take the place of what was kept there, as Home's
+ * box takes a link's words in place of its own. False when the person isn't known yet.
+ */
+export function putWordsInBox(draftKey: string, words: string): boolean {
+  const key = savedDraftKey(draftKey);
+  if (!key) return false;
+  writeSavedDraft(key, {
+    segments: [{ type: "text", text: words }],
+    staged: [],
+    heldFiles: 0,
+    savedAt: Date.now(),
+  });
+  return true;
+}
+
 /** Forget the draft a box keeps under `draftKey` (the composer's own name for it). */
 export function forgetSavedDraft(draftKey: string) {
   const key = savedDraftKey(draftKey);
