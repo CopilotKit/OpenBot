@@ -122,7 +122,8 @@ export const ACTIONS: Record<string, string> = {
     "@actions/tool-cache downloadTool: 3 tries (tool-cache.ts maxAttempts)",
   "actions/setup-python":
     "@actions/tool-cache downloadTool: 3 tries (tool-cache.ts maxAttempts)",
-  "actions/github-script": "downloads nothing",
+  "actions/github-script":
+    "downloads nothing, and may not call GitHub's API (githubScriptProblems): its client tries nothing again",
   "oven-sh/setup-bun":
     "@actions/tool-cache downloadTool: 3 tries (src/action.ts)",
   "azure/login": "downloads nothing (signs in to Azure)",
@@ -165,6 +166,7 @@ const REFUSED: Record<string, string> = {
  *   workflow): gh refuses to run in Actions without one, and an unauthenticated call has the
  *   smallest rate limit;
  * - a curl to GitHub's API sends a token (an Authorization header);
+ * - an actions/github-script step calls no API (githubScriptProblems, below);
  * - zizmor runs through scripts/zizmor.sh, or with its online audits off.
  */
 const GH_API = String.raw`gh (api|pr|issue|run|workflow|search|cache|variable|secret|label|repo|release|attestation|gist|ruleset|project)\b`;
@@ -229,6 +231,48 @@ function tokenProblems(path: string, text: string): string[] {
         );
     }
   return found;
+}
+
+/**
+ * actions/github-script's client (`github`, or one from `getOctokit`) tries no request again unless
+ * a step sets `retries`, and then through @octokit/plugin-retry: a fixed 1, 4, 9 s with no jitter,
+ * no wait for `retry-after`, and never a 403, so a secondary rate limit fails at once
+ * (https://github.com/actions/github-script, @octokit/plugin-retry 8.1.1, read 17 Dec 2026). On
+ * 17 Dec 2026 Publish release's classify (run 50128164068) died on one connect timeout in such a
+ * step. So no github-script step calls GitHub's API: it runs as a step through scripts/gh.sh, or a
+ * script on scripts/fetch-retry.ts. A file of this repository a step requires is read as a call
+ * too, since what it does with `github` can't be seen from here. A github-script step may still do
+ * what needs no request (ci.yml copies the runner's ACTIONS_* values into the job's environment,
+ * and a step may require node's own modules).
+ */
+const GITHUB_SCRIPT_CALL =
+  /\bgithub\s*\.\s*(rest|request|graphql|paginate|hook)\b|\bgetOctokit\b|\boctokit\b|(^|[^.\w])fetch\(|\brequire\(\s*["'`]\.\.?\//i;
+
+function githubScriptProblems(path: string, text: string): string[] {
+  if (!/^\.github\/.+\.ya?ml$/.test(path)) return [];
+  let parsed: { jobs?: Record<string, Job>; runs?: { steps?: Step[] } };
+  try {
+    parsed = Bun.YAML.parse(text) as typeof parsed;
+  } catch {
+    return [];
+  }
+  if (!parsed || typeof parsed !== "object") return [];
+  type ScriptStep = Step & { uses?: unknown; with?: Record<string, unknown> };
+  const steps: ScriptStep[] = [
+    ...Object.values(parsed.jobs ?? {}).flatMap((job) => job?.steps ?? []),
+    ...(parsed.runs?.steps ?? []),
+  ];
+  return steps
+    .filter(
+      (step) =>
+        typeof step?.uses === "string" &&
+        step.uses.startsWith("actions/github-script@") &&
+        GITHUB_SCRIPT_CALL.test(String(step.with?.script ?? "")),
+    )
+    .map(
+      (step) =>
+        `${path}: github-script step "${String(step.name ?? step.uses)}" calls GitHub's API with a client that tries nothing again; call it from a step through scripts/gh.sh, or a script on scripts/fetch-retry.ts`,
+    );
 }
 
 /** Rules that need the whole file: k3d pulls its own helper images unless the file did first. */
@@ -444,7 +488,12 @@ export function problems(path: string, text: string): string[] {
         `${where}: a bare fetch(); use fetchWithRetry (scripts/fetch-retry.ts)`,
       );
   }
-  return [...found, ...fileProblems(path, text), ...tokenProblems(path, text)];
+  return [
+    ...found,
+    ...fileProblems(path, text),
+    ...tokenProblems(path, text),
+    ...githubScriptProblems(path, text),
+  ];
 }
 
 describe("a release's file, read from git (scripts/git-file.ts)", () => {
@@ -609,7 +658,8 @@ esac`,
     } finally {
       server.stop(true);
     }
-    // A port nothing listens on refuses every connection: five tries, then the error.
+    // A port nothing listens on refuses every connection: five tries, each said, then the error
+    // itself (scripts/release-classify.test.ts holds the rest of the policy to GitHub's answers).
     const closed = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -618,20 +668,23 @@ esac`,
     const port = closed.port;
     closed.stop(true);
     let tries = 0;
+    const said: string[] = [];
     await expect(
       fetchWithRetry(
         `http://127.0.0.1:${port}/`,
         {},
         {
           wait: noWait,
+          log: (line) => said.push(line),
           fetcher: (input, init) => {
             tries++;
             return fetch(input, init);
           },
         },
       ),
-    ).rejects.toThrow(/5 times in a row/);
+    ).rejects.toThrow();
     expect(tries).toBe(5);
+    expect(said.at(-1)).toContain("5 times in a row");
   });
 });
 
@@ -852,6 +905,59 @@ ${env}        run: bash scripts/gh.sh api repos/x/y
         workflow(`        env:\n          GH_TOKEN: \${{ github.token }}\n`),
       ),
     ).toEqual([]);
+  });
+
+  test("the rule catches a github-script step that calls GitHub's API: Publish release's classify, and its kin", () => {
+    const step = (script: string, name = "Decide") => `name: x
+on: push
+jobs:
+  metadata:
+    runs-on: depot-ubuntu-24.04-4
+    steps:
+      - id: release
+        name: ${name}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+${script
+  .split("\n")
+  .map((line) => `            ${line}`)
+  .join("\n")}
+`;
+    // publish-release.yml's classify as it was on main when run 50128164068 died in it.
+    const classify = `const { owner, repo } = context.repo;
+const { data: pulls } =
+  await github.rest.repos.listPullRequestsAssociatedWithCommit({
+    owner, repo, commit_sha: context.sha,
+  });`;
+    expect(
+      problems(".github/workflows/publish-release.yml", step(classify)),
+    ).toEqual([
+      `.github/workflows/publish-release.yml: github-script step "Decide" calls GitHub's API with a client that tries nothing again; call it from a step through scripts/gh.sh, or a script on scripts/fetch-retry.ts`,
+    ]);
+    for (const script of [
+      'const { data: pulls } = await github.rest.pulls.list({ owner, repo, state: "open" });',
+      "await github.request('GET /repos/{owner}/{repo}', context.repo);",
+      "const all = await github.paginate(github.rest.issues.listLabelsForRepo, context.repo);",
+      'await github.graphql("query { viewer { login } }");',
+      "const gh = getOctokit(process.env.TOKEN);",
+      "const r = await fetch('https://api.github.com/repos/x/y');",
+      "const run = require('./scripts/ask-github.js');",
+    ])
+      expect(
+        problems(".github/actions/x/action.yml", step(script)),
+      ).toHaveLength(1);
+    // ci.yml's step copies the runner's values into the job's environment: no request.
+    const exports = `for (const [name, value] of Object.entries(process.env)) {
+  if (!name.startsWith("ACTIONS_") || !value) continue;
+  if (name.endsWith("_TOKEN")) core.setSecret(value);
+  core.exportVariable(name, value);
+}`;
+    expect(problems(".github/workflows/ci.yml", step(exports))).toEqual([]);
+    // Node's own modules ask nothing of GitHub.
+    const local = `const fs = require("node:fs");
+fs.writeFileSync(process.env.RUNNER_TEMP + "/x.env", "x=1\\n");`;
+    expect(problems(".github/workflows/ci.yml", step(local))).toEqual([]);
   });
 
   test("every copy of scripts/gh.sh's words for a blip is the script's own", () => {

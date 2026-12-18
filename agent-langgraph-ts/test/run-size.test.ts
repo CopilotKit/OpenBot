@@ -89,13 +89,17 @@ function announcedPort(engine: ChildProcess): Promise<number> {
   });
 }
 
-/** The engine's own process, with a heap of `HEAP_MIB`, its model at `model`. */
-async function startEngine(model: string) {
+/**
+ * The engine's own process, with a heap of `HEAP_MIB`, its model at `model`, holding `heldMib` of
+ * memory outside any run from the start (test/held-heap.ts).
+ */
+async function startEngine(model: string, heldMib = 0) {
   const engine = spawn(
     process.execPath,
     [
       `--max-old-space-size=${HEAP_MIB}`,
       "--disable-warning=ExperimentalWarning",
+      ...(heldMib > 0 ? ["--import", "./test/held-heap.ts"] : []),
       "src/main.ts",
     ],
     {
@@ -103,6 +107,7 @@ async function startEngine(model: string) {
       env: {
         ...process.env,
         NODE_OPTIONS: "",
+        HELD_HEAP_MIB: String(heldMib),
         PORT: "0",
         MANAGED_AGENT_TOKEN: TOKEN,
         BOT_PROVIDER: "openai",
@@ -236,6 +241,44 @@ test("Two of the largest runs it takes run at once to their end; a third meanwhi
     assert.equal(engine.exited(), undefined, engine.stderr());
   } finally {
     model.open();
+    engine.stop();
+    await model.close();
+  }
+});
+
+/*
+ * FOUND ON OPENBOT CLOUD, 17 Dec 2026, 21:03 UTC: an engine already near its heap's ceiling took the
+ * runs the server carried on from the other engine, which had just run out of memory, and ran out
+ * of memory itself ten seconds later, cutting every run on both. Counting run bodies can't see memory
+ * held outside them, so the engine also takes a run only while its heap has room for it.
+ */
+test("An engine whose heap is mostly held already refuses a run that fits its size bound with 503, and lives", async () => {
+  const model = await heldModel();
+  model.open();
+  // Most of the heap held before any run: what is live, near the ceiling, as it was on Cloud.
+  const engine = await startEngine(model.base, Math.round(HEAP_MIB * 0.55));
+  try {
+    const probe = await post(engine.base, runOf(48 * 1024 * 1024, "probe"));
+    const { mostBytes } = (await probe.json()) as { mostBytes: number };
+    // One run, within the size it takes, as the runs carried on to it were.
+    const answer = await post(
+      engine.base,
+      runOf(Math.floor(mostBytes * 0.95), "carried-on"),
+    );
+    assert.equal(answer.status, 503);
+    assert.ok(answer.headers.get("retry-after"));
+    // Closed after the answer, so the next dial can reach another copy through the Service.
+    assert.equal(answer.headers.get("connection"), "close");
+    await answer.text();
+    assert.equal(engine.exited(), undefined, engine.stderr());
+    assert.ok(await healthy(engine.base));
+    // And a run it has room for is still run to its end.
+    const small = await post(engine.base, JSON.stringify(conversation()));
+    assert.equal(small.status, 200);
+    const got = events(await small.text());
+    assert.equal(got.at(-1)?.type, "RUN_FINISHED");
+    assert.equal(engine.exited(), undefined, engine.stderr());
+  } finally {
     engine.stop();
     await model.close();
   }
