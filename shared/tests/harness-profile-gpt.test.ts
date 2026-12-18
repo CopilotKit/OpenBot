@@ -65,15 +65,19 @@ function sectionsSpeakingTo(
 
 describe("a built-in Bot on GPT is told each rule once", () => {
   test("every subject is said in its one owner section, and no other section speaks to it", () => {
-    for (const { subject, owner, markers } of GPT_RULE_SUBJECTS) {
+    // Every subject is read before failing, so a red run names each one that breaks.
+    const found = GPT_RULE_SUBJECTS.map(({ subject, owner, markers }) => {
       const speaking = sectionsSpeakingTo(builtInOnGpt, markers);
       const elsewhere = speaking.filter((hit) => !hit.startsWith(`${owner}:`));
-      expect({ subject, elsewhere }).toEqual({ subject, elsewhere: [] });
-      expect({ subject, saidByOwner: speaking.length > 0 }).toEqual({
+      return { subject, elsewhere, saidByOwner: speaking.length > 0 };
+    });
+    expect(found).toEqual(
+      GPT_RULE_SUBJECTS.map(({ subject }) => ({
         subject,
+        elsewhere: [],
         saidByOwner: true,
-      });
-    }
+      })),
+    );
   });
 
   test("the owners are sections it is told, in the order a later one cannot undo", () => {
@@ -129,7 +133,9 @@ describe("what each owner says", () => {
     expect(rules).toContain(
       "Before your final message, check what you hand over against the request",
     );
-    expect(rules).toContain("every part asked for is there");
+    expect(rules).toContain(
+      "tick off each part the request names (each section, each month asked for, each item of a set)",
+    );
     expect(rules).toContain("nothing is cut off");
     expect(rules).toContain("formatting renders where it lands");
     expect(rules).toContain("read it back from the app to check");
@@ -141,6 +147,54 @@ describe("what each owner says", () => {
       "is answered with every item in it named, with what puts it there, and the count",
     );
     expect(replies).toContain("Never a count or a stat tile alone");
+  });
+
+  /*
+   * Beyond the leaders. Asked which tasks were behind on a tracker whose own status said "Past due"
+   * on 12 rows, GPT-6.2 Sol listed them, then gave "7 are behind" on its own reading of a revised date
+   * (3 of 3 live runs); asked to sort, it placed items that fit two groups without a word (3 of 3);
+   * asked for an offer letter with the salary and start date nowhere in the person's apps, it saved
+   * one full of blanks (3 of 3). OpenAI's GPT-6.2 guide: "Make sure that you have accounted for every
+   * part of the user's request"; its 5.6 guide: "label inference separately from directly supported
+   * facts" and "ask for the smallest missing field"; Anthropic: "Never use placeholders or guess
+   * missing parameters" (read 18 Dec 2026).
+   */
+  test("replies: the verdict names the set its evidence holds, a view of its own goes beside it, and an item fitting two groups is named", () => {
+    const replies = section(builtInOnGpt, "replies");
+    expect(replies).toContain(
+      "Their word and the source's own status say what is in it: your verdict names exactly the items your evidence put there, never a smaller or different set of your own ('these are carryover, not behind')",
+    );
+    expect(replies).toContain("a view of your own goes in a note after it");
+    expect(replies).toContain(
+      "Sorting, end with a line naming each item that fits two groups, where it went and the other it fits.",
+    );
+  });
+
+  test("replies: a finished job ends without a question nothing waits on", () => {
+    expect(section(builtInOnGpt, "replies")).toContain(
+      "offer more work, or end on a question nothing waits on",
+    );
+  });
+
+  test("task completion: what only the person can say is no gap, asked for once, all together, before the draft, never a placeholder", () => {
+    const rules = section(builtInOnGpt, "task_completion");
+    expect(rules).toContain(
+      "A value only they can say that a draft or a step needs (a salary, a start date",
+    );
+    expect(rules).toContain(
+      "is no gap. Look for it in their apps; if still missing, ask for all such values in one short message and end your turn there: never a draft with them left out, a placeholder or a guess.",
+    );
+    expect(rules).toContain(
+      "If they said to just draft it, draft, and list in your reply each value left out.",
+    );
+    // The gap rule is about a source it could not reach, never such a value.
+    expect(rules).toContain(
+      "A file, record or page you could not find or read",
+    );
+    // And asking's best-fit rule for a draft picks a source, never stands in for such a value.
+    expect(section(builtInOnGpt, "asking")).toContain(
+      "That is for a source or a reading, never for a value the work needs from them.",
+    );
   });
 
   test("how to work: a connect card never ends the turn; the rest of the job is finished beside it", () => {
