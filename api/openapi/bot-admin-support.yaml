@@ -1,0 +1,459 @@
+# Bot Admin: support sessions. An admin of the organization lets OpenBot by CopilotKit support set
+# up Bots in it for a limited time, and support staff work inside it with the organization named on
+# screen and Exit always to hand.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+#
+# Offered only where getDeployment's `botAdmin` is true for the caller. Everywhere else every
+# operation here answers 403 BOT_ADMIN_OFF, and nothing changes.
+#
+# How staff get in: support's console signs a short-lived entry ticket for one organization of one
+# OpenBot, the staff member's browser carries it to that OpenBot, and OpenBot lets them in only
+# while one of the organization's admins has support access turned on. A support session can't read
+# conversations, credentials or traces, can't turn support access on, and ends when the admin turns
+# it off, when its time is up, or when the staff member exits. Everything it does, and everything it
+# is refused, is on the organization's audit trail as support.
+paths:
+  /api/v2/organizations/{organizationId}/support-access:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Support access]
+      operationId: getSupportAccess
+      summary: Read whether support can enter the organization
+      description: >-
+        Return whether support access is on, until when and who turned it on,
+        the support staff who entered under it, and the last few times it was
+        on. Only an admin of the organization may read it. Where Bot Admin
+        isn't offered to the caller, 403 BOT_ADMIN_OFF.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+      responses:
+        '200':
+          description: Where support access stands.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportAccess'
+              examples:
+                off:
+                  $ref: '#/components/examples/SupportAccessOffExample'
+                on:
+                  $ref: '#/components/examples/SupportAccessOnExample'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SupportAccessRefused'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    put:
+      tags: [Support access]
+      operationId: turnOnSupportAccess
+      summary: Let support enter the organization for a while
+      description: >-
+        Turn support access on for 4 hours, 24 hours or 7 days from now. While
+        it is on, OpenBot by CopilotKit support staff can enter the
+        organization from support's console and set up Bots: create them,
+        change their settings and share them. They can't read conversations,
+        credentials or traces, and can't turn support access on themselves.
+        Already on, it is set to end that long from now. It ends by itself at
+        expiresAt. Every admin of the organization is told, and it is
+        recorded on the audit trail. Only an admin of the organization may
+        turn it on, never a support session. Where Bot Admin isn't offered to
+        the caller, 403 BOT_ADMIN_OFF.
+      security:
+        - webSession: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupportAccessRequest'
+            examples:
+              day:
+                value:
+                  duration: 24h
+      responses:
+        '200':
+          description: Where support access stands now.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportAccess'
+              examples:
+                on:
+                  $ref: '#/components/examples/SupportAccessOnExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SupportAccessRefused'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    delete:
+      tags: [Support access]
+      operationId: turnOffSupportAccess
+      summary: Stop support entering the organization
+      description: >-
+        Turn support access off now. A support session under way ends at
+        once, on its next request, and its ticket can't be used again.
+        Already off answers 204 too. Recorded on the audit trail. Only an
+        admin of the organization may turn it off. Where Bot Admin isn't
+        offered to the caller, 403 BOT_ADMIN_OFF.
+      security:
+        - webSession: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: Support access is off.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SupportAccessRefused'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/support-session:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Support access]
+      operationId: getSupportSession
+      summary: Read the support session the caller is in
+      description: >-
+        Return the support session this browser is in: the organization,
+        the staff member, and when it ends. The app shows them on every
+        screen, with Exit. Anybody who isn't in a support session gets 404
+        SUPPORT_SESSION_NONE, which a client reads as nothing to show. Where
+        Bot Admin isn't offered, 403 BOT_ADMIN_OFF.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+      responses:
+        '200':
+          description: The support session.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportSession'
+              examples:
+                session:
+                  $ref: '#/components/examples/SupportSessionExample'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SupportAccessRefused'
+        '404':
+          $ref: '#/components/responses/SupportSessionNone'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    delete:
+      tags: [Support access]
+      operationId: exitSupportSession
+      summary: Leave the support session
+      description: >-
+        End the support session this browser is in, for good: its ticket and
+        its cookie stop working, and support access is turned off, so
+        entering again needs an admin to turn it on again. Recorded on the
+        audit trail. Anybody who isn't in a support session gets 404
+        SUPPORT_SESSION_NONE.
+      security:
+        - webSession: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '204':
+          description: The support session has ended.
+          headers:
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SupportAccessRefused'
+        '404':
+          $ref: '#/components/responses/SupportSessionNone'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  schemas:
+    SupportAccessDuration:
+      type: string
+      enum: [4h, 24h, 7d]
+      description: >-
+        How long support access stays on: 4 hours, 24 hours or 7 days. 24
+        hours is what the app offers first.
+    SupportAccessRequest:
+      type: object
+      additionalProperties: false
+      required: [duration]
+      properties:
+        duration:
+          $ref: '#/components/schemas/SupportAccessDuration'
+    SupportPerson:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: The person's id in this OpenBot.
+        name:
+          type: string
+          minLength: 1
+          description: The person's name, else their email address.
+    SupportEntry:
+      type: object
+      description: One time a support staff member entered under a grant.
+      required: [id, staffName, staffEmail, enteredAt]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        staffName:
+          type: string
+          minLength: 1
+          description: The staff member's name, as support's console signed it.
+        staffEmail:
+          type: string
+          minLength: 1
+          description: The staff member's work email, as support's console signed it.
+        enteredAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+          description: When the session ended. Absent while it is under way.
+        endReason:
+          $ref: '#/components/schemas/SupportEndReason'
+    SupportEndReason:
+      type: string
+      x-extensible-enum: [expired, turned-off, exited]
+      description: >-
+        Why it ended. expired: its time was up. turned-off: an admin turned
+        support access off. exited: the staff member left. A later OpenBot
+        may add a reason; read one you don't know as ended.
+    SupportGrant:
+      type: object
+      description: One time support access was on.
+      required: [id, turnedOnBy, turnedOnAt, expiresAt, duration, entries]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        turnedOnBy:
+          $ref: '#/components/schemas/SupportPerson'
+        turnedOnAt:
+          type: string
+          format: date-time
+        duration:
+          $ref: '#/components/schemas/SupportAccessDurationAnswer'
+        expiresAt:
+          type: string
+          format: date-time
+          description: When it ends, or ended, by itself.
+        endedAt:
+          type: string
+          format: date-time
+          description: When it ended. Absent while it is on.
+        endedBy:
+          $ref: '#/components/schemas/SupportPerson'
+        endReason:
+          $ref: '#/components/schemas/SupportEndReason'
+        entries:
+          type: array
+          maxItems: 100
+          description: The support staff who entered under it, earliest first.
+          items:
+            $ref: '#/components/schemas/SupportEntry'
+    SupportAccessDurationAnswer:
+      type: string
+      x-extensible-enum: [4h, 24h, 7d]
+      description: >-
+        How long it was set to last, as SupportAccessDuration. A later
+        OpenBot may add a length; read one you don't know by expiresAt.
+    SupportAccess:
+      type: object
+      required: [state, recent]
+      properties:
+        state:
+          type: string
+          x-extensible-enum: ['off', 'on']
+          description: >-
+            on: support can enter until current.expiresAt. off: support can't
+            enter. A later OpenBot may add a state; read one you don't know
+            as off.
+        current:
+          $ref: '#/components/schemas/SupportGrant'
+        recent:
+          type: array
+          maxItems: 10
+          description: The last times support access was on and has ended, newest first.
+          items:
+            $ref: '#/components/schemas/SupportGrant'
+    SupportSession:
+      type: object
+      required: [organizationId, organizationName, staffName, staffEmail, enteredAt, expiresAt]
+      properties:
+        organizationId:
+          type: string
+          minLength: 1
+        organizationName:
+          type: string
+          minLength: 1
+        staffName:
+          type: string
+          minLength: 1
+        staffEmail:
+          type: string
+          minLength: 1
+        enteredAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the session ends by itself, as support access does.
+  responses:
+    SupportAccessRefused:
+      description: >-
+        Bot Admin isn't offered to the caller (BOT_ADMIN_OFF), only an admin
+        of the organization may do this (PERMISSION_DENIED), or a support session
+        tried something support may not do (SUPPORT_SESSION_REFUSED).
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            off:
+              value:
+                type: https://open.bot/errors/bot-admin-off
+                title: Bot Admin isn't available.
+                status: 403
+                detail: Bot Admin isn't available to you.
+                code: BOT_ADMIN_OFF
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            support:
+              value:
+                type: https://open.bot/errors/support-session-refused
+                title: Support can't do this.
+                status: 403
+                detail: A support session can't open conversations, credentials or traces, or change support access.
+                code: SUPPORT_SESSION_REFUSED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    SupportSessionNone:
+      description: This browser isn't in a support session.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            none:
+              value:
+                type: https://open.bot/errors/support-session-none
+                title: Not in a support session.
+                status: 404
+                detail: You're not in a support session.
+                code: SUPPORT_SESSION_NONE
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    SupportAccessOffExample:
+      value:
+        state: 'off'
+        recent: []
+    SupportAccessOnExample:
+      value:
+        state: 'on'
+        current:
+          id: 019ed7a1-0c2b-7f3e-9a4d-5b6c7d8e9f00
+          turnedOnBy:
+            id: usr_maya
+            name: Maya Chen
+          turnedOnAt: '2026-12-16T09:00:00Z'
+          duration: 24h
+          expiresAt: '2026-12-17T09:00:00Z'
+          entries:
+            - id: 019ed7a1-1d3c-7a4f-8b5e-6c7d8e9f0a11
+              staffName: Sam Lee
+              staffEmail: sam@copilotkit.ai
+              enteredAt: '2026-12-16T09:20:00Z'
+        recent: []
+    SupportSessionExample:
+      value:
+        organizationId: 019ed791-bccb-7383-8fc4-51922f36737e
+        organizationName: Acme
+        staffName: Sam Lee
+        staffEmail: sam@copilotkit.ai
+        enteredAt: '2026-12-16T09:20:00Z'
+        expiresAt: '2026-12-17T09:00:00Z'

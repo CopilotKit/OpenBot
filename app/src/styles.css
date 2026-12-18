@@ -161,11 +161,14 @@
  * Interface Guidelines, Windows: "Make sure window controls don't overlap toolbar items").
  *
  * On the wrapper, where the primitive sets the strip's width in its style (so `!important`), and
- * where the shell's width reads it for the panel's floor, and on the root, for the sheet a narrow
- * window opens the sidebar in, which is drawn outside the wrapper.
+ * where the shell's width reads it for the panel's floor, and on the root and on the sheet a narrow
+ * window opens the sidebar in, which is drawn outside the wrapper and sets the width in its own style
+ * too.
  */
 :root[data-desktop-titlebar="overlay"],
-:root[data-desktop-titlebar="overlay"] [data-slot="sidebar-wrapper"] {
+:root[data-desktop-titlebar="overlay"] [data-slot="sidebar-wrapper"],
+:root[data-desktop-titlebar="overlay"]
+  [data-slot="sidebar"][data-mobile="true"] {
   /* biome-ignore lint/complexity/noImportantStyles: the primitive sets this width in the wrapper's own style */
   --sidebar-width-icon: calc(var(--spacing) * 20) !important;
 }

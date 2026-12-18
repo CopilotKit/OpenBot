@@ -24,6 +24,9 @@ const KIND_WORDS: Record<ActionKind, string> = {
   security_settings: "Changing security settings",
 };
 
+/** The conversation allow a link card's "Allow all for this website" keeps, scoped to the website. */
+const LINK_SITES = "links/*";
+
 /**
  * What a conversation answer allows, as its line says it. An app's tool by its name, "Send message
  * on Slack". A step on a website covers that kind of step there, whichever button it presses, so it
@@ -31,6 +34,8 @@ const KIND_WORDS: Record<ActionKind, string> = {
  * every click.
  */
 function allowedWords(grant: ConversationGrant, titleOf: AppTitleOf): string {
+  // A link's website, allowed with "Allow all for this website": its links, not every website's.
+  if (grant.toolRef === LINK_SITES) return `Opening links on ${grant.scope}`;
   if (grant.toolRef.startsWith("computer_") && grant.kind)
     return `${KIND_WORDS[grant.kind]} on ${grant.scope}`;
   const phrase = approvalPhrase(grant, undefined, titleOf);

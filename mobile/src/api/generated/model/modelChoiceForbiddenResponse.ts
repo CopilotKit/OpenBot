@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The conversation is somebody else's choice to make, an administrator turned choosing a model off, or the caller may not use Bots.
+ * The conversation is somebody else's choice to make, an administrator turned choosing a model off, or the caller may not use Bots (PERMISSION_DENIED). Or, where Bot Admin is offered, the conversation's Bot, or one of its Bots, doesn't allow that model (BOT_MODEL_NOT_ALLOWED).
  */
 export type ModelChoiceForbiddenResponse = Problem;

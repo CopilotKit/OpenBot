@@ -1,3 +1,4 @@
+import { appToolName } from "@openbot/shared/tool-name";
 import type { ComponentType } from "react";
 import {
   IconChecks,
@@ -36,6 +37,7 @@ import type {
   ConversationAllowRow,
   GovernanceChange,
   RuleBehaviour,
+  ToolPermissionRow,
 } from "./governance-tool-results";
 import { ProtectionNotice } from "./protection-badge";
 import type { SettingsToolCallState } from "./registry";
@@ -81,6 +83,7 @@ const ASKED_TITLES: Record<string, string> = {
   guidance: "Change the guidance for auto-review",
   reset_shared_bot_answers: "Make shared Bots ask again",
   remove_conversation_allow: "Turn off an allow in a conversation",
+  set_tool_permission: "Change what an action does",
 };
 
 const READS = new Set([
@@ -88,7 +91,82 @@ const READS = new Set([
   "describe",
   "check_guidance",
   "list_conversation_allows",
+  "list_tool_permissions",
 ]);
+
+/** The approval modes as Approvals names them. */
+const MODE_WORDS = { manual: "Manual", auto: "Auto" } as const;
+
+/** Each level's mark, as the app's page sets it: the rows are told apart by it. */
+const LEVEL_ICON: Record<string, ComponentType<{ className?: string }>> = {
+  always_allow: IconCircleCheck,
+  always_ask: IconMessageQuestion,
+  blocked: IconHandStop,
+};
+
+/** The levels as the app's page names them, when a result doesn't say. */
+const LEVEL_WORDS: Record<string, string> = {
+  always_allow: "Always allow",
+  needs_approval: "Needs approval",
+  always_ask: "Always ask",
+  blocked: "Blocked",
+};
+
+/** One app action the person set, named with its app ("Send email on Gmail"), with its level. */
+function toolPermissionRow(permission: ToolPermissionRow): KeyedRow {
+  const at = permission.tool.lastIndexOf("/");
+  const named =
+    at < 0
+      ? { label: permission.tool }
+      : appToolName(
+          permission.tool.slice(0, at),
+          permission.tool.slice(at + 1),
+        );
+  const Icon = LEVEL_ICON[permission.level] ?? IconShieldCheck;
+  return {
+    key: permission.tool,
+    row: (
+      <Item data-tool-permission={permission.level} size="sm">
+        <ItemMedia variant="icon">
+          <Icon />
+        </ItemMedia>
+        <ItemContent className="min-w-0">
+          <ItemTitle className="line-clamp-2 w-auto wrap-anywhere">
+            {named.detail ? `${named.label} on ${named.detail}` : named.label}
+          </ItemTitle>
+          <ItemDescription>
+            {permission.words ||
+              LEVEL_WORDS[permission.level] ||
+              "Needs approval"}
+          </ItemDescription>
+        </ItemContent>
+      </Item>
+    ),
+  };
+}
+
+/** `list_tool_permissions`: the app actions the person set, for every one of their Bots. */
+function ToolPermissionList({ result }: { result: ApprovalRulesResult }) {
+  const permissions = result.toolPermissions;
+  if (permissions.length === 0)
+    return (
+      <p className="text-muted-foreground text-sm">
+        No action has a setting of its own. Each one follows your approval mode.
+      </p>
+    );
+  const more =
+    result.total !== null && result.total > permissions.length
+      ? `Showing ${permissions.length} of ${result.total}.`
+      : undefined;
+  return (
+    <section data-section="tool-permissions">
+      <RowList rows={permissions.map(toolPermissionRow)} />
+      {more ? (
+        <p className="mt-1.5 text-muted-foreground text-xs">{more}</p>
+      ) : null}
+    </section>
+  );
+}
 
 /**
  * Where an allow is, under its action: the conversation's own line says "is allowed in this
@@ -260,6 +338,24 @@ function RulesList({ result }: { result: ApprovalRulesResult }) {
         <RowGroup
           label="Organization settings"
           rows={[
+            ...(result.settings.autoModeAvailable === null
+              ? []
+              : [
+                  settingRow(
+                    "auto-mode",
+                    "Let members use Auto mode",
+                    result.settings.autoModeAvailable,
+                  ),
+                  settingRow(
+                    "default-mode",
+                    "Default mode for members",
+                    MODE_WORDS[
+                      result.settings.autoModeAvailable
+                        ? (result.settings.defaultMode ?? "manual")
+                        : "manual"
+                    ],
+                  ),
+                ]),
             settingRow(
               "auto-review",
               "Require auto-review for everyone",
@@ -449,6 +545,19 @@ export function ApprovalRulesCard({
           {result?.reading ? <Reading reading={result.reading} /> : null}
         </GovernanceReadCard>
       );
+    if (action === "list_tool_permissions")
+      return (
+        <GovernanceReadCard
+          caption="Apps · Tool permissions"
+          icon={IconShieldCheck}
+          reason={message}
+          screens={result?.screens}
+          state={state}
+          title="Your tool permissions"
+        >
+          {result ? <ToolPermissionList result={result} /> : null}
+        </GovernanceReadCard>
+      );
     if (action === "list_conversation_allows")
       return (
         <GovernanceReadCard
@@ -488,7 +597,9 @@ export function ApprovalRulesCard({
       caption={
         action === "remove_conversation_allow"
           ? "Approvals · Conversations"
-          : caption
+          : action === "set_tool_permission"
+            ? "Apps · Tool permissions"
+            : caption
       }
       change={result?.change ?? null}
       icon={IconChecks}

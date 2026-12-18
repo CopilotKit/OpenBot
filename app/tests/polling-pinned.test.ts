@@ -51,6 +51,9 @@ const POLLS: Record<string, number> = {
   // on the computer every second, the server sends no hint for it, and the reads stop when the panel closes.
   "lib/bot-browser/queries.ts": 3,
   "lib/browser/queries.ts": 1,
+  // Bot admin's routine test: only while the test runs or waits on the person in its conversation,
+  // stopped once it ends. A run's steps are what it follows, and no hint names a test run.
+  "lib/bot-routines/queries.ts": 1,
   // A conversation on screen asks when it was last spoken in, every two minutes or so while it is
   // seen, never hidden: one row, for news a socket that went quiet without closing never brought
   // (Friday's morning brief on Monday, dogfooding 14 Dec 2026). The socket is the hint, and this is
@@ -78,6 +81,10 @@ const POLLS: Record<string, number> = {
   "lib/plugins/connect-return.ts": 1,
   "lib/recorder/queries.ts": 3,
   "lib/subagents/queries.ts": 1,
+  // Support access, both only while something runs on a clock no server event marks: an admin's page
+  // while access is on (its grant runs out, a session can start under it), never while it is off; and
+  // the support session's own tab, asked only in a tab the server's entry sent there, until it ends.
+  "lib/support-access/queries.ts": 2,
   "lib/tasks-list/queries.ts": 1,
   "lib/tasks/queries.ts": 3,
   "lib/windows-computer/machines.ts": 1,

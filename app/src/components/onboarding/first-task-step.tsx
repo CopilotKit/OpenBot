@@ -22,8 +22,7 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import { fallbackBot } from "@/lib/channels/start";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { type Failure, failureOf } from "@/lib/load-failure";
-import { modelCatalogueQueryOptions } from "@/lib/models/queries";
-import { usePickedBotModel } from "@/lib/models/run-model";
+import { usePickedBotModel, usePickerCatalogue } from "@/lib/models/run-model";
 import { firstTaskSuggestions } from "@/lib/onboarding/first-task";
 import {
   type Box,
@@ -249,7 +248,8 @@ export function FirstTaskStep({ finish }: StepProps) {
     });
   };
 
-  const models = useQuery(modelCatalogueQueryOptions());
+  // The first Bot's list: only the models it allows, where Bot Admin narrows it.
+  const models = usePickerCatalogue({ botId: bot?.id });
   const starter = bot ? toAgentOptions([bot])[0] : undefined;
   const model = usePickedBotModel(models.data, agents.data, bot);
 

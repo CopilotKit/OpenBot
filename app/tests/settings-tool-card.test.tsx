@@ -178,6 +178,27 @@ test("an approval for a settings change says what it changes, in words a person 
       scope: "openbot-settings",
     }),
   ).toEqual({ title: "Change what a Bot can use", place: true });
+  // A rule kept for one action and place (the server's `standingOf`): the tool's title, then what
+  // it covers, never the raw key.
+  const folders = ruleTitle({
+    toolRef: "openbot-settings/manage_bot_folders(create_folder, place=mine)",
+    scope: "openbot-settings",
+  });
+  const whole = ruleTitle({
+    toolRef: "openbot-settings/manage_bot_folders",
+    scope: "openbot-settings",
+  });
+  expect(folders).toEqual({
+    title: `${whole.title} (create folder, My bots)`,
+    place: whole.place,
+  });
+  expect(folders.title).not.toContain("place=");
+  expect(
+    ruleTitle({
+      toolRef: "openbot-settings/bot_shared_conversations(set_private)",
+      scope: "openbot-settings",
+    }).title,
+  ).toMatch(/\(set private\)$/);
 });
 
 test("a step shows the words on the screen in bold and never an asterisk", () => {

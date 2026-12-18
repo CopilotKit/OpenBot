@@ -107,6 +107,7 @@ export function ConversationView({
   refusals,
   stoppedNotice,
   carryOn,
+  onStopResume,
   continueStopped,
   stoppedDismissed,
   onDismissStopped,
@@ -197,6 +198,11 @@ export function ConversationView({
    * parked, drawn as queued, and sent once that turn is over.
    */
   carryOn?: string;
+  /**
+   * Stops a turn that goes on by itself at a usage limit's reset, before it does (the transcript's
+   * `onStopResume`), given when it would have.
+   */
+  onStopResume?: (resumesAt: number) => void;
   /**
    * What Continue says for the person under OpenBot's note on work it stopped at a limit (the
    * transcript's `onContinueStopped`). Sent as Continue is.
@@ -294,7 +300,7 @@ export function ConversationView({
    */
   composerOpening?: number;
   /**
-   * The conversation is still being made: the "Picking a Bot" placeholder. Its box is live, and what
+   * The conversation is still being made: the placeholder (`/start`). Its box is live, and what
    * is typed there goes on to the conversation's box (`draftKey`, `handDraftOn`); nothing about the
    * conversation itself, such as the ask to star OpenBot, is offered until it exists.
    */
@@ -1041,6 +1047,7 @@ export function ConversationView({
           {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
           {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
           {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
+          {...(stopped && onStopResume && !readOnly ? { onStopResume } : {})}
           working={working}
           reconnecting={reconnecting}
           {...(modelFallbacks ? { modelFallbacks } : {})}
@@ -1067,7 +1074,7 @@ export function ConversationView({
          * every time, mostly empty, so its presence says nothing. It also waits while OpenBot Desktop has not yet
          * said whether notifications are on (`checking`), or the card could draw, be counted as
          * shown, and vanish when the answer is "not asked yet". And never in a conversation that
-         * cannot take a message yet or at all: the brief "Picking a Bot" screen, or one whose Bot was
+         * cannot take a message yet or at all: the brief placeholder (`/start`), or one whose Bot was
          * deleted.
          */}
         {disabled ||
