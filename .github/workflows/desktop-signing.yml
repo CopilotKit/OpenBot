@@ -113,10 +113,9 @@ jobs:
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       - id: tree
         name: Did the regressions pass on this tree
         env:
@@ -149,7 +148,9 @@ jobs:
       # (scripts/check-runner-tools.sh; scripts/runner-tools.test.ts keeps the list whole).
       - name: Check the runner image's tools
         shell: bash
-        run: bash scripts/check-runner-tools.sh bash
+        # bash, and what .github/actions/setup-bun runs on Windows: curl, sha256sum, cut, uname and
+        # 7z (to open Bun's zip).
+        run: bash scripts/check-runner-tools.sh bash curl sha256sum cut 7z cygpath uname
       # The start check, which costs no API request outside CI: CI's own start stops the pull
       # request's older heads' runs, in every workflow, with one listing (.github/actions/stop-on-failure).
       - uses: $/.github/actions/stop-on-failure
@@ -161,10 +162,9 @@ jobs:
       # A stable release becomes Latest only once this workflow's signed installer is on it too, so
       # the Windows download link never serves the unsigned one. The scripts behind it run in
       # Updater regressions (no Apple access) and the main test suite; this checks the wiring here.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       - name: Latest waits for the signed Windows installer
         run: bun test scripts/signing-workflows.test.ts
         working-directory: desktop
@@ -242,10 +242,9 @@ jobs:
       # No caches in this job, Rust or Bun: a release attaches what it builds, and a signed
       # installer must come from the tree and the lockfiles, not from anything an earlier run left
       # behind. The same rule as Desktop macOS signing.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
       # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
       - name: Rust stable
@@ -435,10 +434,9 @@ jobs:
             echo "signed=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.updater.outputs.signed == 'true'
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       # The Tauri CLI the build used, from the lockfile, to sign as `tauri build` signs.
       - if: steps.updater.outputs.signed == 'true'
         run: bun install --frozen-lockfile

@@ -54,9 +54,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - name: The pins OpenBot ships on
         run: bun scripts/check-stable-pins.ts --list > "$RUNNER_TEMP/pins.json"
       - uses: $/.github/actions/behind-upstream

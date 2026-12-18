@@ -100,10 +100,7 @@ jobs:
             sleep $((RANDOM % (try * 5) + 1))
           done
           echo "main $(git rev-parse HEAD): $(tr '\n' ' ' <<< "$files")"
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-          no-cache: true
+      - uses: $/.github/actions/setup-bun
       - name: Is this pull request part of a release in progress
         env:
           GH_TOKEN: ${{ github.token }}
