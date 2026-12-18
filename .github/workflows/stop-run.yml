@@ -63,6 +63,12 @@ concurrency:
   group: stop-run-${{ inputs.run_id }}
   cancel-in-progress: false
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   stop:
     name: stop the run at its failure

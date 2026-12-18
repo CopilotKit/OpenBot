@@ -24,6 +24,12 @@ env:
   OPENBOT_UPSTREAM_COMMIT: ${{ vars.OPENBOT_UPSTREAM_COMMIT }}
   OPENBOT_RELEASE_CHANNEL: ${{ vars.OPENBOT_RELEASE_CHANNEL || 'stable' }}
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # Every push to main or a release branch runs this, and almost none of them are releases. This job
   # decides which, and it decides from the merged pull request rather than from the commit message,

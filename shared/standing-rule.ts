@@ -28,3 +28,25 @@ export function offersStandingRule(action: {
     policy?.behaviour !== "hand_off"
   );
 }
+
+/**
+ * The standing answers a card offers beside Allow once and Deny, in order, for every surface that
+ * draws one (the card in a conversation, Needs you and its menu, OpenBot Mobile).
+ *
+ * A LINK THE BOT FOUND IS ALLOWED BY ITS WEBSITE, NEVER AS THE WHOLE FETCH TOOL. Its card offers
+ * "Allow all for this website" (the API's `allow_conversation`, which the server keeps for that
+ * website in this conversation) where the server names one (`policy.site`), and never Always allow,
+ * which the server refuses on it. As Cowork's link prompt does: Allow once, Allow all for this
+ * website, or Deny (claude.com/docs/cowork/guide/web-links.md, read 15 Dec 2026). Before, its "Allow
+ * for this conversation" allowed fetching every website, so one yes switched the link check off.
+ */
+export function standingChoices(action: {
+  policy?:
+    | { source: string; behaviour?: string; closed?: boolean; site?: string }
+    | undefined;
+}): ("allow_conversation" | "allow_always")[] {
+  if (!offersStandingRule(action)) return [];
+  if (action.policy?.source === "link")
+    return action.policy.site ? ["allow_conversation"] : [];
+  return ["allow_conversation", "allow_always"];
+}

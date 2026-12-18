@@ -2368,7 +2368,7 @@ export function Composer({
 
   /*
    * THE CARET GOES ON TO THE BOX THAT TAKES THIS ONE'S PLACE. A message sent from home opens the
-   * "Picking a Bot" placeholder and then the conversation, each with a box of its own, and the
+   * placeholder (`/start`) and then the conversation, each with a box of its own, and the
    * caret was left behind with the box it was in: somebody who kept typing typed into nothing until
    * they clicked the new box. ChatGPT keeps the caret in its box from the first message on, and
    * moves typing done outside it into it. So a box that goes while it has the caret hands it on, and

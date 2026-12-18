@@ -20,6 +20,12 @@ concurrency:
   group: internal-build-${{ github.ref }}
   cancel-in-progress: false
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # The manifest version names the build after its commit. Twelve characters is enough to tell two
   # builds apart and short enough to read in an installer's About box.

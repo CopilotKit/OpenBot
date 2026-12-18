@@ -32,6 +32,7 @@
 import { spawnSync } from "node:child_process";
 import { GH } from "./gh";
 import { batchRun, type JobWithSteps } from "./main-batch";
+import { resultOf } from "./run-order";
 
 export type Run = {
   id: number;
@@ -104,7 +105,8 @@ export function verdict(
       state: "pending",
       why: `main's CI is still running: ${running.html_url}`,
     };
-  const done = mainCi.find((run) => run.status === "completed");
+  // The newest finished run that nothing replaced, never the first one listed (scripts/run-order.ts).
+  const done = resultOf(mainCi.filter((run) => run.status === "completed"));
   const batchId =
     done?.conclusion === "cancelled" ? batchRun(jobsOf(done)) : undefined;
   if (done && batchId !== undefined) {

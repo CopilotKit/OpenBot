@@ -762,6 +762,32 @@ export const CALLS: Call[] = [
     output: MINE_LIST,
   }),
   ran({
+    id: "call-approvals-tool-permissions",
+    scene: "approvals",
+    ask: "Which app actions have I set on their own?",
+    tool: "manage_approval_rules",
+    args: { action: "list_tool_permissions" },
+    output: {
+      kind: "approval_rules",
+      scope: "mine",
+      action: "list_tool_permissions",
+      toolPermissions: [
+        {
+          tool: "composio-gmail/GMAIL_SEND_EMAIL",
+          level: "always_ask",
+          words: "Always ask",
+        },
+        {
+          tool: "composio-googledrive/GOOGLEDRIVE_DELETE_FILE",
+          level: "blocked",
+          words: "Blocked",
+        },
+      ],
+      total: 2,
+      screens: [{ label: "Apps", path: "/connections" }],
+    },
+  }),
+  ran({
     id: "call-approvals-describe",
     scene: "approvals",
     ask: "Let Bots read Drive and Notion on their own, but ask before sending email.",

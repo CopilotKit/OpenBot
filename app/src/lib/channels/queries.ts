@@ -15,6 +15,7 @@ import {
 import type {
   RefusedTurn as ApiRefusedTurn,
   Conversation,
+  ConversationAudience,
   ConversationImportedFrom,
   ConversationSummary,
   ListConversationsMatch,
@@ -69,6 +70,16 @@ export type AgentChannel = {
    * and from a server that predates it.
    */
   unavailableBot?: LostBot;
+  /**
+   * Bot Admin: whether it reaches the audience of its Bots (private, and whether its starter may
+   * share it). Present only where getDeployment says `botAdmin`.
+   */
+  audience?: ConversationAudience;
+  /**
+   * Bot Admin: what the person may do in a shared conversation, `read` (read only) or `read_reply`.
+   * Present only where getDeployment says `botAdmin`; a value the app doesn't know reads as read only.
+   */
+  access?: string;
 };
 
 /**

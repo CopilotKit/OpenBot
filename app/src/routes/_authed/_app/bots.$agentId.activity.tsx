@@ -1,8 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { BotActivitySections } from "@/components/bot-profile/activity";
 import { BotSubpage } from "@/components/bot-profile/bot-subpage";
+import { openInBotAdmin } from "@/lib/bot-admin/redirect";
 
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/activity")({
+  beforeLoad: ({ context, params }) =>
+    openInBotAdmin(
+      context.queryClient,
+      params.agentId,
+      "/bot-admin/$botId/activity",
+    ),
   component: ActivityPage,
 });
 

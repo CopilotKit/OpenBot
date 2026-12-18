@@ -229,7 +229,10 @@ const FAKE_TIMERS = /\buseFakeTimers\s*\(/;
  * of the real file. Strings are copied through, so a `"// not a comment"` survives.
  */
 function stripComments(text: string): string {
-  let out = "";
+  // Built from slices of the text, not a byte at a time: the walk is the same, and a file's code is
+  // copied in runs (the guard reads a few thousand files, each once).
+  const out: string[] = [];
+  let kept = 0; // Everything before this is in `out`.
   let i = 0;
   while (i < text.length) {
     const c = text[i];
@@ -247,66 +250,140 @@ function stripComments(text: string): string {
         if (c !== "`" && text[j] === "\n") break;
         j++;
       }
-      out += text.slice(i, j);
-      i = j;
+      // A string is copied through; an escape at the very end can step past it.
+      i = Math.min(j, text.length);
     } else if (c === "/" && text[i + 1] === "/") {
-      while (i < text.length && text[i] !== "\n") {
-        out += " ";
-        i++;
-      }
+      out.push(text.slice(kept, i));
+      const end = text.indexOf("\n", i);
+      const stop = end === -1 ? text.length : end;
+      out.push(" ".repeat(stop - i));
+      i = kept = stop;
     } else if (c === "/" && text[i + 1] === "*") {
+      out.push(text.slice(kept, i));
       const end = text.indexOf("*/", i + 2);
       const stop = end === -1 ? text.length : end + 2;
-      for (; i < stop; i++) out += text[i] === "\n" ? "\n" : " ";
-    } else {
-      out += c;
-      i++;
-    }
+      out.push(text.slice(i, stop).replace(/[^\n]/g, " "));
+      i = kept = stop;
+    } else i++;
   }
-  return out;
+  out.push(text.slice(kept));
+  return out.join("");
 }
 
 /** String and template contents blanked (holes kept), so a clock named in a message is not code. */
 function blankLiterals(text: string): string {
-  let out = "";
+  // Built from slices, as `stripComments` is: code outside a literal is copied in runs.
+  const out: string[] = [];
   let i = 0;
   while (i < text.length) {
-    const quote = text[i];
-    if (quote !== '"' && quote !== "'" && quote !== "`") {
-      out += quote;
-      i++;
-      continue;
-    }
-    out += quote;
-    let j = i + 1;
+    let next = i;
+    while (
+      next < text.length &&
+      text[next] !== '"' &&
+      text[next] !== "'" &&
+      text[next] !== "`"
+    )
+      next++;
+    out.push(text.slice(i, next));
+    if (next >= text.length) break;
+    const quote = text[next];
+    out.push(quote);
+    let j = next + 1;
     while (j < text.length && text[j] !== quote) {
       if (quote !== "`" && text[j] === "\n") break;
       if (text[j] === "\\") {
-        out += "  ";
+        out.push("  ");
         j += 2;
         continue;
       }
       if (quote === "`" && text[j] === "$" && text[j + 1] === "{") {
         const end = closerOf(text, j + 1);
         const stop = end < 0 ? text.length : end + 1;
-        out += text.slice(j, stop);
+        out.push(text.slice(j, stop));
         j = stop;
         continue;
       }
-      out += text[j] === "\n" ? "\n" : " ";
+      out.push(text[j] === "\n" ? "\n" : " ");
       j++;
     }
     if (text[j] === quote) {
-      out += quote;
+      out.push(quote);
       j++;
     }
     i = j;
   }
-  return out;
+  return out.join("");
 }
 
+/**
+ * One file as every scanner reads it: comments blanked, then literals, and its tests' spans. Each
+ * scanner used to make these itself, eleven times a file, and that was most of the guard's time
+ * (17 Dec 2026: 12 s of CPU over this repository and 26 s over one that carries it, which a 2-core
+ * runner beside other tests took past the whole-tree test's 60 s). Made once per file now, as ESLint
+ * parses a file once and runs every rule over that one tree
+ * (https://eslint.org/docs/latest/contribute/architecture/). The last file is kept, so the scanners
+ * `scanTree` runs over one file in turn share it; a different source makes it again.
+ */
+type Prepared = {
+  source: string;
+  stripped: string;
+  code: string;
+  contexts?: Context[];
+  /** Each bracket's closer in `code`, as `closerOf` finds it (-1 for none); found in one pass. */
+  closers?: Int32Array;
+};
+let prepared: Prepared | undefined;
+function prepare(source: string): Prepared {
+  if (prepared?.source !== source) {
+    const stripped = stripComments(source);
+    prepared = { source, stripped, code: blankLiterals(stripped) };
+  }
+  return prepared;
+}
+/** The tests' spans of a prepared file, found once. */
+const contextsFor = (file: Prepared) =>
+  (file.contexts ??= contextsOf(file.code, file.stripped));
+
 const OPEN: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
+
+/**
+ * Every bracket's closer in a file's code, in one pass: what `closerOf` would find from each, -1
+ * where it finds none. A wrong closer ends every bracket still open (from each of them, `closerOf`
+ * meets it before its own), and a bracket never closed has none.
+ */
+function closersIn(code: string): Int32Array {
+  const closers = new Int32Array(code.length).fill(-1);
+  const open: number[] = [];
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i] as string;
+    if (OPEN[c]) open.push(i);
+    else if (c === ")" || c === "]" || c === "}") {
+      if (open.length === 0) continue;
+      const at = open[open.length - 1] as number;
+      if (OPEN[code[at] as string] === c) {
+        open.pop();
+        closers[at] = i;
+      } else open.length = 0;
+    }
+  }
+  return closers;
+}
+
+/**
+ * Where a bracket of the prepared file's own code closes, read off its table, or undefined for any
+ * other text. Scanning to the closer from every assignment, call and test of a file made the guard
+ * quadratic in how deep a file nests (17 Dec 2026).
+ */
+function knownCloser(code: string, open: number): number | undefined {
+  if (prepared === undefined || code !== prepared.code) return undefined;
+  if (!OPEN[code[open] as string]) return undefined;
+  prepared.closers ??= closersIn(code);
+  return prepared.closers[open];
+}
+
 function closerOf(code: string, open: number): number {
+  const known = knownCloser(code, open);
+  if (known !== undefined) return known;
   const stack: string[] = [];
   for (let i = open; i < code.length; i++) {
     const c = code[i];
@@ -327,6 +404,8 @@ function lineOf(code: string, index: number): number {
 
 /** The top-level `a - b` of an expression, if it has one: [left, right]. */
 function topLevelMinus(expr: string): [string, string] | null {
+  // Something before it, not only spaces: found once, not by trimming all before each `-`.
+  const first = expr.search(/\S/);
   let depth = 0;
   for (let i = 0; i < expr.length; i++) {
     const c = expr[i];
@@ -338,7 +417,8 @@ function topLevelMinus(expr: string): [string, string] | null {
       expr[i + 1] !== "-" &&
       expr[i - 1] !== "-" &&
       expr[i + 1] !== "=" &&
-      expr.slice(0, i).trim() !== ""
+      first !== -1 &&
+      first < i
     )
       return [expr.slice(0, i), expr.slice(i + 1)];
   }
@@ -350,8 +430,16 @@ function expressionEnd(code: string, from: number): number {
   let depth = 0;
   for (let i = from; i < code.length; i++) {
     const c = code[i];
-    if (OPEN[c]) depth++;
-    else if (c === ")" || c === "]" || c === "}") {
+    if (OPEN[c]) {
+      // A bracket that closes cleanly holds no top-level `;` or `,`, and leaves the depth as it was:
+      // step over it.
+      const close = knownCloser(code, i);
+      if (close !== undefined && close >= 0) {
+        i = close;
+        continue;
+      }
+      depth++;
+    } else if (c === ")" || c === "]" || c === "}") {
       if (depth === 0) return i;
       depth--;
     } else if (depth === 0 && (c === ";" || c === ",")) return i;
@@ -397,6 +485,8 @@ function topLevelOperands(expr: string, ops: string): string[] {
   const out: string[] = [];
   let depth = 0;
   let from = 0;
+  // Whether anything but spaces has come since `from`: kept as it goes, not by trimming each time.
+  let something = false;
   for (let i = 0; i < expr.length; i++) {
     const c = expr[i];
     if (OPEN[c]) depth++;
@@ -406,11 +496,14 @@ function topLevelOperands(expr: string, ops: string): string[] {
       ops.includes(c) &&
       !"=*/+-".includes(expr[i + 1] ?? "") &&
       !"=*/+-".includes(expr[i - 1] ?? "") &&
-      expr.slice(from, i).trim() !== ""
+      something
     ) {
       out.push(expr.slice(from, i));
       from = i + 1;
+      something = false;
+      continue;
     }
+    if (!something && /\S/.test(c)) something = true;
   }
   out.push(expr.slice(from));
   return out;
@@ -447,6 +540,21 @@ function functionBody(code: string, paramsOpen: number): string | null {
     } else if (angles === 0 && ";,)}".includes(c)) return null;
   }
   return null;
+}
+
+/** A cast at the end of a value: ` as const`, ` satisfies Timing[]`. */
+const CAST = /\s+(?:as|satisfies)\s+[\w$.<>[\]\s|]+$/;
+const CAST_CHAR = /[\w$.<>[\]\s|]/;
+/**
+ * The value without a cast at its end. Every character of a cast is one a cast's type may hold, so
+ * the cast lies in the run of those at the value's end, and only that run is searched: the regex over
+ * a whole long value tried it at every space (17 Dec 2026: over half of the guard's time on a large
+ * test file).
+ */
+function withoutCast(value: string): string {
+  let tail = value.length;
+  while (tail > 0 && CAST_CHAR.test(value[tail - 1] as string)) tail--;
+  return value.slice(0, tail) + value.slice(tail).replace(CAST, "");
 }
 
 /** A function as a value, up to its body: `async (path) => `, `({ took }) => `, `function () `. */
@@ -522,11 +630,9 @@ function carriedTimes(
     for (let again = true; again; ) {
       again = false;
       const before = e;
-      e = e
-        .replace(/^(?:await\b|\.\.\.|\+(?!\+))\s*/, "")
-        .replace(/!$/, "")
-        .replace(/\s+(?:as|satisfies)\s+[\w$.<>[\]\s|]+$/, "")
-        .trim();
+      e = withoutCast(
+        e.replace(/^(?:await\b|\.\.\.|\+(?!\+))\s*/, "").replace(/!$/, ""),
+      ).trim();
       if (e.startsWith("(") && closerOf(e, 0) === e.length - 1)
         e = e.slice(1, -1).trim();
       // The left of a fallback: `ping?.atMs ?? Infinity`.
@@ -745,9 +851,9 @@ function carriedTimes(
 }
 
 export function offencesIn(file: string, source: string): Offence[] {
-  const stripped = stripComments(source);
+  const read = prepare(source);
+  const { stripped, code } = read;
   if (FAKE_CLOCK.test(stripped)) return [];
-  const code = blankLiterals(stripped);
   if (!CLOCK.test(code)) return [];
 
   // Names bound to a bare clock read (`const started = Date.now()`), and names bound to a
@@ -819,7 +925,7 @@ export function offencesIn(file: string, source: string): Offence[] {
   // no binding shows (`carriedTimes`).
   const carried = carriedTimes(code, clockNames);
 
-  const contexts = contextsOf(code, stripped);
+  const contexts = contextsFor(read);
 
   const found: Offence[] = [];
   for (const m of code.matchAll(/\bexpect\s*\(/g)) {
@@ -890,10 +996,10 @@ const TIMER =
 
 /** Promises raced against a timer, and hand-made promises a timer settles beside something else. */
 export function racesIn(file: string, source: string): Offence[] {
-  const stripped = stripComments(source);
-  const code = blankLiterals(stripped);
+  const read = prepare(source);
+  const { stripped, code } = read;
   if (!TIMER.test(code)) return [];
-  const contexts = contextsOf(code, stripped);
+  const contexts = contextsFor(read);
   const found: Offence[] = [];
   const offence = (
     at: number,
@@ -984,14 +1090,14 @@ export function racesIn(file: string, source: string): Offence[] {
 
 /** A frozen clock pinned at a real reading: `setSystemTime(started + 51 * 60_000)`. */
 export function crossClocksIn(file: string, source: string): Offence[] {
-  const stripped = stripComments(source);
+  const read = prepare(source);
+  const { stripped, code } = read;
   if (FAKE_TIMERS.test(stripped)) return [];
-  const code = blankLiterals(stripped);
   if (!/\bsetSystemTime\s*\(/.test(code)) return [];
   const names = clockNamesIn(code);
   const real = (text: string) =>
     CLOCK.test(text) || [...names].some((n) => word(n).test(text));
-  const contexts = contextsOf(code, stripped);
+  const contexts = contextsFor(read);
   const found: Offence[] = [];
   for (const m of code.matchAll(/\bsetSystemTime\s*\(/g)) {
     const open = (m.index as number) + m[0].length - 1;
@@ -1031,6 +1137,31 @@ const FIXED_DATE =
 const RELATIVE_IMPORT = /\b(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g;
 
 /**
+ * What `datedIn` asks of a module beside a test, worked out once for its text however many tests
+ * import it. A shared helper is imported by hundreds of tests, and blanking it for each of them was
+ * half the guard's time over a repository that carries it (17 Dec 2026: 5.6 s of 10.5).
+ */
+type Beside = {
+  pinsClock: boolean;
+  writesDate: boolean;
+  datesFromClock: boolean;
+};
+const besideSeen = new Map<string, Beside>();
+function besideFacts(text: string): Beside {
+  let facts = besideSeen.get(text);
+  if (!facts) {
+    const stripped = stripComments(text);
+    facts = {
+      pinsClock: FAKE_CLOCK.test(stripped),
+      writesDate: FIXED_DATE.test(stripped),
+      datesFromClock: DATA_FROM_CLOCK.test(blankLiterals(stripped)),
+    };
+    besideSeen.set(text, facts);
+  }
+  return facts;
+}
+
+/**
  * DATED: a screen's words for a fixed date, asserted on the real clock. The test's data carries dates
  * written out (in the test or a module it imports from beside it), the screen says them relative to
  * now ("last used 2 days ago"), and the test asserts those words without pinning the clock. On the
@@ -1047,15 +1178,16 @@ export function datedIn(
   source: string,
   imported: string[] = [],
 ): Offence[] {
-  const stripped = stripComments(source);
-  const beside = imported.map(stripComments);
-  const all = [stripped, ...beside];
-  if (all.some((text) => FAKE_CLOCK.test(text))) return [];
-  if (!all.some((text) => FIXED_DATE.test(text))) return [];
+  const read = prepare(source);
+  const { stripped, code } = read;
+  const beside = imported.map(besideFacts);
+  if (FAKE_CLOCK.test(stripped) || beside.some((b) => b.pinsClock)) return [];
+  if (!FIXED_DATE.test(stripped) && !beside.some((b) => b.writesDate))
+    return [];
   // Its dates are made off the same clock the screen reads, so their words hold any day.
-  if (all.some((text) => DATA_FROM_CLOCK.test(blankLiterals(text)))) return [];
-  const code = blankLiterals(stripped);
-  const contexts = contextsOf(code, stripped);
+  if (DATA_FROM_CLOCK.test(code) || beside.some((b) => b.datesFromClock))
+    return [];
+  const contexts = contextsFor(read);
   const found: Offence[] = [];
   const lines = stripped.split("\n");
   /*
@@ -1117,11 +1249,11 @@ const NOW_READ = /\bnew\s+Date\s*\(\s*\)|\bDate\s*\.\s*now\s*\(\s*\)/;
  * clock (`setSystemTime(...)`) at each point that matters, or hand the formatter a fixed `now`.
  */
 export function aroundNowIn(file: string, source: string): Offence[] {
-  const stripped = stripComments(source);
+  const read = prepare(source);
+  const { stripped, code } = read;
   if (FAKE_CLOCK.test(stripped)) return [];
-  const code = blankLiterals(stripped);
   if (!NOW_READ.test(code)) return [];
-  const contexts = contextsOf(code, stripped);
+  const contexts = contextsFor(read);
   /** The innermost test or group a position is in, or none. */
   const innermost = (at: number) =>
     contexts
@@ -1297,11 +1429,11 @@ const CLOCK_MOVE = /\.\s*now\s*([+-]?)=(?![=>])/g;
  * 23:58:30, 23:59:59 and 00:00:01 UTC, and catch that shape by running it.
  */
 export function sameDayIn(file: string, source: string): Offence[] {
-  const stripped = stripComments(source);
+  const read = prepare(source);
+  const { stripped, code } = read;
   if (FAKE_CLOCK.test(stripped)) return [];
-  const code = blankLiterals(stripped);
   if (!DAY_UNIT.test(code) || !CLOCK.test(code)) return [];
-  const contexts = contextsOf(code, stripped);
+  const contexts = contextsFor(read);
   const innermost = (at: number) =>
     contexts
       .filter((c) => c.start <= at && c.end >= at)
@@ -1573,9 +1705,9 @@ export function fixtureDatesIn(
     )
   )
     return [];
-  const stripped = stripComments(source);
+  const read = prepare(source);
+  const { stripped, code } = read;
   if (FAKE_CLOCK.test(stripped)) return [];
-  const code = blankLiterals(stripped);
   if (
     !new RegExp(FILE_READ.source).test(code) &&
     !/\bimport\s[^;]*\.(?:json|jsonc|ya?ml|jsonl|ndjson)["']/.test(stripped)
@@ -1718,7 +1850,7 @@ export function fixtureDatesIn(
     return at;
   };
 
-  const contexts = contextsOf(code, stripped);
+  const contexts = contextsFor(read);
   const found: Offence[] = [];
   const flag = (at: number, end: number, dated: Map<string, string[]>) => {
     for (const name of dated.keys())
@@ -1864,11 +1996,11 @@ function statementAt(code: string, from: number): [number, number] {
  * (`throw`, `return`, `break`). A file on Bun's fake clock is not read: there the clock is the test's.
  */
 export function deadlineLoopsIn(file: string, source: string): Offence[] {
-  const stripped = stripComments(source);
+  const read = prepare(source);
+  const { stripped, code } = read;
   if (FAKE_CLOCK.test(stripped)) return [];
-  const code = blankLiterals(stripped);
   if (!CLOCK.test(code)) return [];
-  const contexts = contextsOf(code, stripped);
+  const contexts = contextsFor(read);
   const found: Offence[] = [];
   const offence = (at: number, end: number, matcher: string): Offence => ({
     file,
@@ -2031,12 +2163,12 @@ function durationsOf(
  * loaded runner changes the answer.
  */
 export function childTimersIn(file: string, source: string): Offence[] {
-  const stripped = stripComments(source);
+  const read = prepare(source);
+  const { stripped, code } = read;
   if (!STARTS_CHILD.test(stripped)) return [];
-  const code = blankLiterals(stripped);
   const lines = source.split("\n");
   const limit = testLimitMs(code);
-  const contexts = contextsOf(code, stripped);
+  const contexts = contextsFor(read);
   /** Objects handed over as an environment: `env: {…}`, `env = {…}`, or one spreading process.env. */
   const objects: [number, number][] = [];
   for (const m of code.matchAll(/\benv\s*[:=]\s*\{/g)) {
@@ -2122,11 +2254,11 @@ export function childTimersIn(file: string, source: string): Offence[] {
  * meant to run until it is stopped), is not a race the test can lose.
  */
 export function shellTimersIn(file: string, source: string): Offence[] {
-  const stripped = stripComments(source);
-  const code = blankLiterals(stripped);
+  const read = prepare(source);
+  const { stripped, code } = read;
   const lines = source.split("\n");
   const limit = testLimitMs(code);
-  const contexts = contextsOf(code, stripped);
+  const contexts = contextsFor(read);
   const found: Offence[] = [];
   for (const literal of stripped.matchAll(
     /`(?:\\[\s\S]|[^`\\])*`|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g,
@@ -2316,8 +2448,8 @@ const scaleOf = (name: string) =>
  * cannot end inside the test, and wait on what it does.
  */
 export function codeTimersIn(file: string, source: string): Offence[] {
-  const stripped = stripComments(source);
-  const code = blankLiterals(stripped);
+  const read = prepare(source);
+  const { stripped, code } = read;
   if (!/\bBun\s*\.\s*sleep|\bsetTimeout\b|\bsleep\w*\s*\(/i.test(code))
     return [];
   const limit = testLimitMs(code);
@@ -2491,7 +2623,7 @@ export function codeTimersIn(file: string, source: string): Offence[] {
     }
   }
   const fakeTimers = FAKE_TIMERS.test(code);
-  const contexts = contextsOf(code, stripped);
+  const contexts = contextsFor(read);
   const found: Offence[] = [];
   const consider = (
     at: number,
@@ -2566,9 +2698,14 @@ export function codeTimersIn(file: string, source: string): Offence[] {
 }
 
 /** The sources of the modules `file` imports from beside it, as far as they can be read. */
-function importedBeside(file: string, source: string): string[] {
+function importedBeside(
+  file: string,
+  source: string,
+  // Each path's text, or null where there is no file: one walk reads a shared helper once.
+  read = new Map<string, string | null>(),
+): string[] {
   const out: string[] = [];
-  for (const m of stripComments(source).matchAll(RELATIVE_IMPORT)) {
+  for (const m of prepare(source).stripped.matchAll(RELATIVE_IMPORT)) {
     const base = join(file, "..", m[1]);
     for (const candidate of [
       base,
@@ -2577,11 +2714,17 @@ function importedBeside(file: string, source: string): string[] {
       ),
       ...["index.ts", "index.tsx"].map((name) => join(base, name)),
     ]) {
-      try {
-        out.push(readFileSync(candidate, "utf8"));
+      if (!read.has(candidate))
+        try {
+          read.set(candidate, readFileSync(candidate, "utf8"));
+        } catch {
+          // Not this one: a directory, or another extension.
+          read.set(candidate, null);
+        }
+      const text = read.get(candidate);
+      if (text != null) {
+        out.push(text);
         break;
-      } catch {
-        // Not this one: a directory, or another extension.
       }
     }
   }
@@ -2627,6 +2770,7 @@ export function testFiles(root: string, inTests = false): string[] {
 }
 
 export function scanTree(root: string, from = root): Offence[] {
+  const read = new Map<string, string | null>();
   return testFiles(root).flatMap((file) => {
     const rel = file.slice(from.length + 1);
     const source = readFileSync(file, "utf8");
@@ -2634,7 +2778,7 @@ export function scanTree(root: string, from = root): Offence[] {
       ...offencesIn(rel, source),
       ...racesIn(rel, source),
       ...crossClocksIn(rel, source),
-      ...datedIn(rel, source, importedBeside(file, source)),
+      ...datedIn(rel, source, importedBeside(file, source, read)),
       ...aroundNowIn(rel, source),
       ...sameDayIn(rel, source),
       ...fixtureDatesIn(rel, source, () => recordedData(from)),

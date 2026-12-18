@@ -31,6 +31,7 @@
 import { spawnSync } from "node:child_process";
 import { GH, RATE_LIMITED } from "./gh";
 import { type Run, type Watched, WATCHED } from "./main-is-green";
+import { resultOf } from "./run-order";
 
 /** The workflow this runs in: `verify` needs each of its jobs, so it is not read here. */
 export const OWN = "ci.yml";
@@ -53,21 +54,21 @@ export type Verdict =
   | { state: "wait"; message: string; run: Run }
   | { state: "fail"; message: string; run: Run };
 
-/** The newest run among a workflow's runs on the head (GitHub lists newest first; sorted anyway). */
-export function newest(runs: Run[]): Run | undefined {
-  return [...runs].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-}
-
 /**
  * One watched workflow's verdict on the head, from its runs there. `jobs` reads the run's jobs, and
  * is asked only for a run that did not pass, to name what failed.
+ *
+ * The run that decides is the workflow's result on the head (scripts/run-order.ts): the newest by
+ * creation and then id, passing over a cancelled run that a later run on the head replaced. Two runs
+ * created in the same second (a push, then ready for review at once) are told apart by their ids,
+ * never by the order GitHub lists them in (17 Dec 2026, pull request 4274).
  */
 export function verdict(
   workflow: Watched,
   runs: Run[],
   jobs: (run: Run) => Job[],
 ): Verdict {
-  const run = newest(runs);
+  const run = resultOf(runs);
   if (!run)
     return {
       state: "pass",

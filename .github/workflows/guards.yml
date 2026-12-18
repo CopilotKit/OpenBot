@@ -39,6 +39,12 @@ concurrency:
   group: ${{ github.event_name == 'pull_request' && format('guards-pull-{0}', github.event.pull_request.number) || format('guards-dispatch-{0}', github.ref_name) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   guards:
     name: guards on main's tip
