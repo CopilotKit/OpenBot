@@ -92,7 +92,12 @@ describe("nobody else is told it", () => {
   test("Claude's profile and the shared one get no such section", () => {
     for (const name of ["claude", "default"] as const)
       expect(
-        tags(workingGuidance({ untrusted: "x", form: harnessProfile(name).prompt })),
+        tags(
+          workingGuidance({
+            untrusted: "x",
+            form: harnessProfile(name).prompt,
+          }),
+        ),
       ).not.toContain("task_completion");
   });
 });
