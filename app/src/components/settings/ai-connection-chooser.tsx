@@ -12,7 +12,6 @@ import {
 } from "motion/react";
 import {
   createContext,
-  Fragment,
   type ReactNode,
   useContext,
   useEffect,
@@ -79,7 +78,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   type AiConnectionOwner,
@@ -277,60 +275,19 @@ function ChooserFooter({ children }: { children: ReactNode }) {
 
 /**
  * A card on a page that holds the chooser: the booking calendar's shape (a real control, so the
- * card's fill, never the illustrations' muted panel). The scrolling list sits flush with the
- * card's edges, and the connection form uses the dialog's padding.
+ * card's fill, never the illustrations' muted panel). The onboarding list uses tighter padding
+ * than the connection form.
  */
 export function ChooserCard({ children }: { children: ReactNode }) {
   return (
     <SurfaceContext.Provider value="card">
       <div
-        className="flex w-full min-w-0 flex-col rounded-2xl border border-border bg-card p-5 text-card-foreground has-data-[ai-providers-scroll]:overflow-hidden has-data-[ai-providers-scroll]:p-0"
+        className="flex w-full min-w-0 flex-col rounded-2xl border border-border bg-card p-5 text-card-foreground has-data-[ai-provider-list]:p-2"
         data-ai-chooser=""
       >
         {children}
       </div>
     </SurfaceContext.Provider>
-  );
-}
-
-/**
- * Rows in a list that scrolls inside its card. The top fades once the list is scrolled down, and
- * the foot fades until it reaches the end. The mask lets the card's own color show through.
- */
-function ScrollingRows({ children }: { children: ReactNode }) {
-  const scroller = useRef<HTMLDivElement>(null);
-  const [more, setMore] = useState({ above: false, below: false });
-  useLayoutEffect(() => {
-    const list = scroller.current;
-    if (!list) return;
-    const read = () =>
-      setMore({
-        above: list.scrollTop > 1,
-        below: list.scrollTop + list.clientHeight < list.scrollHeight - 1,
-      });
-    read();
-    list.addEventListener("scroll", read, { passive: true });
-    const resized =
-      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(read);
-    resized?.observe(list);
-    if (list.firstElementChild) resized?.observe(list.firstElementChild);
-    return () => {
-      list.removeEventListener("scroll", read);
-      resized?.disconnect();
-    };
-  }, []);
-  const fade = `linear-gradient(to bottom, ${more.above ? "transparent" : "black"}, black 3rem, black calc(100% - 3rem), ${more.below ? "transparent" : "black"})`;
-  return (
-    <div
-      className="max-h-96 overflow-y-auto [&_[data-slot=item]]:rounded-none [&_[data-slot=item]:focus-visible]:ring-inset"
-      data-ai-providers-scroll=""
-      data-more-above={more.above ? "" : undefined}
-      data-more-below={more.below ? "" : undefined}
-      ref={scroller}
-      style={{ maskImage: fade, WebkitMaskImage: fade }}
-    >
-      <div className="flex flex-col">{children}</div>
-    </div>
   );
 }
 
@@ -351,9 +308,9 @@ function ProviderPanel({ children }: { children: ReactNode }) {
 }
 
 /**
- * A provider's mark on the row's tile, or a cloud for the row that stands for every provider. A
- * named provider whose owner gives no mark we may use (Google Gemini, Grok, Amazon Bedrock:
- * shared/ai-provider-brands.ts) shows the first letter of its name in the same space.
+ * A provider's mark, or its first letter where it has none we may show (Gemini, Grok and Amazon
+ * Bedrock: `shared/marks/README.md` says why). The same in the compact picker, the connection
+ * summary and the workspace preview as everywhere else.
  */
 export function ProviderTile({
   plain = false,
@@ -364,22 +321,23 @@ export function ProviderTile({
   provider: AiProvider | undefined;
   header?: boolean;
 }) {
+  const mark = provider?.mark ?? null;
   const lettered =
-    provider && provider.id !== "openai-compatible" && !markFor(provider.mark);
+    provider && provider.id !== "openai-compatible" && !markFor(mark);
   return (
     <ItemMedia
       className={
         header
           ? "size-8 text-muted-foreground [&_svg]:size-5"
           : plain
-            ? "size-8 text-muted-foreground [&_svg]:size-4"
+            ? "size-6 text-muted-foreground [&_svg]:size-4"
             : undefined
       }
       data-provider-letter={lettered ? "" : undefined}
       variant={plain ? "default" : "icon"}
     >
       {provider?.id === "openai-compatible" ? (
-        <IconCloud />
+        <IconCloud aria-hidden />
       ) : lettered ? (
         <span
           aria-hidden="true"
@@ -390,7 +348,7 @@ export function ProviderTile({
       ) : provider ? (
         <HarnessMark
           className={header ? "size-8 rounded-md dark:p-1" : undefined}
-          id={provider.mark}
+          id={mark}
           name={provider.name}
         />
       ) : (
@@ -432,6 +390,37 @@ function loginLabel(login: AiConnectionLogin): string {
       return "Sign in";
     default:
       return "Use an API key";
+  }
+}
+
+const ONBOARDING_PROVIDER_NAMES: Partial<Record<AiConnectionProvider, string>> =
+  {
+    openai: "ChatGPT",
+    anthropic: "Claude",
+    google: "Gemini",
+  };
+
+function onboardingProviderName(provider: AiProvider): string {
+  return ONBOARDING_PROVIDER_NAMES[provider.id] ?? provider.name;
+}
+
+function onboardingMethod(provider: AiProvider, login: AiConnectionLogin) {
+  switch (login) {
+    case "plan":
+      return {
+        title: `Sign in with your ${signInWords(provider.id, login)}`,
+        description: "Your Bots run within your plan’s usage limits.",
+      };
+    case "oauth":
+      return {
+        title: `Sign in with your ${onboardingProviderName(provider)} account`,
+        description: "Approve access so your Bots can use your account.",
+      };
+    default:
+      return {
+        title: loginLabel(login),
+        description: "API usage is billed to your developer account.",
+      };
   }
 }
 
@@ -530,24 +519,27 @@ export function ChooseConnection({
   connection,
   connectedHere = false,
   initialFocusProvider,
+  initialProvider,
   list = "more",
   mode,
   onBack,
   onConnected,
   onProviderChosen,
   onProviderSelectionChange,
-  previewOnly = false,
+  onSelectConnected,
+  onFailure,
+  scopeOptions,
 }: {
   /**
-   * How the providers are listed. `more`: the first six, the rest behind Show more (Settings and
-   * its dialogs). `scroll`: every one, in a list that scrolls inside the card with its edges fading
-   * where there is more, with name-only choices (onboarding's Your AI).
+   * Settings leads with six providers. Onboarding leads with a short list of name-only rows.
    */
-  list?: "more" | "scroll";
+  list?: "more" | "onboarding";
   /** The connection in use, for its kept keys. Absent when adding one more beside it. */
   connection?: AiConnection;
   /** Restore focus to this provider when the list remounts after a connection. */
   initialFocusProvider?: AiConnectionProviderAnswer;
+  /** Keep the selected provider open when onboarding switches connection scope. */
+  initialProvider?: AiConnectionProvider;
   mode: ChooserMode;
   /** Back from a chosen provider, or Cancel from the list. Absent: the list has no way back. */
   onBack?: () => void;
@@ -566,9 +558,26 @@ export function ChooseConnection({
     provider: AiConnectionProvider;
     login: AiConnectionLogin | null;
   }) => void;
-  onProviderSelectionChange?: (selected: boolean) => void;
-  /** The dev onboarding preview may offer methods the server does not support. */
-  previewOnly?: boolean;
+  onProviderSelectionChange?: (provider: AiConnectionProvider | null) => void;
+  /** Access choices that apply to the selected provider. */
+  scopeOptions?: ReactNode;
+  /** Onboarding returns to the summary when a working provider is selected. */
+  onSelectConnected?: () => void;
+  /**
+   * Connecting failed, for onboarding's analytics: a sign-in that failed, a code the server
+   * refused, the provider's own page pasted in its place, or a connection the server refused.
+   * Only fixed reasons and the HTTP status: never what the person typed or what the server said.
+   */
+  onFailure?: (failure: {
+    provider: AiConnectionProvider | null;
+    login: AiConnectionLogin | null;
+    reason:
+      | "sign_in_failed"
+      | "code_refused"
+      | "wrong_page_pasted"
+      | "connect_failed";
+    status?: number;
+  }) => void;
 }) {
   const reduce = useReducedMotionConfig() ?? false;
   const initialFocusRow = useRef<HTMLButtonElement>(null);
@@ -601,7 +610,7 @@ export function ChooseConnection({
   // The sign-ins Desktop runs that this OpenBot serves: one it doesn't name is not offered.
   const served = useQuery(desktopSignInsQueryOptions()).data ?? NO_SIGN_INS;
   const logins = provider ? loginsFor(provider, mode, served) : [];
-  const onboarding = list === "scroll";
+  const onboarding = list === "onboarding";
   /*
    * The list: the six every picker shows first, then the rest behind Show more
    * (shared/ai-providers.ts). A row with no way in this page can offer (Cloudflare signs in through
@@ -614,10 +623,15 @@ export function ChooseConnection({
       (row) => loginsFor(row, mode, served).length > 0 || isConnected(row),
     ),
   );
-  // A provider already connected is never behind Show more: it is listed with the first ones.
+  // A provider already connected is always visible.
+  const firstCount = onboarding ? 4 : shown.first.length;
+  const remaining = [...shown.first.slice(firstCount), ...shown.more];
   const listed = {
-    first: [...shown.first, ...shown.more.filter(isConnected)],
-    more: shown.more.filter((row) => !isConnected(row)),
+    first: [
+      ...shown.first.slice(0, firstCount),
+      ...remaining.filter(isConnected),
+    ],
+    more: remaining.filter((row) => !isConnected(row)),
   };
   /*
    * Open from the start where the row to come back to is behind it (the one just connected, whose
@@ -633,7 +647,7 @@ export function ChooseConnection({
   const showMoreButton = useRef<HTMLButtonElement>(null);
   function showMore(open: boolean) {
     setShowingMore(open);
-    if (open)
+    if (open && !onboarding)
       requestAnimationFrame(() =>
         showMoreButton.current?.scrollIntoView({ block: "nearest" }),
       );
@@ -717,7 +731,8 @@ export function ChooseConnection({
   useEffect(() => () => stopLatest.current(), []);
   // Reconnecting one connection: open on its provider, ready to sign in or take its key.
   const opening = useRef(
-    adding?.provider ??
+    initialProvider ??
+      adding?.provider ??
       (mode.kind === "organization" ? mode.provider : undefined),
   );
   const chooseLatest = useRef<
@@ -730,10 +745,21 @@ export function ChooseConnection({
   }, []);
 
   function choose(next: AiProvider | null, byPerson = true) {
+    if (
+      byPerson &&
+      next &&
+      onSelectConnected &&
+      adding?.connected.some(
+        (entry) => entry.provider === next.id && entry.ready,
+      )
+    ) {
+      onSelectConnected();
+      return;
+    }
     stopSignIn();
     connect.reset();
     setProviderId(next?.id ?? null);
-    onProviderSelectionChange?.(next !== null);
+    if (byPerson) onProviderSelectionChange?.(next?.id ?? null);
     const nextLogins = next ? loginsFor(next, mode, served) : [];
     /*
      * Fixing one connection opens on its own way in, and so does choosing a connected one in the
@@ -748,7 +774,7 @@ export function ChooseConnection({
       own && nextLogins.includes(own) ? own : (nextLogins[0] ?? null);
     const startLogin = onboarding && nextLogins.length > 1 ? null : nextLogin;
     setLogin(startLogin);
-    if (next && byPerson && !previewOnly)
+    if (next && byPerson)
       onProviderChosen?.({ provider: next.id, login: startLogin });
     const nextPreset = next ? ENDPOINT_PRESETS[next.id] : undefined;
     const nextKept = keptSignIn(mode, next ?? undefined, nextLogin);
@@ -800,7 +826,7 @@ export function ChooseConnection({
       setPasteBack(false);
     }
     setLogin(next);
-    if (provider && next && !previewOnly)
+    if (provider && next)
       onProviderChosen?.({ provider: provider.id, login: next });
   }
 
@@ -863,7 +889,6 @@ export function ChooseConnection({
   }
 
   const ready =
-    !previewOnly &&
     !!provider &&
     !!login &&
     (login === "api-key"
@@ -1016,7 +1041,7 @@ export function ChooseConnection({
 
   /** `method`: ChatGPT's code sign-in (`device`) in place of its browser sign-in, the server's default. */
   async function signIn(method?: AiSignInInputMethod) {
-    if (previewOnly || !provider || !login) return;
+    if (!provider || !login) return;
     stopSignIn();
     const mine = run.current;
     const current = () => run.current === mine;
@@ -1076,6 +1101,7 @@ export function ChooseConnection({
       setWaiting(null);
       setSigningIn(false);
       setSignInFailure(failureOf(error, "Couldn't sign in. Try again."));
+      failed("sign_in_failed", error);
     }
   }
 
@@ -1094,6 +1120,7 @@ export function ChooseConnection({
       signInId && provider?.id === "openai" ? wrongPage(pasted) : null;
     if (wrong) {
       setSignInFailure({ message: wrong });
+      failed("wrong_page_pasted");
       return;
     }
     setSigningIn(true);
@@ -1113,6 +1140,12 @@ export function ChooseConnection({
     } catch (error) {
       if (run.current !== mine) return;
       setSignInFailure(failureOf(error, "Couldn't sign in. Try again."));
+      failed(
+        signInId && error instanceof ClientError && error.status === 400
+          ? "code_refused"
+          : "sign_in_failed",
+        error,
+      );
       /*
        * The server refused what was pasted (400: from another sign-in, or with no code in it) and
        * the sign-in waits on: the box stays open for the right one. Anything else, a sign-in that
@@ -1163,6 +1196,18 @@ export function ChooseConnection({
     );
   }
 
+  function failed(
+    reason: Parameters<NonNullable<typeof onFailure>>[0]["reason"],
+    error?: unknown,
+  ) {
+    onFailure?.({
+      provider: provider?.id ?? null,
+      login,
+      reason,
+      ...(error instanceof ClientError ? { status: error.status } : {}),
+    });
+  }
+
   function send(body: AiConnectionInput) {
     if (connect.isPending) return;
     connect.mutate(
@@ -1176,6 +1221,7 @@ export function ChooseConnection({
           setApiKey("");
           onConnected(connected);
         },
+        onError: (error) => failed("connect_failed", error),
       },
     );
   }
@@ -1203,7 +1249,7 @@ export function ChooseConnection({
           else choose(null);
         }
       : onBack;
-  const scrollingProviders = onboarding && !provider;
+  const providerList = onboarding && !provider;
   const footerButtonSize = onboarding ? "default" : "sm";
   const chatGptPlan =
     serverRun && provider?.id === "openai" && login === "plan";
@@ -1216,12 +1262,13 @@ export function ChooseConnection({
 
   /** One provider's row: in the list, or alone once it is chosen. */
   function renderRow(row: AiProvider) {
+    const name = onboarding ? onboardingProviderName(row) : row.name;
     if (onboarding && provider) {
       return (
         <Item className="p-0" key={row.id} size="sm">
           <ProviderTile header plain provider={row} />
           <ItemContent>
-            <h2 className="font-medium text-base">{row.name}</h2>
+            <h2 className="font-medium text-base">{name}</h2>
           </ItemContent>
         </Item>
       );
@@ -1254,20 +1301,20 @@ export function ChooseConnection({
         }
         // A button centres its text; a row reads from the left like every other.
         className="text-left"
-        size="sm"
+        size={onboarding ? "xs" : "sm"}
         variant={onboarding ? "default" : "muted"}
       >
         <ProviderTile plain={onboarding} provider={row} />
         <ItemContent>
           <ItemTitle>
-            {row.name}
+            {name}
             {entry?.isDefault && adding && adding.connected.length > 1 ? (
               <span className="font-normal text-muted-foreground text-xs">
                 Default
               </span>
             ) : null}
           </ItemTitle>
-          {!scrollingProviders || entry ? (
+          {!providerList || entry ? (
             <ItemDescription>
               {!entry ? (
                 providerSummary(row, mode, served)
@@ -1303,12 +1350,39 @@ export function ChooseConnection({
               role="img"
             />
           ) : (
-            <IconChevronRight className="size-4 text-muted-foreground" />
+            <IconChevronRight
+              aria-hidden
+              className="size-4 text-muted-foreground"
+            />
           )}
         </ItemActions>
       </Item>
     );
   }
+
+  const moreTrigger = (
+    <CollapsibleTrigger
+      render={
+        <Button
+          className={
+            onboarding
+              ? "w-full justify-between px-3 text-muted-foreground"
+              : "self-start"
+          }
+          ref={showMoreButton}
+          size="sm"
+          variant="ghost"
+        />
+      }
+    >
+      {onboarding ? "More providers" : showingMore ? "Show less" : "Show more"}
+      <IconChevronDown
+        aria-hidden
+        className="transition-transform in-data-[panel-open]:rotate-180"
+        data-icon="inline-end"
+      />
+    </CollapsibleTrigger>
+  );
 
   const panel = (
     <>
@@ -1329,68 +1403,60 @@ export function ChooseConnection({
         ) : null}
         <fieldset
           aria-label="AI provider"
-          className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
+          className={`m-0 flex min-w-0 flex-col border-0 p-0 ${providerList ? "gap-0" : "gap-2"}`}
+          data-ai-provider-list={providerList ? "" : undefined}
         >
-          {scrollingProviders ? (
-            <ScrollingRows>
-              {[...listed.first, ...listed.more].map((row, index) => (
-                <Fragment key={row.id}>
-                  {index > 0 ? (
-                    <Separator className="mx-4 data-horizontal:w-auto" />
-                  ) : null}
-                  {renderRow(row)}
-                </Fragment>
-              ))}
-            </ScrollingRows>
-          ) : (
-            (provider ? [provider] : listed.first).map(renderRow)
-          )}
-          {provider || list === "scroll" || listed.more.length === 0 ? null : (
+          {(provider ? [provider] : listed.first).map(renderRow)}
+          {provider || listed.more.length === 0 ? null : (
             <Collapsible
-              className="flex flex-col gap-2"
+              className={
+                onboarding
+                  ? "mt-1 border-t border-border pt-1"
+                  : "flex flex-col gap-2"
+              }
               onOpenChange={showMore}
               open={showingMore}
             >
-              <CollapsibleContent className="flex flex-col gap-2">
+              {onboarding ? moreTrigger : null}
+              <CollapsibleContent
+                className={onboarding ? "flex flex-col" : "flex flex-col gap-2"}
+              >
                 {listed.more.map(renderRow)}
               </CollapsibleContent>
-              <CollapsibleTrigger
-                render={
-                  <Button
-                    className="self-start"
-                    ref={showMoreButton}
-                    size="sm"
-                    variant="ghost"
-                  />
-                }
-              >
-                {showingMore ? "Show less" : "Show more"}
-                <IconChevronDown
-                  className="transition-transform in-data-[panel-open]:rotate-180"
-                  data-icon="inline-end"
-                />
-              </CollapsibleTrigger>
+              {onboarding ? null : moreTrigger}
             </Collapsible>
           )}
         </fieldset>
 
-        {onboarding && provider && !login ? (
-          <section
-            aria-labelledby="ai-connection-method"
-            className="flex flex-col gap-4"
+        {provider && scopeOptions ? (
+          <fieldset
+            disabled={busy || signingIn || waiting !== null || signedIn}
           >
-            <h3 className="font-medium text-base" id="ai-connection-method">
-              Choose how to connect
-            </h3>
-            <div className="grid auto-rows-fr gap-3">
-              {logins.map((option) => (
+            {scopeOptions}
+          </fieldset>
+        ) : null}
+
+        {onboarding && provider && logins.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            This provider is unavailable for this connection.
+          </p>
+        ) : null}
+
+        {onboarding && provider && !login && logins.length > 0 ? (
+          <section
+            aria-label="Choose how to connect"
+            className="grid auto-rows-fr gap-3"
+          >
+            {logins.map((option) => {
+              const method = onboardingMethod(provider, option);
+              return (
                 <Item
                   className="text-left"
                   key={option}
                   render={
                     <button
                       aria-describedby={`ai-method-description-${option}`}
-                      aria-label={loginLabel(option)}
+                      aria-label={method.title}
                       onClick={() => chooseLogin(option)}
                       type="button"
                     />
@@ -1399,21 +1465,20 @@ export function ChooseConnection({
                   variant="outline"
                 >
                   <ItemContent>
-                    <ItemTitle>{loginLabel(option)}</ItemTitle>
+                    <ItemTitle>{method.title}</ItemTitle>
                     <ItemDescription id={`ai-method-description-${option}`}>
-                      {option === "plan"
-                        ? `Use your ${signInWords(provider.id, option)}.`
-                        : option === "oauth"
-                          ? `Use your ${provider.name} account.`
-                          : "Use a key from your developer account."}
+                      {method.description}
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions>
-                    <IconChevronRight className="size-4 text-muted-foreground" />
+                    <IconChevronRight
+                      aria-hidden
+                      className="size-4 text-muted-foreground"
+                    />
                   </ItemActions>
                 </Item>
-              ))}
-            </div>
+              );
+            })}
           </section>
         ) : null}
         {provider && login && confirmingShare ? (
@@ -1637,7 +1702,6 @@ export function ChooseConnection({
             <SignInButton
               busy={busy || signingIn}
               chatGptPlan={chatGptPlan}
-              disabled={previewOnly}
               onClick={startSignIn}
               primary
               provider={provider}
@@ -1664,18 +1728,10 @@ export function ChooseConnection({
       ) : null}
     </>
   );
-  /*
-   * One height for a provider's ways in during onboarding: the plan sign-in (its three steps, the
-   * workspace line and the code) is the tallest, so the API key's form keeps that height and the
-   * card doesn't jump between them. Raise it with the sign-in's words.
-   */
+  // On a wide screen, keep the ways into the same provider steady as the person switches.
   const panelContent =
-    onboarding && provider ? (
-      <div
-        className={login ? "flex min-h-148 flex-col" : "flex min-h-80 flex-col"}
-      >
-        {panel}
-      </div>
+    onboarding && provider && login && logins.length > 1 ? (
+      <div className="flex flex-col lg:min-h-148">{panel}</div>
     ) : (
       panel
     );
@@ -1858,6 +1914,11 @@ function SignInButton({
   provider: AiProvider;
   retryCode: boolean;
 }) {
+  const name = primary
+    ? onboardingProviderName(provider)
+    : chatGptPlan
+      ? "ChatGPT"
+      : provider.name;
   return (
     <Button
       disabled={busy || disabled}
@@ -1877,7 +1938,7 @@ function SignInButton({
         ? "Starting…"
         : retryCode
           ? "Get a new code"
-          : `Sign in with ${chatGptPlan ? "ChatGPT" : provider.name}`}
+          : `Sign in with ${name}`}
     </Button>
   );
 }
@@ -2201,9 +2262,13 @@ function ShareMine({
 export function ConnectedRow({
   connection,
   owner = "you",
+  plain = false,
+  ready = true,
 }: {
   connection: DescribedConnection;
   owner?: AiConnectionOwner;
+  plain?: boolean;
+  ready?: boolean;
 }) {
   // Who is reading, only to say "your" of a sign-in they shared themselves.
   const viewer = useQuery({
@@ -2213,17 +2278,28 @@ export function ConnectedRow({
   const described = describeConnection(connection, owner, viewer?.id);
   return (
     <Item role="status" size="sm" variant="muted">
-      <ProviderTile provider={providerById(connection.provider)} />
+      <ProviderTile
+        plain={plain}
+        provider={providerById(connection.provider)}
+      />
       <ItemContent>
         <ItemTitle>{described?.provider}</ItemTitle>
         <ItemDescription>{described?.summary}</ItemDescription>
       </ItemContent>
       <ItemActions>
-        <IconCircleCheckFilled
-          aria-label="Connected"
-          className="size-5 text-success"
-          role="img"
-        />
+        {ready ? (
+          <IconCircleCheckFilled
+            aria-label="Connected"
+            className="size-5 text-success"
+            role="img"
+          />
+        ) : (
+          <IconAlertTriangleFilled
+            aria-label="Needs attention"
+            className="size-5 text-destructive"
+            role="img"
+          />
+        )}
       </ItemActions>
     </Item>
   );

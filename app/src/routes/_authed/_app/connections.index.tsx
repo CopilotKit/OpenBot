@@ -1,3 +1,4 @@
+import { notAvailableText } from "@openbot/shared/feature-gates";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import * as React from "react";
@@ -201,7 +202,8 @@ export const Route = createFileRoute("/_authed/_app/connections/")({
 export const AUTHORIZATION_NOTICES: ReadonlyMap<string, string> = new Map([
   [
     "no-broker",
-    "Connecting apps isn't set up yet, so nothing was recorded. Ask an admin to set it up.",
+    // Not set up where OpenBot runs: said by the one rule (shared/feature-gates.ts), sending nobody to an admin.
+    `${notAvailableText("appDirectory")} Nothing was recorded.`,
   ],
   [
     "not-supported",
@@ -266,7 +268,7 @@ export const PERSONAL_AUTHORIZATION_NOTICES: ReadonlyMap<string, string> =
   new Map([
     [
       "no-broker",
-      "Connecting apps isn't set up yet, so nothing was recorded. Set it up in Settings under Setup.",
+      `${notAvailableText("appDirectory")} Nothing was recorded. Set it up in Settings under Setup.`,
     ],
     [
       "not-permitted",

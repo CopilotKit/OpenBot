@@ -413,6 +413,20 @@ test("Renovate proposes every pin this check watches, so a pin that goes red alw
   expect(unproposed).toEqual([]);
 });
 
+test("the check runs once a month and by hand, never daily", () => {
+  // December 2026: a daily run was noise, so it runs on the 1st of each month. Run it by hand to
+  // check sooner.
+  const workflow = readFileSync(
+    join(ROOT, ".github/workflows/behind-upstream.yml"),
+    "utf8",
+  );
+  const crons = [...workflow.matchAll(/^\s+- cron:\s*"([^"]+)"\s*$/gm)].map(
+    (match) => match[1],
+  );
+  expect(crons).toEqual(["41 5 1 * *"]);
+  expect(workflow).toMatch(/^\s+workflow_dispatch:/m);
+});
+
 test("Renovate's rules are read in order, as Renovate applies them", () => {
   const pin = {
     file: "agent-mastra/package.json",

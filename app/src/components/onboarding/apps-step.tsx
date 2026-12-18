@@ -1,76 +1,47 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { motion, useReducedMotionConfig } from "motion/react";
 import * as React from "react";
-import {
-  type Icon,
-  IconBolt,
-  IconCheck,
-  IconHistory,
-  IconRepeat,
-} from "@/components/icons";
+import { IconCheck, IconLoader, IconPlus } from "@/components/icons";
 import { useConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Button } from "@/components/ui/button";
 import { Item } from "@/components/ui/item";
-import { addCuratedServerMutationOptions } from "@/lib/apps/mutations";
+import { addDirectoryAppMutationOptions } from "@/lib/apps/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import {
   deploymentCapabilitiesQueryOptions,
   offersMemory,
 } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
+import { isActiveApp } from "@/lib/onboarding/activity";
 import {
   appsSentence,
   type OnboardingApp,
   onboardingAppsQueryOptions,
 } from "@/lib/onboarding/apps";
 import { connectionsQueryOptions } from "@/lib/plugins/queries";
-import { cn } from "@/lib/utils";
 import { brandMark } from "./brand-marks";
+import { Stage } from "./stage";
 import {
-  Part,
-  Reveal,
-  SETTLE_EASE,
-  Stage,
-  usePlaying,
-  useSequence,
-} from "./stage";
+  StepActions,
+  StepContinue,
+  StepHeading,
+  StepReveal,
+} from "./step-content";
 import type { StepProps } from "./step-props";
-import { TextEffect } from "./text-effect";
+import { asValue, trackOnboarding } from "@/lib/onboarding/telemetry";
 
 /** How often a card that sent someone to a sign-in asks whether it is connected yet. */
 const CHECK_EVERY_MS = 2000;
 
-/** A small colored tile with a white glyph, set in a line like a word. */
-function WordIcon({ icon: Glyph, tone }: { icon: Icon; tone: string }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex size-6 items-center justify-center rounded-md align-middle text-white",
-        tone,
-      )}
-    >
-      <Glyph className="size-4" stroke={2} />
-    </span>
-  );
-}
-
-const ICONS = {
-  routines: <WordIcon icon={IconRepeat} tone="bg-chart-1" />,
-  memory: <WordIcon icon={IconHistory} tone="bg-chart-5" />,
-  proactive: <WordIcon icon={IconBolt} tone="bg-chart-2" />,
-};
-
 /**
- * Your apps. What this OpenBot's Bots do, "Bots work better with your apps", then up to ten apps
- * to connect, in two columns (one on a phone), coming in one after another, then Continue.
+ * Up to ten apps to connect. Use two columns when there are several choices and room for them.
  *
  * A card connects the way the chat's Connect card does (`useConnectInNewTab`): the sign-in opens in
  * a new tab, this one stays on the step, and the card says Connected once the server lists it. An
- * app from the catalogue that isn't added yet is added on the same press, first. Continue is always
+ * app that isn't added yet is added on the same press, first. Continue is always
  * there: apps are optional.
  */
-export function AppsStep({ next }: StepProps) {
+export function AppsStep({ next, back }: StepProps) {
   const me = useQuery(currentUserQueryOptions());
   const deployment = useQuery(deploymentCapabilitiesQueryOptions());
   const mine = useQuery(myCapabilitiesQueryOptions());
@@ -79,7 +50,16 @@ export function AppsStep({ next }: StepProps) {
     deployment.data?.edition === "personal" ||
     (role !== undefined && role !== "member");
   const apps = useQuery(onboardingAppsQueryOptions(canAdd));
-  const { shown, next: then } = useSequence(4);
+
+  // How many apps the step offered, once they are in: onboarding's analytics.
+  const listed = React.useRef(false);
+  React.useEffect(() => {
+    if (!apps.data || listed.current) return;
+    listed.current = true;
+    void trackOnboarding("apps", "listed", {
+      count: Math.min(apps.data.length, 100),
+    });
+  }, [apps.data]);
 
   const sentence = appsSentence({
     memory: offersMemory(deployment.data),
@@ -89,171 +69,176 @@ export function AppsStep({ next }: StepProps) {
   return (
     <Stage>
       <div className="flex flex-col gap-6">
-        <TextEffect
-          as="h1"
-          className="text-xl font-medium"
-          icons={ICONS}
-          // The prototype's pause: the sentence settles, and 0.4s later the next line comes.
-          onDone={() => setTimeout(then, SENTENCE_PAUSE_MS)}
-          text={sentence}
+        <StepHeading
+          lead={
+            apps.data?.length === 1
+              ? "Give your Bots access to this app now or later in Apps."
+              : "Give your Bots access to the accounts you choose. Connect more anytime in Apps."
+          }
+          title="Connect your apps"
         />
-        <Part shown={shown(1)}>
-          <TextEffect
-            as="h2"
-            className="text-xl"
-            onStarted={then}
-            text="Bots work better with your apps"
-          />
-        </Part>
         {apps.data ? (
-          <Part shown={shown(2)}>
-            <AppGrid apps={apps.data} onShown={then} />
-          </Part>
+          <ul
+            className={
+              apps.data.length > 1
+                ? "grid grid-cols-1 gap-2 sm:grid-cols-2"
+                : "grid gap-2"
+            }
+            data-apps
+          >
+            {apps.data.map((app, index) => (
+              <li key={app.directoryEntryId ?? app.key}>
+                <StepReveal delay={0.14 + Math.min(index, 5) * 0.045}>
+                  <AppCard app={app} />
+                </StepReveal>
+              </li>
+            ))}
+          </ul>
         ) : null}
-        <Part shown={shown(3)}>
-          <Reveal className="self-end">
-            <Button onClick={next}>Continue</Button>
-          </Reveal>
-        </Part>
+        <StepActions>
+          <StepContinue onClick={next}>Continue</StepContinue>
+          {back && (
+            <Button onClick={back} variant="ghost">
+              Back
+            </Button>
+          )}
+        </StepActions>
+        <StepReveal delay={0.28}>
+          <p
+            className="text-pretty text-sm text-muted-foreground"
+            data-apps-description=""
+          >
+            {sentence}
+          </p>
+        </StepReveal>
       </div>
     </Stage>
-  );
-}
-
-/** Each card's own lead-in, after the one before it. */
-const CARD_STAGGER = 0.06;
-/** From the first card's start to Continue's. */
-const GRID_NEXT_MS = 1000;
-const SENTENCE_PAUSE_MS = 400;
-
-function AppGrid({
-  apps,
-  onShown,
-}: {
-  apps: readonly OnboardingApp[];
-  onShown: () => void;
-}) {
-  const reduce = useReducedMotionConfig() ?? false;
-  const playing = usePlaying();
-  // Continue comes a second after the cards start, as the last ones settle.
-  React.useEffect(() => {
-    if (!playing) return;
-    if (reduce) {
-      onShown();
-      return;
-    }
-    const timer = setTimeout(onShown, GRID_NEXT_MS);
-    return () => clearTimeout(timer);
-  }, [reduce, onShown, playing]);
-  return (
-    <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2" data-apps>
-      {apps.map((app, index) => (
-        <motion.li
-          animate={playing ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 }}
-          initial={reduce ? false : { opacity: 0, y: 8 }}
-          key={app.key}
-          transition={
-            reduce
-              ? { duration: 0 }
-              : {
-                  opacity: {
-                    duration: 0.5,
-                    ease: "easeOut",
-                    delay: index * CARD_STAGGER,
-                  },
-                  y: {
-                    duration: 0.6,
-                    ease: SETTLE_EASE,
-                    delay: index * CARD_STAGGER,
-                  },
-                }
-          }
-        >
-          <AppCard app={app} />
-        </motion.li>
-      ))}
-    </ul>
   );
 }
 
 function AppCard({ app }: { app: OnboardingApp }) {
   const queryClient = useQueryClient();
   const connect = useConnectInNewTab();
-  const add = useMutation(addCuratedServerMutationOptions(queryClient));
-  // A catalogue entry gets its id once the press has added it.
-  const [serverId, setServerId] = React.useState(app.serverId);
+  const add = useMutation(addDirectoryAppMutationOptions(queryClient));
+  // The response supplies the id immediately, before the app list catches up.
+  const [addedId, setAddedId] = React.useState<string | null>(null);
+  const serverId = app.serverId ?? addedId;
   const connections = useQuery({
     ...connectionsQueryOptions(),
     refetchInterval: connect.waiting ? CHECK_EVERY_MS : false,
   });
-  const connected =
-    serverId !== null &&
-    (connections.data?.connections ?? []).some(
-      (row) => row.serverId === serverId && row.revoked !== true,
-    );
+  const connected = isActiveApp(serverId, connections.data?.connections ?? []);
   const { waiting, stopWaiting } = connect;
   React.useEffect(() => {
     if (connected && waiting) stopWaiting();
   }, [connected, waiting, stopWaiting]);
 
+  /*
+   * What happened to this app, for onboarding's analytics (lib/onboarding/telemetry.ts): pressed,
+   * connected after a press, its sign-in tab blocked, or a failure, each once per card. The app is
+   * named by its key (`gmail`), never by anything somebody typed: an app added by its address is
+   * `custom` (`OnboardingApp.reportAs`).
+   */
+  const name = asValue(app.reportAs);
+  const pressed = React.useRef(false);
+  const told = React.useRef(new Set<string>());
+  const once = (
+    action: "app_connected" | "sign_in_blocked" | "failed",
+    reason?: "add_failed" | "connect_failed" | "needs_key",
+  ) => {
+    const id = `${action}:${reason ?? ""}`;
+    if (told.current.has(id)) return;
+    told.current.add(id);
+    void trackOnboarding("apps", action, { app: name, reason });
+  };
+  React.useEffect(() => {
+    if (connected && pressed.current) once("app_connected");
+  });
+  React.useEffect(() => {
+    if (connect.blockedUrl && !connected) once("sign_in_blocked");
+  });
+  React.useEffect(() => {
+    if (add.error) once("failed", "add_failed");
+    else if (connect.error) once("failed", "connect_failed");
+    else if (connect.needsKey) once("failed", "needs_key");
+  });
+
   const press = () => {
     if (connected) return;
+    pressed.current = true;
+    void trackOnboarding("apps", "app_pressed", {
+      app: name,
+      added: Boolean(serverId),
+    });
     if (serverId) {
       connect.open(serverId);
       return;
     }
-    void connect.openAfter(() =>
-      add.mutateAsync({ key: app.key }).then((added) => {
-        setServerId(added.id);
-        return added.id;
-      }),
-    );
+    const { directoryEntryId } = app;
+    if (!directoryEntryId) return;
+    void connect.openAfter(async () => {
+      const id = await add.mutateAsync({ directoryEntryId });
+      setAddedId(id);
+      return id;
+    });
   };
 
   const failure = add.error
     ? "Couldn't add that app. Try again."
     : connect.error?.message;
+  const opening = connect.pending || add.isPending;
   const status = connected
     ? "Connected"
     : waiting
       ? "Finish in the other tab"
-      : connect.pending || add.isPending
+      : opening
         ? "Opening…"
-        : null;
+        : failure
+          ? "Try again"
+          : "Not connected";
 
   return (
     <div className="flex flex-col gap-1.5">
       <Item
-        className={cn("bg-card text-left", connected && "border-primary")}
-        size="sm"
+        className="flex-nowrap text-left"
+        size="xs"
         render={
           <button
-            disabled={connect.pending || add.isPending}
+            disabled={opening}
+            aria-disabled={connected || undefined}
             onClick={press}
             type="button"
           />
         }
-        variant="outline"
+        variant="muted"
       >
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-muted">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-background">
           <PluginLogo logo={brandMark(app) ?? app.logo} name={app.title} />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium" data-app>
             {app.title}
           </span>
-          {status ? (
-            <span className="block text-muted-foreground text-sm">
-              {status}
-            </span>
-          ) : null}
+          <span
+            aria-live="polite"
+            className="block truncate text-xs text-muted-foreground"
+            title={status}
+          >
+            {status}
+          </span>
         </span>
         {connected ? (
-          <IconCheck aria-hidden className="size-4 text-primary" />
-        ) : status ? null : (
-          <span className="shrink-0 text-muted-foreground text-xs">
-            Connect
-          </span>
+          <IconCheck aria-hidden className="size-4 shrink-0 text-success" />
+        ) : opening || waiting ? (
+          <IconLoader
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground motion-safe:animate-spin"
+          />
+        ) : (
+          <IconPlus
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground"
+          />
         )}
       </Item>
       {connect.blockedUrl && !connected ? (
@@ -268,7 +253,7 @@ function AppCard({ app }: { app: OnboardingApp }) {
       ) : null}
       {connect.needsKey ? (
         <p className="text-muted-foreground text-sm">
-          {app.title} needs a key. Add it later in Connections.
+          {app.title} needs a key. Add it later in Apps.
         </p>
       ) : null}
       {failure ? <p className="text-destructive text-sm">{failure}</p> : null}

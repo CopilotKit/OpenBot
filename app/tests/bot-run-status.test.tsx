@@ -188,3 +188,35 @@ test("/bot counts a retry down and notes the model a busy one handed the turn to
   ).toBeTruthy();
   expect(view.queryByText(/Retrying in/)).toBeNull();
 });
+
+/*
+ * The note that part of the Bot didn't load (`lib/copilot/parts-not-loaded.ts`) is said in the same
+ * place as a move, so /bot draws it too, above the answer it explains: the same run on the
+ * conversation screen does (`parts-not-loaded-notice.test.tsx`).
+ */
+test("/bot notes the part of the Bot that didn't load above the answer given without it", async () => {
+  const bot = new BusyModelBot();
+  const { view, core } = await openBotPage(bot);
+
+  let run: Promise<unknown> = Promise.resolve();
+  await act(async () => {
+    run = core.runAgent({ agent: bot });
+    bot.started();
+    // A part with no screen of its own, so the note has no button to follow.
+    bot.custom("openbot.parts-not-loaded", {
+      parts: [{ part: "tools", reason: "slow" }],
+    });
+    bot.answer("answer-1", "Here is what I can do without those tools.");
+    bot.finished();
+  });
+  await act(async () => {
+    await run;
+  });
+
+  const note = await view.findByRole("note", { name: "Note from OpenBot" });
+  expect(note.getAttribute("data-row")).toBe("parts-not-loaded");
+  const answer = view.getByText("Here is what I can do without those tools.");
+  expect(
+    note.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
