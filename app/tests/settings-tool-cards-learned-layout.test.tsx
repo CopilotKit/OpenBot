@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
+import type { BotDetermined } from "@/lib/api/generated/model";
 import { danglingSeparators } from "./dangling-separators";
 import { personBody } from "./accounts-api";
 import { deploymentBody } from "./admin-settings-api";
@@ -46,7 +47,13 @@ const ORGANIZATION = "/api/v2/organizations/default";
 const LEARNED = `${ORGANIZATION}/bots/bot-dealdesk/learned`;
 
 const WIDE = { width: 1440, height: 900 };
-const PHONE = { width: 390, height: 844 };
+/**
+ * The narrowest common phone (most Android phones are 360 wide), where every card's line of facts
+ * wraps with room to spare whatever the system's text. At 390 the forget card's line was under 3%
+ * too long for one line on a Mac and fitted on one in CI's Linux Chromium, so the wrap the dangling
+ * check needs depended on the OS.
+ */
+const PHONE = { width: 360, height: 800 };
 const THEMES = ["light", "dark"] as const;
 type Theme = (typeof THEMES)[number];
 type Window = { width: number; height: number };
@@ -109,10 +116,58 @@ function moved(): { status: number; json?: unknown } {
   return { status: 204 };
 }
 
+/**
+ * The Bot's determined/ folder (getBotDetermined), which the tab draws above learned/: its
+ * INSTRUCTIONS.md, and once Move to determined/ has run, the skill it moved there.
+ */
+function determined(): BotDetermined {
+  return {
+    botId: "bot-dealdesk",
+    instructions: {
+      path: "INSTRUCTIONS.md",
+      supported: true,
+      text: "# Deal Desk\n\nLead with the riskiest deal, then the evidence.\n",
+      edited: false,
+      editedBy: null,
+      editedAt: null,
+      maxLength: 32000,
+    },
+    skills: move.done
+      ? [
+          {
+            slug: "score-deal-risk",
+            title: SCORE.name,
+            summary: SCORE.description,
+            ownBot: true,
+            otherBots: 0,
+            files: [
+              {
+                path: "SKILL.md",
+                bytes: 180,
+                mediaType: "text/markdown",
+                text: true,
+              },
+              {
+                path: "score_deal_risk.ts",
+                bytes: 220,
+                mediaType: "text/x-typescript",
+                text: true,
+              },
+            ],
+            editedBy: { id: "maya", name: "Maya Chen" },
+            editedAt: "2026-12-12T15:30:00.000Z",
+          },
+        ]
+      : [],
+  };
+}
+
 /** What the API answers for one read, or undefined for an address these screens never ask. */
 function answer(path: string): unknown {
   if (path === `${ORGANIZATION}/deployment`)
     return { ...deploymentBody(), botAdmin: true };
+  if (path === `${ORGANIZATION}/bots/bot-dealdesk/determined`)
+    return determined();
   if (path === `${ORGANIZATION}/people/me`)
     return {
       person: personBody({ ...MAYA, role: "member" as never }),
@@ -267,6 +322,13 @@ const conversation = (scene: string, last: string): Screen => ({
   },
 });
 
+/**
+ * The learned skill's SKILL.md, opened by its address as a link to it does: the tab opens
+ * determined/INSTRUCTIONS.md first, since determined/ comes before learned/.
+ */
+const LEARNED_SKILL = `/bots/bot-dealdesk/skills?file=${encodeURIComponent(
+  "learned/global/Score deal risk/SKILL.md",
+)}`;
 const learnedOpen = (page: Page) =>
   page.getByText("Explain the top 3 drivers").first().waitFor();
 const pressMove = (page: Page) =>
@@ -278,13 +340,13 @@ const SCREENS: Screen[] = [
   conversation("move", "Rename one first"),
   {
     name: "screen-learned",
-    path: "/bots/bot-dealdesk/skills",
+    path: LEARNED_SKILL,
     held: true,
     ready: learnedOpen,
   },
   {
     name: "screen-learned-code",
-    path: "/bots/bot-dealdesk/skills",
+    path: LEARNED_SKILL,
     held: true,
     ready: learnedOpen,
     act: async (page) => {
@@ -294,7 +356,7 @@ const SCREENS: Screen[] = [
   },
   {
     name: "screen-learned-move-taken",
-    path: "/bots/bot-dealdesk/skills",
+    path: LEARNED_SKILL,
     held: true,
     move: "taken",
     ready: learnedOpen,
@@ -305,7 +367,7 @@ const SCREENS: Screen[] = [
   },
   {
     name: "screen-learned-moved",
-    path: "/bots/bot-dealdesk/skills",
+    path: LEARNED_SKILL,
     held: true,
     move: "moved",
     ready: learnedOpen,

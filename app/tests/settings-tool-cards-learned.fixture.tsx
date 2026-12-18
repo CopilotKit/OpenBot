@@ -15,6 +15,7 @@ import { createRoot } from "react-dom/client";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { InstructionsSkillsTab } from "@/components/bot-admin/instructions-skills/tab";
 import { useLearnedRoot } from "@/components/bot-admin/learned-tree";
+import { BotPage } from "@/components/bot-profile/bot-tabs";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SidebarInset } from "@/components/ui/sidebar";
@@ -72,6 +73,8 @@ const DEAL_DESK = {
 };
 queryClient.setQueryData(agentKeys.list(false), [DEAL_DESK] as never);
 queryClient.setQueryData(agentKeys.list(true), [] as never);
+// The Bot itself, as getBot answers it: Instructions & skills reads it for whether the person may edit.
+queryClient.setQueryData(agentKeys.detail(DEAL_DESK.id), DEAL_DESK as never);
 
 /** The messages one call leaves: the person's ask, the Bot's call, and its result when it has one. */
 function turn(call: Call): Message[] {
@@ -117,15 +120,20 @@ function Conversation() {
   );
 }
 
-/** The learned/ folder as the Bot's Instructions & skills tab draws it. */
+/**
+ * The learned/ folder as the Bot's Instructions & skills tab draws it, after determined/, on the Bot's
+ * page as its route draws it (bots.$agentId.instructions.tsx).
+ */
 function Learned() {
   const learned = useLearnedRoot(DEAL_DESK.id);
   return (
-    <div className="mx-auto w-full max-w-3xl p-6">
-      {learned ? (
-        <InstructionsSkillsTab botId={DEAL_DESK.id} extraRoots={[learned]} />
-      ) : null}
-    </div>
+    <BotPage agentId={DEAL_DESK.id} tab="instructions" width="wide">
+      {() =>
+        learned ? (
+          <InstructionsSkillsTab botId={DEAL_DESK.id} extraRoots={[learned]} />
+        ) : null
+      }
+    </BotPage>
   );
 }
 
