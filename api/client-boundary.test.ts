@@ -259,18 +259,27 @@ const matches = (entry: Allowed, hit: Hit) =>
 
 const ENTRIES = [...ALLOWED, ...TEMPORARY];
 
+function readApiDescription(file: "openapi.yaml" | "asyncapi.yaml") {
+  return parse(readFileSync(join(import.meta.dir, file), "utf8")) as {
+    paths?: Record<string, unknown>;
+    channels?: Record<
+      string,
+      { address?: string; servers?: { $ref: string }[] }
+    >;
+    servers?: Record<string, { description?: string }>;
+    components?: {
+      securitySchemes?: Record<string, { description?: string }>;
+    };
+  };
+}
+
 /** The operations and channels the API describes, each as a pattern of its address. */
 function describedAddresses(): RegExp[] {
-  const read = (file: string) =>
-    parse(readFileSync(join(import.meta.dir, file), "utf8")) as {
-      paths?: Record<string, unknown>;
-      channels?: Record<string, { address?: string }>;
-    };
   const addresses = [
-    ...Object.keys(read("openapi.yaml").paths ?? {}),
-    ...Object.values(read("asyncapi.yaml").channels ?? {}).flatMap((channel) =>
-      channel.address ? [channel.address] : [],
-    ),
+    ...Object.keys(readApiDescription("openapi.yaml").paths ?? {}),
+    ...Object.values(
+      readApiDescription("asyncapi.yaml").channels ?? {},
+    ).flatMap((channel) => (channel.address ? [channel.address] : [])),
   ];
   return addresses.map(
     (address) =>
@@ -335,6 +344,26 @@ test("the native Recorder relay names the published capture socket", () => {
   expect(STAYS).toContainEqual(
     expect.objectContaining({ path: captureSocket.what, rule: "socket" }),
   );
+
+  const asyncapi = readApiDescription("asyncapi.yaml");
+  const capture = asyncapi.channels?.trajectoryCapture;
+  expect(capture?.servers).toContainEqual({
+    $ref: "#/servers/intelligenceGateway",
+  });
+  // The gateway's description names OpenBot's relay base. The channel gives the socket suffix.
+  const relayBases =
+    asyncapi.servers?.intelligenceGateway?.description?.match(
+      /\/api\/[\w/-]+/g,
+    ) ?? [];
+  expect(relayBases.map((base) => `${base}${capture?.address}`)).toContain(
+    captureSocket.what,
+  );
+
+  const security =
+    readApiDescription("openapi.yaml").components?.securitySchemes;
+  const exactAddress = `\`${captureSocket.what}\``;
+  expect(security?.appOAuth?.description).toContain(exactAddress);
+  expect(security?.apiKey?.description).toContain(exactAddress);
 }, 60_000);
 
 test("an address allowed for good is one that stays outside the API", () => {
