@@ -449,9 +449,72 @@ function textOf(link: Link): string {
   return parts.join(" ");
 }
 
+/** An HTTP status written as an error's `code`, a number or its three digits. */
+function codeStatus(value: unknown): number | undefined {
+  const status =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && /^[45]\d\d$/.test(value)
+        ? Number(value)
+        : undefined;
+  return status !== undefined &&
+    Number.isInteger(status) &&
+    status >= 400 &&
+    status <= 599
+    ? status
+    : undefined;
+}
+
+/**
+ * The HTTP status a provider's error sent inside a stream gives as its `code`, where the stream
+ * itself began with a 200. Google's error object is `{"code": 503, "message": …, "status":
+ * "UNAVAILABLE"}`, its `code` "the HTTP status code" (google.aip.dev/193, read 18 Dec 2026);
+ * OpenRouter's is `{"code": <number>, "message": …}`, sent inside a chunk with `finish_reason:
+ * "error"` once the stream began (openrouter.ai/docs/api-reference/errors, read 18 Dec 2026); and
+ * LiteLLM's proxy sends `"type": "None"` beside the status as its code
+ * (github.com/BerriAI/litellm/issues/3253), a string in some versions. The AI SDK's OpenAI-compatible
+ * adapter keeps only `message`, `type`, `param` and `code`, so a Google 503 reached the policy as
+ * `{message, code: 503}` with no kind, and was never asked again.
+ */
+function bodyStatusOf(link: Link): number | undefined {
+  const fromCode = codeStatus(link.code);
+  if (fromCode !== undefined) return fromCode;
+  const bodies: unknown[] = [link.error, link.body, link.data];
+  // As the AI SDK's runtime throws it: `AI SDK stream error: {…}`.
+  if (typeof link.message === "string") {
+    const at = link.message.indexOf("{");
+    if (at >= 0 && /stream error/i.test(link.message.slice(0, at))) {
+      try {
+        bodies.push(JSON.parse(link.message.slice(at)));
+      } catch {
+        // Not JSON.
+      }
+    }
+  }
+  for (let body of bodies) {
+    if (Array.isArray(body)) body = body[0];
+    for (
+      let level = asRecord(body), depth = 0;
+      level && depth < 4;
+      depth += 1
+    ) {
+      const status = codeStatus(level.code);
+      if (status !== undefined) return status;
+      level = asRecord(level.error);
+    }
+  }
+  return undefined;
+}
+
 /** The kinds a link's error body names, from an object or a JSON string. */
 function kindsOf(link: Link): string {
   const bodies: unknown[] = [link.error, link.body, link.data];
+  /*
+   * A provider's own error event, handed on as it is: OpenAI's Responses API puts the code on the
+   * event (`{"type":"error","code":"server_error",…}`), and the AI SDK passes that event on as the
+   * error (seen 18 Dec 2026: read as no kind, never asked again).
+   */
+  if (link.type === "error") bodies.push(link);
   if (typeof link.responseBody === "string") {
     try {
       bodies.push(JSON.parse(link.responseBody));
@@ -536,7 +599,16 @@ export function sortModelFailure(
       now,
     );
   }
-  // A provider's error part way through a stream that began with a 200: its kind says.
+  // A provider's error part way through a stream that began with a 200, with its status as its code.
+  for (const link of chain) {
+    const status = bodyStatusOf(link);
+    if (status === undefined) continue;
+    return sortProviderAnswer(
+      { status, headers: headersOf(link), text, kinds: kindsOf(link) },
+      now,
+    );
+  }
+  // Else its kind says.
   for (const link of chain) {
     const kinds = kindsOf(link);
     if (!kinds) continue;
