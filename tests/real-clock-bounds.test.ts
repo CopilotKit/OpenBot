@@ -1265,3 +1265,43 @@ test("an allowance survives reformatting and line shifts but not a second copy",
   expect(unmatched(moved, one)).toEqual([]);
   expect(unmatched(twice, one)).toHaveLength(1);
 });
+
+/*
+ * THE GUARD READS A FILE IN TIME THAT GROWS WITH ITS SIZE, NOT ITS SQUARE. A literal blanked to
+ * spaces (a recorded answer, a stand-in's script) is one long run of them in the code the guard
+ * reads, and a cast's pattern tried over a value at every one of its spaces took 1.5 s over 48 kB
+ * and 23 s over 195 kB on a laptop (17 Dec 2026), on top of every file being blanked once per rule:
+ * 26 s of CPU over a repository that carries this guard, past the whole-tree test's 60 s on a busy
+ * 2-core runner. This file holds 400 kB of such a literal and must be read inside this file's own
+ * limit (15 s), with its one offence still found: the cost of reading it, not a bound on a clock.
+ * Main's guard took 139 s over it.
+ */
+test("a test file holding a long recorded literal is read in the test's own limit, and its offence still found", () => {
+  const dir = mkdtempSync(join(tmpdir(), "real-clock-bounds-long-"));
+  try {
+    const recorded = Array.from(
+      { length: 8_000 },
+      (_, i) => `line ${i} of what a stand-in printed, as it was recorded`,
+    ).join("\n");
+    writeFileSync(
+      join(dir, "recorded.test.ts"),
+      [
+        'import { expect, test } from "bun:test";',
+        `const RECORDED = \`${recorded}\`;`,
+        'test("reads it back", async () => {',
+        "  const started = Date.now();",
+        "  await read(RECORDED);",
+        "  expect(Date.now() - started).toBeLessThan(2_000);",
+        "});",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    const hits = scanTree(dir);
+    expect(hits.map((o) => [o.file, o.line, o.role, o.matcher])).toEqual([
+      ["recorded.test.ts", 8_005, "elapsed", "toBeLessThan"],
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

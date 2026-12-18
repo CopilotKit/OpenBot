@@ -17,9 +17,9 @@ import { browserBuild } from "./browser-bundle";
  * none ("Failed to fetch" in Chromium). Every screen that showed a failed request's message showed
  * the browser's words the same way. Now the request says OpenBot's sentence.
  *
- * In a real browser, through the app's own home route, composer and start sequence: the message is
- * routed to a Bot, and the request that creates its conversation is failed at the network, as a
- * server that went away fails it. Home takes the words back and says under the composer what
+ * In a real browser, through the app's own home route, composer and start sequence: the message goes
+ * to the default Bot with no request first, and the request that creates its conversation is failed
+ * at the network, as a server that went away fails it. Home takes the words back and says under the composer what
  * happened, in OpenBot's words, in Chromium and in WebKit, the engine the Mac window draws with.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/home-no-answer.test.tsx
@@ -153,13 +153,17 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
 }, BROWSER_TEARDOWN_MS);
 
-/** What the server was asked, and what never reached it. */
+/**
+ * What the server was asked, and what never reached it. `routed` counts requests to choose a Bot,
+ * which home no longer makes: an untagged message goes to the default Bot with no request in front.
+ */
 type Trail = { routed: number; unanswered: number };
 
 /**
- * One OpenBot's server, as far as home asks it: the message is routed to the Bot, and the request
- * that creates its conversation never gets an answer. The home page's other reads, which this is
- * not about, are the API's plain not found.
+ * One OpenBot's server, as far as home asks it: the request that creates the default Bot's
+ * conversation never gets an answer. A request to choose a Bot is counted, so the test fails if home
+ * makes one again. The home page's other reads, which this is not about, are the API's plain not
+ * found.
  */
 function answer(route: Route, trail: Trail) {
   const request = route.request();
@@ -249,7 +253,7 @@ describe.skipIf(!asked)("A message sent from home that gets no answer", () => {
           await expectSettled(() =>
             page.getByRole("textbox", { name: "Message" }).textContent(),
           ).toBe("hello world");
-          expect(trail).toEqual({ routed: 1, unanswered: 1 });
+          expect(trail).toEqual({ routed: 0, unanswered: 1 });
           if (shots) {
             await style(page);
             mkdirSync(shots, { recursive: true });

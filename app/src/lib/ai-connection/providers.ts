@@ -220,14 +220,11 @@ export function personalLogins(
 }
 
 /**
- * The providers whose sign-in an admin on OpenBot Cloud may share as the organization's AI: a
- * ChatGPT or Claude plan, or an xAI sign-in (replaceAiConnection with `plan` or `oauth`).
+ * The providers whose sign-in an admin on OpenBot Cloud may share as the organization's AI: none. A
+ * ChatGPT or Claude plan and a Grok account are each one person's sign-in, so none is ever the
+ * organization's AI there (AI_CONNECTION_PLAN_PERSONAL): an API key is.
  */
-const SHAREABLE: readonly AiConnectionProvider[] = [
-  "openai",
-  "anthropic",
-  "xai",
-];
+const SHAREABLE: readonly AiConnectionProvider[] = [];
 
 /**
  * A Google sign-in for Gemini saved before Gemini took an API key only: listed with its problem
@@ -258,6 +255,23 @@ export const PROVIDER_RETIRED = {
   remove: "Remove it",
   connect: "Connect another AI",
 } as const;
+
+/**
+ * The organization's Claude or ChatGPT plan where several people use OpenBot (`personal-plan`). A
+ * plan is one person's sign-in, so it runs only the Bots of the person who signed in, and nobody
+ * else's. The organization's AI there is an API key: the fix is to connect one.
+ */
+export const PERSONAL_PLAN = {
+  title: "Your organization needs an API key",
+  connect: "Connect an API key",
+} as const;
+
+/** Whether a connection is a plan that runs only for the person who signed in (PERSONAL_PLAN). */
+export function personalPlan(
+  connection: { problem?: { code: string } | null } | null | undefined,
+): boolean {
+  return connection?.problem?.code === "personal-plan";
+}
 
 /**
  * Where a provider's own account is topped up, for a connection the provider says is out of credit

@@ -54,6 +54,10 @@ export type Scene = {
   /** The name of each file uploaded, in the order it arrived. */
   uploads: string[];
   removals: string[];
+  /** Each run posted to the runtime's run address, whole, as it arrived. */
+  posted: Record<string, unknown>[];
+  /** Each conversation made, as the app asked for it. */
+  created: Record<string, unknown>[];
 };
 
 const freshScene = (): Scene => ({
@@ -65,6 +69,8 @@ const freshScene = (): Scene => ({
   files: new Map(),
   uploads: [],
   removals: [],
+  posted: [],
+  created: [],
 });
 
 export type ConversationServer = {
@@ -72,18 +78,26 @@ export type ConversationServer = {
   /** What the server has seen since the last `reset`. */
   scene: () => Scene;
   reset: () => void;
+  /** Whether a new conversation's first run may go with the request that makes it, from here on. */
+  firstRunInCreate: (on: boolean) => void;
   stop: () => Promise<void>;
 };
 
 /**
  * The server, started. Every run answers at once with `answer`. Uploads are kept whole, by the type
- * the browser gave them, and served back the same way.
+ * the browser gave them, and served back the same way. A conversation made (`createConversation`)
+ * is always `CONVERSATION`; where the deployment says `firstRunInCreate`, a run sent with it starts
+ * as the runtime starts one, and its answer is the runtime's. `fixture` is the page, a file beside
+ * this one (`composer-long-paste.fixture.tsx` unless named).
  */
 export async function startConversationServer({
   answer: answered,
+  fixture = "composer-long-paste.fixture.tsx",
 }: {
   answer: string;
+  fixture?: string;
 }): Promise<ConversationServer> {
+  let firstRunInCreate = false;
   let scene = freshScene();
   let origin = "";
   let minted = 0;
@@ -186,8 +200,32 @@ export async function startConversationServer({
       return json(credentials());
     }
     if (path.endsWith("/run")) {
-      start(await request.json());
+      const run = await request.json();
+      scene.posted.push(run);
+      start(run);
       return json(credentials());
+    }
+    if (path === `${ORGANIZATION}/conversations` && request.method === "POST") {
+      const asked = (await request.json()) as Record<string, unknown>;
+      scene.created.push(asked);
+      const conversation = {
+        id: CONVERSATION,
+        name: BOT.name,
+        botIds: [BOT_ID],
+        threadId: THREAD,
+        active: true,
+        lastMessageAt: new Date().toISOString(),
+        work: [],
+      };
+      if (!asked.run) return json({ conversation }, 201);
+      // An older server refuses a field it doesn't know: its body is strict.
+      if (!firstRunInCreate)
+        return json({ detail: "Unknown field: run." }, 400);
+      start(asked.run as Parameters<typeof start>[0]);
+      return json(
+        { conversation, run: { status: 200, body: credentials() } },
+        201,
+      );
     }
     const upload = path.match(/\/conversations\/([^/]+)\/attachments$/);
     if (upload && request.method === "POST") {
@@ -242,6 +280,7 @@ export async function startConversationServer({
         selfHostBanner: false,
         localEvaluation: false,
         edition: "team",
+        firstRunInCreate,
         authProviders: [],
         ssoConfigured: false,
         ssoRequired: false,
@@ -279,7 +318,7 @@ export async function startConversationServer({
     return undefined;
   }
 
-  const script = await bundle();
+  const script = await bundle(fixture);
   const inter = join(packageDir("@fontsource-variable/inter"), "files");
   // The server and the thread's gateway in one: the page, the API, the runtime, and Phoenix's JSON.
   const server = Bun.serve<{ open: boolean }>({
@@ -346,14 +385,19 @@ export async function startConversationServer({
     reset: () => {
       scene = freshScene();
     },
+    firstRunInCreate: (on) => {
+      firstRunInCreate = on;
+    },
     stop: () => server.stop(true),
   };
 }
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
-async function bundle(): Promise<string> {
+async function bundle(fixture: string): Promise<string> {
   const built = await browserBuild({
-    entrypoints: [join(import.meta.dir, "composer-long-paste.fixture.tsx")],
+    entrypoints: [join(import.meta.dir, fixture)],
+    // Imported by the SDK only when a map is drawn, and OpenBot ships none (lib/copilot/a2ui.ts).
+    external: ["maplibre-gl"],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     plugins: [

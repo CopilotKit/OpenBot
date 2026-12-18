@@ -51,9 +51,11 @@ const assistant: AgentProfile = {
   mine: true,
   name: "Assistant",
   roleDescription: "Helps with anything.",
+  // The person's own General Assistant: where a message nobody was named for goes.
   systemOwned: false,
+  packageBotId: "general-assistant",
   title: "Personal Assistant",
-  visibility: "public",
+  visibility: "private",
   id: "assistant",
 };
 

@@ -1,4 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
+import { BotAdminSharingSection } from "@/components/bot-admin/sharing/bot-admin-sharing-section";
 import { ManageSection } from "@/components/bot-profile/manage";
 import { BotProfile } from "@/components/bot-profile/profile";
 import { BotSettingsRows } from "@/components/bot-profile/settings-rows";
@@ -16,6 +17,8 @@ export function BotProfileRoutePage({ agentId }: { agentId: string }) {
       {(agent) => (
         <BotProfile
           agent={agent}
+          // Bot Admin's sharing, for a person it is offered to; nothing for anyone else.
+          settings={<BotAdminSharingSection agent={agent} />}
           manage={
             <ManageSection
               agent={agent}

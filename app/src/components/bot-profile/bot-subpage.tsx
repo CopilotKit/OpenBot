@@ -10,6 +10,7 @@ const TAB_LINK = {
   overview: "/bots/$agentId",
   proactivity: "/bots/$agentId/proactivity",
   settings: "/bots/$agentId/settings",
+  instructions: "/bots/$agentId/instructions",
 } as const satisfies Record<BotTab, string>;
 
 /**
