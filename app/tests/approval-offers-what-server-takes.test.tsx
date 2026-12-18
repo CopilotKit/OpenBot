@@ -147,13 +147,13 @@ const buttons = (scope: HTMLElement) =>
 test("in the conversation, each card offers exactly the answers the server takes", async () => {
   serving();
   const view = draw(
-    <>
+    <div>
       {["link", "newer", "no-rules"].map((id) => (
         <section aria-label={id} key={id}>
           <InlineApproval toolCallId={`call-${id}`} fallback={null} />
         </section>
       ))}
-    </>,
+    </div>,
   );
   await waitFor(() =>
     expect(
