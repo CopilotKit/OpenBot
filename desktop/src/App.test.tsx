@@ -69,7 +69,8 @@ const answerNotes: unknown[] = [];
 mock.module("@tauri-apps/api/core", () => ({
   invoke: (command: string, args?: unknown) => {
     // These setup fixtures model the existing container-backed app.
-    if (command === "native_operator_license_status") return Promise.resolve(null);
+    if (command === "native_operator_license_status")
+      return Promise.resolve(null);
     // Asked every second while a CLI call runs: not a step of the sequence.
     if (command === "local_eval_steps") return Promise.resolve(localSteps);
     // What the window tells the log when an answer reaches it: not a step either.
@@ -9426,21 +9427,23 @@ test("same-process setup remount prefers the retained selected root", async () =
 });
 
 test("a native profile refusal cannot open the default installation", async () => {
-    const root = "/tmp/openbot-native/embedded-postgres";
-    setupRootConfiguration(root, async () => {
-        throw new Error("the default installation must not be read after refusal");
-    });
-    const setupHandler = invokeHandler;
-    const reason = "OpenBot cannot use this native installation folder.";
-    invokeHandler = async (command, args) => {
-        if (command === "selected_root") throw { said: reason, detail: null };
-        return setupHandler(command, args);
-    };
+  const root = "/tmp/openbot-native/embedded-postgres";
+  setupRootConfiguration(root, async () => {
+    throw new Error("the default installation must not be read after refusal");
+  });
+  const setupHandler = invokeHandler;
+  const reason = "OpenBot cannot use this native installation folder.";
+  invokeHandler = async (command, args) => {
+    if (command === "selected_root") throw { said: reason, detail: null };
+    return setupHandler(command, args);
+  };
 
-    const view = await renderApp();
-    await view.findByText(reason);
-    expect(invokeCalls.some((call) => call.command === "already_configured")).toBe(false);
-    expect(installationCalls()).toHaveLength(0);
+  const view = await renderApp();
+  await view.findByText(reason);
+  expect(
+    invokeCalls.some((call) => call.command === "already_configured"),
+  ).toBe(false);
+  expect(installationCalls()).toHaveLength(0);
 });
 
 test.each([

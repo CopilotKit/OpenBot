@@ -582,8 +582,8 @@ export function StatusWindow({
                 </div>
                 {!status.engine && (
                   <p className="footnote">
-                    OpenBot needs this to run. If you use Docker Desktop, open it
-                    and wait for it to start.
+                    OpenBot needs this to run. If you use Docker Desktop, open
+                    it and wait for it to start.
                   </p>
                 )}
               </section>
