@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { auditEventWords } from "../../shared/audit-words";
+import { auditEventWords, auditTypeWords } from "@openbot/shared/audit-words";
+import { outcomeOf as sharedOutcomeOf } from "@openbot/shared/audit-outcome";
 import {
   DID_NOT_HAPPEN_EVENT_TYPES,
   eventTypeFilter,
@@ -79,17 +80,55 @@ describe("what the trail says a row was", () => {
     expect(outcomeOf("computer.action_failed")).toBe("did-not-happen");
   });
 
-  test("a Windows VM left behind in the cloud reads as a removal that failed", () => {
-    // Written only when the cloud would not delete the VM; the removal that later worked is its own type.
-    const failed = {
-      eventType: "computer.windows_left_behind",
-      payload: { vm: "vm-1", error: "the cloud refused" },
-    };
-    expect(outcomeOf(failed)).toBe("did-not-happen");
-    expect(outcomeOf("computer.windows_left_behind_removed")).toBe("allowed");
-    // The type filter lists one option per set of words: the two must not share them.
-    expect(auditEventWords("computer.windows_left_behind")).not.toBe(
+  test("a Windows VM left behind reads, for every payload the server writes, as it came out", () => {
+    // Payloads as the server writes them (machines/operations.ts `removeRecorded`): the first failed
+    // removal carries `error`; the later try that worked carries `outcome` "removed" or "gone".
+    // `personId` is there when a person was recorded, `organizationId` when the organization is gone.
+    const base = { computer: "windows", vm: "vm-1" };
+    const rows: [string, Record<string, unknown>, string][] = [
+      [
+        "computer.windows_left_behind",
+        { ...base, error: "the cloud refused" },
+        "did-not-happen",
+      ],
+      [
+        "computer.windows_left_behind",
+        { ...base, personId: "u-1", error: "x" },
+        "did-not-happen",
+      ],
+      [
+        "computer.windows_left_behind",
+        { ...base, organizationId: "o-1", error: "x" },
+        "did-not-happen",
+      ],
+      [
+        "computer.windows_left_behind_removed",
+        { ...base, outcome: "removed" },
+        "allowed",
+      ],
+      [
+        "computer.windows_left_behind_removed",
+        { ...base, outcome: "gone" },
+        "allowed",
+      ],
+      [
+        "computer.windows_left_behind_removed",
+        { ...base, personId: "u-1", outcome: "gone" },
+        "allowed",
+      ],
+    ];
+    for (const [eventType, payload, expected] of rows)
+      expect(sharedOutcomeOf({ eventType, payload })).toBe(expected as never);
+  });
+
+  test("the two left-behind events share the action's words and differ in the type filter's", () => {
+    // Event words say what was asked for, so both read the same beside their Decision; the filter
+    // lists one option per set of words, so its own words must tell them apart.
+    expect(auditEventWords("computer.windows_left_behind")).toBe(
       auditEventWords("computer.windows_left_behind_removed"),
+    );
+    expect(auditTypeWords("computer.windows_left_behind")).not.toBe(
+      auditTypeWords("computer.windows_left_behind_removed"),
     );
   });
 

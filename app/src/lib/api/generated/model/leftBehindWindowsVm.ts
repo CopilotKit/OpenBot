@@ -15,7 +15,7 @@ export interface LeftBehindWindowsVm {
   vm: string;
   /** Who it was for, as People names them. Absent when no person was recorded for the VM, and when the person it was recorded for no longer exists (for example, deleted). */
   person?: LeftBehindWindowsVmPerson;
-  /** When OpenBot first recorded the VM: the time of the first attempt to make it, kept across retries. For a VM OpenBot found already running and took over, it is when that VM's machine record was created. The list is ordered by this value, newest first. */
+  /** When OpenBot first recorded the VM: the time of the first attempt to make it, kept across retries. For a VM adopted from a machine row an earlier OpenBot release made without a record, it is when that record was written. The list is ordered by this value, newest first. */
   since: string;
   /** When OpenBot last tried to delete it. Always set (never null): a VM is listed only after at least one removal failed. */
   lastTriedAt: string;

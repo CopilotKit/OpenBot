@@ -982,7 +982,7 @@ export const ListWindowsComputersResponse = zod.object({
 });
 
 /**
- * Return the VMs OpenBot made here whose Windows computer is gone and which OpenBot couldn't delete yet. Where a cloud provider is set up, OpenBot keeps trying to delete them, and deleting one in the cloud provider clears it on the next round. Where no provider is set up, OpenBot removes nothing, so the list does not shrink. Only an administrator of the organization may read them. One page at a time, newest first by since (when OpenBot first recorded the VM). A missing cursor starts at the first page and nextCursor null ends the list; limit and cursor work as in the API's other lists.
+ * Return the VMs OpenBot made here whose Windows computer is gone and whose removal failed: the cloud provider refused to delete them, so they may still be running. OpenBot retries a failed one once its claim on the record has expired (35 minutes), and each round handles a limited number, so deleting one in the cloud provider clears it from this list on a later round. The list does not include a VM an administrator told OpenBot to forget (that is logged as forgotten and its record is dropped), and it does not include anything where no cloud provider is set up: there OpenBot tries no removal, so none fails and none is listed. Only an administrator of the organization may read them. One page at a time, newest first by since (when OpenBot first recorded the VM). A missing cursor starts at the first page and nextCursor null ends the list; limit and cursor work as in the API's other lists.
  * @summary List the Windows VMs OpenBot left behind
  */
 
@@ -1059,7 +1059,7 @@ export const ListLeftBehindWindowsVmsResponse = zod.object({
           since: zod.iso
             .datetime({ offset: true })
             .describe(
-              "When OpenBot first recorded the VM: the time of the first attempt to make it, kept across retries. For a VM OpenBot found already running and took over, it is when that VM's machine record was created. The list is ordered by this value, newest first.",
+              "When OpenBot first recorded the VM: the time of the first attempt to make it, kept across retries. For a VM adopted from a machine row an earlier OpenBot release made without a record, it is when that record was written. The list is ordered by this value, newest first.",
             ),
           lastTriedAt: zod.iso
             .datetime({ offset: true })
