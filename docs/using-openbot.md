@@ -251,6 +251,34 @@ the model picker does: "OpenAI retired GPT-5 Mini, so GPT-6.1 Terra answered ins
 conversation stays on GPT-6.1 Terra until you pick another model." Pick any model in the picker to
 change it.
 
+## When part of a Bot didn't load
+
+When a Bot starts working on your message, it reads what it usually has: your instructions, your
+memory, its skills, its apps, its computer, what it knows about you, and its other tools. If one of
+them can't be read, or takes too long, the Bot answers without it. It doesn't stop and leave you
+with no answer, the same way Claude Code goes on without a tool server that failed to connect.
+
+A note above the answer then says which part it went without, and whether it failed or took too
+long: "The Bot answered without its apps and its skills, because they didn't load." The answer may
+know less than usual. For example, it may not follow your instructions or use an app it normally
+would.
+
+- Nothing is lost. Your next message reads every part again, so the part usually comes back by
+  itself. To get this answer with it, send your message again.
+- The note's buttons open the screen that sets each part up: **Apps** in the sidebar, **Skills**,
+  **Memory**, **Computer** in Settings, or **Settings** for your instructions and what the Bot
+  knows about you. If the same part keeps not loading, check it's set up there, or ask an admin.
+- Every Bot gets the note, built in or connected. A Bot you connected can say the same of its own
+  parts, and the note is drawn the same way.
+
+An app can also stop answering while the Bot is working. A Bot only reaches an app when it uses
+it, so an app that is down shows up then: "The Bot couldn't reach Notion, so it went on without
+it." The note sits above what the Bot says next and names each app once. Usually the app is down
+for a while, or its sign-in needs renewing. Open **Apps** in the sidebar to check its connection
+and reconnect it, then ask again.
+
+You can also ask any Bot what the note means.
+
 ## When your AI can't answer
 
 Your Bots run on an AI connection: your own, or your organization's (Settings, under **AI

@@ -929,17 +929,19 @@ export function ChannelChat({
   }, [runtimeAgentId, queries]);
   // What the run says about itself, as every screen showing a run hears it (`run-status.tsx`): the
   // Bot waiting to try its model again, said on the turn's live line, and a turn answered on another
-  // model, said above that answer. Subscribed here, before the join below starts, so a reload's
-  // replay draws a move again. A move that holds for the conversation is read again by the picker,
-  // so it shows the model the next message runs on, and picking any other puts it back.
-  const { reconnecting, fallbacks: modelFallbacks } = useRunStatus(
-    agent,
-    () => {
-      void queryClient.invalidateQueries({
-        queryKey: conversationModelQueryOptions(channel.id).queryKey,
-      });
-    },
-  );
+  // model or without parts of the Bot that didn't load, said above that answer. Subscribed here,
+  // before the join below starts, so a reload's replay draws them again. A move that holds for the
+  // conversation is read again by the picker, so it shows the model the next message runs on, and
+  // picking any other puts it back.
+  const {
+    reconnecting,
+    fallbacks: modelFallbacks,
+    partsNotLoaded,
+  } = useRunStatus(agent, () => {
+    void queryClient.invalidateQueries({
+      queryKey: conversationModelQueryOptions(channel.id).queryKey,
+    });
+  });
 
   /**
    * First-message seed from the compose screen. It is taken once per mount and retained until the
@@ -5123,6 +5125,7 @@ export function ChannelChat({
             onDismissStopped={stoppedDismissal.dismiss}
             reconnecting={reconnecting ?? unheard}
             modelFallbacks={modelFallbacks}
+            partsNotLoaded={partsNotLoaded}
             /*
              * What the server says this conversation waits on: a Bot its Bot asked, a routine.
              * Hidden while this tab's own turn is going, which already shows itself and would
