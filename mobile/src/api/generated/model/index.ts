@@ -630,6 +630,7 @@ export * from "./eventWakeUpSourcesLimits";
 export * from "./eventWakeUpTest";
 export * from "./eventWakeUpTestOrigin";
 export * from "./eventWakeUpTestResult";
+export * from "./featuresNotSetUp";
 export * from "./firstRunStart";
 export * from "./followUpCancelled";
 export * from "./followUpNotFoundResponse";

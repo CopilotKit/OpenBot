@@ -6,32 +6,39 @@ Bot has, and where each part is set, is in [How OpenBot works](how-openbot-works
 
 ## Your first time in OpenBot
 
-The first time you sign in, OpenBot opens with a few short screens, one at a time, before the app.
-**Continue** moves on, and **Sign out** is at the top right of each. Which screens you see depends on
-where your OpenBot runs and whether you set it up or were invited:
+The first time you sign in, OpenBot shows how Bots can work in your apps. On a wide window, the
+preview beside setup shows your name and avatar, organization, connections and preferences as you
+set them up. The dashes show your progress through the screens that apply to you.
 
-1. **The terms**, on OpenBot Cloud only. Agree to them to go on. When they change, you see only the
-   new version, the next time you sign in.
-2. **Welcome**, everywhere else: where your data stays. On your company's servers when your company
-   runs its own OpenBot, on your computer with OpenBot Desktop or the personal edition.
-3. **Tell us about yourself.** Your name, and your organization's name if you're setting it up. If
-   you were invited, it says which organization you're joining.
-4. **Bring your own AI**, only when your Bots would have no AI to work with. Connect an account with
-   an AI provider, or an API key. If you set up the organization, choose **For everyone** or **Only
-   for me**. On OpenBot Cloud you need one to go on; elsewhere you can press **Skip for now** and
-   connect one later in Settings.
-5. **Bots work better with your apps.** Press the apps you use, up to ten. Each opens its sign-in in
-   a new tab, which closes itself when you're done. You can add apps later too.
-6. **What about your preferences?** Set **Ask before** to **Every change** to approve every change a
-   Bot makes to your apps, websites and files, routine edits included, and turn on notifications to
-   hear when a Bot finishes or needs your approval. Both are in Settings later.
-7. **OpenBot for Business**, except where your company runs its own OpenBot: what it adds for a
-   team. Press **Book a demo** to talk to us, or **Maybe later**.
-8. **Your first task.** Your first Bot greets you. Pick one of its suggestions and press
-   **Continue**, or write your own under **Describe a new task** and send it. The app opens on that
-   conversation, with the Bot already at work.
+1. **Welcome.** See examples of work Bots can do, then press **Get started**. On OpenBot Cloud,
+   agree to the Terms of Service and Acceptable Use Policy to continue. When the terms change, you
+   see the updated agreement on its own.
+2. **Tell us about yourself.** Choose your name and, if you're setting it up, your organization's
+   name. If you were invited, you'll see the organization you're joining.
+3. **Choose your AI.** If your Bots need AI, choose a provider and connect it with an available sign-in
+   method or an API key. If you can set up a connection for the organization, choose **Just me** or
+   **Everyone at [organization name]**. After connecting, choose **Continue** or **Add more** where
+   your OpenBot supports several providers. OpenBot Cloud requires a working AI to continue. Other
+   installations may offer **Skip for now**.
+4. **Apps.** Connect the available apps you want your Bots to use. An app opens its sign-in in a new
+   tab when possible. On OpenBot Cloud, setup offers up to ten popular apps available here. If you
+   can add apps to your organization, you can add an app and sign in with one press. In an
+   organization with locked-down apps, members can connect accounts for apps an admin has already
+   added. You can also connect accounts later in Apps in the sidebar.
+5. **Preferences.** Set **Ask before** to **Every change** to approve every change a Bot makes to
+   your apps, websites and files, routine edits included. Turn on notifications to hear when a Bot finishes or needs
+   your approval. The controls OpenBot can offer are also in Settings.
+6. **OpenBot for Business.** Explore running OpenBot for your organization. Choose **Book a demo**
+   to open the calendar in place of the workspace preview. **Back** and **Not now** stay with the
+   offer, so you can return to it or go to your first task while the calendar is open. You skip
+   this offer if your company runs its own OpenBot.
+7. **Your first task.** Your Bot greets you and recaps your setup. Pick a suggestion and press
+   **Start task**, or write and send your own task. OpenBot opens the new conversation with the Bot
+   at work.
 
-You see these screens once. If you sign out partway, you start again where you left off.
+When you move between setup screens with the keyboard, focus follows the new screen. On OpenBot
+Cloud, **Back** from the agreement returns focus to **Get started**. You can sign out during setup
+and resume where you left off.
 
 ## Home
 
@@ -250,6 +257,34 @@ moves to the model its provider names as the successor on your next message, and
 the model picker does: "OpenAI retired GPT-5 Mini, so GPT-6.1 Terra answered instead. This
 conversation stays on GPT-6.1 Terra until you pick another model." Pick any model in the picker to
 change it.
+
+## When part of a Bot didn't load
+
+When a Bot starts working on your message, it reads what it usually has: your instructions, your
+memory, its skills, its apps, its computer, what it knows about you, and its other tools. If one of
+them can't be read, or takes too long, the Bot answers without it. It doesn't stop and leave you
+with no answer, the same way Claude Code goes on without a tool server that failed to connect.
+
+A note above the answer then says which part it went without, and whether it failed or took too
+long: "The Bot answered without its apps and its skills, because they didn't load." The answer may
+know less than usual. For example, it may not follow your instructions or use an app it normally
+would.
+
+- Nothing is lost. Your next message reads every part again, so the part usually comes back by
+  itself. To get this answer with it, send your message again.
+- The note's buttons open the screen that sets each part up: **Apps** in the sidebar, **Skills**,
+  **Memory**, **Computer** in Settings, or **Settings** for your instructions and what the Bot
+  knows about you. If the same part keeps not loading, check it's set up there, or ask an admin.
+- Every Bot gets the note, built in or connected. A Bot you connected can say the same of its own
+  parts, and the note is drawn the same way.
+
+An app can also stop answering while the Bot is working. A Bot only reaches an app when it uses
+it, so an app that is down shows up then: "The Bot couldn't reach Notion, so it went on without
+it." The note sits above what the Bot says next and names each app once. Usually the app is down
+for a while, or its sign-in needs renewing. Open **Apps** in the sidebar to check its connection
+and reconnect it, then ask again.
+
+You can also ask any Bot what the note means.
 
 ## When your AI can't answer
 
@@ -654,6 +689,24 @@ the page says the wake failed beside **Wake it**: press it to try again.
 A Windows computer OpenBot is still creating shows as starting too, with "OpenBot is creating your
 Windows computer. This takes a few minutes." Creating one takes longer than a wake, up to about 30
 minutes.
+
+## When a feature isn't available
+
+Some features need something set up where OpenBot runs: Slack and Microsoft Teams, text messages, an
+address for email triggers, computers and browsers for Bots, connecting apps from the directory, and
+somewhere to keep artifacts. OpenBot tells you which of two things is in the way:
+
+- **"isn't available on this OpenBot yet".** It isn't set up where your OpenBot runs, for anybody,
+  admins included. No switch in OpenBot turns it on, so there's nobody in your organization to ask. On
+  OpenBot Cloud, OpenBot by CopilotKit decides what's offered. Where your company runs OpenBot itself,
+  whoever runs it sees **Set it up** beside it, which opens **Settings**, **Setup** where that says
+  how ([Configuration](configuration.md)).
+- **"An admin turned off ... for you".** It's set up, and an admin turned it off for you under
+  **Admin**, **Permissions**. Ask an admin to turn it on. If you're an admin, it says it's turned off
+  for you in Permissions, with **Open Permissions** to change it.
+
+A Bot's **Reaching you** says this for each of Slack, Microsoft Teams and text messages, and so do
+**Settings**, **Notifications**, a routine's email trigger, **Teach a Bot** and an app's page.
 
 ## Move around
 

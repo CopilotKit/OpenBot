@@ -343,7 +343,7 @@ test("an app's sentence is never cut short, so who can fix it stays on screen at
   });
   const gmail = await row(draw(), "composio-gmail");
   const sentence = gmail.getByText(
-    "Gmail isn't set up yet. An admin has to turn it on.",
+    "Connecting Gmail isn't available on this OpenBot yet.",
   );
   expect(sentence.className).toContain("line-clamp-none");
   expect(sentence.className).not.toContain("line-clamp-2");

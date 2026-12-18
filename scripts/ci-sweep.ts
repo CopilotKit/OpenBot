@@ -84,6 +84,7 @@ import {
   spendOf,
 } from "./api-spend";
 import { type FinishedRun, GitHub, watchRun } from "./flaky-tests-watch";
+import { isNewer, newerFirst } from "./run-order";
 
 /** This workflow's file, whose earlier runs say where they stopped. */
 export const SWEEP_WORKFLOW = "ci-sweep.yml";
@@ -363,7 +364,7 @@ export function earlierFailed(run: SweptRun, listed: SweptRun[]): SweptRun[] {
       r.workflow_id === run.workflow_id &&
       r.head_sha === run.head_sha &&
       r.conclusion === "failure" &&
-      r.created_at < run.created_at,
+      isNewer(run, r),
   );
 }
 
@@ -384,7 +385,8 @@ async function previousStop(
   ticks: SweptRun[],
 ): Promise<{ at: string; carried?: Carried } | undefined> {
   const earlier = ticks
-    .filter((tick) => tick.id !== own.id && tick.created_at <= own.created_at)
+    .filter((tick) => tick.id !== own.id && isNewer(own, tick))
+    .sort(newerFirst)
     .slice(0, EARLIER_TICKS);
   for (const tick of earlier) {
     const { jobs } = await get<{ jobs: { id: number }[] }>(

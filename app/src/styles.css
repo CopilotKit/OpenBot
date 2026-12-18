@@ -951,21 +951,33 @@
 }
 
 /*
- * Teach a Bot's three steps sit on one soft gradient, the way an app's introduction does in other products. The
- * colours are fixed tints rather than tokens, with a darker set for the dark theme, so the stage reads as a showcase
- * while the cards on it keep the app's own colours.
+ * The workspace preview and the Teach a Bot illustration share a pink-to-indigo backdrop.
+ * Each theme has its own tints. The cards on top use the app's surface colours.
  */
-.teach-stage {
+:is(.teach-stage, .onboarding-preview-backdrop) {
   background:
     radial-gradient(120% 90% at 0% 0%, #fbcfe8 0%, transparent 55%),
-    radial-gradient(90% 90% at 100% 100%, #c7d2fe 0%, transparent 60%),
+    radial-gradient(
+      90% 90% at var(--intro-gradient-end, 100% 100%),
+      #c7d2fe 0%,
+      transparent 60%
+    ),
     linear-gradient(135deg, #fde2e4, #ede9fe);
 }
-.dark .teach-stage {
+.dark :is(.teach-stage, .onboarding-preview-backdrop) {
   background:
     radial-gradient(120% 90% at 0% 0%, #5b2147 0%, transparent 55%),
-    radial-gradient(90% 90% at 100% 100%, #2e3170 0%, transparent 60%),
+    radial-gradient(
+      90% 90% at var(--intro-gradient-end, 100% 100%),
+      #2e3170 0%,
+      transparent 60%
+    ),
     linear-gradient(135deg, #2a1622, #1f1b33);
+}
+
+/* The cropped window covers the lower right, so let the indigo show in the left gutter. */
+.onboarding-preview-backdrop {
+  --intro-gradient-end: 0% 100%;
 }
 
 /* The steps the Recorder keeps, appearing one after another beside the window, and the form filling in. */

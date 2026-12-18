@@ -757,8 +757,63 @@ for (const engine of engines)
             } finally {
               await running.close();
             }
+            /*
+             * FOUND IN DOGFOODING (18 Dec 2026): a queued look greyed Look now and said nothing. It
+             * reads as working until the look ends, then says what it found, moving nothing.
+             */
+            const queued = await open(
+              engine,
+              "look-queued",
+              width,
+              "Look now",
+              theme,
+            );
+            try {
+              const look = queued.locator("[data-look-now]");
+              const header = () =>
+                queued.evaluate(() => {
+                  const box = document
+                    .querySelector('[data-slot="page-header"]')
+                    ?.getBoundingClientRect();
+                  return box
+                    ? [Math.round(box.top), Math.round(box.height)]
+                    : null;
+                });
+              const before = await header();
+              await look.click();
+              await still(queued);
+              const looking = shot(engine, theme, width, "look-now-looking");
+              if (looking)
+                await queued.screenshot({
+                  path: looking,
+                  animations: "disabled",
+                });
+              await expectSettled(() => look.getAttribute("aria-busy")).toBe(
+                "true",
+              );
+              expect(await header()).toEqual(before);
+              await queued.evaluate(() =>
+                (window as unknown as { endLook: () => void }).endLook(),
+              );
+              await queued.locator('[data-slot="toast"]').waitFor();
+              await queued.getByRole("button", { name: "Open" }).waitFor();
+              await expectSettled(() => look.getAttribute("aria-busy")).toBe(
+                "false",
+              );
+              await still(queued);
+              expect(await header()).toEqual(before);
+              expect((await pastTheWindow(queued)).out).toEqual([]);
+              const found = shot(engine, theme, width, "look-now-found");
+              if (found)
+                await queued.screenshot({
+                  path: found,
+                  animations: "disabled",
+                });
+            } finally {
+              await queued.close();
+            }
           }
-      }, 240_000);
+      }, 360_000);
 
       /*
        * EVERY PAUSED RUN LANDS IN NEEDS YOU WITH A WAY TO ANSWER. A run nobody was watching that

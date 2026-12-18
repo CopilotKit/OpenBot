@@ -98,12 +98,14 @@ function run(file: string, conclusion: string, event = "schedule"): Run {
 
 describe("a red scheduled run on main is on the main-red issue until it is green", () => {
   test("one that failed, and one that failed to start, open one issue; green closes it", () => {
+    // Created oldest first, so their ids go up as GitHub's do; listed newest first, as GitHub lists.
+    const passedBefore = run("model-compat.yml", "success");
     const failed = run("model-compat.yml", "failure");
     const unstarted = run("security-floor.yml", "startup_failure");
     const world = github([
       failed,
       unstarted,
-      run("model-compat.yml", "success"),
+      passedBefore,
       run("desktop.yml", "failure", "push"),
     ]);
     world.jobs[failed.id] = [{ name: "Report", conclusion: "failure" }];

@@ -41,6 +41,21 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { GH, RATE_LIMITED } from "./gh";
 
+// Newer first: created later, or in the same second, the higher id (the rule in
+// scripts/run-order.ts). Written here, not imported: a pull request behind main runs this file from
+// main with its own workflow's list of files, which names no run-order.ts, and other repositories
+// fetch it alone (scripts/workflow-script-commit.test.ts).
+const newerFirst = (
+  a: { created_at?: string | null; id?: number | null },
+  b: { created_at?: string | null; id?: number | null },
+) =>
+  (Date.parse(b.created_at ?? "") || 0) -
+    (Date.parse(a.created_at ?? "") || 0) || (b.id ?? 0) - (a.id ?? 0);
+const isNewer = (
+  a: { created_at?: string | null; id?: number | null },
+  b: { created_at?: string | null; id?: number | null },
+) => newerFirst(a, b) < 0;
+
 export const CHECK_NAME = "main is green";
 export const CHECK_WORKFLOW = "main-is-green.yml";
 /** The label that marks a pull request as the fix for main's red. */
@@ -162,9 +177,9 @@ export function verdicts(
 ): Map<string, Run> {
   const files = new Set(watched.map((w) => w.file));
   const out = new Map<string, Run>();
-  const newestFirst = [...runs].sort((a, b) =>
-    b.created_at.localeCompare(a.created_at),
-  );
+  // Newest by creation, then id: runs created in one second are listed in no fixed order
+  // (scripts/run-order.ts).
+  const newestFirst = [...runs].sort(newerFirst);
   for (const run of newestFirst) {
     const file = fileOf(run);
     if (!files.has(file) || out.has(file)) continue;
@@ -224,8 +239,7 @@ export function stale(
   for (const run of runs) {
     if (run.conclusion === "action_required") continue;
     const seen = latest.get(run.head_sha);
-    if (!seen || run.created_at > seen.created_at)
-      latest.set(run.head_sha, run);
+    if (!seen || isNewer(run, seen)) latest.set(run.head_sha, run);
   }
   const out: { pull: Pull; run: Run }[] = [];
   for (const pull of pulls) {

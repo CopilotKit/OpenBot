@@ -5,6 +5,7 @@ import {
   approvalSettingsOptions,
 } from "@/lib/approvals";
 import { loadFailure } from "@/lib/load-failure";
+import { trackOnboarding } from "@/lib/onboarding/telemetry";
 import { queryClient } from "@/query-client";
 
 /**
@@ -29,7 +30,21 @@ export function AskBeforePreference() {
         disabled={inbox.isPending || preferences.isPending}
         enabled={enabled}
         framed
-        onChange={(next) => preferences.mutate({ enabled: next })}
+        onChange={(next) =>
+          preferences.mutate(
+            { enabled: next },
+            {
+              onSuccess: () =>
+                void trackOnboarding("preferences", "vigilant_changed", {
+                  on: next,
+                }),
+              onError: () =>
+                void trackOnboarding("preferences", "failed", {
+                  reason: "vigilant_failed",
+                }),
+            },
+          )
+        }
       />
       {preferences.error ? (
         <p className="text-sm text-destructive" role="alert">

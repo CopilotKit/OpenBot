@@ -22,12 +22,17 @@ import {
   useModelFallbacks,
 } from "@/lib/copilot/model-fallback";
 import {
+  type PartsNotLoaded,
+  usePartsNotLoaded,
+} from "@/lib/copilot/parts-not-loaded";
+import {
   type Retrying,
   retryingAnnouncement,
   useReconnecting,
   useRetryingLine,
 } from "@/lib/copilot/reconnecting";
 import { modelCatalogueQueryOptions } from "@/lib/models/queries";
+import { PartsNotLoadedNotice } from "./parts-not-loaded-notice";
 
 /**
  * WHAT A RUN SAYS ABOUT ITSELF WHILE IT GOES, ON EVERY SCREEN THAT SHOWS A RUN.
@@ -37,7 +42,8 @@ import { modelCatalogueQueryOptions } from "@/lib/models/queries";
  * went on another model ("Claude Opus 5.5 is in high demand right now, so Claude Sonnet 5.5 answered
  * instead.", `lib/copilot/model-fallback.ts`). Claude Code says both in its own transcript
  * (code.claude.com/docs/en/errors, "Retrying in Ns · attempt x/y"; code.claude.com/docs/en/model-config,
- * "switched to X due to high demand").
+ * "switched to X due to high demand"). And a third: the run went on without part of the Bot that
+ * didn't load (`lib/copilot/parts-not-loaded.ts`), said in the same place as a move.
  *
  * FOUND IN THE LIVE OVERLOAD CHECK (15 Dec). The conversation screen drew both, and the Bot's own
  * page (/bot, the packaged chat) drew neither: the same run on the same Bot, its countdown and its
@@ -50,16 +56,21 @@ import { modelCatalogueQueryOptions } from "@/lib/models/queries";
  * `RunStatusCursor`, `WithFallbackNotice`). A screen that shows a run uses these, not a copy.
  */
 
-/** What one agent's run says about itself now: a wait in progress, and every move it made. */
+/**
+ * What one agent's run says about itself now: a wait in progress, every move it made, and the parts
+ * of the Bot that didn't load (`lib/copilot/parts-not-loaded.ts`).
+ */
 export type RunStatus = {
   reconnecting: Retrying | null;
   /** Each move, by the ids of what the Bot said after it (`watchModelFallbacks`). */
   fallbacks: ReadonlyMap<string, ModelFallback>;
+  /** Each note of parts that didn't load, by the ids of what the Bot said after it. */
+  partsNotLoaded: ReadonlyMap<string, PartsNotLoaded>;
 };
 
 /**
- * Listens to `agent`'s runs for both. Subscribe before the conversation joins its thread, so a
- * reload's replay draws a move again. `onMoved`: see `useModelFallbacks`.
+ * Listens to `agent`'s runs for all three. Subscribe before the conversation joins its thread, so a
+ * reload's replay draws a move or a note again. `onMoved`: see `useModelFallbacks`.
  */
 export function useRunStatus(
   agent: Pick<AbstractAgent, "subscribe">,
@@ -67,7 +78,8 @@ export function useRunStatus(
 ): RunStatus {
   const reconnecting = useReconnecting(agent);
   const fallbacks = useModelFallbacks(agent, onMoved);
-  return { reconnecting, fallbacks };
+  const partsNotLoaded = usePartsNotLoaded(agent);
+  return { reconnecting, fallbacks, partsNotLoaded };
 }
 
 /**
@@ -154,7 +166,11 @@ export function ModelFallbackNotice({ fallback }: { fallback: ModelFallback }) {
   );
 }
 
-const NO_STATUS: RunStatus = { reconnecting: null, fallbacks: new Map() };
+const NO_STATUS: RunStatus = {
+  reconnecting: null,
+  fallbacks: new Map(),
+  partsNotLoaded: new Map(),
+};
 const RunStatusContext = createContext<RunStatus>(NO_STATUS);
 
 /**
@@ -196,9 +212,9 @@ export function RunStatusCursor(
 }
 
 /**
- * For the packaged chat's `assistantMessage` slot: the message as the slot draws it, with the note
- * of the move said before it above it, as the conversation's transcript places it. Just the message
- * when no move was said before it.
+ * For the packaged chat's `assistantMessage` slot: the message as the slot draws it, with the notes
+ * said before it above it (parts that didn't load, then a move), as the conversation's transcript
+ * places them. Just the message when nothing was said before it.
  */
 export function WithFallbackNotice({
   messageId,
@@ -207,11 +223,14 @@ export function WithFallbackNotice({
   messageId: string;
   children: ReactNode;
 }) {
-  const fallback = useContext(RunStatusContext).fallbacks.get(messageId);
-  if (!fallback) return children;
+  const status = useContext(RunStatusContext);
+  const fallback = status.fallbacks.get(messageId);
+  const parts = status.partsNotLoaded.get(messageId);
+  if (!fallback && !parts) return children;
   return (
     <div className="flex w-full flex-col gap-3">
-      <ModelFallbackNotice fallback={fallback} />
+      {parts ? <PartsNotLoadedNotice parts={parts} /> : null}
+      {fallback ? <ModelFallbackNotice fallback={fallback} /> : null}
       {children}
     </div>
   );

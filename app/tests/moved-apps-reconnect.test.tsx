@@ -34,8 +34,11 @@ import {
   GetPreferencesResponse,
   UpdatePreferencesBody,
 } from "@/lib/api/generated/people/people.zod";
+import { expectSettled } from "../../tests/support/settled-read";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { type AppsFixture, answerAppsApi, appBody } from "./apps-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { connectionBody } from "./connections-api";
 import {
@@ -44,11 +47,8 @@ import {
   organizationMember,
 } from "./organizations-api";
 import { still } from "./page-still";
-import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
+import { test } from "./renderer-crash";
 
 /**
  * After a move to OpenBot Cloud, the apps the move listed to connect again (their sign-ins stay on
@@ -1012,16 +1012,16 @@ const row = (page: Page, appId: string) =>
 const path = (page: Page) => new URL(page.url()).pathname;
 
 /** Onboarding's Your AI step, by its heading. */
-const YOUR_AI = "Bring your own AI, we won't restrict your usage.";
+const YOUR_AI = "Choose your AI";
 
 /** Connect your AI with a key, and its button. */
 async function connectAi(page: Page) {
-  const chooser = page.locator("[data-ai-chooser]");
-  await chooser.getByRole("button", { name: /^Anthropic/ }).click();
+  const chooser = page.locator("[data-ai-scope]");
+  await chooser.getByRole("button", { name: "Claude", exact: true }).click();
   await chooser.getByRole("button", { name: "Use an API key" }).click();
   await chooser.getByLabel("Anthropic API key").fill(GOOD_KEY);
   await chooser.getByRole("button", { name: "Connect" }).click();
-  await chooser.getByRole("status").waitFor();
+  await heading(page, "Your AI is connected");
   await page
     .locator('[data-onboarding-step="ai"]')
     .getByRole("button", { name: "Continue" })

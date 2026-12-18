@@ -1,0 +1,37 @@
+{
+  "total_count": 2,
+  "workflow_runs": [
+    {
+      "conclusion": "cancelled",
+      "created_at": "2026-12-17T20:08:00Z",
+      "event": "pull_request",
+      "head_branch": "ci/run-steps-pipefail",
+      "head_sha": "c5f50eecaf9cf05223df08af773550c13cad390d",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50146306520",
+      "id": 50146306520,
+      "name": "Desktop",
+      "path": ".github/workflows/desktop.yml",
+      "run_attempt": 1,
+      "run_number": 3252,
+      "run_started_at": "2026-12-17T20:08:00Z",
+      "status": "completed",
+      "workflow_id": 351147622
+    },
+    {
+      "conclusion": null,
+      "created_at": "2026-12-17T20:08:00Z",
+      "event": "pull_request",
+      "head_branch": "ci/run-steps-pipefail",
+      "head_sha": "c5f50eecaf9cf05223df08af773550c13cad390d",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50146308021",
+      "id": 50146308021,
+      "name": "Desktop",
+      "path": ".github/workflows/desktop.yml",
+      "run_attempt": 1,
+      "run_number": 3253,
+      "run_started_at": "2026-12-17T20:08:00Z",
+      "status": "in_progress",
+      "workflow_id": 351147622
+    }
+  ]
+}

@@ -174,6 +174,80 @@ describe("a watched workflow's run on the pull request's head", () => {
   });
 });
 
+/**
+ * FOUND 17 DECEMBER 2026, pull request 4274: marked ready right after a push, it had two Desktop runs
+ * on its head created in the same second (20:08:00Z). The first, 50146306520, was cancelled at once by
+ * Desktop's concurrency group; the second, 50146308021, ran. The fixture is GitHub's listing as the
+ * job read it at 20:33:30, in GitHub's order (the cancelled run first): each run is its attempt 1 as
+ * the API returns it (`actions/runs/<id>/attempts/1`), with 50146308021 still in progress, as the
+ * job's own log said it was for the 25 minutes before. The job picked the cancelled run, failed, and
+ * its stop-on-failure cancelled the live run four seconds later.
+ */
+const runs4274 = fixture<{ workflow_runs: Run[] }>(
+  "pull-4274-desktop-runs.json",
+).workflow_runs;
+const HEAD_4274 = "c5f50eecaf9cf05223df08af773550c13cad390d";
+const LIVE_4274 = 50146308021;
+
+describe("two runs of a watched workflow created in the same second (4274)", () => {
+  const finished = (run: Run): Run =>
+    run.id === LIVE_4274
+      ? { ...run, status: "completed", conclusion: "success" }
+      : run;
+
+  test("judge waits on the live run, never the cancelled one it replaced, then passes on its green", async () => {
+    let looks = 0;
+    const said: string[] = [];
+    let clock = 0;
+    const verdicts = await judge(REPO, HEAD_4274, {
+      get: <T>(path: string): T => {
+        if (path.includes("/jobs")) return { jobs: [] } as T;
+        looks++;
+        return {
+          workflow_runs: looks < 3 ? runs4274 : runs4274.map(finished),
+        } as T;
+      },
+      now: () => clock,
+      sleep: async (s) => {
+        clock += s * 1000;
+      },
+      say: (line) => said.push(line),
+    });
+    expect(verdicts.map((v) => v.state)).toEqual(["pass"]);
+    expect(verdicts[0]?.message).toContain(`/runs/${LIVE_4274}`);
+    for (const line of said) expect(line).toContain(`/runs/${LIVE_4274}`);
+  });
+
+  test("the order GitHub lists them in decides nothing", () => {
+    for (const listed of [runs4274, [...runs4274].reverse()]) {
+      const v = verdict(DESKTOP, listed, () => []);
+      expect(v.state).toBe("wait");
+      expect(v.state === "wait" && v.run.id).toBe(LIVE_4274);
+    }
+  });
+
+  test("a cancelled run that a run started again on the head replaced is not the result; one nothing replaced still holds", () => {
+    // The older run started again after the newer one was cancelled: the run again is the result.
+    const [old, live] = runs4274 as [Run, Run];
+    const ranAgain = {
+      ...old,
+      status: "in_progress",
+      conclusion: null,
+      run_attempt: 2,
+      run_started_at: "2026-12-17T20:36:09Z",
+    } as Run;
+    const cancelled = {
+      ...live,
+      status: "completed",
+      conclusion: "cancelled",
+    };
+    const v = verdict(DESKTOP, [cancelled, ranAgain], () => []);
+    expect(v.state === "wait" && v.run.id).toBe(old.id);
+    // Cancelled with nothing after it on the head (by hand): it holds, as before.
+    expect(verdict(DESKTOP, [cancelled], () => []).state).toBe("fail");
+  });
+});
+
 // ---- The class: whatever holds main holds a pull request ----
 
 type Trigger = {
@@ -258,6 +332,7 @@ describe("every job main-is-green watches holds a pull request", () => {
     for (const file of [
       "scripts/watched-on-pull.ts",
       "scripts/main-is-green.ts",
+      "scripts/run-order.ts",
       "scripts/gh.ts",
       "scripts/gh.sh",
     ])
