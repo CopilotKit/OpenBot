@@ -322,6 +322,21 @@ test("every entry follows a named rule, and says why", () => {
  */
 const NOT_THE_SERVERS: Rule[] = ["transport", "third-party", "server-routes"];
 
+test("the native Recorder relay names the published capture socket", () => {
+  const captureSocket = {
+    file: "desktop/src-tauri/src/native_recorder.rs",
+    what: "/api/intelligence/client/websocket",
+  };
+  expect(hits()).toContainEqual(captureSocket);
+  const rules = ALLOWED.filter((entry) => matches(entry, captureSocket)).map(
+    (entry) => entry.rule,
+  );
+  expect(rules).toEqual(["socket"]);
+  expect(STAYS).toContainEqual(
+    expect.objectContaining({ path: captureSocket.what, rule: "socket" }),
+  );
+}, 60_000);
+
 test("an address allowed for good is one that stays outside the API", () => {
   const outside = hits()
     .filter((hit) =>
@@ -331,7 +346,12 @@ test("an address allowed for good is one that stays outside the API", () => {
     )
     .map((hit) => hit.what)
     .filter((what) => what.startsWith("/") && !what.startsWith("/api/v2/"))
-    .filter((what) => !STAYS.some((prefix) => what.startsWith(prefix.prefix)));
+    .filter(
+      (what) =>
+        !STAYS.some((entry) =>
+          "path" in entry ? what === entry.path : what.startsWith(entry.prefix),
+        ),
+    );
   expect(outside).toEqual([]);
 }, 60_000);
 

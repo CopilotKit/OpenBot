@@ -63,10 +63,12 @@ export type Temporary = Allowed & {
 };
 
 /**
- * The addresses outside the API that stay, by where they start. An address allowed for good that
- * is not in the API's place must start with one of these. The server keeps serving exactly these.
+ * The addresses outside the API that stay. A path names one address, while a prefix names a group.
  */
-export const STAYS: { prefix: string; rule: Rule; why: string }[] = [
+export const STAYS: ({ rule: Rule; why: string } & (
+  | { path: string }
+  | { prefix: string }
+))[] = [
   {
     prefix: "/api/auth",
     rule: "sign-in-protocol",
@@ -91,6 +93,11 @@ export const STAYS: { prefix: string; rule: Rule; why: string }[] = [
     prefix: "/api/copilotkit",
     rule: "runtime",
     why: "the CopilotKit runtime, which carries runs",
+  },
+  {
+    path: "/api/intelligence/client/websocket",
+    rule: "socket",
+    why: "the OpenBot relay address for the Recorder capture channel described in api/asyncapi.yaml",
   },
   {
     prefix: "/api/agent-tools",
@@ -525,8 +532,8 @@ export const ALLOWED: Allowed[] = [
   {
     file: "desktop/src-tauri/src/native_recorder.rs",
     what: "/api/intelligence/client/websocket",
-    rule: "transport",
-    why: "matches the owned OpenBot's capture socket for forwarding from the managed Recorder",
+    rule: "socket",
+    why: "matches the exact OpenBot relay address for the managed Recorder's capture socket",
   },
   {
     file: "desktop/src-tauri/src/native_owned_front.rs",
