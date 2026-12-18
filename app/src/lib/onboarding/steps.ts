@@ -67,7 +67,7 @@ export type OnboardingFacts = {
   };
   /** How many apps Your apps would offer. */
   appsToOffer: number;
-  /** The person may set their own rules (Extra vigilant). */
+  /** The person may set their own rules (Ask before). */
   customRules: boolean;
   /** This browser or window can notify. */
   notificationsSupported: boolean;

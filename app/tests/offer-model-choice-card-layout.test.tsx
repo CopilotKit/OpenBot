@@ -40,6 +40,8 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
 const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 const CONVERSATION = "conv-model-card";
+/** The fixture's conversation of several Bots that share no model. */
+const APART = "conv-bots-apart";
 const CATALOGUE_PATH = "/api/v2/organizations/default/model-catalogue";
 const CHOICE_PATH = `/api/v2/organizations/default/people/me/model-choices/${CONVERSATION}`;
 
@@ -211,6 +213,14 @@ async function open(
     const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
+    // A conversation whose Bots share no model: the server lists none, and nothing can be chosen.
+    if (
+      path === CATALOGUE_PATH &&
+      new URL(request.url()).searchParams.get("conversation") === APART
+    )
+      return route.fulfill({
+        json: { ...CATALOGUE, models: [], choosable: false },
+      });
     if (path === CATALOGUE_PATH) return route.fulfill({ json: CATALOGUE });
     if (path === CHOICE_PATH && request.method() === "PUT") {
       const body = request.postDataJSON() as Record<string, unknown>;
@@ -268,6 +278,8 @@ type Drawn = {
   efforts: string[];
   effort: string | null;
   inside: boolean;
+  rows: number;
+  noModels: boolean;
 };
 
 function read(page: Page): Promise<Record<string, Drawn>> {
@@ -300,6 +312,8 @@ function read(page: Page): Promise<Record<string, Drawn>> {
             .querySelector("[data-effort-row][data-selected]")
             ?.getAttribute("data-effort-row") ?? null,
         inside: box.left >= 0 && box.right <= innerWidth + 0.5,
+        rows: card.querySelectorAll("[data-model-row]").length,
+        noModels: card.querySelector("[data-no-models]") !== null,
       };
     }
     return out;
@@ -337,6 +351,12 @@ describe.skipIf(!asked)("offer_model_choice's card", () => {
             });
           };
           try {
+            // The card of Bots that share no model, once its conversation's list is read.
+            await page
+              .locator('[data-part="apart"] [data-no-models]')
+              .waitFor({ timeout: 15_000 })
+              .catch(() => undefined);
+            await styled(page);
             await shot("");
             expect(
               await page.evaluate(
@@ -345,6 +365,7 @@ describe.skipIf(!asked)("offer_model_choice's card", () => {
             ).toBe(false);
             const cards = await read(page);
             expect(Object.keys(cards).sort()).toEqual([
+              "apart",
               "offer",
               "own",
               "refused",
@@ -352,6 +373,14 @@ describe.skipIf(!asked)("offer_model_choice's card", () => {
             ]);
             for (const card of Object.values(cards))
               expect(card.inside).toBe(true);
+
+            // Bots that share no model: no model to press, and the card says so, never an empty box.
+            expect(cards.apart).toMatchObject({
+              state: "done",
+              rows: 0,
+              noModels: true,
+            });
+            expect(cards.offer?.noModels).toBe(false);
 
             expect(cards.running).toMatchObject({
               state: "running",

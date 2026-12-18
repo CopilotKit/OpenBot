@@ -1146,7 +1146,7 @@ describe.skipIf(!asked)("Onboarding after accepting terms", () => {
           await page.getByRole("button", { name: "Continue" }).click();
           await heading(page, "Your preferences");
           await expectSettled(() =>
-            page.getByRole("switch", { name: "Extra vigilant" }).isEnabled(),
+            page.getByRole("combobox", { name: "Ask before" }).isEnabled(),
           ).toBe(true);
           expect((await measured(page)).sideways).toBe(false);
           await shoot(page, "preferences", engine, "light", window);

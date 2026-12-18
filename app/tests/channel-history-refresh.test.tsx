@@ -353,7 +353,7 @@ test("the onboarding seed sends the run ID reserved for its first message", asyn
     onboardingAttemptId: "8ed526aa-3c6e-4932-929f-82ebdd655072",
     onboardingVersion: "split_v1",
   };
-  stashFirstMessage(channel.id, "Plan my week", [], run);
+  stashFirstMessage(channel.id, "Plan my week", [], undefined, run);
   mounting(async () => stored([]));
   await waitFor(() => expect(runRequests).toHaveLength(1));
   expect(runRequests[0]?.input).toMatchObject({

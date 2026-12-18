@@ -449,6 +449,21 @@ describe("what the list may excuse", () => {
     const past = await wrapped(["broken.fixture.ts"], true);
     expect(past.exitCode).toBe(1);
     expect(past.stdout).toContain("broken, not flaky, so not set aside");
+
+    // An issue from before `dry` was kept, whose last run failed every attempt (a test that fails
+    // about one run in ten): that run is all that is known, so it counts as one, still set aside.
+    openIssues = [
+      watched(101, name, {
+        streak: 0,
+        failures: 9,
+        last: {
+          run: 9,
+          url: "https://example.invalid",
+          outcome: "quarantined-failed",
+        },
+      }),
+    ];
+    expect((await wrapped(["broken.fixture.ts"], true)).exitCode).toBe(0);
   });
 });
 
@@ -1265,7 +1280,8 @@ describe("the watch (scripts/flaky-tests-watch.ts)", () => {
     expect(readState(applied(issue, back).body)?.dry).toBe(0);
 
     // An issue from before `dry` was kept, its last run failing every attempt and no run in a row
-    // passed since: nothing vouches that it passes, so its next such run releases it.
+    // passed since: that run is all that is known, so it counts as one. A test that fails about one
+    // run in ten (9 failures in 117 runs) whose both goes failed once is still set aside.
     const unknown: Issue = {
       ...issue,
       number: 10,
@@ -1277,7 +1293,7 @@ describe("the watch (scripts/flaky-tests-watch.ts)", () => {
         review: "2026-12-18",
         since: "2026-12-04",
         streak: 0,
-        failures: 164,
+        failures: 9,
         last: {
           run: 1,
           url: "https://github.com/o/r/actions/runs/1",
@@ -1286,13 +1302,19 @@ describe("the watch (scripts/flaky-tests-watch.ts)", () => {
         runs: [1],
       }),
     };
-    const released = plan(
-      [unknown],
-      [runOf(id++, "quarantined-failed")],
-      owners,
-      now,
+    let old = applied(
+      unknown,
+      plan([unknown], [runOf(id++, "quarantined-failed")], owners, now),
     );
-    expect(released[0]).toMatchObject({ kind: "update", state: "closed" });
+    expect(old.state).toBe("open");
+    expect(readState(old.body)?.dry).toBe(2);
+    // And one that never passes again is still released within BROKEN_AFTER runs.
+    for (let i = 2; i < BROKEN_AFTER; i++)
+      old = applied(
+        old,
+        plan([old], [runOf(id++, "quarantined-failed")], owners, now),
+      );
+    expect(old.state).toBe("closed");
   });
 
   test("an issue from before the watch is taken on only by a recorded fail-then-pass, and its review date asks its owner once", () => {

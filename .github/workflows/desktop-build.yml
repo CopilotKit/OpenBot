@@ -44,6 +44,12 @@ env:
   OPENBOT_RELEASE_REPOSITORY: ${{ github.repository }}
   OPENBOT_RELEASE_CHANNEL: ${{ vars.OPENBOT_RELEASE_CHANNEL || 'stable' }}
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # The three artifacts, ad-hoc signed on macOS and unsigned on Windows. Signing and notarizing
   # need certificates this workflow deliberately does not hold; Desktop macOS signing and Desktop
@@ -56,6 +62,10 @@ jobs:
   app:
     name: app (${{ matrix.platform }})
     runs-on: ${{ matrix.platform == 'macos' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'macos-latest' || 'depot-macos-26') ||matrix.platform == 'windows' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-8') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8') }}
+    # Windows' own shell there, bash with pipefail on macOS and Linux (scripts/shell-parse.test.ts).
+    defaults:
+      run:
+        shell: ${{ matrix.platform == 'windows' && 'pwsh' || 'bash' }}
     timeout-minutes: 60 # usually 6 to 12 minutes; one step alone may take 30
     strategy:
       fail-fast: false
@@ -514,6 +524,10 @@ jobs:
     name: tests (windows, ${{ matrix.group }})
     if: contains(fromJSON(inputs.platforms), 'windows')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025-8' }}
+    # Windows' own shell, not the workflow's bash (scripts/shell-parse.test.ts).
+    defaults:
+      run:
+        shell: pwsh
     timeout-minutes: 40 # usually about 5 minutes; the window test alone may take 20
     strategy:
       fail-fast: false

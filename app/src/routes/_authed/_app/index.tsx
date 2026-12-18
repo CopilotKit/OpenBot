@@ -35,6 +35,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import {
   beginPendingStart,
   endPendingStart,
+  notePendingStartBot,
   onFailedStart,
   pendingStartPath,
   startDraftKey,
@@ -57,8 +58,7 @@ import {
   loadFailure,
   unavailableSaid,
 } from "@/lib/load-failure";
-import { modelCatalogueQueryOptions } from "@/lib/models/queries";
-import { usePickedBotModel } from "@/lib/models/run-model";
+import { usePickedBotModel, usePickerCatalogue } from "@/lib/models/run-model";
 import { newId } from "@/lib/new-id";
 import {
   type FirstTaskRun,
@@ -262,30 +262,31 @@ function RouteComponent() {
   );
 
   /*
-   * Every skill any of the person's Bots offers. The Bot is not known until it is chosen with `@` or
-   * routed to after sending, so the menu offers them all and sending picks a Bot that has the one
-   * used. Without this the box fell back to a placeholder command no Bot has.
+   * Every skill any of the person's Bots offers. The menu offers them all, and sending one with no
+   * `@` goes to the default Bot when it has it, else the first Bot that does (`pickBotFor`).
+   * Without this the box fell back to a placeholder command no Bot has.
    */
-  const { commands: skillCommands } = useAnyBotSkillCommands(
+  const { commands: skillCommands, botsFor } = useAnyBotSkillCommands(
     agents?.map((agent) => agent.id) ?? [],
   );
-  /** Default recipient when the composer draft has no mention. */
+  /** The default Bot: who a message with no `@` goes to. */
   const fallback = fallbackBot(agents);
   /*
    * The model and thinking effort to run on, picked before OpenBot has picked the Bot. It starts on
    * the catalogue's default, or on the Bot's own when the box already names one, and is saved with the conversation the Bot answers in, before the first
    * message runs, as `/channel/new` saves it.
    */
-  const models = useQuery(modelCatalogueQueryOptions());
   /** The Bot named with `@` in the box, before sending: null while OpenBot is still to pick. */
   const [mentioned, setMentioned] = useState<string | null>(null);
   /*
    * The Bot the first message goes to when the box already says: locked to it, or named with `@`.
-   * The picker shows that Bot's default, which is what the first message runs on.
+   * The picker shows that Bot's default, which is what the first message runs on, and only the
+   * models it allows, where Bot Admin narrows it.
    */
   const addressed =
     lockedBot ??
     (mentioned ? agents?.find((agent) => agent.id === mentioned) : undefined);
+  const models = usePickerCatalogue({ botId: addressed?.id });
   const draftModel = usePickedBotModel(models.data, agents, addressed);
   const { pickFor } = draftModel;
 
@@ -294,8 +295,7 @@ function RouteComponent() {
    *
    * A channel is pinned to one coworker for the life of its thread, so the coworker is chosen now,
    * before it is created. An `@` is an explicit choice and is honoured as-is. With no `@`, the
-   * message is routed to the coworker it is for; if that routing cannot run, it falls back to the
-   * same default the composer used to always use.
+   * message goes to the default Bot the hint names, with no request and no model call first.
    *
    * Runs on after this page has unmounted, which is the point. A failure goes back to the home
    * composer with the words and the reason, and the person is taken there only if they are still
@@ -329,14 +329,17 @@ function RouteComponent() {
         notUsed?.();
         return;
       }
-      // OpenBot picks, as it does for a new conversation started with nobody in To:.
+      // The default Bot, as for a new conversation started with nobody in To:.
       await startPicked({
         text: draft.text,
         skills: draft.commandIds,
         roster: agents,
+        botsFor,
         files: draft.attachments,
         pendingId,
         pickFor,
+        // The placeholder shows the Bot from here, while the conversation is still being made.
+        onPicked: (agentId) => notePendingStartBot(pendingId, agentId),
       });
     } catch (caught) {
       /*
@@ -474,16 +477,18 @@ function RouteComponent() {
             {/*
              * In the page from the first paint and invisible until there is a Bot to send to, so its
              * arrival moves nothing. Said out loud: a message that silently reaches somebody you did
-             * not choose is the kind of surprise that costs trust the first time it happens. Not said
-             * with a Bot in the box for good: OpenBot picks nobody there.
+             * not choose is the kind of surprise that costs trust the first time it happens. It
+             * names the default Bot, who a message with no `@` goes to. One line, cut short rather
+             * than wrapped, so a long name can't move the heading. Not said with a Bot in the box
+             * for good: that Bot answers everything there.
              */}
             <p
               className={cn(
-                "text-sm font-light text-muted-foreground text-center text-balance",
+                "w-full truncate text-sm font-light text-muted-foreground text-center",
                 (!fallback || lockedBot) && "invisible",
               )}
             >
-              OpenBot picks the right Bot. Type @ to choose.
+              {fallback?.name ?? "Your Bot"} answers. Type @ to choose.
             </p>
             {/* The starter tasks start at the box's left edge, over its first word. */}
             <div

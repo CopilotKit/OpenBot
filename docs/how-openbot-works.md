@@ -114,6 +114,33 @@ Bot, the Personal Assistant, which can do a bit of everything. Make another Bot 
 sources, its own schedule or its own rules. A Bot with one job builds memory and skills for that job,
 so you explain it once.
 
+### Instructions & skills
+
+Where Bot Admin is on, a Bot's page has an **Instructions & skills** tab: the files that make the Bot
+what it is, as a folder you can open. The **determined/** folder is written by the Bot's admins and
+applies to everyone who talks to the Bot.
+
+- **INSTRUCTIONS.md** is the Bot's standing instructions: its job, its tone, what it must always or
+  never do. Open it, press **Edit**, change the text and save.
+- **skills/** holds one folder per skill. A skill is the instructions for one kind of job, in its
+  **SKILL.md**, with any files that job works from beside it, such as a PDF or a template. The Bot
+  reads a skill's name and description first and opens the rest only when the job comes up. This is
+  how skills work in Claude and ChatGPT too. **New skill in determined/** adds one: a name, when to
+  use it, its instructions, and any files.
+
+A saved change reaches the Bot's next conversation; a conversation already under way keeps going as
+it started. Some skills are shared by several Bots. Editing one of those gives this Bot its own
+copy, says so before you save, and leaves the other Bots' copy as it was. A Bot set up in a file that
+the deployment owns shows its instructions without **Edit**, and says where to change them.
+
+Who may change them follows your role on the Bot (see "Roles on a Bot (Bot Admin)" in
+[coworkers.md](coworkers.md)): its owner, its Bot admins and the organization's admins edit; a User
+reads the same files and downloads them, with no **Edit**, **Delete** or **New skill**.
+
+You can also ask the Bot to do it: "add a line to the Sales Bot's instructions", or "write a skill
+for our weekly pipeline review". It shows the lines that change on an approval card first, and
+deleting a file asks every time.
+
 ### Moving a conversation to another Bot
 
 A conversation with one Bot can go on with another. Right-click the conversation in the
@@ -160,7 +187,7 @@ work: the chat keeps its history and takes on the project's instructions and fil
 A shared conversation holds people from your organization and the Bots they bring. Its Bots work for
 the conversation, not for any one person in it, so they can't use anyone's own accounts, memory or
 saved sign-ins. Ask one for something that is only yours ("check my inbox") and it says so and
-suggests a conversation of your own. Shared conversations are offered to some people only, as the
+suggests a conversation of your own, unless your organization has Bot admin (your own apps, below). Shared conversations are offered to some people only, as the
 person who runs your OpenBot chooses, and an admin can turn them off for the whole organization
 (below). If you don't see them, they aren't offered to you yet, or your organization turned them
 off. Only people they're offered to can be in one.
@@ -191,6 +218,15 @@ off. Only people they're offered to can be in one.
   What it asks to do waits above the box too, on a card: choose **Allow once** or **Don't allow**,
   then press the button that says the same. A shared conversation offers no standing answer, so it
   asks each time.
+- **Your own apps, where your organization has Bot admin.** There, a Bot in a shared conversation
+  can use your own apps for you, such as your own inbox: ask "@Atlas check my inbox". It uses only
+  your own account, never the account of whoever started the conversation or owns the Bot, and
+  whoever asks next gets their own. The answer shows to you first, with a lock and **only you can see
+  this**; everyone else sees only that the Bot is checking your own apps. Press **Share with the
+  chat** to show it to everyone, or **Keep to me** to keep it, and they're told you kept it. If you
+  haven't connected that app, you get a card to connect your own account, which only you see. What
+  the Bot asks you while it works, and what it asks before changing anything, waits for you alone.
+  Only you can share your answer: no Bot can share it for you.
 - **People and Bots.** Press the number of people at the top to open **People in this conversation**,
   with everyone in it and then its Bots. To add someone, type in **Add a person or a Bot**, choose
   them under **People**, or one of your Bots under **Bots**, and press **Invite**. They see
@@ -231,6 +267,38 @@ off. Only people they're offered to can be in one.
   **Working together** turn **Shared conversations** off or on. Off, nobody in your organization can
   start or open one. On, the people your OpenBot offers them to can. You can also ask any Bot to turn
   it off or on; it shows a card, and asks you every time.
+
+### Sharing a Bot's conversations and what it learns
+
+Where your OpenBot offers Bot admin, a Bot you manage (yours, one you're a Bot admin of, or any Bot
+if you're an admin) has a **Sharing** section on its page, with two cards. Both start off.
+
+- **Share conversations.** Turn it on and the shared conversations people start with this Bot from
+  then on reach everyone it's shared with, at their level. One-to-one chats are always private, and
+  conversations started while it was off stay private. Press the gear beside the switch to choose
+  who: **Everyone with access** can **Read** (the default) or **Read & reply**, or **Only some people
+  and teams**, each at **No access**, **Read** or **Read & reply**. The owner is a row like anyone
+  else and can be set to **No access** too.
+- **Share learning.** Turn it on and what the Bot learns from people's use reaches the others. The
+  gear sets **Teachers** (whose conversations it learns from) and **Beneficiaries** (who gets what it
+  learned): **Everyone with access**, or **Only some people and teams**, ticked one by one.
+- **One person or team.** Under **People and teams**, press **Edit** beside someone. **Shared
+  conversations** sets their level; **Learning** has two checkboxes, **Teaches** and **Benefits**.
+  While a card is off for the whole Bot, its section says so instead.
+- **Joining.** A Bot's page lists, under **Shared conversations**, the conversations it shares with
+  you. Press **Join** to step in at your level and open it, or **Open** once you're in.
+- **Read only.** At **Read** you read along live and show among who's here, but you can't post,
+  reply, add anyone or answer a Bot: in place of the message box a line says you can read it but not
+  post. **People in this conversation** tags you **Read only**. If your level is lowered while it's
+  open, the box turns into that line at once.
+- **Private.** A conversation no Bot shares shows a lock and **Private** beside its name. A shared
+  conversation its Bot shares says **Shared with people who use** and the Bot's name. The person who
+  started one presses **Keep private** to keep it to the people in it, or **Share again** to undo that.
+- **Asking a Bot to do it.** Any Bot can read or change a Bot's sharing for you, list the
+  conversations a Bot shares with you, join one, or keep one you started private. Each shows a card.
+  A change to who can see conversations waits on its card until you approve it, and a change that
+  lets you see conversations you couldn't before is on the audit trail and tells the people whose
+  conversations it opens.
 
 ## Your vault
 

@@ -45,6 +45,8 @@ export interface Problem {
    * @nullable
    */
   addCardUrl?: string | null;
+  /** On BOT_SPEND_LIMIT_REACHED, when the Bot's monthly spend limit resets and it runs again without an admin raising it: 00:00 UTC on the first of next month. */
+  resetsAt?: string;
   /**
    * On SEAT_REQUIRED, where an owner or an admin goes in the browser to add one more seat to the organization's plan. It comes back to OpenBot once the seat is added, and the invitation can be sent then. Null for anyone who can't add a seat.
    * @maxLength 2048

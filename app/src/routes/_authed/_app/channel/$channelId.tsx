@@ -6,11 +6,19 @@ import { z } from "zod";
 import { AgentProfile } from "@/components/agents/agent-profile";
 import { ConversationApprovals } from "@/components/approvals/inline-approval";
 import {
+  ChiefOfStaffActions,
+  ChiefOfStaffIntro,
+  ChiefOfStaffLinks,
+  ChiefOfStaffOverConversation,
+  useIsChiefOfStaffConversation,
+} from "@/components/chief-of-staff/in-conversation";
+import {
   ARTIFACT_PANEL_WIDTH,
   ArtifactPanelViewer,
   artifactPanelSearch,
 } from "@/components/artifacts/artifact-panel";
 import { ArtifactPanelTitle } from "@/components/artifacts/viewer/artifact-viewer";
+import { ConversationPrivacy } from "@/components/bot-admin/sharing/conversation-privacy";
 import { BotPausedBanner } from "@/components/bot-profile/pause-banner";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import {
@@ -48,6 +56,7 @@ import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { TaskDetails } from "@/components/tasks/task-details";
 import { Button } from "@/components/ui/button";
 import { agentQueryOptions } from "@/lib/agents/queries";
+import { useBotAdmin } from "@/lib/bot-admin/use-bot-admin";
 import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationLoadFailure } from "@/lib/channels/load-failure";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
@@ -126,6 +135,8 @@ function RouteComponent() {
   const named = channel.data ?? listed;
   // Add people, for a person the server offers shared conversations to.
   const sharedOffered = useSharedConversations();
+  // Bot Admin: the private marker beside the name.
+  const botAdmin = useBotAdmin();
   // The connection line says why nothing loads; the pane says only that the conversation will show.
   const { lost } = useConnectionLost();
   // Named in a failure only for somebody with another organization the conversation could be in.
@@ -152,6 +163,8 @@ function RouteComponent() {
   useEffect(() => {
     if (lostAccess) forgetKeptConversation(channelId);
   }, [lostAccess, channelId]);
+  // The Chief of Staff's own conversation is its page: it adds what it has to this one.
+  const chief = useIsChiefOfStaffConversation(channelId);
   const navigate = Route.useNavigate();
   const opensFromHere = useOpensFromHere();
   const isSettingsOpen = settings === true;
@@ -411,8 +424,19 @@ function RouteComponent() {
                 {channel.data?.importedFrom ? (
                   <ImportedFromBadge importedFrom={channel.data.importedFrom} />
                 ) : null}
+                {chief ? <ChiefOfStaffLinks /> : null}
+                {/* Bot Admin: a chat no Bot shares says it is private. */}
+                {botAdmin && channel.data?.audience?.private ? (
+                  <ConversationPrivacy
+                    audience={channel.data.audience}
+                    botName={named?.name ?? ""}
+                    conversationId={channelId}
+                    starter={false}
+                  />
+                ) : null}
               </div>
               <div className="flex shrink-0 flex-row gap-1.5">
+                {chief ? <ChiefOfStaffActions /> : null}
                 {task ? (
                   <Button
                     aria-label="Task details"
@@ -478,8 +502,10 @@ function RouteComponent() {
           {agentId && channel.data?.agentIds.length === 1 ? (
             <BotPausedBanner agentId={agentId} />
           ) : null}
+          {chief && channel.data ? <ChiefOfStaffOverConversation /> : null}
           <ChannelBody
             channel={channel.data}
+            intro={chief ? <ChiefOfStaffIntro /> : undefined}
             isPending={channel.isPending}
             notHere={notHere}
             waitingForOpenBot={lost}
@@ -504,12 +530,15 @@ function RouteComponent() {
  */
 function ChannelBody({
   channel,
+  intro,
   isPending,
   notHere,
   waitingForOpenBot,
   failure,
 }: {
   channel: AgentChannel | undefined;
+  /** The transcript's top in place of the Bot's intro (`ChannelChat`'s `intro`). */
+  intro?: ReactNode;
   isPending: boolean;
   /** The organization the person works in answered it isn't there (`useConversationElsewhere`). */
   notHere: ConversationNotHere | undefined;
@@ -569,6 +598,7 @@ function ChannelBody({
   return (
     <ChannelChat
       channel={channel}
+      intro={intro}
       key={`${channel.id}:${channel.threadId}`}
       runtimeAgentId={runtimeAgentId}
     />

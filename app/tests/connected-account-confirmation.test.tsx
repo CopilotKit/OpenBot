@@ -322,7 +322,11 @@ for (const connected of [true, false]) {
       expect(rendered).not.toMatch(/composio/i);
       // A person's own page names neither the broker nor the variable an admin sets.
       if (!configured) {
-        expect(rendered).toContain("Ask an admin to set it up.");
+        // Not set up where OpenBot runs: said plainly, and nobody is sent to an admin who can't turn it on.
+        expect(rendered).toContain(
+          "Connecting apps isn't available on this OpenBot yet.",
+        );
+        expect(rendered).not.toContain("Ask an admin");
         expect(rendered).not.toContain("ARCADE_API_KEY");
       }
     });
@@ -335,7 +339,7 @@ test("no screen names the broker, and only an admin is told the variable to set"
       "Disconnecting also removes OpenBot's access to your account.",
     );
     expect(brokeredKeyMissing(provider, "team", "person")).toBe(
-      "Connecting apps isn't set up yet, so this account can't be connected or disconnected here. Ask an admin to set it up.",
+      "Connecting apps isn't available on this OpenBot yet. This account can't be connected or disconnected here.",
     );
   }
   expect(brokeredKeyMissing("arcade")).toBe(

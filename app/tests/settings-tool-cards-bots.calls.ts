@@ -29,6 +29,8 @@ export type Change = {
         people: { name: string; email: string; effect?: string }[];
       };
   bot?: { id: string; name: string };
+  /** Which way the change moves protection, for a change to a security control. */
+  protection?: { direction: string; reasons: string[] };
 };
 
 export type Scene =
@@ -40,13 +42,18 @@ export type Scene =
   | "sharing"
   | "templates"
   | "bugs"
-  | "bot-page";
+  | "bot-page"
+  | "model-gateway";
 
 export type Call = {
   id: string;
   scene: Scene;
   ask: string;
-  tool: "manage_bot" | "share_bot" | "report_a_bug";
+  tool:
+    | "manage_bot"
+    | "share_bot"
+    | "report_a_bug"
+    | "manage_bot_model_gateway";
   args: Record<string, unknown>;
   /** The preview while it waits, and the change it made once it ran. */
   change?: Change;
@@ -345,6 +352,66 @@ const sharing = (over: Record<string, unknown> = {}) => ({
   mine: true,
   screen: scoutSharing,
   ...over,
+});
+
+/**
+ * `manage_bot_model_gateway`: Scout is a Bot connected at an address of its own, and its switch is
+ * the API's `BotModelGateway`. Turning it on loosens protection and asks every time.
+ */
+const GATEWAY_ASKS =
+  "Letting a Bot use this OpenBot's models spends your organization's money and gives its address a key, so it asks you every time.";
+const GATEWAY_OFF = {
+  on: false,
+  applies: true,
+  declared: true,
+  inUse: false,
+  changedBy: null,
+  changedAt: null,
+};
+const CHANGED = {
+  changedBy: { id: "dana", name: "Dana Whitfield" },
+  changedAt: "2026-12-15T09:30:00.000Z",
+};
+const GATEWAY_ON: Change = {
+  before: { on: false },
+  after: { on: true },
+  summary: "Let Scout run on this OpenBot's models.",
+  changes: [
+    { label: "Runs on this OpenBot's models", before: "Off", after: "On" },
+  ],
+  affected:
+    "Scout's runs are paid from Northwind Freight's AI connection, like a Bot made here.",
+  protection: {
+    direction: "loosens",
+    reasons: [
+      "Scout's address gets a short-lived key to this OpenBot's models for each run, and Northwind Freight pays for what it uses.",
+    ],
+  },
+  bot: { id: SCOUT.id, name: SCOUT.name },
+};
+const GATEWAY_OFF_CHANGE: Change = {
+  before: { on: true },
+  after: { on: false },
+  summary: "Stop Scout running on this OpenBot's models.",
+  changes: [
+    { label: "Runs on this OpenBot's models", before: "On", after: "Off" },
+  ],
+  protection: {
+    direction: "tightens",
+    reasons: ["Scout's keys to this OpenBot's models stop working at once."],
+  },
+  bot: { id: SCOUT.id, name: SCOUT.name },
+};
+const gatewayAnswer = (
+  action: "read" | "turn_on" | "turn_off",
+  gateway: Record<string, unknown>,
+  bot: typeof SCOUT = SCOUT,
+) => ({
+  kind: "model_gateway",
+  action,
+  bot,
+  gateway,
+  screen: { label: "Setup", path: `/bots/${bot.id}/setup` },
 });
 
 /** The answer the server writes for the model once a tool ran: its outcome line, then its JSON. */
@@ -845,6 +912,56 @@ export const CALLS: Call[] = [
     result:
       "Refused. Bug reporting is turned off for this OpenBot, so your Bot can't send a report. Whoever runs your OpenBot turned it off, and nothing was sent.",
   },
+  {
+    id: "call-gateway-waiting",
+    scene: "model-gateway",
+    ask: "Let Scout use our models.",
+    tool: "manage_bot_model_gateway",
+    args: { action: "turn_on", botId: "Scout" },
+    change: GATEWAY_ON,
+    asks: GATEWAY_ASKS,
+    state: "waiting",
+  },
+  ran({
+    id: "call-gateway-on",
+    scene: "model-gateway",
+    ask: "Allowed.",
+    tool: "manage_bot_model_gateway",
+    args: { action: "turn_on", botId: "Scout" },
+    change: GATEWAY_ON,
+    output: gatewayAnswer("turn_on", {
+      ...GATEWAY_OFF,
+      on: true,
+      inUse: true,
+      ...CHANGED,
+    }),
+  }),
+  ran({
+    id: "call-gateway-read",
+    scene: "model-gateway",
+    ask: "Does Ledger use our models?",
+    tool: "manage_bot_model_gateway",
+    args: { action: "read", botId: "Ledger" },
+    output: gatewayAnswer("read", { ...GATEWAY_OFF, declared: false }, LEDGER),
+  }),
+  {
+    id: "call-gateway-member",
+    scene: "model-gateway",
+    ask: "Let Ledger use our models.",
+    tool: "manage_bot_model_gateway",
+    args: { action: "turn_on", botId: "Ledger" },
+    state: "refused",
+    result: "Refused. Only an admin can let a Bot use this OpenBot's models.",
+  },
+  ran({
+    id: "call-gateway-off",
+    scene: "model-gateway",
+    ask: "Stop Scout using our models.",
+    tool: "manage_bot_model_gateway",
+    args: { action: "turn_off", botId: "Scout" },
+    change: GATEWAY_OFF_CHANGE,
+    output: gatewayAnswer("turn_off", { ...GATEWAY_OFF, ...CHANGED }),
+  }),
 ];
 
 /** The approval requests the waiting calls opened, as the approvals API lists them. */

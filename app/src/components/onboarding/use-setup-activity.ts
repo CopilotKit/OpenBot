@@ -1,4 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import {
+  ASK_BEFORE_LABELS,
+  ASK_BEFORE_TITLE,
+} from "@/components/approvals/ask-first-copy";
 import { connectionName } from "@/lib/ai-connection/describe";
 import { providerById } from "@/lib/ai-connection/providers";
 import {
@@ -134,7 +138,11 @@ export function useSetupActivity(
     }
   }
   if (facts.customRules && approvals.data?.enabled) {
-    rows.push({ id: "preference:vigilant", label: "Extra vigilant is on" });
+    // In the words Settings → Approvals and the step itself use (`approval-settings-words.ts`).
+    rows.push({
+      id: "preference:vigilant",
+      label: `${ASK_BEFORE_TITLE}: ${ASK_BEFORE_LABELS.every}`,
+    });
   }
   if (
     permission === "granted" &&

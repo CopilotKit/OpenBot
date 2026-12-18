@@ -26,6 +26,7 @@
  * Env: GITHUB_REPOSITORY and GH_TOKEN (actions: write, pull-requests: write).
  */
 import { GH, RATE_LIMITED } from "./gh";
+import { olderFirst } from "./run-order";
 
 /** How long a CopilotKit job may wait for a runner before contributor CI makes way. */
 export const WAIT_MINUTES = 3;
@@ -323,7 +324,7 @@ function resume(
         (run) =>
           facts.now - Date.parse(run.created_at) < RESUME_HOURS * 3_600_000,
       )
-      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+      .sort(olderFirst);
     let oldest: Run | undefined;
     let first: Run | undefined;
     for (const run of candidates) {

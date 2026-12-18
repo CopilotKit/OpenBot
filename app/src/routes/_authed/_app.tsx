@@ -1,10 +1,12 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
+import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { LicenceBanner } from "@/components/layout/licence-banner";
 import { PageArrival } from "@/components/layout/page-arrival";
 import { PlanBanner } from "@/components/layout/plan-banner";
+import { SupportSessionBanner } from "@/components/layout/support-session-banner";
 import { INSET_BESIDE_PANEL } from "@/components/layout/section-panel";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
@@ -86,6 +88,7 @@ function AppFrame() {
       <SidebarInset
         className={cn("min-h-0 overflow-hidden", INSET_BESIDE_PANEL)}
       >
+        <SupportSessionBanner />
         <ConnectionBanner />
         <LeftOrganizationBanner />
         <PlanBanner />
@@ -96,9 +99,18 @@ function AppFrame() {
         <LicenceBanner />
         <UpdateBanner />
         <SelfHostBanner />
-        <PageArrival>
-          <Outlet />
-        </PageArrival>
+        {/*
+         * The page, and the Needs you sheet (`NeedsYouPanel`), mounted here so every page has it. It
+         * floats over the page in a portal, so it takes no room here.
+         */}
+        <div className="flex min-h-0 flex-1">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <PageArrival>
+              <Outlet />
+            </PageArrival>
+          </div>
+          <NeedsYouPanel />
+        </div>
       </SidebarInset>
     </SidebarShell>
   );

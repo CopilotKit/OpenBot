@@ -9,6 +9,10 @@ import {
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import {
+  ASK_BEFORE_LABELS,
+  ASK_BEFORE_TITLE,
+} from "@/components/approvals/ask-first-copy";
 import { queryClient } from "@/query-client";
 import { type OnboardingServer, serveOnboarding } from "./onboarding-api";
 import { type OnboardingView, openOnboarding } from "./onboarding-open";
@@ -137,8 +141,19 @@ async function walk(
         break;
       case "preferences":
         if (server.state.personalConnections) {
-          fireEvent.click(
-            await view.findByRole("switch", { name: "Extra vigilant" }),
+          const user = userEvent.setup({ document });
+          const select = (await view.findByRole("combobox", {
+            name: ASK_BEFORE_TITLE,
+          })) as HTMLElement;
+          await waitFor(() =>
+            expect(
+              select.hasAttribute("data-disabled") ||
+                select.hasAttribute("disabled"),
+            ).toBe(false),
+          );
+          await user.click(select);
+          await user.click(
+            await view.findByRole("option", { name: ASK_BEFORE_LABELS.every }),
           );
           await waitFor(() => expect(server.state.askFirst).toBe(true));
         }
@@ -158,7 +173,9 @@ async function walk(
           });
           expect(recap).toContain("OpenAI API key");
           expect(recap).toContain("Anthropic API key");
-          expect(recap).toContain("Extra vigilant is on");
+          expect(recap).toContain(
+            `${ASK_BEFORE_TITLE}: ${ASK_BEFORE_LABELS.every}`,
+          );
         }
         seen.said.task = body?.textContent ?? "";
         // Start task sends the decision card's selected suggestion.

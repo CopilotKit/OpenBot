@@ -17,8 +17,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { wasSignedIn } from "@/lib/auth/was-signed-in";
 import {
   beforeCapabilities,
-  isNavigationLink,
   navigationFor,
+  onTheStrip,
 } from "@/lib/navigation";
 import {
   CONVERSATIONS,
@@ -46,8 +46,7 @@ const FRAMELESS = ["/onboarding", "/terms", "/sign-in", "/admin", "/settings"];
 const SECTION_ROUTES: readonly SectionRoute[] = beforeCapabilities(
   navigationFor(undefined),
 )
-  .filter(isNavigationLink)
-  .filter((item) => item.section === "primary")
+  .filter(onTheStrip)
   .map((item) => ({ id: item.id, to: item.to }));
 
 const PANEL_TITLES: Partial<Record<SectionId, string>> = {
