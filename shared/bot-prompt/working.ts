@@ -49,24 +49,34 @@ export function workingGuidance(options: {
   form?: PromptForm;
 }): string[] {
   const form = options.form ?? promptFormFor(options.model);
+  // A section in the form's own words where it has them (a harness profile's form), else the shared text.
+  const own = form.sections ?? {};
   return [
-    ...promptSection("how_to_work", howToWorkGuidance({ form })),
+    ...promptSection(
+      "how_to_work",
+      own.how_to_work ?? howToWorkGuidance({ form }),
+    ),
     // A form's own sections after how to work: OpenAI's `<context_gathering>` in GPT's (forms/gpt.ts).
     ...form.afterHowToWork.flatMap((section) =>
       promptSection(section.tag, section.text),
     ),
     ...promptSection(
       "asking",
-      options.brought ? BROUGHT_BOT_ASKING_GUIDANCE : ASKING_GUIDANCE,
+      options.brought
+        ? BROUGHT_BOT_ASKING_GUIDANCE
+        : (own.asking ?? ASKING_GUIDANCE),
     ),
-    ...promptSection("grounding", groundingGuidance({ form })),
-    ...promptSection("sources", provenanceGuidance({ form })),
+    ...promptSection("grounding", own.grounding ?? groundingGuidance({ form })),
+    ...promptSection("sources", own.sources ?? provenanceGuidance({ form })),
     ...promptSection("answer_format", COMPONENT_GUIDANCE),
     // Saving "answer in text" for always, for a run that holds the settings tool (answer-format.ts).
     ...textAnswersGuidance(options.tools ?? []),
     ...artifactsGuidance(options.tools ?? []),
-    ...promptSection("dates_and_state", DATES_AND_STATE_GUIDANCE),
-    ...promptSection("replies", REPLY_GUIDANCE),
+    ...promptSection(
+      "dates_and_state",
+      own.dates_and_state ?? DATES_AND_STATE_GUIDANCE,
+    ),
+    ...promptSection("replies", own.replies ?? REPLY_GUIDANCE),
     ...promptSection("documents", DOCUMENT_GUIDANCE),
     ...subagentsGuidance(options.tools ?? []),
     ...promptSection("untrusted_content", options.untrusted),

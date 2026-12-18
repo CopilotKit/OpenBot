@@ -35,7 +35,23 @@ export type PromptForm = {
     readonly tag: string;
     readonly text: string;
   }[];
+  /**
+   * Whole sections said in this form's own words, by tag, in place of the shared text, in the same
+   * place in the order. Neither frozen form has any: only a harness profile's own form
+   * (shared/harness-profile) says a whole section its own way, so a connected Bot is told the shared
+   * text. `asking` replaces the built-in Bot's text only; a brought Bot's stays.
+   */
+  readonly sections?: Readonly<Partial<Record<WorkingSectionTag, string>>>;
 };
+
+/** The working-rule sections a form can say in its own words (`PromptForm.sections`). */
+export type WorkingSectionTag =
+  | "how_to_work"
+  | "asking"
+  | "grounding"
+  | "sources"
+  | "dates_and_state"
+  | "replies";
 
 /**
  * The form a Bot on `model` is told where nobody chose a profile for it (a Bot a person connects,
