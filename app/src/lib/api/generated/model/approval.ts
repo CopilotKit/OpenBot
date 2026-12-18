@@ -28,7 +28,7 @@ export interface Approval {
   left?: ApprovalLeft;
   action: ApprovalAction;
   /**
-   * The answers decideApproval accepts on this approval from the person it belongs to, in the order a card offers them. A card offers exactly these and no others: any other answer is refused. allow_once and deny on most; allow_conversation and allow_always too where the action may be allowed beyond this once; handled and deny on an action handed to the person. A link the Bot found (action.policy.source link) never lists allow_always. An app leaves off a value it doesn't know. Missing from a server from before it said; an app then works the answers out from action.policy, as it did before.
+   * The answers decideApproval accepts on this approval from the person it belongs to, in the order a card offers them. A card offers exactly these and no others: any other answer is refused. allow_once and deny on most; allow_conversation and allow_always too where the action may be allowed beyond this once; handled and deny on an action handed to the person. A link the Bot found (action.policy.source link) never lists allow_always, and nor does any approval of a person without the customRules capability. Empty once it is decided. An app leaves off a value it doesn't know. Missing from a server from before it said; an app then works the answers out from action.policy, as it did before.
    * @maxItems 5
    */
   allowedDecisions?: ApprovalDecision[];
