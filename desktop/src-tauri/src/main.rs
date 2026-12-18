@@ -12197,7 +12197,16 @@ before it got there. The Status window says Starting OpenBot… from its press u
 so it is asked to now. Before, nothing told it, and it would have said so until it was closed.
 */
 #[tauri::command]
-fn start_from_status_ended<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
+fn start_from_status_ended<R: tauri::Runtime>(app: tauri::AppHandle<R>, native: Option<bool>) {
+    // Setup can decline a Start on a native build before it has verified the native account.
+    if (native == Some(true) || native_build_selected(&app))
+        && !desktop_connected::is_connected(&app)
+    {
+        if let Err(error) = app.emit_to("status", "status:native-start-ended", ()) {
+            log::warn!("[status] could not tell the Status window native Start ended: {error}");
+        }
+        return;
+    }
     ask_status_window_to_read(&app);
 }
 

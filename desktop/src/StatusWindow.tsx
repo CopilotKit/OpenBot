@@ -46,6 +46,8 @@ export type DesktopStatus = {
  */
 export const STATUS_REFRESH_EVENT = "status:refresh";
 
+const NATIVE_START_ENDED_EVENT = "status:native-start-ended";
+
 /**
  * Said by the native side when this window comes on screen (`true`) and when it leaves it, closed
  * to the tray or minimized (`false`). On Windows the page is not told so by the webview: a window
@@ -185,6 +187,7 @@ export function StatusWindow({
   // Each read is numbered: only one asked after a Start or Stop answered can say it is over.
   const reads = useRef(0);
   const latestNativeRead = useRef(0);
+  const nativeStatus = useRef(false);
   const awaitedSince = useRef(Number.POSITIVE_INFINITY);
   const awaitedNow = useRef<typeof awaited>(null);
   const awaiting = useCallback((what: typeof awaited) => {
@@ -204,6 +207,7 @@ export function StatusWindow({
         if (numbered < latestNativeRead.current) return null;
         latestNativeRead.current = numbered;
       }
+      nativeStatus.current = found.native === true;
       stack.current = found.intelligenceStack;
       setStatus(found);
       // A Stop is over once the native side stops saying so, and a Start once OpenBot runs.
@@ -299,9 +303,16 @@ export function StatusWindow({
       // Said once a start is over, whichever way it went: the main window's Start ended, or its
       // window had something else to ask first and never started (`start_from_status_ended`).
       if (
+        !nativeStatus.current &&
         awaitedNow.current === "openbot-start" &&
         awaitedSince.current !== Number.POSITIVE_INFINITY
       )
+        awaiting(null);
+      if (shows) void refresh();
+    }).catch(() => null);
+    // Setup can finish a native attempt before the Status window's Start request returns.
+    const nativeStartEnded = listen(NATIVE_START_ENDED_EVENT, () => {
+      if (nativeStatus.current && awaitedNow.current === "openbot-start")
         awaiting(null);
       if (shows) void refresh();
     }).catch(() => null);
@@ -310,6 +321,7 @@ export function StatusWindow({
       document.removeEventListener("visibilitychange", pageSays);
       void shellSays.then((unlisten) => unlisten?.());
       void told.then((unlisten) => unlisten?.());
+      void nativeStartEnded.then((unlisten) => unlisten?.());
     };
   }, [read, refresh, readEveryMs, awaiting]);
 
@@ -322,7 +334,8 @@ export function StatusWindow({
     try {
       await run();
       // Asked: from the reads after this one, the status says when it is over.
-      if (asked) awaitedSince.current = reads.current;
+      if (asked && awaitedNow.current === what)
+        awaitedSince.current = reads.current;
     } catch (thrown) {
       failed = { thrown };
       if (asked) awaiting(null);

@@ -434,6 +434,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     | null
   >(null);
   const nativeStartInFlight = useRef(false);
+  const nativeStartAskedFromStatus = useRef(false);
   const [localStack, setLocalStack] = useState<string | null>(null);
   const [localConnected, setLocalConnected] = useState(false);
   // A relaunch found a connected stack it may start.
@@ -1240,18 +1241,18 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
 
   async function startNative(choice: ModelChoice) {
     if (nativeAccountRoot === null || nativeStartInFlight.current) return;
-    if (nativeAccountRoot !== root.trim()) {
-      setNativeLaunch({
-        at: "failed",
-        problem: {
-          said: "OpenBot could not verify the selected native installation.",
-        },
-      });
-      return;
-    }
     nativeStartInFlight.current = true;
-    setNativeLaunch({ at: "starting" });
     try {
+      if (nativeAccountRoot !== root.trim()) {
+        setNativeLaunch({
+          at: "failed",
+          problem: {
+            said: "OpenBot could not verify the selected native installation.",
+          },
+        });
+        return;
+      }
+      setNativeLaunch({ at: "starting" });
       await invoke<void>("start_stack", {
         root: nativeAccountRoot,
         // The normal IPC requires these fields. The native launcher verifies its own endpoints.
@@ -1265,6 +1266,10 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
       setNativeLaunch({ at: "failed", problem: asProblem(error) });
     } finally {
       nativeStartInFlight.current = false;
+      if (nativeStartAskedFromStatus.current) {
+        nativeStartAskedFromStatus.current = false;
+        tellStatusWindowStartIsOver(true);
+      }
     }
   }
 
@@ -1582,11 +1587,17 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     if (!startAsked) return;
     setStartAsked(false);
     if (nativeAccount) {
-      if (nativeStartInFlight.current) return;
-      if (startOnOffer && nativeLaunch?.at === "failed" && model) {
-        void startNative(model).finally(tellStatusWindowStartIsOver);
+      if (nativeStartInFlight.current) {
+        nativeStartAskedFromStatus.current = true;
         return;
       }
+      if (startOnOffer && nativeLaunch?.at === "failed" && model) {
+        nativeStartAskedFromStatus.current = true;
+        void startNative(model);
+        return;
+      }
+      tellStatusWindowStartIsOver(true);
+      return;
     } else if (startOnOffer) {
       startedForStatus.current = true;
       local.start();

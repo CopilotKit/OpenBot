@@ -8,8 +8,49 @@ import {
   settled,
   withSetupWindow,
 } from "./setupLayout.browser.harness";
+import type { DesktopStatus } from "./StatusWindow";
 
 withSetupWindow();
+
+async function requestStartInStatus(page: Page, pending: boolean) {
+  await open(page, "?stopped#status");
+  const app = page.getByRole("region", { name: "App" });
+  await app.waitFor();
+  await page.evaluate(async (pending) => {
+    const control = globalThis.__workbench;
+    if (!control) throw new Error("Status fixture was not loaded.");
+    const stopped = (await control.call("desktop_status")) as DesktopStatus;
+    control.setAnswer("desktop_status", {
+      mode: "value",
+      value: {
+        ...stopped,
+        native: true,
+        engine: null,
+        intelligenceStack: null,
+      },
+    });
+    control.setAnswer(
+      "start_openbot_from_status",
+      pending ? { mode: "never" } : { mode: "value", value: null },
+    );
+    control.emit("status:refresh", null);
+  }, pending);
+  await settled(page);
+  await app.getByRole("button", { name: "Start", exact: true }).click();
+  await page.getByText("Starting OpenBot…", { exact: true }).waitFor();
+}
+
+async function statusState(page: Page) {
+  await settled(page);
+  return page
+    .getByRole("region", { name: "App" })
+    .getByRole("button", { name: "Start", exact: true })
+    .evaluate((button) => ({
+      state: button.closest("section")?.querySelector(".status-state")
+        ?.textContent,
+      startEnabled: !(button as HTMLButtonElement).disabled,
+    }));
+}
 
 describe.skipIf(!asked)("native Self-Contained startup", () => {
   for (const [width, height] of [
@@ -32,6 +73,12 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
           options: { timeout: number },
         ): Promise<unknown>;
       };
+      const inlineStatus = await browser.newPage({
+        viewport: { width, height },
+      });
+      const retryStatus = await browser.newPage({
+        viewport: { width, height },
+      });
       const askFromStatus = async () => {
         await page.evaluate(() => {
           const control = globalThis.__workbench;
@@ -59,6 +106,24 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
               ),
             ),
         );
+      const statusCompletions = () =>
+        page.evaluate(() =>
+          (globalThis.__workbench?.calls() ?? [])
+            .filter(({ command }) => command === "start_from_status_ended")
+            .map(({ args }) => args?.native === true),
+        );
+      const relayStatusCompletions = async (status: Page, from: number) => {
+        const completions = (await statusCompletions()).slice(from);
+        for (const native of completions) {
+          await status.evaluate((native) => {
+            globalThis.__workbench?.emit(
+              native ? "status:native-start-ended" : "status:refresh",
+              null,
+            );
+          }, native);
+        }
+        return completions.length;
+      };
       try {
         await open(page);
         await page.evaluate(() => {
@@ -161,6 +226,10 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
             path: `${shots}/native-start-${width}x${height}.png`,
           });
 
+        const inlineFrom = (await statusCompletions()).length;
+        await requestStartInStatus(inlineStatus, false);
+        await askFromStatus();
+        expect(await lifecycle()).toEqual(["start_stack"]);
         await page.evaluate(() => {
           globalThis.__workbench?.setAnswer("start_stack", {
             mode: "fail",
@@ -172,12 +241,19 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
             exact: true,
           })
           .waitFor();
+        const inlineCompletions = await relayStatusCompletions(
+          inlineStatus,
+          inlineFrom,
+        );
+        const inlineResult = await statusState(inlineStatus);
         expect(
           await page.getByText("OpenBot’s local services are running.").count(),
         ).toBe(0);
         await page.evaluate(() => {
           globalThis.__workbench?.setAnswer("start_stack", { mode: "never" });
         });
+        const retryFrom = (await statusCompletions()).length;
+        await requestStartInStatus(retryStatus, true);
         await askFromStatus();
         await page.waitForFunction(
           () => {
@@ -193,6 +269,10 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
         );
         await askFromStatus();
         expect(await lifecycle()).toEqual(["start_stack", "start_stack"]);
+        await retryStatus.evaluate(() => {
+          globalThis.__workbench?.emit("status:refresh", null);
+        });
+        const unrelatedRefresh = await statusState(retryStatus);
         expect(
           await page.evaluate(() =>
             globalThis.__workbench
@@ -208,6 +288,30 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
           });
         });
         await page.getByText("The Status retry could not start.").waitFor();
+        const earlyCompletions = await relayStatusCompletions(
+          retryStatus,
+          retryFrom,
+        );
+        await retryStatus.evaluate(() => {
+          globalThis.__workbench?.setAnswer("start_openbot_from_status", {
+            mode: "value",
+            value: null,
+          });
+        });
+        const earlyResult = await statusState(retryStatus);
+        expect({
+          inlineCompletions,
+          inlineResult,
+          unrelatedRefresh,
+          earlyCompletions,
+          earlyResult,
+        }).toEqual({
+          inlineCompletions: 1,
+          inlineResult: { state: "Stopped", startEnabled: true },
+          unrelatedRefresh: { state: "Starting", startEnabled: false },
+          earlyCompletions: 1,
+          earlyResult: { state: "Stopped", startEnabled: true },
+        });
         await page.evaluate(() => {
           globalThis.__workbench?.setAnswer("start_stack", {
             mode: "value",
@@ -273,7 +377,11 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
           "show_openbot",
         ]);
       } finally {
-        await page.close();
+        await Promise.all([
+          page.close(),
+          inlineStatus.close(),
+          retryStatus.close(),
+        ]);
       }
     }, 30_000);
   }
