@@ -11,6 +11,7 @@ import { workingGuidance } from "../bot-prompt";
 import {
   DEFAULT_PROMPT_FORM,
   GPT_PROMPT_FORM,
+  type PromptForm,
 } from "../bot-prompt/prompt-form";
 import {
   HARNESS_PROFILES,
@@ -50,10 +51,11 @@ describe("the profile a built-in Bot runs on", () => {
 });
 
 describe("each profile starts as today's harness", () => {
-  test("a built-in Bot is told the working rules its model was told before profiles", () => {
-    // GPT's profile says some of them its own way (harness-profile-gpt.test.ts holds what it adds).
-    for (const [model, profile] of MODELS)
-      for (const tools of profile === "gpt" ? [] : [undefined, TOOLS]) {
+  test("a built-in Bot on any model but Claude or GPT is told the working rules its model was told before profiles", () => {
+    // GPT's profile says some of them its own way (harness-profile-gpt.test.ts holds what it adds);
+    // Claude's says its own sections in its own words (pinned below).
+    for (const [model] of MODELS.filter(([, name]) => name === "default"))
+      for (const tools of [undefined, TOOLS]) {
         const form = harnessProfile(harnessProfileFor(model)).prompt;
         expect(
           workingGuidance({
@@ -71,15 +73,78 @@ describe("each profile starts as today's harness", () => {
       }
   });
 
-  test("GPT's profile says the rules in their GPT form, Claude's and the shared one in the default form", () => {
+  test("GPT's profile says the rules in their GPT form, the shared one in the default form", () => {
     // GPT's overrides only the sections said after how to work; every other line is the GPT form's.
     expect({
       ...harnessProfile("gpt").prompt,
       afterHowToWork: GPT_PROMPT_FORM.afterHowToWork,
     }).toEqual(GPT_PROMPT_FORM);
-    expect(harnessProfile("claude").prompt).toEqual(DEFAULT_PROMPT_FORM);
     expect(harnessProfile("default").prompt).toEqual(DEFAULT_PROMPT_FORM);
     for (const name of HARNESS_PROFILES)
       expect(harnessProfile(name).name).toBe(name);
+  });
+});
+
+/**
+ * CLAUDE'S OWN WORDS (harness-profile/claude-rules.ts). A built-in Bot on Claude is told how to work,
+ * asking, grounding, sources and replies in Claude's own words, leaner, with what Anthropic says
+ * Claude Opus 5.5 does by default left out; every other section, and every other model and connected
+ * Bot, keeps the shared text. Pinned word for word, as the shared rules are (bot-prompt-rendered).
+ */
+describe("Claude's profile", () => {
+  const claude = harnessProfile("claude").prompt;
+  const rules = (form?: PromptForm, brought = false) =>
+    workingGuidance({
+      untrusted: "x",
+      tools: TOOLS,
+      brought,
+      ...(form ? { form } : {}),
+    });
+  const tagOf = (text: string) => /^<([a-z_]+)>/.exec(text)?.[1];
+
+  test("says only its own sections differently, in the same order as the shared rules", () => {
+    const shared = rules();
+    const own = rules(claude);
+    expect(own.map(tagOf)).toEqual(shared.map(tagOf));
+    const differ = own
+      .filter((text, at) => text !== shared[at])
+      .map((text) => tagOf(text));
+    expect(differ).toEqual(Object.keys(claude.sections ?? {}));
+  });
+
+  test("never reaches a connected Bot: the shared text with no form, and a brought Bot's own asking", () => {
+    for (const model of ["claude-opus-5-5", "claude-sonnet-5-5"])
+      expect(workingGuidance({ untrusted: "x", tools: TOOLS, model })).toEqual(
+        rules(),
+      );
+    const asking = (texts: string[]) =>
+      texts.find((text) => tagOf(text) === "asking");
+    expect(asking(rules(claude, true))).toBe(asking(rules(undefined, true)));
+  });
+
+  /*
+   * Anthropic: "If your prompt contains explicit verification instructions ... remove them"; "Avoid
+   * instructing re-checks it already performs"; remove "instructions that tell Claude to think
+   * carefully before answering" (Prompting Claude Opus 5 and 5.5, read 18 Dec 2026).
+   */
+  test("asks for no deliberation or re-check Claude does by default", () => {
+    const text = rules(claude).join("\n\n");
+    for (const line of [
+      /note what you need and what you already hold/i,
+      /read every result before answering/i,
+      /read it once against your sources/i,
+      /read your last paragraph/i,
+      /double-check|re-verify|think carefully/i,
+    ])
+      expect([line.source, line.test(text)]).toEqual([line.source, false]);
+  });
+
+  test("is at least a sixth shorter than the shared rules", () => {
+    const size = (texts: string[]) => texts.join("\n\n").length;
+    expect(size(rules(claude))).toBeLessThan(size(rules()) * (5 / 6));
+  });
+
+  test("says each of its sections word for word", () => {
+    expect(claude.sections).toMatchSnapshot();
   });
 });
