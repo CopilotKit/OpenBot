@@ -30,6 +30,10 @@ const CATALOGUES = join(
   "fixtures/model-lifecycle/catalogues.json",
 );
 const NOW = Date.parse("2026-12-12T12:00:00Z");
+/** The day the providers' own lists were last recorded. */
+const RECORDED = (
+  JSON.parse(readFileSync(CATALOGUES, "utf8")) as { recordedAt: string }
+).recordedAt;
 
 /** The lock as it was on 2026-12-12, before GPT-6.3 Astra: this commit's, with it taken out. */
 function lockWithout(model: string): ModelLock {
@@ -69,8 +73,8 @@ test("a model a provider released yesterday that the lock doesn't know is new, o
   );
   expect(key?.released).toBe("2026-12-11");
   expect(key?.from).toContain("models.dev");
-  // Listed by OpenAI's own list too, as recorded that day.
-  expect(key?.from).toContain("recorded 2026-12-12");
+  // Listed by OpenAI's own list too, as last recorded.
+  expect(key?.from).toContain(`recorded ${RECORDED}`);
   expect([...(key?.hiddenOn ?? [])].sort()).toEqual(openaiEngines);
   // A ChatGPT plan: the plan's engine has no word on it, and OpenAI holds it back from 0.167.0.
   const plan = found.find(
@@ -108,6 +112,60 @@ test("this commit offers gpt-6.3-astra on every OpenAI engine and the ChatGPT pl
   expect(
     MODEL_LOCK.engines["agent-langgraph-agui"]?.providers.chatgpt?.verified,
   ).toContain("gpt-6.3-astra");
+});
+
+/*
+ * Google released Gemini Helium (`gemini-helium`) on 2026-12-18, and the same day a person looked for
+ * it in the Gemini list and it wasn't there. The fixture is models.dev on that day, cut to the
+ * Gemini 4 line; Google's own list is the recording of the same day.
+ */
+const HELIUM = {
+  ...options,
+  modelsDev: join(FIXTURES, "models-dev-2026-12-18.json"),
+  now: Date.parse("2026-12-18T20:00:00Z"),
+};
+
+/** The engines a Gemini key's Bot can run on: every engine locked for Google. */
+const googleEngines = Object.entries(MODEL_LOCK.engines)
+  .filter(([, entry]) => entry.providers.google)
+  .map(([engine]) => engine)
+  .sort();
+
+test("gemini-helium, released the day before the lock knew it, is new on every Google engine", async () => {
+  const { found, errors } = await check({
+    ...HELIUM,
+    locks: [lockWithout("gemini-helium")],
+    codexClient: codexClientVersion(ROOT),
+  });
+  expect(errors).toEqual([]);
+  const helium = found.find(
+    (row) => row.provider === "google" && row.id === "gemini-helium",
+  );
+  expect(helium?.released).toBe("2026-12-18");
+  expect(helium?.from).toContain("models.dev");
+  expect([...(helium?.hiddenOn ?? [])].sort()).toEqual(googleEngines);
+});
+
+/*
+ * The fix, held: this commit's lock has a word on Gemini Helium on every Google engine. It is offered
+ * wherever the engine offers the Gemini 4 line it replaced (Hydrogen), and refused, in the line's
+ * words, where the engine's client is refused the line.
+ */
+test("this commit offers gemini-helium wherever the Gemini 4 line is offered", async () => {
+  const { found, errors } = await check({
+    ...HELIUM,
+    locks: [MODEL_LOCK],
+    codexClient: codexClientVersion(ROOT),
+  });
+  expect(errors).toEqual([]);
+  expect(found.filter((row) => row.provider === "google")).toEqual([]);
+  for (const engine of googleEngines) {
+    const google = MODEL_LOCK.engines[engine]?.providers.google;
+    const lineOffered = google?.verified.includes("gemini-4-hydrogen");
+    expect(google?.verified.includes("gemini-helium"), engine).toBe(
+      lineOffered ?? false,
+    );
+  }
 });
 
 test("only a recent release is news; a model the lock refuses is not hidden", () => {

@@ -45,6 +45,7 @@
             "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
+            "gemini-helium",
             "gemini-pro-latest"
           ],
           "refused": {
@@ -147,6 +148,7 @@
             "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
+            "gemini-helium",
             "gemini-pro-latest"
           ],
           "refused": {
@@ -255,6 +257,7 @@
             "gemini-decision-1": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'Invalid JSON payload received. Unknown name \"external_execution\" at \\'tools[0].function\\': Cannot find field.', 'status': 'INVALID_ARGUMENT', 'details': [{'@type': 'type.googleapis.com/google.rpc.BadRequest', 'fieldViolations': [{'field': 'tools[0].function', 'description': 'Invalid JSON payload recei...",
             "gemini-flash-latest": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'Invalid JSON payload received. Unknown name \"external_execution\" at \\'tools[0].function\\': Cannot find field.', 'status': 'INVALID_ARGUMENT', 'details': [{'@type': 'type.googleapis.com/google.rpc.BadRequest', 'fieldViolations': [{'field': 'tools[0].function', 'description': 'Invalid JSON payload recei...",
             "gemini-flash-lite-latest": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'Invalid JSON payload received. Unknown name \"external_execution\" at \\'tools[0].function\\': Cannot find field.', 'status': 'INVALID_ARGUMENT', 'details': [{'@type': 'type.googleapis.com/google.rpc.BadRequest', 'fieldViolations': [{'field': 'tools[0].function', 'description': 'Invalid JSON payload recei...",
+            "gemini-helium": "Not offered: this engine's client is refused gemini-4-hydrogen, of the same line: litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'Invalid JSON payload received. Unknown name \"external_execution\" at \\'tools[0].function\\': Cannot find field.', 'status': 'INVALID_ARGUMENT', 'details': [{'@type': 'type.googleapis.com/google.rpc.BadRequest', 'fieldViolations': [{'field': 'tools[0].function', 'description': 'Invalid JSON payload recei...",
             "gemini-omni-1.1-flash": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'Invalid JSON payload received. Unknown name \"external_execution\" at \\'tools[0].function\\': Cannot find field.', 'status': 'INVALID_ARGUMENT', 'details': [{'@type': 'type.googleapis.com/google.rpc.BadRequest', 'fieldViolations': [{'field': 'tools[0].function', 'description': 'Invalid JSON payload recei...",
             "gemini-omni-1.2-flash": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'Invalid JSON payload received. Unknown name \"external_execution\" at \\'tools[0].function\\': Cannot find field.', 'status': 'INVALID_ARGUMENT', 'details': [{'@type': 'type.googleapis.com/google.rpc.BadRequest', 'fieldViolations': [{'field': 'tools[0].function', 'description': 'Invalid JSON payload recei...",
             "gemini-pro-latest": "litellm.BadRequestError: OpenAIException - Error code: 400 - [{'error': {'code': 400, 'message': 'Invalid JSON payload received. Unknown name \"external_execution\" at \\'tools[0].function\\': Cannot find field.', 'status': 'INVALID_ARGUMENT', 'details': [{'@type': 'type.googleapis.com/google.rpc.BadRequest', 'fieldViolations': [{'field': 'tools[0].function', 'description': 'Invalid JSON payload recei...",
@@ -328,6 +331,7 @@
             "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
+            "gemini-helium",
             "gemini-pro-latest"
           ],
           "refused": {
@@ -415,6 +419,7 @@
             "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
+            "gemini-helium",
             "gemini-pro-latest"
           ],
           "refused": {
@@ -542,6 +547,7 @@
             "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
+            "gemini-helium",
             "gemini-pro-latest"
           ],
           "refused": {
@@ -648,6 +654,7 @@
             "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
+            "gemini-helium",
             "gemini-pro-latest"
           ],
           "refused": {
@@ -751,6 +758,7 @@
             "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
+            "gemini-helium",
             "gemini-pro-latest"
           ],
           "refused": {
@@ -853,6 +861,7 @@
             "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
+            "gemini-helium",
             "gemini-pro-latest"
           ],
           "refused": {
@@ -955,6 +964,7 @@
             "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
+            "gemini-helium",
             "gemini-pro-latest"
           ],
           "refused": {
@@ -1065,6 +1075,7 @@
             "gemini-decision-1": "An internal error has occurred while streaming events.",
             "gemini-flash-latest": "An internal error has occurred while streaming events.",
             "gemini-flash-lite-latest": "An internal error has occurred while streaming events.",
+            "gemini-helium": "Not offered: this engine's client is refused gemini-4-hydrogen, of the same line: An internal error has occurred while streaming events.",
             "gemini-omni-1.1-flash": "An internal error has occurred while streaming events.",
             "gemini-omni-1.2-flash": "An internal error has occurred while streaming events.",
             "gemini-pro-latest": "An internal error has occurred while streaming events.",
@@ -1168,6 +1179,7 @@
             "gemini-decision-1": "status_code: 404, model_name: gemini-decision-1, body:",
             "gemini-flash-latest": "status_code: 404, model_name: gemini-flash-latest, body:",
             "gemini-flash-lite-latest": "status_code: 404, model_name: gemini-flash-lite-latest, body:",
+            "gemini-helium": "Not offered: this engine's client is refused gemini-4-hydrogen, of the same line: status_code: 404, model_name: gemini-4-hydrogen, body:",
             "gemini-omni-1.1-flash": "status_code: 404, model_name: gemini-omni-1.1-flash, body:",
             "gemini-omni-1.2-flash": "status_code: 404, model_name: gemini-omni-1.2-flash, body:",
             "gemini-pro-latest": "status_code: 404, model_name: gemini-pro-latest, body:",
@@ -1263,6 +1275,7 @@
             "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
+            "gemini-helium",
             "gemini-pro-latest"
           ],
           "refused": {
@@ -1366,6 +1379,7 @@
             "gemini-4-neon",
             "gemini-flash-latest",
             "gemini-flash-lite-latest",
+            "gemini-helium",
             "gemini-pro-latest",
             "gemma-4-26b-a4b-it"
           ],

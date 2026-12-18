@@ -114,6 +114,32 @@ describe("the sizes of the providers OpenBot Cloud offers", () => {
     ]);
   });
 
+  /*
+   * Google released Gemini Helium on 2026-12-18 to replace Hydrogen at the same price, with an id
+   * that carries no "4". Newest first, as the server lists them, with models.dev's efforts for it.
+   */
+  test("Google's Gemini Helium takes Hydrogen's place as the smallest Gemini 4 line", () => {
+    const gemini = [
+      model("gemini-helium", "google", [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+      ]),
+      ...["gemini-4-hydrogen", "gemini-4-carbon"].map((id) =>
+        model(id, "google"),
+      ),
+    ];
+    expect(read(sizeLadder(gemini, "gemini-4-carbon"))).toEqual([
+      "xsmall: gemini-helium · minimal",
+      "small: gemini-helium · low",
+      "medium: gemini-4-carbon · medium",
+      "large: gemini-4-carbon · high",
+      "xlarge: gemini-4-carbon · xhigh",
+    ]);
+  });
+
   test("Google's Gemini 3: Flash-Lite is smaller than Flash, whose name it carries", () => {
     const gemini = [
       "gemini-3.1-pro-preview",

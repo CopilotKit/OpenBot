@@ -16,7 +16,7 @@ import type { ModelOption } from "./queries";
  * | --- | --- | --- | --- | --- | --- |
  * | OpenAI | GPT-6 Luna, low | GPT-6 Luna, medium | GPT-6.1 Terra, medium | GPT-6.2 Sol, high | GPT-6.2 Astra, extra high |
  * | Anthropic | Haiku 5.5, low | Haiku 5.5, medium | Sonnet 5.5, medium | Opus 5.5, high | Fable 5.2, extra high |
- * | Google (Gemini 4) | Hydrogen, low | Hydrogen, medium | Carbon, medium | Argon, high | Argon, extra high |
+ * | Google (Gemini 4) | Helium, low | Helium, medium | Carbon, medium | Argon, high | Argon, extra high |
  * | Google (Gemini 3) | Flash-Lite, low | Flash-Lite, medium | Flash, medium | Pro, high | Pro, extra high |
  * | xAI | Grok 4.3, none | Grok 4.3, low | Grok 4.7, medium | Grok 4.7, high | Grok 4.7, extra high |
  *
@@ -82,8 +82,10 @@ const SIZE_WORDS: Record<string, number> = {
   terra: 2,
   sol: 3,
   astra: 4,
-  // Google's Gemini 4 lines, named for ever heavier elements.
+  // Google's Gemini 4 lines, named for ever heavier elements. Gemini Helium (2026-12-18) replaced
+  // Hydrogen at Hydrogen's price, so it is the same small line, and its id carries no "4".
   hydrogen: 1,
+  helium: 1,
   carbon: 2,
   argon: 3,
   // Google's lines before Gemini 4.
