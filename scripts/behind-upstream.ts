@@ -8,7 +8,7 @@
  * requests in both repositories sat red from 2 December, and its rule for the Intelligence chart only
  * arrived on 11 December. Neither Renovate nor Dependabot has a setting that fails when a pin is more
  * than N days behind (Renovate's minimumReleaseAge and Dependabot's cooldown only delay a proposal),
- * so this is the part no tool does: a daily look at the registries, and one issue.
+ * so this is the part no tool does: a monthly look at the registries, and one issue.
  *
  * WHAT IS CHECKED. The pins the calling repository ships on, as its own scripts/check-stable-pins.ts
  * reads them (`--list`), whose upstream is one of:
@@ -373,7 +373,7 @@ export function renovateManagerOf(
  * Whether Renovate proposes a new release of a pin: its manager is enabled, and the repository's
  * packageRules, read in order as Renovate applies them, leave it enabled. A rule that also matches
  * on update type, dependency type, data source or dependency name is skipped: it applies to some
- * releases of a pin, not to the pin. Without this, the daily check goes red on a pin no rule
+ * releases of a pin, not to the pin. Without this, the monthly check goes red on a pin no rule
  * proposes, saying "none open" (December 2026: `@ag-ui/mastra` in agent-mastra/package.json).
  */
 export function renovateProposes(
@@ -571,7 +571,7 @@ function renderBody(
   red: boolean,
 ): string {
   return [
-    `The daily Behind upstream check (scripts/behind-upstream.ts, from OpenBot's shared CI) reads each pin's upstream registry. A pin named here is behind a stable release that has been out more than ${report.windowDays} days. Move it: merge Renovate's pull request, or fix what keeps it red. If it is held back on purpose, write the hold in held-pins.json, with why and until (at most ${LONGEST_HOLD_DAYS} days ahead), so the decision has a date.`,
+    `The monthly Behind upstream check (scripts/behind-upstream.ts, from OpenBot's shared CI) reads each pin's upstream registry. A pin named here is behind a stable release that has been out more than ${report.windowDays} days. Move it: merge Renovate's pull request, or fix what keeps it red. If it is held back on purpose, write the hold in held-pins.json, with why and until (at most ${LONGEST_HOLD_DAYS} days ahead), so the decision has a date.`,
     "",
     red
       ? `**Last run: red,** in [run ${run.id}](${run.url}), on ${report.now.slice(0, 10)}.`
