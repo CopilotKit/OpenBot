@@ -252,6 +252,18 @@ function renderApp(path: string) {
           </>
         )),
         page("/channel/new", () => <p>New conversation</p>),
+        page("/bot-admin/a-bot", () => (
+          <PageShell
+            close={{
+              label: "Close",
+              linkProps: { to: "/bots" },
+              title: "Close",
+            }}
+            title="A Bot"
+          >
+            <p>Its settings</p>
+          </PageShell>
+        )),
       ]),
     ]),
     history: createMemoryHistory({ initialEntries: [path] }),
@@ -979,6 +991,20 @@ describe("the app's swipe back", () => {
         within(document.body).queryByRole("dialog", { name: /Needs you/ }),
       ).toBeNull(),
     );
+  });
+
+  test("a page that closes draws its X and no Back, though every other page under a tab's root has one", async () => {
+    inShell(true);
+    hear("ios", true);
+    serve([]);
+    const { view, router } = renderApp("/bots");
+    await view.findByText("The roster");
+    await act(() => router.navigate({ href: "/bot-admin/a-bot" } as never));
+    await view.findByText("Its settings");
+    // The X is the page's one way out (main's `close`): the shell adds no Back of its own beside it.
+    expect(view.getByLabelText("Close").getAttribute("href")).toBe("/bots");
+    expect(view.queryByRole("link", { name: "Back" })).toBeNull();
+    expect(view.queryByRole("button", { name: "Back" })).toBeNull();
   });
 
   test("a sheet closed by its X is no page above it: one Back then leaves the conversation", async () => {
