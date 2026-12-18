@@ -407,16 +407,20 @@ describe.skipIf(!asked)("a Bot waiting on one question", () => {
               name: "Type your answer",
             });
             await box.waitFor();
-            expect(await composer.getByRole("textbox").count()).toBe(1);
-            expect(
-              await card.getByText(QUESTION, { exact: true }).count(),
+            await expectSettled(() =>
+              composer.getByRole("textbox").count(),
             ).toBe(1);
-            expect(
-              await page.locator('[data-slot="composer-drawer"]').count(),
+            await expectSettled(() =>
+              card.getByText(QUESTION, { exact: true }).count(),
+            ).toBe(1);
+            await expectSettled(() =>
+              page.locator('[data-slot="composer-drawer"]').count(),
             ).toBe(0);
-            expect(await page.locator("[data-notify-prompt]").count()).toBe(0);
+            await expectSettled(() =>
+              page.locator("[data-notify-prompt]").count(),
+            ).toBe(0);
             const send = composer.getByRole("button", { name: "Send answer" });
-            expect(await send.isDisabled()).toBe(true);
+            await expectSettled(() => send.isDisabled()).toBe(true);
             expect(await shown(page)).toContain("Type your answer…");
             expect(await shown(page)).not.toContain("Ask anything");
             await expectSettled(() =>
@@ -496,12 +500,12 @@ describe.skipIf(!asked)("a Bot waiting on one question", () => {
           await slides.click();
           await settle(page);
           await shoot(page, `question-options-${engine}-${theme}-${width}`);
-          expect(await slides.isChecked()).toBe(true);
-          expect(
-            await drawer.getByRole("radio", { checked: true }).count(),
+          await expectSettled(() => slides.isChecked()).toBe(true);
+          await expectSettled(() =>
+            drawer.getByRole("radio", { checked: true }).count(),
           ).toBe(1);
-          expect(
-            await drawer.getByText(CHOICE_QUESTION, { exact: true }).count(),
+          await expectSettled(() =>
+            drawer.getByText(CHOICE_QUESTION, { exact: true }).count(),
           ).toBe(1);
           const composer = page.locator('form[data-slot="composer"]');
           const drawerBox = await drawer.boundingBox();
@@ -548,7 +552,7 @@ describe.skipIf(!asked)("a Bot waiting on one question", () => {
         await page.getByRole("button", { name: "Dismiss question" }).click();
         const message = page.getByRole("textbox", { name: "Message" });
         await message.waitFor();
-        expect(await message.textContent()).toBe(
+        await expectSettled(() => message.textContent()).toBe(
           "Let's start with something else.",
         );
         expect(scene.open).toBe(false);
