@@ -411,9 +411,8 @@ const earlier = new Date(Date.now() - 3 * 3_600_000).toISOString();
 /** The header's Look now on All tasks, once the page knows its Chief of Staff. */
 async function lookNow(view: ReturnType<typeof render>) {
   return waitFor(() => {
-    const button = view.container.querySelector<HTMLButtonElement>(
-      "[data-look-now]",
-    );
+    const button =
+      view.container.querySelector<HTMLButtonElement>("[data-look-now]");
     if (!button || button.disabled) throw new Error("not ready yet");
     return button;
   });

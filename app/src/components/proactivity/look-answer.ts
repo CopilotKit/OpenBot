@@ -1,4 +1,3 @@
-import type { QueryObserver } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { toast } from "@/components/ui/toast";
 import type { LastCheckIn } from "@/lib/api/generated/model";
@@ -94,6 +93,14 @@ export function useLookFollowed(checkInId: string | undefined): boolean {
   );
 }
 
+/** What `followLook` needs of a query observer that selects a check-in's newest run. */
+type RunsObserved = {
+  subscribe: (
+    listener: (result: { data: LastCheckIn | null | undefined }) => void,
+  ) => () => void;
+  getCurrentResult: () => { data: LastCheckIn | null | undefined };
+};
+
 /** Stop following every look: a test's page load is not the last one's. */
 export function forgetFollowedLooks(): void {
   for (const stop of [...followed.values()]) stop();
@@ -120,8 +127,8 @@ export function followLook({
   before: string | null;
   /** When it was pressed, on this device's clock. */
   pressedAt: number;
-  /** The check-in's newest run, kept read. */
-  runs: QueryObserver<unknown, Error, LastCheckIn | null | undefined>;
+  /** The check-in's newest run, kept read: a query observer that selects it. */
+  runs: RunsObserved;
   /** Open where what it raised is: the Tasks list. */
   found: () => void;
 }): void {

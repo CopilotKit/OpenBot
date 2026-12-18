@@ -3,11 +3,7 @@ import {
   sayClock,
   sayNext,
 } from "@openbot/shared/scheduled-time";
-import {
-  QueryObserver,
-  useMutation,
-  useQuery,
-} from "@tanstack/react-query";
+import { QueryObserver, useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import { IconEye, IconSettings } from "@/components/icons";
