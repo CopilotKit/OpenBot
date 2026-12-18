@@ -56,7 +56,7 @@ export const ListApprovalsQueryParams = zod.object({
 
 export const listApprovalsResponseApprovalsItemActionPolicySiteMax = 253;
 
-export const listApprovalsResponseApprovalsItemAllowedDecisionsMax = 5;
+export const listApprovalsResponseApprovalsItemAllowedDecisionsMax = 16;
 
 export const listApprovalsResponseNextCursorMax = 4096;
 
@@ -215,15 +215,9 @@ export const ListApprovalsResponse = zod.object({
           allowedDecisions: zod
             .array(
               zod
-                .enum([
-                  "allow_once",
-                  "allow_conversation",
-                  "allow_always",
-                  "deny",
-                  "handled",
-                ])
+                .string()
                 .describe(
-                  "What a person answers an approval with. allow_once runs it this once. allow_conversation runs it and the same action for the rest of the conversation. allow_always runs it and saves a rule of the person's own. deny declines it. handled answers an action handed to the person: they did it themselves, so it is never run for them.",
+                  "An answer to an approval, as the server names one it takes (Approval.allowedDecisions): the values of ApprovalDecision. The list can grow: an app leaves off a value it doesn't know, and never sends one.",
                 ),
             )
             .max(listApprovalsResponseApprovalsItemAllowedDecisionsMax)
@@ -308,7 +302,7 @@ export const DecideApprovalBody = zod.object({
 
 export const decideApprovalResponseActionPolicySiteMax = 253;
 
-export const decideApprovalResponseAllowedDecisionsMax = 5;
+export const decideApprovalResponseAllowedDecisionsMax = 16;
 
 export const DecideApprovalResponse = zod
   .object({
@@ -450,15 +444,9 @@ export const DecideApprovalResponse = zod
     allowedDecisions: zod
       .array(
         zod
-          .enum([
-            "allow_once",
-            "allow_conversation",
-            "allow_always",
-            "deny",
-            "handled",
-          ])
+          .string()
           .describe(
-            "What a person answers an approval with. allow_once runs it this once. allow_conversation runs it and the same action for the rest of the conversation. allow_always runs it and saves a rule of the person's own. deny declines it. handled answers an action handed to the person: they did it themselves, so it is never run for them.",
+            "An answer to an approval, as the server names one it takes (Approval.allowedDecisions): the values of ApprovalDecision. The list can grow: an app leaves off a value it doesn't know, and never sends one.",
           ),
       )
       .max(decideApprovalResponseAllowedDecisionsMax)
@@ -2004,7 +1992,7 @@ export const ListConversationApprovalsQueryParams = zod.object({
 
 export const listConversationApprovalsResponseApprovalsItemActionPolicySiteMax = 253;
 
-export const listConversationApprovalsResponseApprovalsItemAllowedDecisionsMax = 5;
+export const listConversationApprovalsResponseApprovalsItemAllowedDecisionsMax = 16;
 
 export const listConversationApprovalsResponseNextCursorMax = 4096;
 
@@ -2165,15 +2153,9 @@ export const ListConversationApprovalsResponse = zod.object({
           allowedDecisions: zod
             .array(
               zod
-                .enum([
-                  "allow_once",
-                  "allow_conversation",
-                  "allow_always",
-                  "deny",
-                  "handled",
-                ])
+                .string()
                 .describe(
-                  "What a person answers an approval with. allow_once runs it this once. allow_conversation runs it and the same action for the rest of the conversation. allow_always runs it and saves a rule of the person's own. deny declines it. handled answers an action handed to the person: they did it themselves, so it is never run for them.",
+                  "An answer to an approval, as the server names one it takes (Approval.allowedDecisions): the values of ApprovalDecision. The list can grow: an app leaves off a value it doesn't know, and never sends one.",
                 ),
             )
             .max(

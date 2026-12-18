@@ -3425,6 +3425,14 @@ components:
         own. deny declines it. handled answers an action handed to the
         person: they did it themselves, so it is never run for them.
       enum: [allow_once, allow_conversation, allow_always, deny, handled]
+    ApprovalDecisionAnswer:
+      type: string
+      description: >-
+        An answer to an approval, as the server names one it takes
+        (Approval.allowedDecisions): the values of ApprovalDecision. The list
+        can grow: an app leaves off a value it doesn't know, and never sends
+        one.
+      x-extensible-enum: [allow_once, allow_conversation, allow_always, deny, handled]
     ApprovalStatus:
       type: string
       description: >-
@@ -3626,9 +3634,9 @@ components:
         allowedDecisions:
           type: array
           uniqueItems: true
-          maxItems: 5
+          maxItems: 16
           items:
-            $ref: '#/components/schemas/ApprovalDecision'
+            $ref: '#/components/schemas/ApprovalDecisionAnswer'
           description: >-
             The answers decideApproval accepts on this approval from the
             person it belongs to, in the order a card offers them. A card

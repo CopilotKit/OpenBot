@@ -1418,7 +1418,7 @@ export const DecideConversationApprovalBody = zod.object({
 
 export const decideConversationApprovalResponseActionPolicySiteMax = 253;
 
-export const decideConversationApprovalResponseAllowedDecisionsMax = 5;
+export const decideConversationApprovalResponseAllowedDecisionsMax = 16;
 
 export const DecideConversationApprovalResponse = zod
   .object({
@@ -1560,15 +1560,9 @@ export const DecideConversationApprovalResponse = zod
     allowedDecisions: zod
       .array(
         zod
-          .enum([
-            "allow_once",
-            "allow_conversation",
-            "allow_always",
-            "deny",
-            "handled",
-          ])
+          .string()
           .describe(
-            "What a person answers an approval with. allow_once runs it this once. allow_conversation runs it and the same action for the rest of the conversation. allow_always runs it and saves a rule of the person's own. deny declines it. handled answers an action handed to the person: they did it themselves, so it is never run for them.",
+            "An answer to an approval, as the server names one it takes (Approval.allowedDecisions): the values of ApprovalDecision. The list can grow: an app leaves off a value it doesn't know, and never sends one.",
           ),
       )
       .max(decideConversationApprovalResponseAllowedDecisionsMax)
@@ -1934,7 +1928,7 @@ export const ListConversationWaitsQueryParams = zod.object({
 
 export const listConversationWaitsResponseWaitsItemApprovalActionPolicySiteMax = 253;
 
-export const listConversationWaitsResponseWaitsItemApprovalAllowedDecisionsMax = 5;
+export const listConversationWaitsResponseWaitsItemApprovalAllowedDecisionsMax = 16;
 
 export const listConversationWaitsResponseWaitsMax = 200;
 
@@ -2160,15 +2154,9 @@ export const ListConversationWaitsResponse = zod.object({
               allowedDecisions: zod
                 .array(
                   zod
-                    .enum([
-                      "allow_once",
-                      "allow_conversation",
-                      "allow_always",
-                      "deny",
-                      "handled",
-                    ])
+                    .string()
                     .describe(
-                      "What a person answers an approval with. allow_once runs it this once. allow_conversation runs it and the same action for the rest of the conversation. allow_always runs it and saves a rule of the person's own. deny declines it. handled answers an action handed to the person: they did it themselves, so it is never run for them.",
+                      "An answer to an approval, as the server names one it takes (Approval.allowedDecisions): the values of ApprovalDecision. The list can grow: an app leaves off a value it doesn't know, and never sends one.",
                     ),
                 )
                 .max(
