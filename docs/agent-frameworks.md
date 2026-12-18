@@ -305,7 +305,9 @@ completes. The waits back off from 2 seconds to 32, at random within each step.
 
 If your agent's own model client retries (the Anthropic and OpenAI SDKs, LangChain, Claude Code), send
 `retryCount` when it gives up, and the provider's wait as `retryAfterMs` where it gave one. OpenBot's
-own engines do.
+own engines do. The SDKs retry only until a reply starts streaming. If your agent hands on a failure
+it didn't retry, such as a server error part way through a reply, send `retryCount: 0`: OpenBot then
+runs your agent again even while somebody watches, rather than leaving the retry to your agent.
 
 ## If your Bot fails
 

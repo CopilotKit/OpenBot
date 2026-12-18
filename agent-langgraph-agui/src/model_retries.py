@@ -356,6 +356,11 @@ async def ask(model, messages, *, retries: bool = True, mode: str | None = None)
             if following is None:
                 if passing:
                     _note_retried(error, tries.count, passing.asked_ms)
+                elif retries and heard.calling and passing_failure(error):
+                    # Handed on, never retried here: said so on the RUN_ERROR (`retryCount: 0`), so
+                    # the server's carry-on owns this one while a person watches too, rather than
+                    # leaving it to retries this engine didn't make (retry-details.ts).
+                    _note_retried(error, 0, None)
                 if passing and tries.count:
                     logger.warning(
                         json.dumps(
