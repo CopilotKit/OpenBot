@@ -124,6 +124,37 @@ describe("the connection itself", () => {
       kind: "server",
     });
   });
+
+  /*
+   * OpenAI's Responses API says a failure part way through an answer as an `error` event whose code
+   * sits on the event itself, and the AI SDK hands that event on as the error, as it is (seen 18 Dec
+   * 2026 under the built-in Bot: read as no kind at all, never asked again). A server error passes;
+   * the same event saying the account is out of credit is the person's to fix.
+   */
+  test("OpenAI Responses' server error part way through a stream, with no status", () => {
+    const streamed = {
+      type: "error",
+      sequence_number: 8,
+      code: "server_error",
+      message:
+        "The server had an error processing your request. Sorry about that! You can retry your request.",
+      param: null,
+    };
+    expect(sortModelFailure(streamed)).toEqual({
+      class: "temporary",
+      kind: "server",
+    });
+    expect(
+      sortModelFailure({
+        type: "error",
+        sequence_number: 8,
+        code: "insufficient_quota",
+        message:
+          "You exceeded your current quota, please check your plan and billing details.",
+        param: null,
+      }).class,
+    ).toBe("needs_person");
+  });
 });
 
 describe("the numbers are Claude Code's", () => {
