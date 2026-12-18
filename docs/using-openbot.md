@@ -35,7 +35,8 @@ You see these screens once. If you sign out partway, you start again where you l
 
 ## Home
 
-To start a new conversation, press OpenBot's orb at the top of the sidebar, or press
+Home is where you start a new conversation. To start one, press OpenBot's orb at the top of the
+sidebar, or press
 **New conversation** beside Conversations (in OpenBot Desktop, ⌘N on a Mac or Ctrl+N on Windows
 too, or File → New Conversation in the Mac's menu bar). In a browser, ⌘K or Ctrl+K and then
 **New conversation** does it from the keyboard. Home greets you and holds the message box.
@@ -205,8 +206,8 @@ named for it. Once you answer, the card folds into one line that says what you c
 way when you open the conversation again.
 
 The same question reaches you wherever you would see it: the card in the conversation in the web app,
-OpenBot Desktop and OpenBot Mobile, your Chief of Staff's **Tasks**, and Slack or Teams when the run
-came from there. Answer it in any of them and it shows as answered in the others. Outside the
+OpenBot Desktop and OpenBot Mobile, **Needs you** at the top of Conversations, and Slack or Teams
+when the run came from there. Answer it in any of them and it shows as answered in the others. Outside the
 conversation, **Look at it** opens the conversation so you can see the steps first. OpenBot Mobile
 shows the card and what was answered; answer it in OpenBot on your computer, or in Slack or Teams.
 
@@ -658,7 +659,8 @@ minutes.
 
 - **Back.** The back link at the top of a page goes back to where you came from. A page you opened
   from inside a conversation (a card's link, an answer's menu, a notice) has a back link named for
-  that conversation, and it takes you back there. In OpenBot Desktop,
+  that conversation, and it takes you back there. A page with a close button, such as a Bot in Bot
+  admin, has that instead of a back link. In OpenBot Desktop,
   ⌘[ and ⌘] on a Mac, or Alt+← and Alt+→ on Windows, go back and forward, and so do your mouse's back
   and forward buttons.
 - **Keyboard shortcuts.** Settings → General lists every shortcut under **Keyboard shortcuts**, with
@@ -856,6 +858,174 @@ You can also ask your Bot, for example "Tell every Bot to sign off with 'Regards
 the change on an approval card before it saves it. Only an admin's Bot can change them; anybody's
 Bot can say what they are. [How the layers fit together](coworkers.md#instructions-for-every-bot).
 
+## Look after your organization's Bots (Bot admin)
+
+Where your organization has Bot admin (it is being tried out with a few organizations first), **Bot
+admin** in the sidebar lists every Bot you look after: as an admin, every Bot in the organization;
+otherwise, the Bots you can change. Over the last 30 days, it shows how many Bots there are and how
+many are active, how many conversations they ran in against the 30 days before, and how many people
+used them. An admin sees the organization's **Usage** instead, with its estimated spend (see "See how
+a Bot is used, in Bot Admin" below), and a **Spend** column in the list. Under the figures,
+**Requests** lists the apps people asked for on the Bots you look after, to approve or decline. Each
+Bot's row shows who it is shared with (its owner first on blue, then teams and people; hold the
+pointer over one for their name), its conversations, and whether it is **Active** (used in the last
+30 days), **New** (made in the last 30 days and not used yet) or **Quiet**. Somebody else's private
+Bot is listed for an admin but doesn't open.
+
+### Bot admin's sidebar and folders
+
+Beside the list, Bot admin's sidebar has **Home**, then the **Org library** (the Bots admins curate
+for everyone), your own **My bots** (private until you share one) and **Shared with me**. Folders
+only organize: a folder never shares a Bot or changes who can use it. **+** on a section or a folder
+offers **New bot here** and **New folder here**. **New bot here** makes an Untitled bot, private to
+you, and opens its **Sharing** tab, so you choose who can use it. Putting it in a folder, the Org
+library included, shares it with nobody. See "Organizing Bots in folders" in
+[Coworkers](coworkers.md#organizing-bots-in-folders).
+
+### A Bot in Bot admin
+
+Press a Bot to open it. It opens for whoever sets the Bot up: its owner, its Bot admins and the
+organization's admins. Anybody else it is shared with opens the Bot's own page instead. A Bot has six
+tabs, each with its own address, so you can link to it. **Open chat** starts a conversation with the
+Bot, and the close button goes back to Bot admin. The close button is its only way out, so a Bot
+opened from a conversation has no back link to it as well. Wherever a Bot admin screen or card names
+you, it says "you": "Set up by you", "Result for you", "Morgan Reyes (you)" in a list.
+
+- **Overview**: its instructions, then a row for each thing set on it, saying what it is and its
+  current answer, and opening the tab or page that changes it:
+  - **Model**: its default model, for every new conversation and routine, and the models people may
+    switch to in a conversation.
+  - **Skills**: what it knows how to do, as a count ("No skills", "1 skill", "3 skills"). Opens
+    **Instructions & skills**.
+  - **Routines & triggers**: the work it starts by itself ("2 routines · 1 trigger", or "No
+    routines or triggers"). Opens **Routines & triggers**.
+  - **Connectors**: the apps it can use ("No apps", "3 apps"), and when it asks first. Opens
+    **Connectors**.
+  - **Private computer**: "One per person, only for this Bot", **On** or **Off**: each person gets a
+    computer of their own that only this Bot uses. Opens **Connectors**, where it is switched.
+  - **Sharing**: who can use it. Opens **Sharing**.
+  - **Spend this month**: what it has spent against its monthly limit, with a bar that turns amber
+    past 85% of the limit, and red at it. See "Set a Bot's monthly spend limit, in Bot Admin" below.
+  - **Audit log and traces**: "Kept 1 year". Only your organization's admins see this row. See
+    "See a Bot's audit log and traces, in Bot Admin" below.
+
+  Under them, what the Bot's own Overview has for you: what it needs from you, **For you** and
+  **Manage**.
+- **Instructions & skills**: its INSTRUCTIONS.md and its skills, as files in a tree beside the open
+  one, and what it learned, in **learned/**. See "Instructions & skills" in
+  [How OpenBot works](how-openbot-works.md).
+- **Routines & triggers**: everything that runs the Bot on its own, whoever set it up. See "A Bot's
+  routines and triggers, in Bot Admin" in [Routines](routines.md).
+- **Connectors**: its apps, each action's level (Allowed, Ask first or Off), and the apps people
+  asked for. See "A Bot's connectors (Bot admin)" in [Approvals](approvals.md).
+- **Sharing**: who can use it, as a User or a Bot admin, its owner, and its shared conversations and
+  learning. See "Roles on a Bot (Bot Admin)" in [Coworkers](coworkers.md).
+- **Activity**: how the Bot is used, for its owner, its Bot admins and your organization's admins,
+  and, for your organization's admins alone, its audit log and traces. See the next sections.
+
+With Bot admin, a link to one of a Bot's own pages (its Overview, Settings, Skills, Routines,
+Proactivity, Apps, Approvals, Sharing or Activity) opens the matching tab in Bot admin, if you set
+that Bot up. Anybody else it is shared with keeps the Bot's own page, as everyone does where Bot admin
+isn't offered.
+
+Your Bot can explain and do each of these jobs for you: ask it how, or ask it to (for example "Make a
+Sales folder in the Org library" or "Pause Maya's Monday routine on Deal Desk"). Anything it changes
+shows on a card first.
+
+## See how a Bot is used, in Bot Admin
+
+Where Bot Admin is on, a Bot's page has an **Activity** tab. It shows how the Bot was used over the
+last 7, 30 or 90 days (30 at first; change it with the **Showing** menu), each number beside the same
+number of days before ("+18% vs the 30 days before"):
+
+- **Conversations**: the conversations the Bot ran in.
+- **People using it**: the people it ran for, and how many may use it ("of 62 with access").
+- **Runs**: each time it worked, and how many of them failed ("3 failed").
+- **Routine and trigger runs**: the runs its routines, proactive checks and goals started, and the
+  events that reached it but didn't meet their condition ("4 skipped by their condition").
+- **Estimated spend**: what its runs cost at each model's list price, and the model most of it went
+  to ("Mostly Claude Sonnet 5.5"). It is an estimate: what a provider bills can differ, and a model
+  with no known price adds nothing.
+
+Under them, a bar for each day's conversations, and **Most active**: the five people who had the
+most conversations with it. Days are UTC. Bot Admin home shows the same for every Bot together over
+the last 30 days: how many Bots there are and how many ran, their conversations and estimated spend,
+and the people using any Bot out of everyone in the organization ("of 62 in the workspace").
+
+The Activity tab and Bot Admin home show counts and names only. A Bot admin never sees what anybody
+wrote or what the Bot answered: not a message, not a conversation's title, not a file. An
+organization admin sees every Bot's Activity and Bot Admin home; a Bot's owner and its Bot admins
+see that Bot's Activity (see "Roles on a Bot (Bot Admin)" in [Coworkers](coworkers.md)). Anybody
+else isn't shown the tab, and its address opens the Bot's Overview.
+
+You can also ask your Bot, for example "How is the Deal Desk Bot used this week?" or, as an admin,
+"How are our Bots used this month?". It answers with the same numbers as a card in the conversation,
+with a link to the screen. It changes nothing, and it shows usage only in a conversation of your
+own, never one other people read.
+
+## Set a Bot's monthly spend limit, in Bot Admin
+
+Where Bot Admin is on, a Bot's **Overview** shows **Spend this month**: what the Bot has spent since
+the first of the month, against its monthly limit ("$44.20 of $50.00"), with a bar. The bar turns
+amber past 85% of the limit, and red at the limit. Spend is estimated the same way as on the Activity
+tab, at each model's list price. Months are calendar months in UTC, and the spend counts from nothing
+again at 00:00 UTC on the first.
+
+At the limit, the Bot starts nothing new until the first of next month, or until an admin raises the
+limit: no new conversation or message, and none of its routines, proactive checks, goals or triggers.
+A person who writes to it is told why and when it can start again. A reply already running finishes,
+so a month can end a little over the limit.
+
+Only your organization's admins set, change or remove a limit:
+
+1. Open Bot Admin and choose the Bot.
+2. On its **Overview**, open **Spend this month**.
+3. Type the most it may spend in a month, in US dollars (at least $1), and press **Save**. To take
+   the limit away, press **Remove limit**.
+
+The Bot's owner and its Bot admins see the limit and the spend, and can't change them. Every change is
+on the audit trail, with the limit before and after. When you move or duplicate a Bot, its limit goes
+with it.
+
+You can also ask your Bot, for example "How much has Deal Desk spent this month?". As an admin you
+can ask it to set or raise a limit ("Raise Deal Desk's limit to $150"); it asks you first on an
+approval card every time, showing the limit before and after. Somebody who isn't an admin is told at
+once that only admins can change it, and is never shown a card.
+## See a Bot's audit log and traces, in Bot Admin
+
+Where Bot Admin is on, an organization admin sees an **Audit log** at the bottom of a Bot's
+**Activity** tab, marked "Only visible to super admins". Nobody else sees it: not the Bot's owner,
+not its Bot admins. It lists, newest first, the five latest entries, then **Show all**:
+
+- **Conversations**: who talked to the Bot and when ("Omar Haddad started a conversation", "Ada
+  Lovelace replied in Maya Chen's conversation", or a routine's name when a routine started it).
+- **Changes**: what changed on the Bot and who changed it ("Maya Chen changed RevOps from User to Bot
+  admin"), and each export of a trace or of the compliance file.
+
+**All**, **Conversations** and **Changes** above the list keep it to one kind. Conversations are kept
+for the last 90 days, changes for 365.
+
+**View trace** beside a conversation opens that run step by step: who started it, how long it took,
+its tokens and estimated cost, then each step on a timeline (the message, each model call with its
+tokens and time to first token, each tool call, skill and code run, and the reply). Open a step to
+see its **Input** and **Output**: the model, tokens and timings, with "hidden" wherever there was
+content. **Export** on a trace downloads it as **JSON**, as **OpenTelemetry** (marked experimental,
+because the standard for AI traces is still a draft), or as a **Readable transcript**.
+
+**Export** above the Audit log downloads the Bot's **Compliance file**: its audit entries, its runs,
+what it learned from each person (their personal memories it formed), and what the Bot itself
+learned: the skills in its `learned/` folder as they reach it now, and every skill somebody edited or
+forgot there, with who and when. It is for a legal or compliance request. Each download is itself an entry in the Audit log and in the organization's audit trail.
+
+The Audit log and traces never show what anybody wrote or what the Bot answered, and there is no way
+to open somebody else's conversation from them.
+
+You can also ask your Bot, as an admin, for example "Who has been using Deal Desk, and what
+changed?" or "Why was Omar's last run slow?". It answers with the same entries or the same trace as a
+card in the conversation. It changes nothing, and it answers only in a conversation of your own,
+never one other people read. To download a trace or the compliance file, use **Export** on the
+screen.
+
 ## Change the agents your Bots work with
 
 A Bot runs on an agent, and can hand work to others: OpenBot's own, or one that runs at its own
@@ -873,6 +1043,30 @@ I added last week". The Bot shows the change on a card, before and after.
 - Adding an agent, and anything to do with its key, is never done in a conversation: a Bot never asks
   you for a key. Nor does it give a new address to an agent behind a key, since the address is
   checked with the key.
+
+## Let support into your organization
+
+Where your organization has Bot admin, an admin can let OpenBot by CopilotKit support into it for a
+set time, to help set up Bots. Open Admin → **Support access**, choose **4 hours**, **24 hours** or
+**7 days**, and press **Turn on**. Support access turns off by itself when that time is up, and
+**Turn off** ends it at once, along with any support session under way.
+
+While it's on, support can set up Bots, their models and who can use them. Support can never read
+conversations, credentials or traces, nor turn support access on or off. Everything support does is
+on the audit trail, under Admin → Activity, marked as support, and so is each time support access is
+turned on or off.
+
+Support access lists each time it was on: who turned it on, for how long, how it ended, and which
+support staff came in under it and when.
+
+You can also ask your Bot, for example "Is support access on?", "Turn on support access for 4 hours"
+or "Turn off support access". It shows a card in the conversation, before and after. Turning it on
+asks you on the approval card every time, and never happens in a routine; turning it off and reading
+it don't ask. Only an admin's Bot can do either.
+
+Support staff in a session see a bar across the top of every screen with your organization's name,
+their own and when the session ends, with **Exit**. When the session ends (they exit, you turn it
+off, or its time runs out), their browser shows that the support session has ended.
 
 ## Where you're signed in
 

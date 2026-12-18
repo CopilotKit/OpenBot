@@ -1829,8 +1829,14 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
       }
     }, 60_000);
 
+  /*
+   * A ChatGPT or Claude plan is one person's sign-in, so on OpenBot Cloud the organization's AI is an
+   * API key (#4067, AI_CONNECTION_PLAN_PERSONAL): onboarding's organization chooser offers an admin
+   * the provider's key and never their plan for everyone. Their plan is still theirs, under Only for
+   * me, where it connects their own AI and nobody else's.
+   */
   for (const engine of engines)
-    test(`onboarding asks for confirmation only after signing in to share a plan, in ${engine}`, async () => {
+    test(`an admin's onboarding offers the organization an API key, never a plan for everyone, and their own plan under Only for me, in ${engine}`, async () => {
       const server = new FakeServer("none");
       server.role = "admin";
       const page = await open(
@@ -1841,38 +1847,37 @@ describe.skipIf(!asked)("Connect your AI on OpenBot Cloud", () => {
         WIDE,
       );
       try {
-        const chooser = chooserOf(page);
-        await chooser
-          .getByRole("button", { name: "OpenAI", exact: true })
-          .click();
-        await chooser
-          .getByRole("button", { name: /^Sign in with my plan/ })
-          .click();
-        const confirm = chooser.getByRole("button", {
-          name: "Connect for everyone",
-        });
-        const signIn = chooser.getByRole("button", {
-          name: "Sign in with ChatGPT",
+        const scope = page.locator("[data-ai-scope]");
+        await expectSettled(() => scope.getAttribute("data-ai-scope")).toBe(
+          "organization",
+        );
+        const openAi = scope.getByRole("button", {
+          name: "OpenAI",
           exact: true,
         });
-        await signIn.waitFor();
-        await expectSettled(() => confirm.count()).toBe(0);
-        await signIn.click();
-        await confirm.waitFor();
-        expect(server.replaces).toEqual([]);
-        await expectSettled(() => signIn.count()).toBe(0);
-        await shoot(
-          page,
-          "onboarding-share-confirmation",
-          engine,
-          "light",
-          WIDE,
+        await openAi.click();
+        await scope.getByLabel("OpenAI API key").waitFor();
+        await expectSettled(() =>
+          scope.getByRole("button", { name: /^Sign in with my plan/ }).count(),
+        ).toBe(0);
+        await expectSettled(() =>
+          scope.getByRole("button", { name: /for everyone/ }).count(),
+        ).toBe(0);
+        await shoot(page, "onboarding-organization-key", engine, "light", WIDE);
+
+        await scope.getByRole("button", { name: "Back" }).click();
+        await page.getByRole("button", { name: "Only for me" }).click();
+        await expectSettled(() => scope.getAttribute("data-ai-scope")).toBe(
+          "personal",
         );
-        await confirm.click();
-        await chooser.getByRole("status").waitFor();
-        expect(server.replaces).toEqual([
-          { provider: "openai", login: "plan" },
-        ]);
+        await openAi.click();
+        await scope
+          .getByRole("button", { name: /^Sign in with my plan/ })
+          .click();
+        await scope
+          .getByRole("button", { name: "Sign in with ChatGPT", exact: true })
+          .waitFor();
+        expect(server.replaces).toEqual([]);
       } finally {
         await page.close();
       }

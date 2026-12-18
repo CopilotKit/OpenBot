@@ -255,6 +255,11 @@ paths:
         the deployment's own model and nothing to pick. Where several AI
         connections are connected, connections lists each with its own
         models, and the fields beside it describe the default connection.
+        With conversation, where Bot Admin is offered and that conversation's
+        Bot allows only some models, the models are narrowed once more to the
+        ones the Bot allows, its own default always among them. With bot,
+        the same for a conversation not started yet with that Bot, such as
+        home's picker once a Bot is chosen.
       x-openbot-singleton: true
       security:
         - webSession: []
@@ -262,6 +267,8 @@ paths:
         - apiKey: []
       parameters:
         - $ref: '#/components/parameters/ModelCatalogueView'
+        - $ref: './bot-admin-instructions.yaml#/components/parameters/ModelCatalogueConversation'
+        - $ref: './bot-admin-instructions.yaml#/components/parameters/ModelCatalogueBot'
       responses:
         '200':
           description: The models Bots can run on.
@@ -360,7 +367,12 @@ paths:
         connection names the one the model is on, and the model must be one
         that connection offers; without it, the default connection. Changing
         the default connection never changes a choice. Only the person
-        themselves may choose, and only while choosing a model is on.
+        themselves may choose, and only while choosing a model is on. Where
+        Bot Admin is offered and the conversation's Bot allows only some
+        models, a model it doesn't allow is refused (403
+        BOT_MODEL_NOT_ALLOWED); its default is always allowed. In a
+        conversation of several Bots, the model must be one every Bot in it
+        allows, and the refusal names the first Bot that doesn't.
       security:
         - webSession: []
         - appOAuth: [model-choices:write]
@@ -376,7 +388,7 @@ paths:
             examples:
               chosen:
                 value:
-                  model: gpt-6.1-pro
+                  model: gpt-6.2-sol
                   effort: xhigh
               defaults:
                 value:
@@ -2992,7 +3004,10 @@ components:
     ModelChoiceForbidden:
       description: >-
         The conversation is somebody else's choice to make, an administrator
-        turned choosing a model off, or the caller may not use Bots.
+        turned choosing a model off, or the caller may not use Bots
+        (PERMISSION_DENIED). Or, where Bot Admin is offered, the
+        conversation's Bot, or one of its Bots, doesn't allow that model
+        (BOT_MODEL_NOT_ALLOWED).
       headers:
         X-Request-Id:
           $ref: './common.yaml#/components/headers/RequestId'
@@ -3019,6 +3034,17 @@ components:
                 status: 403
                 detail: Choosing a model is turned off. Ask an admin to turn it on.
                 code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            botNotAllowed:
+              value:
+                type: https://open.bot/errors/bot-model-not-allowed
+                title: This Bot doesn't allow that model.
+                status: 403
+                detail: Deal Desk doesn't allow that model. Pick another one, or ask one of its Bot admins to allow it.
+                code: BOT_MODEL_NOT_ALLOWED
                 category: permission
                 retryable: false
                 requestId: req_example
@@ -3483,13 +3509,13 @@ components:
             vendor: openai
             efforts: [low, medium, high]
             defaultEffort: medium
-          - id: gpt-6.1-pro
-            label: GPT-6.1 Pro
+          - id: gpt-6.2-sol
+            label: GPT-6.2 Sol
             vendor: openai
             efforts: [medium, high, xhigh]
             defaultEffort: high
-          - id: gpt-6.1-mini
-            label: GPT-6.1 Mini
+          - id: gpt-6-luna
+            label: GPT-6 Luna
             vendor: openai
         choosable: true
         listed: true
@@ -3506,7 +3532,7 @@ components:
     ModelChoiceExample:
       summary: A model and effort chosen.
       value:
-        model: gpt-6.1-pro
+        model: gpt-6.2-sol
         effort: xhigh
     ModelChoiceOnConnectionExample:
       summary: A model chosen on a connection that isn't the default, which can't run now.
