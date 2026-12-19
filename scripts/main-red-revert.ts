@@ -17,6 +17,10 @@
  *    it `cancelled` (scripts/timed-out.ts, found 12 December 2026). One suspect is the culprit. More than one is not guessed at: Findit reverts only a
  *    culprit it is sure of, and the first red commit is often not it (on 11 December 2026 a
  *    superseded commit broke main and the next one's run was the first to show it).
+ * 2b. Red without the culprit too: the red run's failing test files, failed on another pull
+ *    request's run that started before the culprit landed, are not the culprit's (found 17 December
+ *    2026, #4264 reverted an innocent #4258 for a Go download that failed everywhere). No revert, no
+ *    word to its author: the issue says where else it fails, as an alert (`redElsewhere`).
  * 3. A pinned culprit without the `fix-forward` label: a revert pull request, labelled
  *    `main-red-revert`, with the failed jobs and their logs. Always: one issue with the same label,
  *    assigned to the author(s), and a comment on the culprit's pull request. The revert is not merged
@@ -60,6 +64,8 @@ export interface Run {
   created_at: string;
   updated_at?: string;
   workflow_id: number;
+  /** A pull request's run: the pull requests it ran for (empty for a fork's). */
+  pull_requests?: { number: number }[];
 }
 
 export interface Job {
@@ -72,6 +78,14 @@ export interface Job {
 export interface Commit {
   sha: string;
   parents: { sha: string }[];
+  /** When it landed on main: a squash merge's committer date is the merge. */
+  commit?: { committer?: { date?: string } | null };
+}
+
+/** A check run's annotation, as GET .../check-runs/{job}/annotations lists it. */
+export interface FileAnnotation extends Annotation {
+  path?: string;
+  annotation_level?: string;
 }
 
 export type Decision =
@@ -242,6 +256,136 @@ export function timedOutBetween(
 export const failedJobs = (jobs: Job[]) =>
   jobs.filter((job) => RED.has(job.conclusion ?? ""));
 
+// --- Red elsewhere: the environment, not the culprit ----------------------------------------------
+//
+// FOUND 17 DECEMBER 2026. A Go toolchain download failed the go fixture's tests
+// (scripts/flaky-tests-runners.test.ts) on pull request after pull request. CI's push run of #4258
+// was the first on main to meet it, failed again on its rerun, and the revert (#4264) blamed #4258,
+// which changed nothing of the kind. A rerun only rules out a flake that passes the second time; an
+// environment that stays broken for an hour fails both. So before blaming a pinned culprit, the
+// failing tests are looked for on pull requests' runs that cannot contain it: those that started
+// before it landed, of any other pull request. The same test file red there is red without the
+// culprit, so it is not the culprit's: no revert, and the issue says where else it is red.
+// Google's flake-aware culprit finding blames a commit only when its failure is not explained by the
+// test's failures elsewhere (https://research.google/pubs/flake-aware-culprit-finding/), and Tuist
+// marks a test flaky when one run of a commit passes it and another fails it: the code is not what
+// failed (https://tuist.dev/blog/2026/01/27/flaky-tests).
+
+/** How far back, before the culprit landed, pull requests' runs are read. */
+export const ELSEWHERE_HOURS = 12;
+/** How many of those runs (newest first, one per workflow and pull request) have their jobs read. */
+export const ELSEWHERE_RUNS = 12;
+/**
+ * How many failed jobs of one run have their annotations read: one request each. CI's red run lists
+ * the jobs that only gather others' results (`tests`, `verify`) beside the shard that failed.
+ */
+export const ANNOTATED_JOBS = 6;
+
+/**
+ * The test files a job's annotations name as failing: bun test annotates each failed expectation
+ * with its file. Annotations on `.github` (a step's exit code, a summary) name no test.
+ */
+export function failingFiles(annotations: FileAnnotation[]): string[] {
+  return [
+    ...new Set(
+      annotations
+        .filter(
+          (a) =>
+            a.annotation_level === "failure" &&
+            a.path &&
+            a.path !== ".github" &&
+            !a.path.startsWith(".github/"),
+        )
+        .map((a) => a.path as string),
+    ),
+  ].sort();
+}
+
+/** When the culprit landed on main: its committer date, else its own push run's start, else the red run's. */
+export function landedAt(
+  sha: string,
+  commits: Commit[],
+  mainRuns: Run[],
+  red: Run,
+): string {
+  const date = commits.find((c) => c.sha === sha)?.commit?.committer?.date;
+  if (date) return new Date(date).toISOString();
+  const own = mainRuns
+    .filter((run) => onMain(run) && run.head_sha === sha)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
+  return new Date(own?.created_at ?? red.created_at).toISOString();
+}
+
+/**
+ * The pull request runs to look in, from failed pull request runs listed newest first: those that
+ * started before the culprit landed (so their tree cannot hold it), never the culprit's own pull
+ * request or commit, one per workflow and pull request (or branch, for a fork's), at most
+ * ELSEWHERE_RUNS.
+ */
+export function elsewhereCandidates(
+  runs: Run[],
+  culprit: { sha: string; landed: string; pull?: number; branch?: string },
+): Run[] {
+  const seen = new Set<string>();
+  const out: Run[] = [];
+  for (const run of [...runs].sort((a, b) =>
+    b.created_at.localeCompare(a.created_at),
+  )) {
+    if (out.length >= ELSEWHERE_RUNS) break;
+    if (run.event !== "pull_request" || !RED.has(run.conclusion ?? ""))
+      continue;
+    if (new Date(run.created_at).toISOString() >= culprit.landed) continue;
+    if (run.head_sha === culprit.sha) continue;
+    const pulls = (run.pull_requests ?? []).map((p) => p.number);
+    if (culprit.pull !== undefined && pulls.includes(culprit.pull)) continue;
+    if (culprit.branch && run.head_branch === culprit.branch) continue;
+    const key = `${run.workflow_id}:${pulls.length ? pulls.join(",") : run.head_branch}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(run);
+  }
+  return out;
+}
+
+export type Elsewhere = { files: string[]; run: Run; job: Job };
+
+/**
+ * The first of the candidates (elsewhereCandidates) with a failed job whose annotations name one of
+ * the red run's failing test files, or none. A red run whose failures name no test file (a build
+ * step, a download) is never matched: nothing says the failure is the same.
+ */
+export function redElsewhere(
+  files: string[],
+  candidates: Run[],
+  read: {
+    jobs: (run: Run) => Job[];
+    annotations: (job: Job) => FileAnnotation[];
+  },
+): Elsewhere | undefined {
+  if (!files.length) return undefined;
+  const wanted = new Set(files);
+  for (const run of candidates) {
+    for (const job of failedJobs(read.jobs(run)).slice(0, ANNOTATED_JOBS)) {
+      const same = failingFiles(read.annotations(job)).filter((f) =>
+        wanted.has(f),
+      );
+      if (same.length) return { files: same, run, job };
+    }
+  }
+  return undefined;
+}
+
+/** The pull request numbers a run ran for, for the issue: "#4261", or its branch. */
+const pullsOf = (run: Run) =>
+  run.pull_requests?.length
+    ? run.pull_requests.map((p) => `#${p.number}`).join(", ")
+    : `branch ${run.head_branch}`;
+
+/** What the issue and the culprit's pull request hear when the red is red elsewhere too. */
+export function elsewhereText(e: Elsewhere, culpritSha: string): string {
+  return `Not a revert: ${e.files.map((f) => `\`${f}\``).join(", ")} also failed on ${pullsOf(e.run)} ([${e.run.name}: ${e.job.name}](${e.job.html_url})), in a run that started before ${short(culpritSha)} landed, so it fails without ${short(culpritSha)} too. This is the environment or CI (a download, a runner, a flaky test), not ${short(culpritSha)}: fix it where it fails, or set the test aside.`;
+}
+
 /** Says, in the issue's and the revert's body, which red this is: one issue per culprit. */
 export const marker = (workflowId: number, key: string) =>
   `<!-- main-red-revert ${workflowId}:${key} -->`;
@@ -270,6 +414,20 @@ export function revertBody(o: {
   ].join("\n");
 }
 
+/** The issue's key: one issue per culprit, and one per test file red elsewhere too. */
+export function issueKey(
+  red: Run,
+  culprit: Culprit,
+  elsewhere?: Elsewhere,
+): string {
+  if (elsewhere) return `elsewhere:${elsewhere.files[0]}`;
+  return culprit.kind === "pinned"
+    ? culprit.sha
+    : culprit.kind === "suspects"
+      ? culprit.green
+      : red.head_sha;
+}
+
 export function issueBody(o: {
   run: Run;
   jobs: Job[];
@@ -277,6 +435,7 @@ export function issueBody(o: {
   prs: { sha: string; number?: number; author?: string }[];
   revertUrl?: string;
   revertProblem?: string;
+  elsewhere?: Elsewhere;
 }): string {
   const failed = failedJobs(o.jobs);
   const c = o.culprit;
@@ -295,7 +454,13 @@ export function issueBody(o: {
     `Run: ${o.run.html_url}`,
     "",
   ];
-  if (c.kind === "pinned") {
+  if (c.kind === "pinned" && o.elsewhere) {
+    lines.push(
+      `The one commit after ${short(c.green)} (whose run passed) is ${who(c.sha)}, but it is not the culprit.`,
+      "",
+      elsewhereText(o.elsewhere, c.sha),
+    );
+  } else if (c.kind === "pinned") {
     lines.push(
       `Culprit: ${who(c.sha)}, the one commit after ${short(c.green)}, whose run passed.`,
     );
@@ -314,17 +479,7 @@ export function issueBody(o: {
   } else {
     lines.push(`No culprit found: ${c.why}.`);
   }
-  lines.push(
-    "",
-    marker(
-      o.run.workflow_id,
-      c.kind === "pinned"
-        ? c.sha
-        : c.kind === "suspects"
-          ? c.green
-          : o.run.head_sha,
-    ),
-  );
+  lines.push("", marker(o.run.workflow_id, issueKey(o.run, c, o.elsewhere)));
   return lines.join("\n");
 }
 
@@ -387,7 +542,11 @@ interface Pull {
   user: { login: string } | null;
   labels: { name: string }[];
   merged_at: string | null;
+  head?: { ref: string };
 }
+
+/** An ISO time as GitHub's `created` filter takes it, to the second. */
+const toSecond = (iso: string) => iso.replace(/\.\d{3}Z$/, "Z");
 
 async function main() {
   const phase = process.argv[process.argv.indexOf("--phase") + 1];
@@ -435,6 +594,51 @@ async function main() {
   const pinnedPull =
     culprit.kind === "pinned" ? pullOf(culprit.sha) : undefined;
 
+  // The red run's failing tests, looked for on pull requests' runs that cannot hold the culprit.
+  const jobsOf = (run: Run) =>
+    api<{ jobs: Job[] }>(
+      `${repo}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
+    ).jobs;
+  const annotationsOf = (job: Job) =>
+    api<FileAnnotation[]>(
+      `${repo}/check-runs/${job.id}/annotations?per_page=100`,
+    );
+  const redJobs = jobsOf(red);
+  let elsewhere: Elsewhere | undefined;
+  if (culprit.kind === "pinned") {
+    const files = [
+      ...new Set(
+        failedJobs(redJobs)
+          .slice(0, ANNOTATED_JOBS)
+          .flatMap((job) => failingFiles(annotationsOf(job))),
+      ),
+    ].sort();
+    if (files.length) {
+      const landed = landedAt(culprit.sha, commits, mainRuns, red);
+      const from = new Date(
+        Date.parse(landed) - ELSEWHERE_HOURS * 3_600_000,
+      ).toISOString();
+      const listed = api<{ workflow_runs: Run[] }>(
+        `${repo}/actions/runs?event=pull_request&status=failure&created=${toSecond(from)}..${toSecond(landed)}&per_page=100`,
+      ).workflow_runs;
+      elsewhere = redElsewhere(
+        files,
+        elsewhereCandidates(listed, {
+          sha: culprit.sha,
+          landed,
+          pull: pinnedPull?.number,
+          branch: pinnedPull?.head?.ref,
+        }),
+        { jobs: jobsOf, annotations: annotationsOf },
+      );
+    }
+    console.log(
+      elsewhere
+        ? `::error title=Main is red, not by ${short(culprit.sha)}::${elsewhereText(elsewhere, culprit.sha)}`
+        : `Failing tests ${files.join(", ") || "(none named)"}: red on no pull request's run without ${short(culprit.sha)}.`,
+    );
+  }
+
   if (phase === "rerun") {
     if (!dryRun)
       gh([
@@ -444,7 +648,8 @@ async function main() {
         `${repo}/actions/runs/${red.id}/rerun-failed-jobs`,
       ]);
     console.log(`Reran the failed jobs of ${red.html_url}.`);
-    if (pinnedPull && !dryRun)
+    // Red without it too: its author hears nothing, as it is not theirs.
+    if (pinnedPull && !dryRun && !elsewhere)
       gh([
         "pr",
         "comment",
@@ -458,12 +663,7 @@ async function main() {
   }
 
   // act
-  const key =
-    culprit.kind === "pinned"
-      ? culprit.sha
-      : culprit.kind === "suspects"
-        ? culprit.green
-        : red.head_sha;
+  const key = issueKey(red, culprit, elsewhere);
   const open = api<{ number: number; body: string | null; html_url: string }[]>(
     `${repo}/issues?labels=${LABEL}&state=open&per_page=100`,
   ).find((issue) => issue.body?.includes(marker(red.workflow_id, key)));
@@ -471,9 +671,7 @@ async function main() {
     console.log(`Already filed: ${open.html_url}.`);
     return;
   }
-  const jobs = api<{ jobs: Job[] }>(
-    `${repo}/actions/runs/${red.id}/jobs?filter=latest&per_page=100`,
-  ).jobs;
+  const jobs = redJobs;
 
   const suspects =
     culprit.kind === "pinned"
@@ -514,7 +712,8 @@ async function main() {
 
   let revertUrl: string | undefined;
   let revertProblem: string | undefined;
-  if (culprit.kind === "pinned") {
+  // Red without the culprit too: no revert (the issue says why).
+  if (culprit.kind === "pinned" && !elsewhere) {
     const labels = pinnedPull?.labels.map((l) => l.name) ?? [];
     if (labels.includes(FIX_FORWARD)) {
       revertProblem = `#${pinnedPull?.number} is labelled \`${FIX_FORWARD}\``;
@@ -610,14 +809,17 @@ async function main() {
     prs,
     revertUrl,
     revertProblem,
+    elsewhere,
   });
-  const title =
-    culprit.kind === "pinned"
+  const title = elsewhere
+    ? `Main is red: ${red.name} failed at ${short(red.head_sha)}, and the same tests fail on pull requests without it`
+    : culprit.kind === "pinned"
       ? `Main is red: ${red.name} broke at ${short(culprit.sha)}${pinnedPull ? ` (#${pinnedPull.number})` : ""}`
       : `Main is red: ${red.name} failed at ${short(red.head_sha)}`;
-  const authors = [
-    ...new Set(prs.map((p) => p.author).filter(Boolean)),
-  ] as string[];
+  // Nobody's change: no author is assigned, nor told.
+  const authors = elsewhere
+    ? []
+    : ([...new Set(prs.map((p) => p.author).filter(Boolean))] as string[]);
   if (dryRun) {
     console.log(`Issue: ${title}\n${body}`);
     return;
@@ -649,7 +851,7 @@ async function main() {
   console.log(
     `Issue: ${issueUrl}${revertUrl ? `; revert: ${revertUrl}` : ""}.`,
   );
-  if (pinnedPull)
+  if (pinnedPull && !elsewhere)
     gh([
       "pr",
       "comment",
