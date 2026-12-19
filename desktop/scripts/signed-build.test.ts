@@ -545,7 +545,9 @@ test.skipIf(process.platform !== "darwin")(
       OPENBOT_NATIVE_WINDOWS_STAGE_SPEC_SHA256: sha256(record),
     });
     try {
-      const thin = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8"));
+      const thin = JSON.parse(
+        readFileSync(join(root, "manifest.json"), "utf8"),
+      );
       expect(thin.target).toBe("x86_64-pc-windows-msvc");
       expect(Object.keys(thin.files).sort()).toEqual(
         [...programs, ...data, "computer-vm/guest-delivery.json"].sort(),
