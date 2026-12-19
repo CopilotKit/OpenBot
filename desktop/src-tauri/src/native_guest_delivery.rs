@@ -860,6 +860,7 @@ impl GuestCache {
                 Ok(()) => return Ok(lock),
                 Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
                 Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    // exact-wait: polls a lock file on this machine only
                     std::thread::sleep(Duration::from_millis(50))
                 }
                 Err(std::fs::TryLockError::WouldBlock) => {
