@@ -1161,6 +1161,7 @@ fn prepare_root_is_not_legacy(home: &Path, directory: &Path) -> bool {
 /// that build A prepared must not stop build B from launching: B's launch keeps the installation,
 /// takes it over as B's, and its setup window can go on to the license and Start. A root that is
 /// still unusable must reach that window as a problem, not end the launch with no window.
+#[cfg(unix)]
 #[test]
 fn a_newer_native_build_launches_over_an_installation_an_older_build_prepared() {
     if test_support::isolated_process(
@@ -1335,6 +1336,106 @@ fn a_newer_native_build_launches_over_an_installation_an_older_build_prepared() 
     assert_eq!(
         shown.unwrap_err()["detail"],
         "The native installation folder already contains data."
+    );
+    fs::remove_dir_all(&home).unwrap();
+}
+
+/// Windows: a newer native build takes over the installation an older build prepared, so a Desktop
+/// update keeps its installation. The record is replaced in its owner-only folder, where Windows
+/// renames no file that is still open and opens no directory as a file.
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[test]
+fn a_newer_windows_build_repins_the_installation_an_older_build_prepared() {
+    if test_support::isolated_process(
+        "native_lifecycle_tests::a_newer_windows_build_repins_the_installation_an_older_build_prepared",
+    ) {
+        return;
+    }
+    let home = test_support::temp_root("native-update-repin");
+    fs::create_dir_all(&home).unwrap();
+    std::env::set_var("HOME", &home);
+    // The smallest file the package check reads as an x64 Windows executable.
+    let mut executable = vec![0u8; 70];
+    executable[..2].copy_from_slice(b"MZ");
+    executable[60..64].copy_from_slice(&64u32.to_le_bytes());
+    executable[64..68].copy_from_slice(b"PE\0\0");
+    executable[68..70].copy_from_slice(&0x8664u16.to_le_bytes());
+    let digest = format!("{:x}", Sha256::digest(&executable));
+    let build = |name: &str, commit: &str| {
+        let bundle = home.join(name);
+        let mut files = serde_json::Map::new();
+        for relative in [
+            "intelligence/bin/intelligence-api.exe",
+            "openbot/bin/openbot.exe",
+            "database/bin/postgres.exe",
+        ] {
+            let target = bundle.join(relative);
+            fs::create_dir_all(target.parent().unwrap()).unwrap();
+            fs::write(target, &executable).unwrap();
+            files.insert(
+                relative.into(),
+                serde_json::json!({"sha256": digest, "executable": true}),
+            );
+        }
+        let manifest = serde_json::to_vec(&serde_json::json!({
+            "version": 1, "target": "x86_64-pc-windows-msvc", "provider": "embedded-postgres",
+            "intelligence_commit": commit, "files": files
+        }))
+        .unwrap();
+        fs::write(bundle.join("manifest.json"), &manifest).unwrap();
+        let pin = format!("{:x}", Sha256::digest(&manifest));
+        (native_vnext::Profile::verify(&bundle, &pin).unwrap(), pin)
+    };
+    let (old, old_pin) = build("build-a", "a52a20fcccad2ae508f3c9ce909087c64854b559");
+    let (new, new_pin) = build("build-b", "b52a20fcccad2ae508f3c9ce909087c64854b559");
+    assert_ne!(old_pin, new_pin);
+
+    // Build A's prepared installation, in owner-only folders the way Prepare makes them.
+    let root = old.root(None).unwrap();
+    native_lifecycle::create_private(root.parent().unwrap(), true).unwrap();
+    native_lifecycle::create_private(&root, false).unwrap();
+    native_lifecycle::create_private(&root.join("postgres"), false).unwrap();
+    let record = root.join(".openbot-native-vnext.json");
+    let id = uuid::Uuid::new_v4().to_string();
+    let file = native_lifecycle::private_record(&record).unwrap();
+    serde_json::to_writer(
+        &file,
+        &serde_json::json!({
+            "version": 1, "provider": "embedded-postgres",
+            "manifest_sha256": old_pin, "installation_id": id
+        }),
+    )
+    .unwrap();
+    drop(file);
+    assert_eq!(
+        native_lifecycle::installation_id(&root, &old).unwrap(),
+        Some(id.clone())
+    );
+
+    let taken = native_lifecycle::installation_id(&root, &new);
+    println!("WIN_REPIN build B over build A's installation: {taken:?}");
+    assert_eq!(
+        taken.unwrap(),
+        Some(id.clone()),
+        "the update keeps the same installation"
+    );
+    let kept: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    assert_eq!(kept["manifest_sha256"], new_pin.as_str());
+    assert_eq!(kept["installation_id"], id.as_str());
+    // The replaced record is still owner-only: the next launch reads it as an installation.
+    assert_eq!(
+        native_lifecycle::installation_id(&root, &new).unwrap(),
+        Some(id)
+    );
+    let left: Vec<_> = fs::read_dir(&root)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    println!("WIN_REPIN root entries after the update: {left:?}");
+    assert_eq!(
+        left.len(),
+        2,
+        "only the record and the data directory remain"
     );
     fs::remove_dir_all(&home).unwrap();
 }
