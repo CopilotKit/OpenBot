@@ -111,6 +111,27 @@ describe("a release note", () => {
     expect(renderGroups(note.groups)).toBe(NOTE_2654.trim());
   });
 
+  test("a fenced Markdown example cannot hide the real changelog", () => {
+    const body = [
+      "## What this changes",
+      "````markdown",
+      "```yaml",
+      "~~~",
+      "## Changelog",
+      "**Example.**",
+      "- This is inside the example.",
+      "```",
+      "````",
+      "## Changelog",
+      "**Local setup.**",
+      "- The real note.",
+    ].join("\n");
+    expect(parseNote(body)).toEqual({
+      kind: "notes",
+      groups: [{ heading: "Local setup.", lines: ["- The real note."] }],
+    });
+  });
+
   test("none, for a change nobody running OpenBot would notice", () => {
     for (const text of ["none", "None.", "none: CI only", "NONE"]) {
       expect(parseNote(`## Changelog\n\n${text}\n`).kind).toBe("none");
