@@ -19,6 +19,12 @@
 # The signing key is an Ed25519 private key in PEM, read from a file (--signing-key) or from an
 # environment variable (--signing-key-env), never from the command line. --expect-public-key pins
 # the key Desktop trusts, so a wrong secret fails here instead of in every installed app.
+#
+# --check-upload DESCRIPTOR runs right before the channel's descriptor.json is uploaded, and signs
+# nothing: it refuses unless DESCRIPTOR, signed by --expect-public-key, still moves the channel
+# forward from the live descriptor (--published-descriptor, whose signature it checks too), or is
+# already exactly what the channel serves. A re-run of an older run's publish job, with its kept
+# artifact, must not move the channel back.
 
 require "base64"
 require "digest"
@@ -67,6 +73,7 @@ parser = OptionParser.new do |opts|
     opts.on("--first-on-channel") { options[:first_on_channel] = true }
     opts.on("--seal-receipt PATH") { |value| options[:seal_receipt] = value }
     opts.on("--output PATH") { |value| options[:output] = value }
+    opts.on("--check-upload DESCRIPTOR") { |value| options[:check_upload] = value }
 end
 begin
     parser.parse!(ARGV)
@@ -74,14 +81,79 @@ rescue OptionParser::ParseError => error
     abort "#{error.message}\n#{parser.banner}"
 end
 abort parser.banner unless ARGV.empty?
+unless options[:published_descriptor].nil? ^ options[:first_on_channel].nil?
+    abort "Give exactly one of --published-descriptor or --first-on-channel"
+end
+
+# A signed descriptor envelope's payload, only if its signature verifies with the base64 Ed25519
+# public key given. Desktop verifies the same way (native_guest_delivery.rs).
+def verified_payload(bytes, public_key, what)
+    raw = Base64.strict_decode64(public_key.to_s.strip)
+    abort "The guest public key must be 32 bytes of base64" unless raw.bytesize == 32
+    verifier = OpenSSL::PKey.read(ED25519_SPKI_PREFIX + raw)
+    envelope = JSON.parse(bytes)
+    payload_bytes = Base64.strict_decode64(envelope.fetch("payload"))
+    signature = Base64.strict_decode64(envelope.fetch("signature"))
+    unless signature.bytesize == 64 && verifier.verify(nil, signature, payload_bytes)
+        abort "The #{what} is not signed by the guest key Desktop trusts"
+    end
+    JSON.parse(payload_bytes)
+rescue JSON::ParserError, ArgumentError, KeyError, TypeError, OpenSSL::PKey::PKeyError => error
+    abort "The #{what} cannot be read: #{error.message}"
+end
+
+# The channel only moves forward. Desktop keeps a floor per installation only, so a new install
+# would take a lower sequence (an older guest) or a lower security floor without complaint. Compare
+# with the descriptor the channel serves now, once its signature verifies; --first-on-channel says
+# nothing is published yet.
+def check_moves_forward(path, public_key, host_target, channel, sequence, minimum)
+    published = verified_payload(File.read(path), public_key, "published descriptor")
+    unless published["kind"] == "openbot-native-guest" && published["host_target"] == host_target &&
+        published["channel"] == channel
+        abort "The published descriptor is for #{published['host_target']} #{published['channel']} " \
+            "(#{published['kind']}), not #{host_target} #{channel}"
+    end
+    was_sequence = published["sequence"]
+    was_minimum = published["minimum_eligible_sequence"]
+    unless was_sequence.is_a?(Integer) && was_minimum.is_a?(Integer)
+        abort "The published descriptor has no integer sequence and minimum eligible sequence"
+    end
+    unless sequence > was_sequence
+        abort "The sequence #{sequence} is not higher than the published #{was_sequence}"
+    end
+    unless minimum >= was_minimum
+        abort "The security floor #{minimum} is lower than the published #{was_minimum}"
+    end
+end
+
+if options[:check_upload]
+    missing = %i[host_target channel expect_public_key].reject { |key| options[key] }
+    abort "--check-upload needs #{missing.map { |key| "--#{key.to_s.tr('_', '-')}" }.join(', ')}" unless missing.empty?
+    upload = File.read(options.fetch(:check_upload))
+    public_key = options.fetch(:expect_public_key)
+    payload = verified_payload(upload, public_key, "descriptor to upload")
+    unless payload["kind"] == "openbot-native-guest" && payload["host_target"] == options[:host_target] &&
+        payload["channel"] == options[:channel] && payload["sequence"].is_a?(Integer) &&
+        payload["minimum_eligible_sequence"].is_a?(Integer)
+        abort "The descriptor to upload is not a #{options[:host_target]} #{options[:channel]} guest descriptor"
+    end
+    published = options[:published_descriptor]
+    if published && File.binread(published) == upload
+        puts "The channel already serves sequence #{payload['sequence']}"
+    elsif published
+        check_moves_forward(published, public_key, options[:host_target], options[:channel],
+            payload["sequence"], payload["minimum_eligible_sequence"])
+        puts "Sequence #{payload['sequence']} moves the channel forward"
+    else
+        puts "Sequence #{payload['sequence']} is the channel's first guest"
+    end
+    exit 0
+end
 missing = %i[image host_target channel sequence minimum origin qemu_img launcher firmware boot_policy data_layout output]
     .reject { |key| options[key] }
 abort "Missing #{missing.map { |key| "--#{key.to_s.tr('_', '-')}" }.join(', ')}\n#{parser.banner}" unless missing.empty?
 unless options[:signing_key].nil? ^ options[:signing_key_env].nil?
     abort "Give exactly one of --signing-key or --signing-key-env"
-end
-unless options[:published_descriptor].nil? ^ options[:first_on_channel].nil?
-    abort "Give exactly one of --published-descriptor or --first-on-channel"
 end
 
 host_target = options.fetch(:host_target)
@@ -128,35 +200,6 @@ unless canonical_origin?(origin)
         "65535 if any, such as https://downloads.copilotkit.ai, not #{origin.inspect}"
 end
 
-# The channel only moves forward. Desktop keeps a floor per installation only, so a new install
-# would take a lower sequence (an older guest) or a lower security floor without complaint. Compare
-# with the descriptor the channel serves now; --first-on-channel says nothing is published yet.
-def check_moves_forward(path, host_target, channel, sequence, minimum)
-    envelope = JSON.parse(File.read(path))
-    published = JSON.parse(Base64.strict_decode64(envelope.fetch("payload")))
-    unless published["kind"] == "openbot-native-guest" && published["host_target"] == host_target &&
-        published["channel"] == channel
-        abort "The published descriptor is for #{published['host_target']} #{published['channel']} " \
-            "(#{published['kind']}), not #{host_target} #{channel}"
-    end
-    was_sequence = published["sequence"]
-    was_minimum = published["minimum_eligible_sequence"]
-    unless was_sequence.is_a?(Integer) && was_minimum.is_a?(Integer)
-        abort "The published descriptor has no integer sequence and minimum eligible sequence"
-    end
-    unless sequence > was_sequence
-        abort "The sequence #{sequence} is not higher than the published #{was_sequence}"
-    end
-    unless minimum >= was_minimum
-        abort "The security floor #{minimum} is lower than the published #{was_minimum}"
-    end
-rescue JSON::ParserError, ArgumentError, KeyError, TypeError => error
-    abort "The published descriptor cannot be read: #{error.message}"
-end
-if options[:published_descriptor]
-    check_moves_forward(options.fetch(:published_descriptor), host_target, channel, sequence, minimum)
-end
-
 def run(*command)
     output, error, status = Open3.capture3(*command)
     abort "#{File.basename(command.first)} failed (#{status.exitstatus}): #{error.strip}" unless status.success?
@@ -186,6 +229,9 @@ abort "Unexpected Ed25519 public key encoding" unless spki.bytesize == 44 && spk
 public_key = Base64.strict_encode64(spki.byteslice(12, 32))
 if options[:expect_public_key] && options.fetch(:expect_public_key).strip != public_key
     abort "The signing key does not match the expected public key that Desktop trusts"
+end
+if options[:published_descriptor]
+    check_moves_forward(options.fetch(:published_descriptor), public_key, host_target, channel, sequence, minimum)
 end
 
 # The image: a regular, standalone QCOW2 (no backing file, no external data file, not encrypted,
