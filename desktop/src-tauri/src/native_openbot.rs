@@ -17,11 +17,13 @@ use openbot_desktop_lib::{
     problem::Problem,
     quiet,
 };
+#[cfg(any(unix, test))]
+use std::path::PathBuf;
 use std::{
     ffi::OsString,
     fs,
     io::{Read, Write},
-    path::{Path, PathBuf},
+    path::Path,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
