@@ -497,6 +497,15 @@ function placeholderManifest(
 }
 
 /**
+ * The first release whose management agent reads `compatibility.intelligenceDatabase`; null until
+ * that release is out. An agent parses the desired manifest strictly before it moves itself to the
+ * release's agent chart, so an older agent handed a manifest with the field refuses it, and every
+ * release after it, for good. Set this to the first release that ships the reading agent, and the
+ * policy may carry the field once every release it upgrades from is that one or later.
+ */
+export const INTELLIGENCE_DATABASE_FIRST_AGENT: string | null = null;
+
+/**
  * The policy must name the release it describes. A policy left over from the previous release
  * names that release, so it is refused here instead of shipping that release's promises.
  */
@@ -544,6 +553,16 @@ export function parseReleasePolicy(
     if (Bun.semver.order(from, version) >= 0)
       throw new Error(
         `upgrade.fromVersions: ${from} is not earlier than ${version}`,
+      );
+  }
+  if (checked.compatibility.intelligenceDatabase) {
+    const first = INTELLIGENCE_DATABASE_FIRST_AGENT;
+    const unable = checked.upgrade.fromVersions.filter(
+      (from) => first === null || Bun.semver.order(from, first) < 0,
+    );
+    if (unable.length)
+      throw new Error(
+        `compatibility.intelligenceDatabase: the management agent of ${unable.join(", ")} cannot read it and would refuse this release, and every one after it, before it could upgrade itself. Leave it out (a bundle upgrade then always backs up) until every release this one upgrades from has an agent that reads it (INTELLIGENCE_DATABASE_FIRST_AGENT in scripts/release-manifest.ts).`,
       );
   }
   return { compatibility: checked.compatibility, upgrade: checked.upgrade };

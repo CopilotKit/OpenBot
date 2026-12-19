@@ -164,6 +164,23 @@ describe("release policy", () => {
     expect(() => parseReleasePolicy(policy, policy.version)).not.toThrow();
   });
 
+  // An agent from before `compatibility.intelligenceDatabase` reads the desired manifest strictly,
+  // before it moves itself to the release's agent chart, so a release that set the field would leave
+  // it refusing every release from then on. The policy refuses the field until every release it
+  // upgrades from has an agent that reads it.
+  test("refuses compatibility.intelligenceDatabase while an agent it upgrades from cannot read it", () => {
+    const early = {
+      ...policy,
+      compatibility: {
+        ...policy.compatibility,
+        intelligenceDatabase: { to: "20261201_learning_runs" },
+      },
+    };
+    expect(() => parseReleasePolicy(early, early.version)).toThrow(
+      "compatibility.intelligenceDatabase",
+    );
+  });
+
   test("the committed policy is for this release or the next one, never an earlier one", () => {
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
     expect(
