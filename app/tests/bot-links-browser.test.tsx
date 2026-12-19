@@ -13,7 +13,10 @@ import {
   ROUTE_PATH,
 } from "./conversations-api";
 import { still } from "./page-still";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+// Each test opens a page and sends from it: about 2 s in CI, so 5x that, and never under 30 s.
+setDefaultTimeout(30_000);
 
 /**
  * A LINK THAT NAMES A BOT OPENS THAT BOT, WITH ITS WORDS TYPED IN AND NOTHING SENT.
@@ -362,10 +365,11 @@ describe.skipIf(!asked)("A link that names a Bot", () => {
       try {
         await still(page);
         expect(await boxSays(page)).toBe(EMAIL_ONE);
-        // The line above the box names the Bot the message will go to.
-        expect(
-          await page.locator("[data-answers]").getAttribute("data-answers"),
-        ).toBe(CHIEF.id);
+        // The line above the box names the Bot the message will go to: waited for, so a line that
+        // names another Bot fails the test when it runs out of time.
+        await page
+          .locator(`[data-answers="${CHIEF.id}"]`)
+          .waitFor({ timeout: 5_000 });
         expect(made).toEqual([]);
         expect(runs).toEqual([]);
         await shoot(page, `email-one-${engine}`);
