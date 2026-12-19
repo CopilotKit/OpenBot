@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test";
-import { test } from "../../tests/support/browser-test";
+import { setDefaultTimeout, test } from "../../tests/support/browser-test";
 import {
   asked,
   browser,
@@ -9,6 +9,9 @@ import {
   withSetupWindow,
 } from "./setupLayout.browser.harness";
 import type { DesktopStatus } from "./StatusWindow";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 withSetupWindow();
 
