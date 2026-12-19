@@ -135,6 +135,18 @@ export const ListPeopleResponse = zod.object({
             .describe(
               "Whether the deployment's configuration names them as an administrator, which nobody can change here: they stay an administrator and keep their access.",
             ),
+          organizationAiSignIns: zod
+            .array(
+              zod
+                .string()
+                .describe(
+                  "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+                ),
+            )
+            .optional()
+            .describe(
+              "The AI providers they signed in to for this organization with their own account (a ChatGPT or Claude plan, an xAI account), each listed once. Removing them from the organization ends each of these sign-ins. Listed in the organization's list of people (listPeople) only, to an administrator. Absent elsewhere, and from a server older than this field, which a client reads as not known rather than none.",
+            ),
         })
         .describe(
           "Somebody in the organization. People are here because they signed in, not because they were invited: the identity provider decides who exists, and the organization decides what they may do. role, needsName, revoked and configuredAdmin are the server's verdicts; a client renders them and never recomputes them.",
@@ -249,6 +261,18 @@ export const GetPersonResponse = zod.object({
         .boolean()
         .describe(
           "Whether the deployment's configuration names them as an administrator, which nobody can change here: they stay an administrator and keep their access.",
+        ),
+      organizationAiSignIns: zod
+        .array(
+          zod
+            .string()
+            .describe(
+              "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+            ),
+        )
+        .optional()
+        .describe(
+          "The AI providers they signed in to for this organization with their own account (a ChatGPT or Claude plan, an xAI account), each listed once. Removing them from the organization ends each of these sign-ins. Listed in the organization's list of people (listPeople) only, to an administrator. Absent elsewhere, and from a server older than this field, which a client reads as not known rather than none.",
         ),
     })
     .describe(
@@ -399,6 +423,18 @@ export const UpdatePersonResponse = zod.object({
         .describe(
           "Whether the deployment's configuration names them as an administrator, which nobody can change here: they stay an administrator and keep their access.",
         ),
+      organizationAiSignIns: zod
+        .array(
+          zod
+            .string()
+            .describe(
+              "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+            ),
+        )
+        .optional()
+        .describe(
+          "The AI providers they signed in to for this organization with their own account (a ChatGPT or Claude plan, an xAI account), each listed once. Removing them from the organization ends each of these sign-ins. Listed in the organization's list of people (listPeople) only, to an administrator. Absent elsewhere, and from a server older than this field, which a client reads as not known rather than none.",
+        ),
     })
     .describe(
       "Somebody in the organization. People are here because they signed in, not because they were invited: the identity provider decides who exists, and the organization decides what they may do. role, needsName, revoked and configuredAdmin are the server's verdicts; a client renders them and never recomputes them.",
@@ -517,6 +553,18 @@ export const RevokePersonAccessResponse = zod.object({
         .describe(
           "Whether the deployment's configuration names them as an administrator, which nobody can change here: they stay an administrator and keep their access.",
         ),
+      organizationAiSignIns: zod
+        .array(
+          zod
+            .string()
+            .describe(
+              "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+            ),
+        )
+        .optional()
+        .describe(
+          "The AI providers they signed in to for this organization with their own account (a ChatGPT or Claude plan, an xAI account), each listed once. Removing them from the organization ends each of these sign-ins. Listed in the organization's list of people (listPeople) only, to an administrator. Absent elsewhere, and from a server older than this field, which a client reads as not known rather than none.",
+        ),
     })
     .describe(
       "Somebody in the organization. People are here because they signed in, not because they were invited: the identity provider decides who exists, and the organization decides what they may do. role, needsName, revoked and configuredAdmin are the server's verdicts; a client renders them and never recomputes them.",
@@ -634,6 +682,18 @@ export const RestorePersonAccessResponse = zod.object({
         .boolean()
         .describe(
           "Whether the deployment's configuration names them as an administrator, which nobody can change here: they stay an administrator and keep their access.",
+        ),
+      organizationAiSignIns: zod
+        .array(
+          zod
+            .string()
+            .describe(
+              "The AI provider OpenBot's Bots run on, as the server answers it. openai: OpenAI. anthropic: Anthropic. google: Google Gemini. xai: xAI. cloudflare: Cloudflare AI Gateway, billed to the person's Cloudflare credits. trustedrouter: TrustedRouter. privatemode: Privatemode AI. openrouter: OpenRouter. litellm: a LiteLLM proxy. bedrock: Amazon Bedrock. openai-compatible: any server that speaks OpenAI's API, at an address given. The list can grow: a client shows a provider it doesn't know by its id. A request still names one of AiConnectionProvider. A connection saved for a provider OpenBot no longer offers is still listed, under the id it was saved with, so it can be removed: it is never ready, its problem is provider-retired, and it is never accepted again.",
+            ),
+        )
+        .optional()
+        .describe(
+          "The AI providers they signed in to for this organization with their own account (a ChatGPT or Claude plan, an xAI account), each listed once. Removing them from the organization ends each of these sign-ins. Listed in the organization's list of people (listPeople) only, to an administrator. Absent elsewhere, and from a server older than this field, which a client reads as not known rather than none.",
         ),
     })
     .describe(
