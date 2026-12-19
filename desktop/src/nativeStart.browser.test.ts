@@ -388,3 +388,83 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
     }, 30_000);
   }
 });
+
+describe.skipIf(!asked)("Self-Contained welcome disk guidance", () => {
+  for (const [width, height] of [
+    [375, 667],
+    [430, 932],
+    [1440, 900],
+  ] as const) {
+    for (const [mode, nativeMacFreshSetup, userAgent, expected] of [
+      [
+        "native Mac",
+        true,
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+        "10 GB of free disk space for setup",
+      ],
+      [
+        "stock Mac",
+        false,
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+        "20 GB of free disk space",
+      ],
+      [
+        "Windows",
+        false,
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+        "20 GB of free disk space",
+      ],
+    ] as const) {
+      test(`${mode} at ${width}x${height}`, async () => {
+        const page = await browser.newPage({
+          viewport: { width, height },
+          userAgent,
+        });
+        try {
+          if (nativeMacFreshSetup) {
+            await page.addInitScript(`
+              let control;
+              Object.defineProperty(globalThis, "__workbench", {
+                configurable: true,
+                get: () => control,
+                set: (next) => {
+                  control = next;
+                  next.setAnswer("already_configured", {
+                    mode: "value",
+                    value: {
+                      values: {},
+                      saved: { modelApiKeys: {}, modelSessions: {} },
+                      nativeMacFreshSetup: true,
+                    },
+                  });
+                },
+              });
+            `);
+          }
+          await open(page);
+          const needs = page.getByRole("region", {
+            name: "What this computer needs",
+          });
+          await needs.waitFor();
+          const disk = page.locator(".needs-list li", {
+            hasText: "free disk space",
+          });
+          const guidance = await disk.textContent();
+          if (process.env.OPENBOT_DISK_GUIDANCE_SCREENSHOTS) {
+            await settled(page);
+            await disk.evaluate((row) =>
+              row.scrollIntoView({ block: "nearest" }),
+            );
+            await page.screenshot({
+              path: `${process.env.OPENBOT_DISK_GUIDANCE_SCREENSHOTS}/${mode.replace(" ", "-")}-${width}x${height}.png`,
+            });
+          }
+          console.log(`${mode} ${width}x${height}: ${guidance}`);
+          expect(guidance).toBe(expected);
+        } finally {
+          await page.close();
+        }
+      });
+    }
+  }
+});
