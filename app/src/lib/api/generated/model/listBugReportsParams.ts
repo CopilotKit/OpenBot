@@ -6,9 +6,7 @@ import type { LimitParameter } from "./limitParameter";
 import type { ListBugReportsScope } from "./listBugReportsScope";
 
 export type ListBugReportsParams = {
-  /**
-   * mine (the default) for the caller's own reports; organization for everybody's, for an admin.
-   */
+  /** mine (the default) for the caller's own reports; organization for everybody's, for an admin. */
   scope?: ListBugReportsScope;
   /**
    * Part of what happened, or of the reporter's name or address, matched without regard to case; or a report's number, where #12 is that report alone and 12 is that report beside any whose words hold 12. Leading and trailing spaces are ignored; empty lists every report.

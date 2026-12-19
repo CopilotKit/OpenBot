@@ -35,11 +35,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -88,9 +122,20 @@ export const getListBotRoutineEventsQueryKey = (
   organizationId: string,
   botId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/routine-events`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listBotRoutineEvents>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotRoutinesForbiddenResponse
+    | BotRoutinesBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListBotRoutineEventsQueryOptions = <
@@ -141,7 +186,13 @@ export const getListBotRoutineEventsQueryOptions = <
     Awaited<ReturnType<typeof listBotRoutineEvents>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotRoutineEvents>>,
+      TError
+    >;
+  };
 };
 
 export type ListBotRoutineEventsQueryResult = NonNullable<
@@ -156,6 +207,10 @@ export type ListBotRoutineEventsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Bot Admin. The events each of this Bot's connected apps can send, by app, for choosing what starts a routine. Only apps the Bot can use are listed: an app that is not on the Bot, or whose every action is Off for it, can't start anything. A routine started by an event listens on the account of the person who sets it up, never anybody else's, so an app the caller hasn't connected says so in its note. The same people as listBotRoutinesAndTriggers may ask, only where Bot Admin is on (BOT_ADMIN_OFF otherwise).
+ * @summary List the app events that can start one of a Bot's routines
+ */
 export function useListBotRoutineEvents<
   TData = Awaited<ReturnType<typeof listBotRoutineEvents>>,
   TError =
@@ -189,8 +244,16 @@ export function useListBotRoutineEvents<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotRoutineEvents>>,
+    TError
+  >;
 };
+/**
+ * Bot Admin. The events each of this Bot's connected apps can send, by app, for choosing what starts a routine. Only apps the Bot can use are listed: an app that is not on the Bot, or whose every action is Off for it, can't start anything. A routine started by an event listens on the account of the person who sets it up, never anybody else's, so an app the caller hasn't connected says so in its note. The same people as listBotRoutinesAndTriggers may ask, only where Bot Admin is on (BOT_ADMIN_OFF otherwise).
+ * @summary List the app events that can start one of a Bot's routines
+ */
 export function useListBotRoutineEvents<
   TData = Awaited<ReturnType<typeof listBotRoutineEvents>>,
   TError =
@@ -224,39 +287,16 @@ export function useListBotRoutineEvents<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListBotRoutineEvents<
-  TData = Awaited<ReturnType<typeof listBotRoutineEvents>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotRoutinesForbiddenResponse
-    | BotRoutinesBotNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listBotRoutineEvents>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotRoutineEvents>>,
+    TError
+  >;
 };
 /**
+ * Bot Admin. The events each of this Bot's connected apps can send, by app, for choosing what starts a routine. Only apps the Bot can use are listed: an app that is not on the Bot, or whose every action is Off for it, can't start anything. A routine started by an event listens on the account of the person who sets it up, never anybody else's, so an app the caller hasn't connected says so in its note. The same people as listBotRoutinesAndTriggers may ask, only where Bot Admin is on (BOT_ADMIN_OFF otherwise).
  * @summary List the app events that can start one of a Bot's routines
  */
-
 export function useListBotRoutineEvents<
   TData = Awaited<ReturnType<typeof listBotRoutineEvents>>,
   TError =
@@ -282,7 +322,46 @@ export function useListBotRoutineEvents<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotRoutineEvents>>,
+    TError
+  >;
+};
+/**
+ * Bot Admin. The events each of this Bot's connected apps can send, by app, for choosing what starts a routine. Only apps the Bot can use are listed: an app that is not on the Bot, or whose every action is Off for it, can't start anything. A routine started by an event listens on the account of the person who sets it up, never anybody else's, so an app the caller hasn't connected says so in its note. The same people as listBotRoutinesAndTriggers may ask, only where Bot Admin is on (BOT_ADMIN_OFF otherwise).
+ * @summary List the app events that can start one of a Bot's routines
+ */
+export function useListBotRoutineEvents<
+  TData = Awaited<ReturnType<typeof listBotRoutineEvents>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotRoutinesForbiddenResponse
+    | BotRoutinesBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotRoutineEvents>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotRoutineEvents>>,
+    TError
+  >;
 } {
   const queryOptions = getListBotRoutineEventsQueryOptions(
     organizationId,
@@ -293,7 +372,13 @@ export function useListBotRoutineEvents<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotRoutineEvents>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -316,37 +401,16 @@ export const createBotRoutineTrigger = async (
   headers: CreateBotRoutineTriggerHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotRoutineDetailResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotRoutineDetailResponse>(
     getCreateBotRoutineTriggerUrl(organizationId, botId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botRoutineTriggerRequest),
     },
   );
@@ -428,6 +492,7 @@ export type CreateBotRoutineTriggerMutationVariables = {
 };
 
 /**
+ * Bot Admin. Make a routine of this Bot that runs each time one of its connected apps sends the event chosen (listBotRoutineEvents), paused, so it can be tested before it is switched on (resumeBotRoutineOrTrigger). The routine is the caller's: it listens on the caller's own account of the app, never anybody else's, runs as them, and its runs post where destination says, by default a new conversation for each event titled from the event. Each event starts one run, and only events that arrive after it is switched on: nothing from before. A repeat of the same event never runs twice. A person's routines take at most 30 events an hour and 720 a day; one over that, or one that arrives when the app is no longer on for the Bot, is a skipped run that says why. Refused when the app is not on for the Bot, the caller hasn't connected it, or it doesn't send that event. Only this Bot's owner, a Bot admin of it or an administrator of the organization may ask. Recorded on the audit trail. A repeated request with the same Idempotency-Key and body returns the first answer.
  * @summary Make a routine of a Bot that an app event starts
  */
 export const useCreateBotRoutineTrigger = <

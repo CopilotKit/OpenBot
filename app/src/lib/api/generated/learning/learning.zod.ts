@@ -7,32 +7,39 @@ import * as zod from "zod";
  * Return whether Automatic learning is on, the Learning space every Bot learns into and each Bot's own, who reviews what people's recordings propose, and what OpenBot last found when it looked for the space it assigns by itself. Only an administrator may read them. A single-person OpenBot has no such settings: it answers not found.
  * @summary Read the organization's Learning settings
  */
+export const getLearningSettingsPathOrganizationIdMin = 1;
 
 export const GetLearningSettingsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getLearningSettingsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const getLearningSettingsResponseSettingsDefaultTargetOneContainerIdMin = 1;
 export const getLearningSettingsResponseSettingsDefaultTargetOneContainerIdMax = 64;
 
 export const getLearningSettingsResponseSettingsDefaultTargetOneContainerIdRegExp =
   new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$");
+export const getLearningSettingsResponseSettingsDefaultTargetOneRevisionMin = 1;
 export const getLearningSettingsResponseSettingsDefaultTargetOneRevisionMax = 128;
 
+export const getLearningSettingsResponseSettingsBotsOneContainerIdMin = 1;
 export const getLearningSettingsResponseSettingsBotsOneContainerIdMax = 64;
 
 export const getLearningSettingsResponseSettingsBotsOneContainerIdRegExp =
   new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$");
+export const getLearningSettingsResponseSettingsBotsOneRevisionMin = 1;
 export const getLearningSettingsResponseSettingsBotsOneRevisionMax = 128;
 
+export const getLearningSettingsResponseAutomaticOneContainerIdMin = 1;
 export const getLearningSettingsResponseAutomaticOneContainerIdMax = 64;
 
 export const getLearningSettingsResponseAutomaticOneContainerIdRegExp =
   new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$");
+export const getLearningSettingsResponseOrganizationSpaceIdOneMin = 1;
 export const getLearningSettingsResponseOrganizationSpaceIdOneMax = 64;
 
 export const getLearningSettingsResponseOrganizationSpaceIdOneRegExp =
@@ -51,7 +58,9 @@ export const GetLearningSettingsResponse = zod.object({
           .object({
             containerId: zod
               .string()
-              .min(1)
+              .min(
+                getLearningSettingsResponseSettingsDefaultTargetOneContainerIdMin,
+              )
               .max(
                 getLearningSettingsResponseSettingsDefaultTargetOneContainerIdMax,
               )
@@ -63,7 +72,9 @@ export const GetLearningSettingsResponse = zod.object({
               ),
             revision: zod
               .string()
-              .min(1)
+              .min(
+                getLearningSettingsResponseSettingsDefaultTargetOneRevisionMin,
+              )
               .max(
                 getLearningSettingsResponseSettingsDefaultTargetOneRevisionMax,
               )
@@ -86,7 +97,7 @@ export const GetLearningSettingsResponse = zod.object({
             .object({
               containerId: zod
                 .string()
-                .min(1)
+                .min(getLearningSettingsResponseSettingsBotsOneContainerIdMin)
                 .max(getLearningSettingsResponseSettingsBotsOneContainerIdMax)
                 .regex(
                   getLearningSettingsResponseSettingsBotsOneContainerIdRegExp,
@@ -96,7 +107,7 @@ export const GetLearningSettingsResponse = zod.object({
                 ),
               revision: zod
                 .string()
-                .min(1)
+                .min(getLearningSettingsResponseSettingsBotsOneRevisionMin)
                 .max(getLearningSettingsResponseSettingsBotsOneRevisionMax)
                 .optional()
                 .describe(
@@ -132,7 +143,7 @@ export const GetLearningSettingsResponse = zod.object({
           ]),
           containerId: zod
             .string()
-            .min(1)
+            .min(getLearningSettingsResponseAutomaticOneContainerIdMin)
             .max(getLearningSettingsResponseAutomaticOneContainerIdMax)
             .regex(getLearningSettingsResponseAutomaticOneContainerIdRegExp)
             .optional()
@@ -164,7 +175,7 @@ export const GetLearningSettingsResponse = zod.object({
     .union([
       zod
         .string()
-        .min(1)
+        .min(getLearningSettingsResponseOrganizationSpaceIdOneMin)
         .max(getLearningSettingsResponseOrganizationSpaceIdOneMax)
         .regex(getLearningSettingsResponseOrganizationSpaceIdOneRegExp)
         .describe("A Learning space's id in the backend (its container)."),
@@ -180,47 +191,56 @@ export const GetLearningSettingsResponse = zod.object({
  * Change the settings sent and keep the rest. bots replaces every Bot's own space at once; botChanges and botsToDefault change only the Bots they name. At least one is required. Only an administrator may change them. Recorded on the audit trail.
  * @summary Change the organization's Learning settings
  */
+export const updateLearningSettingsPathOrganizationIdMin = 1;
 
 export const UpdateLearningSettingsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(updateLearningSettingsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const updateLearningSettingsHeaderIdempotencyKeyMin = 1;
 export const updateLearningSettingsHeaderIdempotencyKeyMax = 128;
 
 export const UpdateLearningSettingsHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(updateLearningSettingsHeaderIdempotencyKeyMin)
     .max(updateLearningSettingsHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const updateLearningSettingsBodyDefaultTargetOneContainerIdMin = 1;
 export const updateLearningSettingsBodyDefaultTargetOneContainerIdMax = 64;
 
 export const updateLearningSettingsBodyDefaultTargetOneContainerIdRegExp =
   new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$");
+export const updateLearningSettingsBodyDefaultTargetOneRevisionMin = 1;
 export const updateLearningSettingsBodyDefaultTargetOneRevisionMax = 128;
 
+export const updateLearningSettingsBodyBotsOneContainerIdMin = 1;
 export const updateLearningSettingsBodyBotsOneContainerIdMax = 64;
 
 export const updateLearningSettingsBodyBotsOneContainerIdRegExp = new RegExp(
   "^[a-z0-9]+(?:-[a-z0-9]+)*$",
 );
+export const updateLearningSettingsBodyBotsOneRevisionMin = 1;
 export const updateLearningSettingsBodyBotsOneRevisionMax = 128;
 
+export const updateLearningSettingsBodyBotChangesOneContainerIdMin = 1;
 export const updateLearningSettingsBodyBotChangesOneContainerIdMax = 64;
 
 export const updateLearningSettingsBodyBotChangesOneContainerIdRegExp =
   new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$");
+export const updateLearningSettingsBodyBotChangesOneRevisionMin = 1;
 export const updateLearningSettingsBodyBotChangesOneRevisionMax = 128;
 
+export const updateLearningSettingsBodyBotsToDefaultItemMin = 1;
 export const updateLearningSettingsBodyBotsToDefaultItemMax = 200;
 
 export const updateLearningSettingsBodyBotsToDefaultMax = 1000;
@@ -233,13 +253,13 @@ export const UpdateLearningSettingsBody = zod.object({
         .object({
           containerId: zod
             .string()
-            .min(1)
+            .min(updateLearningSettingsBodyDefaultTargetOneContainerIdMin)
             .max(updateLearningSettingsBodyDefaultTargetOneContainerIdMax)
             .regex(updateLearningSettingsBodyDefaultTargetOneContainerIdRegExp)
             .describe("A Learning space's id in the backend (its container)."),
           revision: zod
             .string()
-            .min(1)
+            .min(updateLearningSettingsBodyDefaultTargetOneRevisionMin)
             .max(updateLearningSettingsBodyDefaultTargetOneRevisionMax)
             .optional()
             .describe(
@@ -258,7 +278,7 @@ export const UpdateLearningSettingsBody = zod.object({
           .object({
             containerId: zod
               .string()
-              .min(1)
+              .min(updateLearningSettingsBodyBotsOneContainerIdMin)
               .max(updateLearningSettingsBodyBotsOneContainerIdMax)
               .regex(updateLearningSettingsBodyBotsOneContainerIdRegExp)
               .describe(
@@ -266,7 +286,7 @@ export const UpdateLearningSettingsBody = zod.object({
               ),
             revision: zod
               .string()
-              .min(1)
+              .min(updateLearningSettingsBodyBotsOneRevisionMin)
               .max(updateLearningSettingsBodyBotsOneRevisionMax)
               .optional()
               .describe(
@@ -291,7 +311,7 @@ export const UpdateLearningSettingsBody = zod.object({
           .object({
             containerId: zod
               .string()
-              .min(1)
+              .min(updateLearningSettingsBodyBotChangesOneContainerIdMin)
               .max(updateLearningSettingsBodyBotChangesOneContainerIdMax)
               .regex(updateLearningSettingsBodyBotChangesOneContainerIdRegExp)
               .describe(
@@ -299,7 +319,7 @@ export const UpdateLearningSettingsBody = zod.object({
               ),
             revision: zod
               .string()
-              .min(1)
+              .min(updateLearningSettingsBodyBotChangesOneRevisionMin)
               .max(updateLearningSettingsBodyBotChangesOneRevisionMax)
               .optional()
               .describe(
@@ -318,7 +338,10 @@ export const UpdateLearningSettingsBody = zod.object({
     ),
   botsToDefault: zod
     .array(
-      zod.string().min(1).max(updateLearningSettingsBodyBotsToDefaultItemMax),
+      zod
+        .string()
+        .min(updateLearningSettingsBodyBotsToDefaultItemMin)
+        .max(updateLearningSettingsBodyBotsToDefaultItemMax),
     )
     .max(updateLearningSettingsBodyBotsToDefaultMax)
     .optional()
@@ -328,22 +351,28 @@ export const UpdateLearningSettingsBody = zod.object({
   personalReview: zod.enum(["admins", "people"]).optional(),
 });
 
+export const updateLearningSettingsResponseSettingsDefaultTargetOneContainerIdMin = 1;
 export const updateLearningSettingsResponseSettingsDefaultTargetOneContainerIdMax = 64;
 
 export const updateLearningSettingsResponseSettingsDefaultTargetOneContainerIdRegExp =
   new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$");
+export const updateLearningSettingsResponseSettingsDefaultTargetOneRevisionMin = 1;
 export const updateLearningSettingsResponseSettingsDefaultTargetOneRevisionMax = 128;
 
+export const updateLearningSettingsResponseSettingsBotsOneContainerIdMin = 1;
 export const updateLearningSettingsResponseSettingsBotsOneContainerIdMax = 64;
 
 export const updateLearningSettingsResponseSettingsBotsOneContainerIdRegExp =
   new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$");
+export const updateLearningSettingsResponseSettingsBotsOneRevisionMin = 1;
 export const updateLearningSettingsResponseSettingsBotsOneRevisionMax = 128;
 
+export const updateLearningSettingsResponseAutomaticOneContainerIdMin = 1;
 export const updateLearningSettingsResponseAutomaticOneContainerIdMax = 64;
 
 export const updateLearningSettingsResponseAutomaticOneContainerIdRegExp =
   new RegExp("^[a-z0-9]+(?:-[a-z0-9]+)*$");
+export const updateLearningSettingsResponseOrganizationSpaceIdOneMin = 1;
 export const updateLearningSettingsResponseOrganizationSpaceIdOneMax = 64;
 
 export const updateLearningSettingsResponseOrganizationSpaceIdOneRegExp =
@@ -362,7 +391,9 @@ export const UpdateLearningSettingsResponse = zod.object({
           .object({
             containerId: zod
               .string()
-              .min(1)
+              .min(
+                updateLearningSettingsResponseSettingsDefaultTargetOneContainerIdMin,
+              )
               .max(
                 updateLearningSettingsResponseSettingsDefaultTargetOneContainerIdMax,
               )
@@ -374,7 +405,9 @@ export const UpdateLearningSettingsResponse = zod.object({
               ),
             revision: zod
               .string()
-              .min(1)
+              .min(
+                updateLearningSettingsResponseSettingsDefaultTargetOneRevisionMin,
+              )
               .max(
                 updateLearningSettingsResponseSettingsDefaultTargetOneRevisionMax,
               )
@@ -397,7 +430,9 @@ export const UpdateLearningSettingsResponse = zod.object({
             .object({
               containerId: zod
                 .string()
-                .min(1)
+                .min(
+                  updateLearningSettingsResponseSettingsBotsOneContainerIdMin,
+                )
                 .max(
                   updateLearningSettingsResponseSettingsBotsOneContainerIdMax,
                 )
@@ -409,7 +444,7 @@ export const UpdateLearningSettingsResponse = zod.object({
                 ),
               revision: zod
                 .string()
-                .min(1)
+                .min(updateLearningSettingsResponseSettingsBotsOneRevisionMin)
                 .max(updateLearningSettingsResponseSettingsBotsOneRevisionMax)
                 .optional()
                 .describe(
@@ -445,7 +480,7 @@ export const UpdateLearningSettingsResponse = zod.object({
           ]),
           containerId: zod
             .string()
-            .min(1)
+            .min(updateLearningSettingsResponseAutomaticOneContainerIdMin)
             .max(updateLearningSettingsResponseAutomaticOneContainerIdMax)
             .regex(updateLearningSettingsResponseAutomaticOneContainerIdRegExp)
             .optional()
@@ -477,7 +512,7 @@ export const UpdateLearningSettingsResponse = zod.object({
     .union([
       zod
         .string()
-        .min(1)
+        .min(updateLearningSettingsResponseOrganizationSpaceIdOneMin)
         .max(updateLearningSettingsResponseOrganizationSpaceIdOneMax)
         .regex(updateLearningSettingsResponseOrganizationSpaceIdOneRegExp)
         .describe("A Learning space's id in the backend (its container)."),
@@ -493,28 +528,31 @@ export const UpdateLearningSettingsResponse = zod.object({
  * Create, in the organization's backend, the Learning space OpenBot assigns when nobody chose one, with the credential this deployment holds for it, then assign it. Offered only where the settings say canCreate. Only an administrator may. Recorded on the audit trail.
  * @summary Create the Learning space OpenBot assigns by itself
  */
+export const createAutomaticLearningSpacePathOrganizationIdMin = 1;
 
 export const CreateAutomaticLearningSpaceParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(createAutomaticLearningSpacePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const createAutomaticLearningSpaceHeaderIdempotencyKeyMin = 1;
 export const createAutomaticLearningSpaceHeaderIdempotencyKeyMax = 128;
 
 export const CreateAutomaticLearningSpaceHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(createAutomaticLearningSpaceHeaderIdempotencyKeyMin)
     .max(createAutomaticLearningSpaceHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const createAutomaticLearningSpaceResponseAutomaticContainerIdMin = 1;
 export const createAutomaticLearningSpaceResponseAutomaticContainerIdMax = 64;
 
 export const createAutomaticLearningSpaceResponseAutomaticContainerIdRegExp =
@@ -535,7 +573,7 @@ export const CreateAutomaticLearningSpaceResponse = zod.object({
       ]),
       containerId: zod
         .string()
-        .min(1)
+        .min(createAutomaticLearningSpaceResponseAutomaticContainerIdMin)
         .max(createAutomaticLearningSpaceResponseAutomaticContainerIdMax)
         .regex(createAutomaticLearningSpaceResponseAutomaticContainerIdRegExp)
         .optional()
@@ -566,22 +604,24 @@ export const CreateAutomaticLearningSpaceResponse = zod.object({
  * Return how Learning stands in the space every Bot learns into, or in one Bot's own: whether it is set up, how much waits for review, how many skills and insights it published, whether a run is going, links into the backend dashboard where there is one, and why Learning can't run on this machine's model where that is known. A backend with no dashboard can't count waiting conversations, published skills or insights: those are null then, and so is every link. Only an administrator may read it.
  * @summary Read how Learning is going for a space
  */
+export const getLearningOverviewPathOrganizationIdMin = 1;
 
 export const GetLearningOverviewParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getLearningOverviewPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const getLearningOverviewQueryBotIdMin = 1;
 export const getLearningOverviewQueryBotIdMax = 128;
 
 export const GetLearningOverviewQueryParams = zod.object({
   botId: zod
     .string()
-    .min(1)
+    .min(getLearningOverviewQueryBotIdMin)
     .max(getLearningOverviewQueryBotIdMax)
     .optional()
     .describe(
@@ -644,21 +684,25 @@ export const GetLearningOverviewResponse = zod.object({
  * Return one page of the skills Learning published to the space every Bot learns into, or to one Bot's own, by name, as OpenBot delivers them to Bots. containerId is null, and the list empty, where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the skills published to a space
  */
+export const listPublishedSkillsPathOrganizationIdMin = 1;
 
 export const ListPublishedSkillsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listPublishedSkillsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const listPublishedSkillsQueryBotIdMin = 1;
 export const listPublishedSkillsQueryBotIdMax = 128;
 
 export const listPublishedSkillsQueryLimitDefault = 50;
+export const listPublishedSkillsQueryLimitMin = 1;
 export const listPublishedSkillsQueryLimitMax = 100;
 
+export const listPublishedSkillsQueryCursorMin = 1;
 export const listPublishedSkillsQueryCursorMax = 4096;
 
 export const listPublishedSkillsQueryCursorRegExp = new RegExp(
@@ -668,7 +712,7 @@ export const listPublishedSkillsQueryCursorRegExp = new RegExp(
 export const ListPublishedSkillsQueryParams = zod.object({
   botId: zod
     .string()
-    .min(1)
+    .min(listPublishedSkillsQueryBotIdMin)
     .max(listPublishedSkillsQueryBotIdMax)
     .optional()
     .describe(
@@ -676,13 +720,13 @@ export const ListPublishedSkillsQueryParams = zod.object({
     ),
   limit: zod
     .int()
-    .min(1)
+    .min(listPublishedSkillsQueryLimitMin)
     .max(listPublishedSkillsQueryLimitMax)
     .default(listPublishedSkillsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listPublishedSkillsQueryCursorMin)
     .max(listPublishedSkillsQueryCursorMax)
     .regex(listPublishedSkillsQueryCursorRegExp)
     .optional()
@@ -691,6 +735,7 @@ export const ListPublishedSkillsQueryParams = zod.object({
     ),
 });
 
+export const listPublishedSkillsResponseContainerIdOneMin = 1;
 export const listPublishedSkillsResponseContainerIdOneMax = 64;
 
 export const listPublishedSkillsResponseContainerIdOneRegExp = new RegExp(
@@ -706,7 +751,7 @@ export const ListPublishedSkillsResponse = zod.object({
   containerId: zod.union([
     zod
       .string()
-      .min(1)
+      .min(listPublishedSkillsResponseContainerIdOneMin)
       .max(listPublishedSkillsResponseContainerIdOneMax)
       .regex(listPublishedSkillsResponseContainerIdOneRegExp)
       .describe("A Learning space's id in the backend (its container)."),
@@ -732,7 +777,9 @@ export const ListPublishedSkillsResponse = zod.object({
  * Return one skill Learning published to the space every Bot learns into, or to one Bot's own, with its files. Only an administrator may read it.
  * @summary Read a skill published to a space
  */
+export const getPublishedSkillPathOrganizationIdMin = 1;
 
+export const getPublishedSkillPathSkillNameMin = 1;
 export const getPublishedSkillPathSkillNameMax = 200;
 
 export const getPublishedSkillPathSkillNameRegExp = new RegExp(
@@ -742,13 +789,13 @@ export const getPublishedSkillPathSkillNameRegExp = new RegExp(
 export const GetPublishedSkillParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getPublishedSkillPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   skillName: zod
     .string()
-    .min(1)
+    .min(getPublishedSkillPathSkillNameMin)
     .max(getPublishedSkillPathSkillNameMax)
     .regex(getPublishedSkillPathSkillNameRegExp)
     .describe(
@@ -756,12 +803,13 @@ export const GetPublishedSkillParams = zod.object({
     ),
 });
 
+export const getPublishedSkillQueryBotIdMin = 1;
 export const getPublishedSkillQueryBotIdMax = 128;
 
 export const GetPublishedSkillQueryParams = zod.object({
   botId: zod
     .string()
-    .min(1)
+    .min(getPublishedSkillQueryBotIdMin)
     .max(getPublishedSkillQueryBotIdMax)
     .optional()
     .describe(
@@ -803,19 +851,22 @@ export const GetPublishedSkillResponse = zod.object({
  * Return one page of the people whose recordings Learning reads, each with their own Learning space and the proposals in it that wait for review. A person whose space could not be read has proposals null; one who never recorded has none. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what people's recordings proposed
  */
+export const listPersonalLearningProposalsPathOrganizationIdMin = 1;
 
 export const ListPersonalLearningProposalsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listPersonalLearningProposalsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
 export const listPersonalLearningProposalsQueryLimitDefault = 50;
+export const listPersonalLearningProposalsQueryLimitMin = 1;
 export const listPersonalLearningProposalsQueryLimitMax = 100;
 
+export const listPersonalLearningProposalsQueryCursorMin = 1;
 export const listPersonalLearningProposalsQueryCursorMax = 4096;
 
 export const listPersonalLearningProposalsQueryCursorRegExp = new RegExp(
@@ -825,13 +876,13 @@ export const listPersonalLearningProposalsQueryCursorRegExp = new RegExp(
 export const ListPersonalLearningProposalsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listPersonalLearningProposalsQueryLimitMin)
     .max(listPersonalLearningProposalsQueryLimitMax)
     .default(listPersonalLearningProposalsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listPersonalLearningProposalsQueryCursorMin)
     .max(listPersonalLearningProposalsQueryCursorMax)
     .regex(listPersonalLearningProposalsQueryCursorRegExp)
     .optional()
@@ -840,6 +891,7 @@ export const ListPersonalLearningProposalsQueryParams = zod.object({
     ),
 });
 
+export const listPersonalLearningProposalsResponsePeopleItemContainerIdMin = 1;
 export const listPersonalLearningProposalsResponsePeopleItemContainerIdMax = 64;
 
 export const listPersonalLearningProposalsResponsePeopleItemContainerIdRegExp =
@@ -857,7 +909,7 @@ export const ListPersonalLearningProposalsResponse = zod.object({
       name: zod.string(),
       containerId: zod
         .string()
-        .min(1)
+        .min(listPersonalLearningProposalsResponsePeopleItemContainerIdMin)
         .max(listPersonalLearningProposalsResponsePeopleItemContainerIdMax)
         .regex(listPersonalLearningProposalsResponsePeopleItemContainerIdRegExp)
         .describe("A Learning space's id in the backend (its container)."),
@@ -909,19 +961,22 @@ export const ListPersonalLearningProposalsResponse = zod.object({
  * Return whether a Bot learns into a space, which revision of that space's skills it last received, whether that is out of date, and why the last check failed. Only an administrator may read it.
  * @summary Read how a Bot's learned skills reach it
  */
+export const getBotLearningStatusPathOrganizationIdMin = 1;
+
+export const getBotLearningStatusPathBotIdMin = 1;
 
 export const getBotLearningStatusPathBotIdRegExp = new RegExp("\\S");
 
 export const GetBotLearningStatusParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getBotLearningStatusPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(getBotLearningStatusPathBotIdMin)
     .regex(getBotLearningStatusPathBotIdRegExp)
     .describe("The Bot's id."),
 });
@@ -946,19 +1001,22 @@ export const GetBotLearningStatusResponse = zod.object({
  * Return one page of the requests people made to open a skill they approved for themselves to every Bot, oldest first. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List requests to share a skill with every Bot
  */
+export const listSkillSharingRequestsPathOrganizationIdMin = 1;
 
 export const ListSkillSharingRequestsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listSkillSharingRequestsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
 export const listSkillSharingRequestsQueryLimitDefault = 50;
+export const listSkillSharingRequestsQueryLimitMin = 1;
 export const listSkillSharingRequestsQueryLimitMax = 100;
 
+export const listSkillSharingRequestsQueryCursorMin = 1;
 export const listSkillSharingRequestsQueryCursorMax = 4096;
 
 export const listSkillSharingRequestsQueryCursorRegExp = new RegExp(
@@ -968,13 +1026,13 @@ export const listSkillSharingRequestsQueryCursorRegExp = new RegExp(
 export const ListSkillSharingRequestsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listSkillSharingRequestsQueryLimitMin)
     .max(listSkillSharingRequestsQueryLimitMax)
     .default(listSkillSharingRequestsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listSkillSharingRequestsQueryCursorMin)
     .max(listSkillSharingRequestsQueryCursorMax)
     .regex(listSkillSharingRequestsQueryCursorRegExp)
     .optional()
@@ -1019,7 +1077,9 @@ export const ListSkillSharingRequestsResponse = zod.object({
  * Approve a person's request to open a skill they approved for themselves to every Bot. requestedAt is the request as the administrator read it: a skill that changed since is refused, so the administrator reads it again. Only an administrator may. Recorded on the audit trail.
  * @summary Share a learned skill with every Bot
  */
+export const approveSkillSharingPathOrganizationIdMin = 1;
 
+export const approveSkillSharingPathSkillSharingRequestIdMin = 1;
 export const approveSkillSharingPathSkillSharingRequestIdMax = 512;
 
 export const approveSkillSharingPathSkillSharingRequestIdRegExp = new RegExp(
@@ -1029,36 +1089,38 @@ export const approveSkillSharingPathSkillSharingRequestIdRegExp = new RegExp(
 export const ApproveSkillSharingParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(approveSkillSharingPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   skillSharingRequestId: zod
     .string()
-    .min(1)
+    .min(approveSkillSharingPathSkillSharingRequestIdMin)
     .max(approveSkillSharingPathSkillSharingRequestIdMax)
     .regex(approveSkillSharingPathSkillSharingRequestIdRegExp)
     .describe("The request's id, as listSkillSharingRequests gives it."),
 });
 
+export const approveSkillSharingHeaderIdempotencyKeyMin = 1;
 export const approveSkillSharingHeaderIdempotencyKeyMax = 128;
 
 export const ApproveSkillSharingHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(approveSkillSharingHeaderIdempotencyKeyMin)
     .max(approveSkillSharingHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const approveSkillSharingBodyRequestedAtMin = 1;
 export const approveSkillSharingBodyRequestedAtMax = 64;
 
 export const ApproveSkillSharingBody = zod.object({
   requestedAt: zod
     .string()
-    .min(1)
+    .min(approveSkillSharingBodyRequestedAtMin)
     .max(approveSkillSharingBodyRequestedAtMax)
     .describe("The request's requestedAt, as the administrator read it."),
 });
@@ -1072,7 +1134,9 @@ export const ApproveSkillSharingResponse = zod.object({
  * Decline a person's request to open a skill to every Bot: it stays with their own Bots. requestedAt is the request as the administrator read it. Only an administrator may. Recorded on the audit trail.
  * @summary Keep a learned skill with its person's Bots
  */
+export const declineSkillSharingPathOrganizationIdMin = 1;
 
+export const declineSkillSharingPathSkillSharingRequestIdMin = 1;
 export const declineSkillSharingPathSkillSharingRequestIdMax = 512;
 
 export const declineSkillSharingPathSkillSharingRequestIdRegExp = new RegExp(
@@ -1082,36 +1146,38 @@ export const declineSkillSharingPathSkillSharingRequestIdRegExp = new RegExp(
 export const DeclineSkillSharingParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(declineSkillSharingPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   skillSharingRequestId: zod
     .string()
-    .min(1)
+    .min(declineSkillSharingPathSkillSharingRequestIdMin)
     .max(declineSkillSharingPathSkillSharingRequestIdMax)
     .regex(declineSkillSharingPathSkillSharingRequestIdRegExp)
     .describe("The request's id, as listSkillSharingRequests gives it."),
 });
 
+export const declineSkillSharingHeaderIdempotencyKeyMin = 1;
 export const declineSkillSharingHeaderIdempotencyKeyMax = 128;
 
 export const DeclineSkillSharingHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(declineSkillSharingHeaderIdempotencyKeyMin)
     .max(declineSkillSharingHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const declineSkillSharingBodyRequestedAtMin = 1;
 export const declineSkillSharingBodyRequestedAtMax = 64;
 
 export const DeclineSkillSharingBody = zod.object({
   requestedAt: zod
     .string()
-    .min(1)
+    .min(declineSkillSharingBodyRequestedAtMin)
     .max(declineSkillSharingBodyRequestedAtMax)
     .describe("The request's requestedAt, as the administrator read it."),
 });
@@ -1125,7 +1191,9 @@ export const DeclineSkillSharingResponse = zod.object({
  * Return who else's Bots use the skills learned in a person's own Learning space, whether an administrator lets people open skills to every Bot, and the skills published in the person's spaces with what they chose for each. skills is null, and unavailable says why, when they could not be read. Only the person themselves may read it.
  * @summary Read a person's Learning choices and skills
  */
+export const getPersonLearningSettingsPathOrganizationIdMin = 1;
 
+export const getPersonLearningSettingsPathPersonIdMin = 1;
 export const getPersonLearningSettingsPathPersonIdMax = 200;
 
 export const getPersonLearningSettingsPathPersonIdRegExp = new RegExp("\\S");
@@ -1133,13 +1201,13 @@ export const getPersonLearningSettingsPathPersonIdRegExp = new RegExp("\\S");
 export const GetPersonLearningSettingsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getPersonLearningSettingsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(getPersonLearningSettingsPathPersonIdMin)
     .max(getPersonLearningSettingsPathPersonIdMax)
     .regex(getPersonLearningSettingsPathPersonIdRegExp)
     .describe(
@@ -1204,7 +1272,9 @@ export const GetPersonLearningSettingsResponse = zod.object({
  * Change who else's Bots use the skills learned in the person's own space, and, in a single-person OpenBot, whether proposals are approved without a review. Opening skills to every Bot waits for an administrator to allow it; closing them never does. At least one is required. Only the person themselves may change them. Recorded on the audit trail.
  * @summary Change a person's Learning choices
  */
+export const updatePersonLearningSettingsPathOrganizationIdMin = 1;
 
+export const updatePersonLearningSettingsPathPersonIdMin = 1;
 export const updatePersonLearningSettingsPathPersonIdMax = 200;
 
 export const updatePersonLearningSettingsPathPersonIdRegExp = new RegExp("\\S");
@@ -1212,13 +1282,13 @@ export const updatePersonLearningSettingsPathPersonIdRegExp = new RegExp("\\S");
 export const UpdatePersonLearningSettingsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(updatePersonLearningSettingsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(updatePersonLearningSettingsPathPersonIdMin)
     .max(updatePersonLearningSettingsPathPersonIdMax)
     .regex(updatePersonLearningSettingsPathPersonIdRegExp)
     .describe(
@@ -1226,12 +1296,13 @@ export const UpdatePersonLearningSettingsParams = zod.object({
     ),
 });
 
+export const updatePersonLearningSettingsHeaderIdempotencyKeyMin = 1;
 export const updatePersonLearningSettingsHeaderIdempotencyKeyMax = 128;
 
 export const UpdatePersonLearningSettingsHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(updatePersonLearningSettingsHeaderIdempotencyKeyMin)
     .max(updatePersonLearningSettingsHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1264,7 +1335,9 @@ export const UpdatePersonLearningSettingsResponse = zod.object({
  * Return each Learning space the person reviews (always their own, which their recordings join, and in a single-person OpenBot the spaces its Bots learn into), with the proposals in it that wait for review and its latest run, and whether the person may decide on them themselves. In a single-person OpenBot with automatic approval on, reading it first approves what waits. Only the person themselves may read it.
  * @summary Read what a person's Learning spaces proposed
  */
+export const getPersonLearningReviewPathOrganizationIdMin = 1;
 
+export const getPersonLearningReviewPathPersonIdMin = 1;
 export const getPersonLearningReviewPathPersonIdMax = 200;
 
 export const getPersonLearningReviewPathPersonIdRegExp = new RegExp("\\S");
@@ -1272,13 +1345,13 @@ export const getPersonLearningReviewPathPersonIdRegExp = new RegExp("\\S");
 export const GetPersonLearningReviewParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getPersonLearningReviewPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(getPersonLearningReviewPathPersonIdMin)
     .max(getPersonLearningReviewPathPersonIdMax)
     .regex(getPersonLearningReviewPathPersonIdRegExp)
     .describe(
@@ -1288,6 +1361,7 @@ export const GetPersonLearningReviewParams = zod.object({
 
 export const getPersonLearningReviewResponseApprovedMin = 0;
 
+export const getPersonLearningReviewResponseSpacesItemContainerIdMin = 1;
 export const getPersonLearningReviewResponseSpacesItemContainerIdMax = 64;
 
 export const getPersonLearningReviewResponseSpacesItemContainerIdRegExp =
@@ -1320,7 +1394,7 @@ export const GetPersonLearningReviewResponse = zod.object({
     zod.object({
       containerId: zod
         .string()
-        .min(1)
+        .min(getPersonLearningReviewResponseSpacesItemContainerIdMin)
         .max(getPersonLearningReviewResponseSpacesItemContainerIdMax)
         .regex(getPersonLearningReviewResponseSpacesItemContainerIdRegExp)
         .describe("A Learning space's id in the backend (its container)."),
@@ -1405,7 +1479,9 @@ export const GetPersonLearningReviewResponse = zod.object({
  * Return one page of the proposals in the person's own spaces made since a recording of theirs stopped whose evidence cites a recording of theirs by that title, newest first and a few at most, each with the Learning space it is in. Rejected proposals and removals are left out, and a recording that isn't theirs never matches. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the skills Learning proposed from one recording
  */
+export const listPersonLearningProposalsPathOrganizationIdMin = 1;
 
+export const listPersonLearningProposalsPathPersonIdMin = 1;
 export const listPersonLearningProposalsPathPersonIdMax = 200;
 
 export const listPersonLearningProposalsPathPersonIdRegExp = new RegExp("\\S");
@@ -1413,13 +1489,13 @@ export const listPersonLearningProposalsPathPersonIdRegExp = new RegExp("\\S");
 export const ListPersonLearningProposalsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listPersonLearningProposalsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(listPersonLearningProposalsPathPersonIdMin)
     .max(listPersonLearningProposalsPathPersonIdMax)
     .regex(listPersonLearningProposalsPathPersonIdRegExp)
     .describe(
@@ -1427,6 +1503,7 @@ export const ListPersonLearningProposalsParams = zod.object({
     ),
 });
 
+export const listPersonLearningProposalsQueryRecordingTitleMin = 1;
 export const listPersonLearningProposalsQueryRecordingTitleMax = 200;
 
 export const listPersonLearningProposalsQueryRecordingTitleRegExp = new RegExp(
@@ -1435,8 +1512,10 @@ export const listPersonLearningProposalsQueryRecordingTitleRegExp = new RegExp(
 export const listPersonLearningProposalsQuerySinceMin = 0;
 
 export const listPersonLearningProposalsQueryLimitDefault = 50;
+export const listPersonLearningProposalsQueryLimitMin = 1;
 export const listPersonLearningProposalsQueryLimitMax = 100;
 
+export const listPersonLearningProposalsQueryCursorMin = 1;
 export const listPersonLearningProposalsQueryCursorMax = 4096;
 
 export const listPersonLearningProposalsQueryCursorRegExp = new RegExp(
@@ -1446,7 +1525,7 @@ export const listPersonLearningProposalsQueryCursorRegExp = new RegExp(
 export const ListPersonLearningProposalsQueryParams = zod.object({
   recordingTitle: zod
     .string()
-    .min(1)
+    .min(listPersonLearningProposalsQueryRecordingTitleMin)
     .max(listPersonLearningProposalsQueryRecordingTitleMax)
     .regex(listPersonLearningProposalsQueryRecordingTitleRegExp)
     .describe("The recording's title."),
@@ -1456,13 +1535,13 @@ export const ListPersonLearningProposalsQueryParams = zod.object({
     .describe("When the recording stopped, in milliseconds since 1970."),
   limit: zod
     .int()
-    .min(1)
+    .min(listPersonLearningProposalsQueryLimitMin)
     .max(listPersonLearningProposalsQueryLimitMax)
     .default(listPersonLearningProposalsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listPersonLearningProposalsQueryCursorMin)
     .max(listPersonLearningProposalsQueryCursorMax)
     .regex(listPersonLearningProposalsQueryCursorRegExp)
     .optional()
@@ -1471,6 +1550,7 @@ export const ListPersonLearningProposalsQueryParams = zod.object({
     ),
 });
 
+export const listPersonLearningProposalsResponseSkillsItemContainerIdMin = 1;
 export const listPersonLearningProposalsResponseSkillsItemContainerIdMax = 64;
 
 export const listPersonLearningProposalsResponseSkillsItemContainerIdRegExp =
@@ -1486,7 +1566,7 @@ export const ListPersonLearningProposalsResponse = zod.object({
     zod.object({
       containerId: zod
         .string()
-        .min(1)
+        .min(listPersonLearningProposalsResponseSkillsItemContainerIdMin)
         .max(listPersonLearningProposalsResponseSkillsItemContainerIdMax)
         .regex(listPersonLearningProposalsResponseSkillsItemContainerIdRegExp)
         .describe("A Learning space's id in the backend (its container)."),
@@ -1528,7 +1608,9 @@ export const ListPersonLearningProposalsResponse = zod.object({
  * @deprecated
  * @summary Read the titles of a person's recordings (deprecated)
  */
+export const getRecordingTitlesPathOrganizationIdMin = 1;
 
+export const getRecordingTitlesPathPersonIdMin = 1;
 export const getRecordingTitlesPathPersonIdMax = 200;
 
 export const getRecordingTitlesPathPersonIdRegExp = new RegExp("\\S");
@@ -1536,13 +1618,13 @@ export const getRecordingTitlesPathPersonIdRegExp = new RegExp("\\S");
 export const GetRecordingTitlesParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getRecordingTitlesPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(getRecordingTitlesPathPersonIdMin)
     .max(getRecordingTitlesPathPersonIdMax)
     .regex(getRecordingTitlesPathPersonIdRegExp)
     .describe(
@@ -1550,12 +1632,13 @@ export const GetRecordingTitlesParams = zod.object({
     ),
 });
 
+export const getRecordingTitlesQueryIdsMin = 1;
 export const getRecordingTitlesQueryIdsMax = 50;
 
 export const GetRecordingTitlesQueryParams = zod.object({
   ids: zod
     .array(zod.uuid())
-    .min(1)
+    .min(getRecordingTitlesQueryIdsMin)
     .max(getRecordingTitlesQueryIdsMax)
     .describe("The recordings, by the backend's id, at most 50."),
 });
@@ -1573,7 +1656,9 @@ export const GetRecordingTitlesResponse = zod.object({
  * Return the title of each recording named, by the id the backend gives it, so a proposal's evidence can name the recordings it was learned from. The ids travel in the body, never the address. A recording that isn't the person's is left out. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the titles again. The person themselves or an administrator may read them.
  * @summary Read the titles of a person's recordings, named in the body
  */
+export const readRecordingTitlesPathOrganizationIdMin = 1;
 
+export const readRecordingTitlesPathPersonIdMin = 1;
 export const readRecordingTitlesPathPersonIdMax = 200;
 
 export const readRecordingTitlesPathPersonIdRegExp = new RegExp("\\S");
@@ -1581,13 +1666,13 @@ export const readRecordingTitlesPathPersonIdRegExp = new RegExp("\\S");
 export const ReadRecordingTitlesParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(readRecordingTitlesPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(readRecordingTitlesPathPersonIdMin)
     .max(readRecordingTitlesPathPersonIdMax)
     .regex(readRecordingTitlesPathPersonIdRegExp)
     .describe(
@@ -1595,24 +1680,26 @@ export const ReadRecordingTitlesParams = zod.object({
     ),
 });
 
+export const readRecordingTitlesHeaderIdempotencyKeyMin = 1;
 export const readRecordingTitlesHeaderIdempotencyKeyMax = 128;
 
 export const ReadRecordingTitlesHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(readRecordingTitlesHeaderIdempotencyKeyMin)
     .max(readRecordingTitlesHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const readRecordingTitlesBodyIdsMin = 1;
 export const readRecordingTitlesBodyIdsMax = 50;
 
 export const ReadRecordingTitlesBody = zod.object({
   ids: zod
     .array(zod.uuid())
-    .min(1)
+    .min(readRecordingTitlesBodyIdsMin)
     .max(readRecordingTitlesBodyIdsMax)
     .describe("The recordings, by the backend's id, at most 50."),
 });
@@ -1630,10 +1717,13 @@ export const ReadRecordingTitlesResponse = zod.object({
  * Return one skill published in a person's Learning spaces, with its files, and, for the person themselves, the recordings of theirs it was learned from where those can be read. The person themselves or an administrator may read it.
  * @summary Read a skill learned in a person's spaces
  */
+export const getLearnedSkillPathOrganizationIdMin = 1;
 
+export const getLearnedSkillPathPersonIdMin = 1;
 export const getLearnedSkillPathPersonIdMax = 200;
 
 export const getLearnedSkillPathPersonIdRegExp = new RegExp("\\S");
+export const getLearnedSkillPathSkillNameMin = 1;
 export const getLearnedSkillPathSkillNameMax = 200;
 
 export const getLearnedSkillPathSkillNameRegExp = new RegExp(
@@ -1643,13 +1733,13 @@ export const getLearnedSkillPathSkillNameRegExp = new RegExp(
 export const GetLearnedSkillParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getLearnedSkillPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(getLearnedSkillPathPersonIdMin)
     .max(getLearnedSkillPathPersonIdMax)
     .regex(getLearnedSkillPathPersonIdRegExp)
     .describe(
@@ -1657,7 +1747,7 @@ export const GetLearnedSkillParams = zod.object({
     ),
   skillName: zod
     .string()
-    .min(1)
+    .min(getLearnedSkillPathSkillNameMin)
     .max(getLearnedSkillPathSkillNameMax)
     .regex(getLearnedSkillPathSkillNameRegExp)
     .describe(
@@ -1699,10 +1789,13 @@ export const GetLearnedSkillResponse = zod.object({
  * Open one of the person's learned skills to every Bot, where they choose skill by skill, or take it back to their own Bots. Opening waits for an administrator to allow sharing; closing never does, and accepts a skill that has since left their space. Only the person themselves may. Recorded on the audit trail.
  * @summary Open or close a learned skill to every Bot
  */
+export const updateLearnedSkillPathOrganizationIdMin = 1;
 
+export const updateLearnedSkillPathPersonIdMin = 1;
 export const updateLearnedSkillPathPersonIdMax = 200;
 
 export const updateLearnedSkillPathPersonIdRegExp = new RegExp("\\S");
+export const updateLearnedSkillPathSkillNameMin = 1;
 export const updateLearnedSkillPathSkillNameMax = 200;
 
 export const updateLearnedSkillPathSkillNameRegExp = new RegExp(
@@ -1712,13 +1805,13 @@ export const updateLearnedSkillPathSkillNameRegExp = new RegExp(
 export const UpdateLearnedSkillParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(updateLearnedSkillPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(updateLearnedSkillPathPersonIdMin)
     .max(updateLearnedSkillPathPersonIdMax)
     .regex(updateLearnedSkillPathPersonIdRegExp)
     .describe(
@@ -1726,7 +1819,7 @@ export const UpdateLearnedSkillParams = zod.object({
     ),
   skillName: zod
     .string()
-    .min(1)
+    .min(updateLearnedSkillPathSkillNameMin)
     .max(updateLearnedSkillPathSkillNameMax)
     .regex(updateLearnedSkillPathSkillNameRegExp)
     .describe(
@@ -1734,12 +1827,13 @@ export const UpdateLearnedSkillParams = zod.object({
     ),
 });
 
+export const updateLearnedSkillHeaderIdempotencyKeyMin = 1;
 export const updateLearnedSkillHeaderIdempotencyKeyMax = 128;
 
 export const UpdateLearnedSkillHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(updateLearnedSkillHeaderIdempotencyKeyMin)
     .max(updateLearnedSkillHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1759,10 +1853,13 @@ export const UpdateLearnedSkillResponse = zod.object({
  * Ask an administrator to open a skill the person approved for themselves to every Bot. A request already made, or already approved, is answered as it stands. A skill an administrator approved needs no request: its Open switch shares it. Not in a single-person OpenBot, and not while an administrator hasn't allowed sharing. Only the person themselves may ask. Recorded on the audit trail.
  * @summary Ask to share a learned skill with every Bot
  */
+export const requestSkillSharingPathOrganizationIdMin = 1;
 
+export const requestSkillSharingPathPersonIdMin = 1;
 export const requestSkillSharingPathPersonIdMax = 200;
 
 export const requestSkillSharingPathPersonIdRegExp = new RegExp("\\S");
+export const requestSkillSharingPathSkillNameMin = 1;
 export const requestSkillSharingPathSkillNameMax = 200;
 
 export const requestSkillSharingPathSkillNameRegExp = new RegExp(
@@ -1772,13 +1869,13 @@ export const requestSkillSharingPathSkillNameRegExp = new RegExp(
 export const RequestSkillSharingParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(requestSkillSharingPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(requestSkillSharingPathPersonIdMin)
     .max(requestSkillSharingPathPersonIdMax)
     .regex(requestSkillSharingPathPersonIdRegExp)
     .describe(
@@ -1786,7 +1883,7 @@ export const RequestSkillSharingParams = zod.object({
     ),
   skillName: zod
     .string()
-    .min(1)
+    .min(requestSkillSharingPathSkillNameMin)
     .max(requestSkillSharingPathSkillNameMax)
     .regex(requestSkillSharingPathSkillNameRegExp)
     .describe(
@@ -1794,12 +1891,13 @@ export const RequestSkillSharingParams = zod.object({
     ),
 });
 
+export const requestSkillSharingHeaderIdempotencyKeyMin = 1;
 export const requestSkillSharingHeaderIdempotencyKeyMax = 128;
 
 export const RequestSkillSharingHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(requestSkillSharingHeaderIdempotencyKeyMin)
     .max(requestSkillSharingHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1815,21 +1913,25 @@ export const RequestSkillSharingResponse = zod.object({
  * Return one page of the skill changes Learning proposed in the space every Bot learns into, or in one Bot's own, newest first, reviewed ones included. The list is empty where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what Learning proposed in a space
  */
+export const listLearningProposalsPathOrganizationIdMin = 1;
 
 export const ListLearningProposalsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listLearningProposalsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const listLearningProposalsQueryBotIdMin = 1;
 export const listLearningProposalsQueryBotIdMax = 128;
 
 export const listLearningProposalsQueryLimitDefault = 50;
+export const listLearningProposalsQueryLimitMin = 1;
 export const listLearningProposalsQueryLimitMax = 100;
 
+export const listLearningProposalsQueryCursorMin = 1;
 export const listLearningProposalsQueryCursorMax = 4096;
 
 export const listLearningProposalsQueryCursorRegExp = new RegExp(
@@ -1839,7 +1941,7 @@ export const listLearningProposalsQueryCursorRegExp = new RegExp(
 export const ListLearningProposalsQueryParams = zod.object({
   botId: zod
     .string()
-    .min(1)
+    .min(listLearningProposalsQueryBotIdMin)
     .max(listLearningProposalsQueryBotIdMax)
     .optional()
     .describe(
@@ -1847,13 +1949,13 @@ export const ListLearningProposalsQueryParams = zod.object({
     ),
   limit: zod
     .int()
-    .min(1)
+    .min(listLearningProposalsQueryLimitMin)
     .max(listLearningProposalsQueryLimitMax)
     .default(listLearningProposalsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listLearningProposalsQueryCursorMin)
     .max(listLearningProposalsQueryCursorMax)
     .regex(listLearningProposalsQueryCursorRegExp)
     .optional()
@@ -1908,23 +2010,25 @@ export const ListLearningProposalsResponse = zod.object({
  * Return one proposal in the space every Bot learns into, or in one Bot's own, with every file it would publish and the insights behind it. Read each insight's evidence with getLearningEvidence. Only an administrator may read it.
  * @summary Read a proposal in a space
  */
+export const getLearningProposalPathOrganizationIdMin = 1;
 
 export const GetLearningProposalParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getLearningProposalPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   proposalId: zod.uuid().describe("The proposal's id."),
 });
 
+export const getLearningProposalQueryBotIdMin = 1;
 export const getLearningProposalQueryBotIdMax = 128;
 
 export const GetLearningProposalQueryParams = zod.object({
   botId: zod
     .string()
-    .min(1)
+    .min(getLearningProposalQueryBotIdMin)
     .max(getLearningProposalQueryBotIdMax)
     .optional()
     .describe(
@@ -1982,23 +2086,25 @@ export const GetLearningProposalResponse = zod
  * Approve a proposal in the space every Bot learns into, or in one Bot's own, which publishes the skill change to every Bot that learns there. Approving it again answers the same review. Only an administrator may. Recorded on the audit trail.
  * @summary Approve a proposal in a space
  */
+export const approveLearningProposalPathOrganizationIdMin = 1;
 
 export const ApproveLearningProposalParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(approveLearningProposalPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   proposalId: zod.uuid().describe("The proposal's id."),
 });
 
+export const approveLearningProposalQueryBotIdMin = 1;
 export const approveLearningProposalQueryBotIdMax = 128;
 
 export const ApproveLearningProposalQueryParams = zod.object({
   botId: zod
     .string()
-    .min(1)
+    .min(approveLearningProposalQueryBotIdMin)
     .max(approveLearningProposalQueryBotIdMax)
     .optional()
     .describe(
@@ -2006,12 +2112,13 @@ export const ApproveLearningProposalQueryParams = zod.object({
     ),
 });
 
+export const approveLearningProposalHeaderIdempotencyKeyMin = 1;
 export const approveLearningProposalHeaderIdempotencyKeyMax = 128;
 
 export const ApproveLearningProposalHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(approveLearningProposalHeaderIdempotencyKeyMin)
     .max(approveLearningProposalHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -2031,23 +2138,25 @@ export const ApproveLearningProposalResponse = zod
  * Reject a proposal in the space every Bot learns into, or in one Bot's own: nothing is published. Rejecting it again answers the same review; rejecting an approved one is refused. Only an administrator may. Recorded on the audit trail.
  * @summary Reject a proposal in a space
  */
+export const rejectLearningProposalPathOrganizationIdMin = 1;
 
 export const RejectLearningProposalParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(rejectLearningProposalPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   proposalId: zod.uuid().describe("The proposal's id."),
 });
 
+export const rejectLearningProposalQueryBotIdMin = 1;
 export const rejectLearningProposalQueryBotIdMax = 128;
 
 export const RejectLearningProposalQueryParams = zod.object({
   botId: zod
     .string()
-    .min(1)
+    .min(rejectLearningProposalQueryBotIdMin)
     .max(rejectLearningProposalQueryBotIdMax)
     .optional()
     .describe(
@@ -2055,12 +2164,13 @@ export const RejectLearningProposalQueryParams = zod.object({
     ),
 });
 
+export const rejectLearningProposalHeaderIdempotencyKeyMin = 1;
 export const rejectLearningProposalHeaderIdempotencyKeyMax = 128;
 
 export const RejectLearningProposalHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(rejectLearningProposalHeaderIdempotencyKeyMin)
     .max(rejectLearningProposalHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -2080,23 +2190,25 @@ export const RejectLearningProposalResponse = zod
  * Return the evidence behind one insight in the space every Bot learns into, or in one Bot's own: the messages it cites from conversations and the events it cites from recordings, each saying whether it can still be read. Only an administrator may read it.
  * @summary Read what an insight in a space was learned from
  */
+export const getLearningEvidencePathOrganizationIdMin = 1;
 
 export const GetLearningEvidenceParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getLearningEvidencePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   insightId: zod.uuid().describe("The insight's id, as a proposal lists it."),
 });
 
+export const getLearningEvidenceQueryBotIdMin = 1;
 export const getLearningEvidenceQueryBotIdMax = 128;
 
 export const GetLearningEvidenceQueryParams = zod.object({
   botId: zod
     .string()
-    .min(1)
+    .min(getLearningEvidenceQueryBotIdMin)
     .max(getLearningEvidenceQueryBotIdMax)
     .optional()
     .describe(
@@ -2189,21 +2301,25 @@ export const GetLearningEvidenceResponse = zod.object({
  * Return one page of the runs over the space every Bot learns into, or over one Bot's own, newest first, each with why it stopped if it failed. The list is empty where no space is assigned. Only an administrator may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List Learning's runs over a space
  */
+export const listOrganizationLearningRunsPathOrganizationIdMin = 1;
 
 export const ListOrganizationLearningRunsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listOrganizationLearningRunsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const listOrganizationLearningRunsQueryBotIdMin = 1;
 export const listOrganizationLearningRunsQueryBotIdMax = 128;
 
 export const listOrganizationLearningRunsQueryLimitDefault = 50;
+export const listOrganizationLearningRunsQueryLimitMin = 1;
 export const listOrganizationLearningRunsQueryLimitMax = 100;
 
+export const listOrganizationLearningRunsQueryCursorMin = 1;
 export const listOrganizationLearningRunsQueryCursorMax = 4096;
 
 export const listOrganizationLearningRunsQueryCursorRegExp = new RegExp(
@@ -2213,7 +2329,7 @@ export const listOrganizationLearningRunsQueryCursorRegExp = new RegExp(
 export const ListOrganizationLearningRunsQueryParams = zod.object({
   botId: zod
     .string()
-    .min(1)
+    .min(listOrganizationLearningRunsQueryBotIdMin)
     .max(listOrganizationLearningRunsQueryBotIdMax)
     .optional()
     .describe(
@@ -2221,13 +2337,13 @@ export const ListOrganizationLearningRunsQueryParams = zod.object({
     ),
   limit: zod
     .int()
-    .min(1)
+    .min(listOrganizationLearningRunsQueryLimitMin)
     .max(listOrganizationLearningRunsQueryLimitMax)
     .default(listOrganizationLearningRunsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listOrganizationLearningRunsQueryCursorMin)
     .max(listOrganizationLearningRunsQueryCursorMax)
     .regex(listOrganizationLearningRunsQueryCursorRegExp)
     .optional()
@@ -2291,22 +2407,24 @@ export const ListOrganizationLearningRunsResponse = zod.object({
  * Start Learning over the space every Bot learns into, or over one Bot's own, on every finished conversation not yet learned from. A run already going is answered instead of starting another. Only an administrator may. Recorded on the audit trail.
  * @summary Learn now in a space
  */
+export const startOrganizationLearningRunPathOrganizationIdMin = 1;
 
 export const StartOrganizationLearningRunParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(startOrganizationLearningRunPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const startOrganizationLearningRunQueryBotIdMin = 1;
 export const startOrganizationLearningRunQueryBotIdMax = 128;
 
 export const StartOrganizationLearningRunQueryParams = zod.object({
   botId: zod
     .string()
-    .min(1)
+    .min(startOrganizationLearningRunQueryBotIdMin)
     .max(startOrganizationLearningRunQueryBotIdMax)
     .optional()
     .describe(
@@ -2314,12 +2432,13 @@ export const StartOrganizationLearningRunQueryParams = zod.object({
     ),
 });
 
+export const startOrganizationLearningRunHeaderIdempotencyKeyMin = 1;
 export const startOrganizationLearningRunHeaderIdempotencyKeyMax = 128;
 
 export const StartOrganizationLearningRunHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(startOrganizationLearningRunHeaderIdempotencyKeyMin)
     .max(startOrganizationLearningRunHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -2361,7 +2480,9 @@ export const StartOrganizationLearningRunResponse = zod
  * Return one proposal in one of a person's own Learning spaces, with every file it would publish and the insights behind it. Read each insight's evidence with getPersonLearningEvidence. The person themselves or an administrator may read it.
  * @summary Read a proposal in a person's space
  */
+export const getPersonLearningProposalPathOrganizationIdMin = 1;
 
+export const getPersonLearningProposalPathPersonIdMin = 1;
 export const getPersonLearningProposalPathPersonIdMax = 200;
 
 export const getPersonLearningProposalPathPersonIdRegExp = new RegExp("\\S");
@@ -2369,13 +2490,13 @@ export const getPersonLearningProposalPathPersonIdRegExp = new RegExp("\\S");
 export const GetPersonLearningProposalParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getPersonLearningProposalPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(getPersonLearningProposalPathPersonIdMin)
     .max(getPersonLearningProposalPathPersonIdMax)
     .regex(getPersonLearningProposalPathPersonIdRegExp)
     .describe(
@@ -2384,6 +2505,7 @@ export const GetPersonLearningProposalParams = zod.object({
   proposalId: zod.uuid().describe("The proposal's id."),
 });
 
+export const getPersonLearningProposalQueryContainerIdMin = 1;
 export const getPersonLearningProposalQueryContainerIdMax = 64;
 
 export const getPersonLearningProposalQueryContainerIdRegExp = new RegExp(
@@ -2393,7 +2515,7 @@ export const getPersonLearningProposalQueryContainerIdRegExp = new RegExp(
 export const GetPersonLearningProposalQueryParams = zod.object({
   containerId: zod
     .string()
-    .min(1)
+    .min(getPersonLearningProposalQueryContainerIdMin)
     .max(getPersonLearningProposalQueryContainerIdMax)
     .regex(getPersonLearningProposalQueryContainerIdRegExp)
     .optional()
@@ -2452,7 +2574,9 @@ export const GetPersonLearningProposalResponse = zod
  * Approve a proposal in one of a person's own Learning spaces, which publishes it there. The person themselves may where they review their own (an administrator's choice, and always in a single-person OpenBot); an administrator may for anyone. A skill approved from a person's recordings is recorded as approved by whoever approved it, which decides who else's Bots may use it. Recorded on the audit trail.
  * @summary Approve a proposal in a person's space
  */
+export const approvePersonLearningProposalPathOrganizationIdMin = 1;
 
+export const approvePersonLearningProposalPathPersonIdMin = 1;
 export const approvePersonLearningProposalPathPersonIdMax = 200;
 
 export const approvePersonLearningProposalPathPersonIdRegExp = new RegExp(
@@ -2462,13 +2586,13 @@ export const approvePersonLearningProposalPathPersonIdRegExp = new RegExp(
 export const ApprovePersonLearningProposalParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(approvePersonLearningProposalPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(approvePersonLearningProposalPathPersonIdMin)
     .max(approvePersonLearningProposalPathPersonIdMax)
     .regex(approvePersonLearningProposalPathPersonIdRegExp)
     .describe(
@@ -2477,6 +2601,7 @@ export const ApprovePersonLearningProposalParams = zod.object({
   proposalId: zod.uuid().describe("The proposal's id."),
 });
 
+export const approvePersonLearningProposalQueryContainerIdMin = 1;
 export const approvePersonLearningProposalQueryContainerIdMax = 64;
 
 export const approvePersonLearningProposalQueryContainerIdRegExp = new RegExp(
@@ -2486,7 +2611,7 @@ export const approvePersonLearningProposalQueryContainerIdRegExp = new RegExp(
 export const ApprovePersonLearningProposalQueryParams = zod.object({
   containerId: zod
     .string()
-    .min(1)
+    .min(approvePersonLearningProposalQueryContainerIdMin)
     .max(approvePersonLearningProposalQueryContainerIdMax)
     .regex(approvePersonLearningProposalQueryContainerIdRegExp)
     .optional()
@@ -2495,12 +2620,13 @@ export const ApprovePersonLearningProposalQueryParams = zod.object({
     ),
 });
 
+export const approvePersonLearningProposalHeaderIdempotencyKeyMin = 1;
 export const approvePersonLearningProposalHeaderIdempotencyKeyMax = 128;
 
 export const ApprovePersonLearningProposalHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(approvePersonLearningProposalHeaderIdempotencyKeyMin)
     .max(approvePersonLearningProposalHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -2520,7 +2646,9 @@ export const ApprovePersonLearningProposalResponse = zod
  * Reject a proposal in one of a person's own Learning spaces: nothing is published. Who may is as for approving. Recorded on the audit trail.
  * @summary Reject a proposal in a person's space
  */
+export const rejectPersonLearningProposalPathOrganizationIdMin = 1;
 
+export const rejectPersonLearningProposalPathPersonIdMin = 1;
 export const rejectPersonLearningProposalPathPersonIdMax = 200;
 
 export const rejectPersonLearningProposalPathPersonIdRegExp = new RegExp("\\S");
@@ -2528,13 +2656,13 @@ export const rejectPersonLearningProposalPathPersonIdRegExp = new RegExp("\\S");
 export const RejectPersonLearningProposalParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(rejectPersonLearningProposalPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(rejectPersonLearningProposalPathPersonIdMin)
     .max(rejectPersonLearningProposalPathPersonIdMax)
     .regex(rejectPersonLearningProposalPathPersonIdRegExp)
     .describe(
@@ -2543,6 +2671,7 @@ export const RejectPersonLearningProposalParams = zod.object({
   proposalId: zod.uuid().describe("The proposal's id."),
 });
 
+export const rejectPersonLearningProposalQueryContainerIdMin = 1;
 export const rejectPersonLearningProposalQueryContainerIdMax = 64;
 
 export const rejectPersonLearningProposalQueryContainerIdRegExp = new RegExp(
@@ -2552,7 +2681,7 @@ export const rejectPersonLearningProposalQueryContainerIdRegExp = new RegExp(
 export const RejectPersonLearningProposalQueryParams = zod.object({
   containerId: zod
     .string()
-    .min(1)
+    .min(rejectPersonLearningProposalQueryContainerIdMin)
     .max(rejectPersonLearningProposalQueryContainerIdMax)
     .regex(rejectPersonLearningProposalQueryContainerIdRegExp)
     .optional()
@@ -2561,12 +2690,13 @@ export const RejectPersonLearningProposalQueryParams = zod.object({
     ),
 });
 
+export const rejectPersonLearningProposalHeaderIdempotencyKeyMin = 1;
 export const rejectPersonLearningProposalHeaderIdempotencyKeyMax = 128;
 
 export const RejectPersonLearningProposalHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(rejectPersonLearningProposalHeaderIdempotencyKeyMin)
     .max(rejectPersonLearningProposalHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -2586,7 +2716,9 @@ export const RejectPersonLearningProposalResponse = zod
  * Return the evidence behind one insight in one of a person's own Learning spaces: the messages it cites from conversations and the events it cites from recordings. The person themselves or an administrator may read it.
  * @summary Read what an insight in a person's space was learned from
  */
+export const getPersonLearningEvidencePathOrganizationIdMin = 1;
 
+export const getPersonLearningEvidencePathPersonIdMin = 1;
 export const getPersonLearningEvidencePathPersonIdMax = 200;
 
 export const getPersonLearningEvidencePathPersonIdRegExp = new RegExp("\\S");
@@ -2594,13 +2726,13 @@ export const getPersonLearningEvidencePathPersonIdRegExp = new RegExp("\\S");
 export const GetPersonLearningEvidenceParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getPersonLearningEvidencePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(getPersonLearningEvidencePathPersonIdMin)
     .max(getPersonLearningEvidencePathPersonIdMax)
     .regex(getPersonLearningEvidencePathPersonIdRegExp)
     .describe(
@@ -2609,6 +2741,7 @@ export const GetPersonLearningEvidenceParams = zod.object({
   insightId: zod.uuid().describe("The insight's id, as a proposal lists it."),
 });
 
+export const getPersonLearningEvidenceQueryContainerIdMin = 1;
 export const getPersonLearningEvidenceQueryContainerIdMax = 64;
 
 export const getPersonLearningEvidenceQueryContainerIdRegExp = new RegExp(
@@ -2618,7 +2751,7 @@ export const getPersonLearningEvidenceQueryContainerIdRegExp = new RegExp(
 export const GetPersonLearningEvidenceQueryParams = zod.object({
   containerId: zod
     .string()
-    .min(1)
+    .min(getPersonLearningEvidenceQueryContainerIdMin)
     .max(getPersonLearningEvidenceQueryContainerIdMax)
     .regex(getPersonLearningEvidenceQueryContainerIdRegExp)
     .optional()
@@ -2716,7 +2849,9 @@ export const GetPersonLearningEvidenceResponse = zod.object({
  * Start Learning over one of the person's own spaces. Only the person themselves may, and only where they review their own (an administrator's choice, and always in a single-person OpenBot). A run already going is answered instead of starting another. Recorded on the audit trail.
  * @summary Learn now in a person's space
  */
+export const startPersonLearningRunPathOrganizationIdMin = 1;
 
+export const startPersonLearningRunPathPersonIdMin = 1;
 export const startPersonLearningRunPathPersonIdMax = 200;
 
 export const startPersonLearningRunPathPersonIdRegExp = new RegExp("\\S");
@@ -2724,13 +2859,13 @@ export const startPersonLearningRunPathPersonIdRegExp = new RegExp("\\S");
 export const StartPersonLearningRunParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(startPersonLearningRunPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(startPersonLearningRunPathPersonIdMin)
     .max(startPersonLearningRunPathPersonIdMax)
     .regex(startPersonLearningRunPathPersonIdRegExp)
     .describe(
@@ -2738,6 +2873,7 @@ export const StartPersonLearningRunParams = zod.object({
     ),
 });
 
+export const startPersonLearningRunQueryContainerIdMin = 1;
 export const startPersonLearningRunQueryContainerIdMax = 64;
 
 export const startPersonLearningRunQueryContainerIdRegExp = new RegExp(
@@ -2747,7 +2883,7 @@ export const startPersonLearningRunQueryContainerIdRegExp = new RegExp(
 export const StartPersonLearningRunQueryParams = zod.object({
   containerId: zod
     .string()
-    .min(1)
+    .min(startPersonLearningRunQueryContainerIdMin)
     .max(startPersonLearningRunQueryContainerIdMax)
     .regex(startPersonLearningRunQueryContainerIdRegExp)
     .optional()
@@ -2756,12 +2892,13 @@ export const StartPersonLearningRunQueryParams = zod.object({
     ),
 });
 
+export const startPersonLearningRunHeaderIdempotencyKeyMin = 1;
 export const startPersonLearningRunHeaderIdempotencyKeyMax = 128;
 
 export const StartPersonLearningRunHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(startPersonLearningRunHeaderIdempotencyKeyMin)
     .max(startPersonLearningRunHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -2803,19 +2940,22 @@ export const StartPersonLearningRunResponse = zod
  * Return the skills a Bot learned, as the `learned/` folder of its Instructions and skills: `global` holds the Bot's own learned skills, shared with everyone who benefits from Learning, and `personal` holds the caller's own learned skills, used only with them. Nobody is ever given another person's personal skills, administrators included. `global` is listed for whoever may change the Bot, and empty for anybody else. Only in Bot Admin; answers 403 `BOT_ADMIN_OFF` outside it.
  * @summary List what a Bot learned
  */
+export const getBotLearnedPathOrganizationIdMin = 1;
+
+export const getBotLearnedPathBotIdMin = 1;
 
 export const getBotLearnedPathBotIdRegExp = new RegExp("\\S");
 
 export const GetBotLearnedParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getBotLearnedPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(getBotLearnedPathBotIdMin)
     .regex(getBotLearnedPathBotIdRegExp)
     .describe("The Bot's id."),
 });
@@ -2942,8 +3082,12 @@ export const GetBotLearnedResponse = zod.object({
  * Return one learned skill of the Bot with the text of each file, SKILL.md first, and where it came from. A `global` skill is read by whoever may change the Bot; a `personal` one is always the caller's own, and only they can read it. Only in Bot Admin.
  * @summary Read one learned skill with its files
  */
+export const getBotLearnedSkillPathOrganizationIdMin = 1;
+
+export const getBotLearnedSkillPathBotIdMin = 1;
 
 export const getBotLearnedSkillPathBotIdRegExp = new RegExp("\\S");
+export const getBotLearnedSkillPathSkillNameMin = 1;
 export const getBotLearnedSkillPathSkillNameMax = 200;
 
 export const getBotLearnedSkillPathSkillNameRegExp = new RegExp(
@@ -2953,13 +3097,13 @@ export const getBotLearnedSkillPathSkillNameRegExp = new RegExp(
 export const GetBotLearnedSkillParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getBotLearnedSkillPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(getBotLearnedSkillPathBotIdMin)
     .regex(getBotLearnedSkillPathBotIdRegExp)
     .describe("The Bot's id."),
   learnedScope: zod
@@ -2969,7 +3113,7 @@ export const GetBotLearnedSkillParams = zod.object({
     ),
   skillName: zod
     .string()
-    .min(1)
+    .min(getBotLearnedSkillPathSkillNameMin)
     .max(getBotLearnedSkillPathSkillNameMax)
     .regex(getBotLearnedSkillPathSkillNameRegExp)
     .describe(
@@ -3030,8 +3174,12 @@ export const GetBotLearnedSkillResponse = zod.object({
  * Replace the text of one or more of a learned skill's text files. OpenBot keeps the edit and sends the edited files to the Bot from its next conversation on; Learning's own copy is not changed. A `global` skill is edited by whoever may change the Bot; a `personal` one only by the person it belongs to. SKILL.md can't be emptied, and a binary file can't be edited. Recorded on the audit trail, without the text. Only in Bot Admin.
  * @summary Edit a learned skill's files
  */
+export const editBotLearnedSkillPathOrganizationIdMin = 1;
+
+export const editBotLearnedSkillPathBotIdMin = 1;
 
 export const editBotLearnedSkillPathBotIdRegExp = new RegExp("\\S");
+export const editBotLearnedSkillPathSkillNameMin = 1;
 export const editBotLearnedSkillPathSkillNameMax = 200;
 
 export const editBotLearnedSkillPathSkillNameRegExp = new RegExp(
@@ -3041,13 +3189,13 @@ export const editBotLearnedSkillPathSkillNameRegExp = new RegExp(
 export const EditBotLearnedSkillParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(editBotLearnedSkillPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(editBotLearnedSkillPathBotIdMin)
     .regex(editBotLearnedSkillPathBotIdRegExp)
     .describe("The Bot's id."),
   learnedScope: zod
@@ -3057,7 +3205,7 @@ export const EditBotLearnedSkillParams = zod.object({
     ),
   skillName: zod
     .string()
-    .min(1)
+    .min(editBotLearnedSkillPathSkillNameMin)
     .max(editBotLearnedSkillPathSkillNameMax)
     .regex(editBotLearnedSkillPathSkillNameRegExp)
     .describe(
@@ -3065,33 +3213,39 @@ export const EditBotLearnedSkillParams = zod.object({
     ),
 });
 
+export const editBotLearnedSkillHeaderIdempotencyKeyMin = 1;
 export const editBotLearnedSkillHeaderIdempotencyKeyMax = 128;
 
 export const EditBotLearnedSkillHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(editBotLearnedSkillHeaderIdempotencyKeyMin)
     .max(editBotLearnedSkillHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const editBotLearnedSkillBodyFilesItemPathMin = 1;
 export const editBotLearnedSkillBodyFilesItemPathMax = 500;
 
 export const editBotLearnedSkillBodyFilesItemTextMax = 262144;
 
+export const editBotLearnedSkillBodyFilesMin = 1;
 export const editBotLearnedSkillBodyFilesMax = 50;
 
 export const EditBotLearnedSkillBody = zod.object({
   files: zod
     .array(
       zod.object({
-        path: zod.string().min(1).max(editBotLearnedSkillBodyFilesItemPathMax),
+        path: zod
+          .string()
+          .min(editBotLearnedSkillBodyFilesItemPathMin)
+          .max(editBotLearnedSkillBodyFilesItemPathMax),
         text: zod.string().max(editBotLearnedSkillBodyFilesItemTextMax),
       }),
     )
-    .min(1)
+    .min(editBotLearnedSkillBodyFilesMin)
     .max(editBotLearnedSkillBodyFilesMax)
     .describe("The files to replace, each by its path in the skill."),
 });
@@ -3149,8 +3303,12 @@ export const EditBotLearnedSkillResponse = zod.object({
  * Stop sending a learned skill to the Bot, from its next conversation on, and take it out of `learned/`. A skill Learning publishes again under the same name stays forgotten. A `global` skill is forgotten by whoever may change the Bot; a `personal` one only by the person it belongs to. Forgetting one already forgotten answers 204 again. Recorded on the audit trail. Only in Bot Admin.
  * @summary Forget a learned skill
  */
+export const forgetBotLearnedSkillPathOrganizationIdMin = 1;
+
+export const forgetBotLearnedSkillPathBotIdMin = 1;
 
 export const forgetBotLearnedSkillPathBotIdRegExp = new RegExp("\\S");
+export const forgetBotLearnedSkillPathSkillNameMin = 1;
 export const forgetBotLearnedSkillPathSkillNameMax = 200;
 
 export const forgetBotLearnedSkillPathSkillNameRegExp = new RegExp(
@@ -3160,13 +3318,13 @@ export const forgetBotLearnedSkillPathSkillNameRegExp = new RegExp(
 export const ForgetBotLearnedSkillParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(forgetBotLearnedSkillPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(forgetBotLearnedSkillPathBotIdMin)
     .regex(forgetBotLearnedSkillPathBotIdRegExp)
     .describe("The Bot's id."),
   learnedScope: zod
@@ -3176,7 +3334,7 @@ export const ForgetBotLearnedSkillParams = zod.object({
     ),
   skillName: zod
     .string()
-    .min(1)
+    .min(forgetBotLearnedSkillPathSkillNameMin)
     .max(forgetBotLearnedSkillPathSkillNameMax)
     .regex(forgetBotLearnedSkillPathSkillNameRegExp)
     .describe(
@@ -3184,12 +3342,13 @@ export const ForgetBotLearnedSkillParams = zod.object({
     ),
 });
 
+export const forgetBotLearnedSkillHeaderIdempotencyKeyMin = 1;
 export const forgetBotLearnedSkillHeaderIdempotencyKeyMax = 128;
 
 export const ForgetBotLearnedSkillHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(forgetBotLearnedSkillHeaderIdempotencyKeyMin)
     .max(forgetBotLearnedSkillHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -3202,8 +3361,12 @@ export const ForgetBotLearnedSkillResponse = zod.void();
  * Make one of the Bot's own learned skills a skill people wrote: it is written into the Bot's `determined/` folder as it reaches the Bot now (OpenBot's edits included), as a skill only this Bot has, and the learned copy is forgotten, so the Bot gets it once. Both happen or neither does. From the Bot's next conversation on. Only whoever may change the Bot, and only a `global` skill. Recorded on the audit trail. Only in Bot Admin.
  * @summary Move a learned skill to determined/
  */
+export const moveBotLearnedSkillPathOrganizationIdMin = 1;
+
+export const moveBotLearnedSkillPathBotIdMin = 1;
 
 export const moveBotLearnedSkillPathBotIdRegExp = new RegExp("\\S");
+export const moveBotLearnedSkillPathSkillNameMin = 1;
 export const moveBotLearnedSkillPathSkillNameMax = 200;
 
 export const moveBotLearnedSkillPathSkillNameRegExp = new RegExp(
@@ -3213,18 +3376,18 @@ export const moveBotLearnedSkillPathSkillNameRegExp = new RegExp(
 export const MoveBotLearnedSkillParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(moveBotLearnedSkillPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(moveBotLearnedSkillPathBotIdMin)
     .regex(moveBotLearnedSkillPathBotIdRegExp)
     .describe("The Bot's id."),
   skillName: zod
     .string()
-    .min(1)
+    .min(moveBotLearnedSkillPathSkillNameMin)
     .max(moveBotLearnedSkillPathSkillNameMax)
     .regex(moveBotLearnedSkillPathSkillNameRegExp)
     .describe(
@@ -3232,12 +3395,13 @@ export const MoveBotLearnedSkillParams = zod.object({
     ),
 });
 
+export const moveBotLearnedSkillHeaderIdempotencyKeyMin = 1;
 export const moveBotLearnedSkillHeaderIdempotencyKeyMax = 128;
 
 export const MoveBotLearnedSkillHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(moveBotLearnedSkillHeaderIdempotencyKeyMin)
     .max(moveBotLearnedSkillHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",

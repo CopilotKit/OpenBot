@@ -7,22 +7,26 @@ import * as zod from "zod";
  * Return one page of the organization's requests waiting for an administrator: all of them for an administrator of the organization, and only their own for anybody else. appId narrows them to one app. Newest first, and by id among requests made at the same moment. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List requests for apps
  */
+export const listAppAccessRequestsPathOrganizationIdMin = 1;
 
 export const ListAppAccessRequestsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listAppAccessRequestsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const listAppAccessRequestsQueryAppIdMin = 1;
 export const listAppAccessRequestsQueryAppIdMax = 200;
 
 export const listAppAccessRequestsQueryAppIdRegExp = new RegExp("\\S");
 export const listAppAccessRequestsQueryLimitDefault = 50;
+export const listAppAccessRequestsQueryLimitMin = 1;
 export const listAppAccessRequestsQueryLimitMax = 100;
 
+export const listAppAccessRequestsQueryCursorMin = 1;
 export const listAppAccessRequestsQueryCursorMax = 4096;
 
 export const listAppAccessRequestsQueryCursorRegExp = new RegExp(
@@ -32,20 +36,20 @@ export const listAppAccessRequestsQueryCursorRegExp = new RegExp(
 export const ListAppAccessRequestsQueryParams = zod.object({
   appId: zod
     .string()
-    .min(1)
+    .min(listAppAccessRequestsQueryAppIdMin)
     .max(listAppAccessRequestsQueryAppIdMax)
     .regex(listAppAccessRequestsQueryAppIdRegExp)
     .optional()
     .describe("Only requests for this app."),
   limit: zod
     .int()
-    .min(1)
+    .min(listAppAccessRequestsQueryLimitMin)
     .max(listAppAccessRequestsQueryLimitMax)
     .default(listAppAccessRequestsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listAppAccessRequestsQueryCursorMin)
     .max(listAppAccessRequestsQueryCursorMax)
     .regex(listAppAccessRequestsQueryCursorRegExp)
     .optional()
@@ -53,6 +57,10 @@ export const ListAppAccessRequestsQueryParams = zod.object({
       "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
     ),
 });
+
+export const listAppAccessRequestsResponseAppAccessRequestsItemIdMin = 1;
+
+export const listAppAccessRequestsResponseAppAccessRequestsItemAppIdMin = 1;
 
 export const listAppAccessRequestsResponseAppAccessRequestsItemNoteMax = 500;
 
@@ -67,8 +75,12 @@ export const ListAppAccessRequestsResponse = zod.object({
     .array(
       zod
         .object({
-          id: zod.string().min(1),
-          appId: zod.string().min(1),
+          id: zod
+            .string()
+            .min(listAppAccessRequestsResponseAppAccessRequestsItemIdMin),
+          appId: zod
+            .string()
+            .min(listAppAccessRequestsResponseAppAccessRequestsItemAppIdMin),
           appTitle: zod.string(),
           kind: zod
             .enum(["enable", "grant", "connect_shared"])
@@ -131,37 +143,43 @@ export const ListAppAccessRequestsResponse = zod.object({
  * Ask an administrator to make an app usable on a Bot. OpenBot decides what is asked for from the app's state: turning it on, giving it to the Bot, or connecting its shared account. Leave botId out to ask for an app nobody has added yet, for everyone in the organization: the request is to turn it on, and its botId is null. With actions, the request is to give the Bot those actions of the app, including a Bot that already has some of the app, and its kind is grant. Asking again answers the same request while it is waiting, with any new actions added to it, and its note and urgent set again. note and urgent are for the administrator who answers. A person may have 20 requests waiting at once. Recorded on the audit trail. Anybody who can use the Bot may ask, and anybody signed in may ask for an app alone. Asking is how a person gets an app while the organization's apps are locked down (getAppsSetting); while they're open a person adds and connects an app themselves (createApp, approveBotApp), and asks only for what stays an administrator's, such as giving an app to a Bot nobody owns (the app's restrictedBy says why). A waiting request is closed as superseded once nothing is left for an administrator to do.
  * @summary Ask an administrator for an app
  */
+export const createAppAccessRequestPathOrganizationIdMin = 1;
 
 export const CreateAppAccessRequestParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(createAppAccessRequestPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const createAppAccessRequestHeaderIdempotencyKeyMin = 1;
 export const createAppAccessRequestHeaderIdempotencyKeyMax = 128;
 
 export const CreateAppAccessRequestHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(createAppAccessRequestHeaderIdempotencyKeyMin)
     .max(createAppAccessRequestHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const createAppAccessRequestBodyBotIdMin = 1;
 export const createAppAccessRequestBodyBotIdMax = 200;
 
 export const createAppAccessRequestBodyBotIdRegExp = new RegExp("\\S");
+export const createAppAccessRequestBodyAppIdMin = 1;
 export const createAppAccessRequestBodyAppIdMax = 200;
 
 export const createAppAccessRequestBodyAppIdRegExp = new RegExp("\\S");
+export const createAppAccessRequestBodyActionsItemMin = 1;
 export const createAppAccessRequestBodyActionsItemMax = 300;
 
 export const createAppAccessRequestBodyActionsItemRegExp = new RegExp("\\S");
+export const createAppAccessRequestBodyActionsMin = 1;
 export const createAppAccessRequestBodyActionsMax = 50;
 
 export const createAppAccessRequestBodyNoteMax = 500;
@@ -169,7 +187,7 @@ export const createAppAccessRequestBodyNoteMax = 500;
 export const CreateAppAccessRequestBody = zod.object({
   botId: zod
     .string()
-    .min(1)
+    .min(createAppAccessRequestBodyBotIdMin)
     .max(createAppAccessRequestBodyBotIdMax)
     .regex(createAppAccessRequestBodyBotIdRegExp)
     .optional()
@@ -178,7 +196,7 @@ export const CreateAppAccessRequestBody = zod.object({
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(createAppAccessRequestBodyAppIdMin)
     .max(createAppAccessRequestBodyAppIdMax)
     .regex(createAppAccessRequestBodyAppIdRegExp)
     .describe(
@@ -188,11 +206,11 @@ export const CreateAppAccessRequestBody = zod.object({
     .array(
       zod
         .string()
-        .min(1)
+        .min(createAppAccessRequestBodyActionsItemMin)
         .max(createAppAccessRequestBodyActionsItemMax)
         .regex(createAppAccessRequestBodyActionsItemRegExp),
     )
-    .min(1)
+    .min(createAppAccessRequestBodyActionsMin)
     .max(createAppAccessRequestBodyActionsMax)
     .optional()
     .describe(
@@ -213,12 +231,16 @@ export const CreateAppAccessRequestBody = zod.object({
     ),
 });
 
+export const createAppAccessRequestResponseIdMin = 1;
+
+export const createAppAccessRequestResponseAppIdMin = 1;
+
 export const createAppAccessRequestResponseNoteMax = 500;
 
 export const CreateAppAccessRequestResponse = zod
   .object({
-    id: zod.string().min(1),
-    appId: zod.string().min(1),
+    id: zod.string().min(createAppAccessRequestResponseIdMin),
+    appId: zod.string().min(createAppAccessRequestResponseAppIdMin),
     appTitle: zod.string(),
     kind: zod
       .enum(["enable", "grant", "connect_shared"])
@@ -266,7 +288,9 @@ export const CreateAppAccessRequestResponse = zod
  * Withdraw your own request while it is waiting. Somebody else's request is not found, like one that doesn't exist, and one already answered is a conflict. Recorded on the audit trail.
  * @summary Withdraw a request for an app
  */
+export const deleteAppAccessRequestPathOrganizationIdMin = 1;
 
+export const deleteAppAccessRequestPathAppAccessRequestIdMin = 1;
 export const deleteAppAccessRequestPathAppAccessRequestIdMax = 200;
 
 export const deleteAppAccessRequestPathAppAccessRequestIdRegExp = new RegExp(
@@ -276,24 +300,25 @@ export const deleteAppAccessRequestPathAppAccessRequestIdRegExp = new RegExp(
 export const DeleteAppAccessRequestParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(deleteAppAccessRequestPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appAccessRequestId: zod
     .string()
-    .min(1)
+    .min(deleteAppAccessRequestPathAppAccessRequestIdMin)
     .max(deleteAppAccessRequestPathAppAccessRequestIdMax)
     .regex(deleteAppAccessRequestPathAppAccessRequestIdRegExp)
     .describe("The request's id."),
 });
 
+export const deleteAppAccessRequestHeaderIdempotencyKeyMin = 1;
 export const deleteAppAccessRequestHeaderIdempotencyKeyMax = 128;
 
 export const DeleteAppAccessRequestHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(deleteAppAccessRequestHeaderIdempotencyKeyMin)
     .max(deleteAppAccessRequestHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -306,7 +331,9 @@ export const DeleteAppAccessRequestResponse = zod.void();
  * Do what a request asks: turn the app on, give the Bot its actions, or confirm the app's shared account is connected. actions names the actions to give. Without it the Bot gets the actions the request names, or, for a request that names none, every action of the app (only the actions that only read where the organization's apps are locked down). The request is answered before anything changes, so a second answer loses. A change that can't be made puts the request back to wait, and the answer says what is missing. Recorded on the audit trail. Only an administrator may approve.
  * @summary Approve a request for an app
  */
+export const approveAppAccessRequestPathOrganizationIdMin = 1;
 
+export const approveAppAccessRequestPathAppAccessRequestIdMin = 1;
 export const approveAppAccessRequestPathAppAccessRequestIdMax = 200;
 
 export const approveAppAccessRequestPathAppAccessRequestIdRegExp = new RegExp(
@@ -316,30 +343,32 @@ export const approveAppAccessRequestPathAppAccessRequestIdRegExp = new RegExp(
 export const ApproveAppAccessRequestParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(approveAppAccessRequestPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appAccessRequestId: zod
     .string()
-    .min(1)
+    .min(approveAppAccessRequestPathAppAccessRequestIdMin)
     .max(approveAppAccessRequestPathAppAccessRequestIdMax)
     .regex(approveAppAccessRequestPathAppAccessRequestIdRegExp)
     .describe("The request's id."),
 });
 
+export const approveAppAccessRequestHeaderIdempotencyKeyMin = 1;
 export const approveAppAccessRequestHeaderIdempotencyKeyMax = 128;
 
 export const ApproveAppAccessRequestHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(approveAppAccessRequestHeaderIdempotencyKeyMin)
     .max(approveAppAccessRequestHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const approveAppAccessRequestBodyActionsItemMin = 1;
 export const approveAppAccessRequestBodyActionsItemMax = 300;
 
 export const approveAppAccessRequestBodyActionsItemRegExp = new RegExp("\\S");
@@ -350,7 +379,7 @@ export const ApproveAppAccessRequestBody = zod.object({
     .array(
       zod
         .string()
-        .min(1)
+        .min(approveAppAccessRequestBodyActionsItemMin)
         .max(approveAppAccessRequestBodyActionsItemMax)
         .regex(approveAppAccessRequestBodyActionsItemRegExp),
     )
@@ -361,13 +390,21 @@ export const ApproveAppAccessRequestBody = zod.object({
     ),
 });
 
+export const approveAppAccessRequestResponseAppAccessRequestIdMin = 1;
+
+export const approveAppAccessRequestResponseAppAccessRequestAppIdMin = 1;
+
 export const approveAppAccessRequestResponseAppAccessRequestNoteMax = 500;
 
 export const ApproveAppAccessRequestResponse = zod.object({
   appAccessRequest: zod
     .object({
-      id: zod.string().min(1),
-      appId: zod.string().min(1),
+      id: zod
+        .string()
+        .min(approveAppAccessRequestResponseAppAccessRequestIdMin),
+      appId: zod
+        .string()
+        .min(approveAppAccessRequestResponseAppAccessRequestAppIdMin),
       appTitle: zod.string(),
       kind: zod
         .enum(["enable", "grant", "connect_shared"])
@@ -420,7 +457,9 @@ export const ApproveAppAccessRequestResponse = zod.object({
  * Close a waiting request without changing anything else. Recorded on the audit trail. Only an administrator may dismiss one.
  * @summary Dismiss a request for an app
  */
+export const dismissAppAccessRequestPathOrganizationIdMin = 1;
 
+export const dismissAppAccessRequestPathAppAccessRequestIdMin = 1;
 export const dismissAppAccessRequestPathAppAccessRequestIdMax = 200;
 
 export const dismissAppAccessRequestPathAppAccessRequestIdRegExp = new RegExp(
@@ -430,36 +469,41 @@ export const dismissAppAccessRequestPathAppAccessRequestIdRegExp = new RegExp(
 export const DismissAppAccessRequestParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(dismissAppAccessRequestPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appAccessRequestId: zod
     .string()
-    .min(1)
+    .min(dismissAppAccessRequestPathAppAccessRequestIdMin)
     .max(dismissAppAccessRequestPathAppAccessRequestIdMax)
     .regex(dismissAppAccessRequestPathAppAccessRequestIdRegExp)
     .describe("The request's id."),
 });
 
+export const dismissAppAccessRequestHeaderIdempotencyKeyMin = 1;
 export const dismissAppAccessRequestHeaderIdempotencyKeyMax = 128;
 
 export const DismissAppAccessRequestHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(dismissAppAccessRequestHeaderIdempotencyKeyMin)
     .max(dismissAppAccessRequestHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const dismissAppAccessRequestResponseIdMin = 1;
+
+export const dismissAppAccessRequestResponseAppIdMin = 1;
+
 export const dismissAppAccessRequestResponseNoteMax = 500;
 
 export const DismissAppAccessRequestResponse = zod
   .object({
-    id: zod.string().min(1),
-    appId: zod.string().min(1),
+    id: zod.string().min(dismissAppAccessRequestResponseIdMin),
+    appId: zod.string().min(dismissAppAccessRequestResponseAppIdMin),
     appTitle: zod.string(),
     kind: zod
       .enum(["enable", "grant", "connect_shared"])

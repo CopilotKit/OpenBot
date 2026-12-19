@@ -31,10 +31,6 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 const withQueryKey = <T extends object, K>(
@@ -103,10 +99,21 @@ export const getGetBotUsageQueryKey = (
   botId: string,
   params?: GetBotUsageParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/usage`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotUsage>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotUsageRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotUsageQueryOptions = <
@@ -154,7 +161,13 @@ export const getGetBotUsageQueryOptions = <
     Awaited<ReturnType<typeof getBotUsage>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotUsage>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotUsageQueryResult = NonNullable<
@@ -169,6 +182,14 @@ export type GetBotUsageQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return how one Bot was used over the last days (7, 30 or 90, ending today, UTC), each number beside the same number of days before: conversations it ran in, the people who used it, its runs and how many failed, the runs its routines, check-ins and goals started and the events their condition skipped, its estimated spend and the model most of it went to, conversations for each day, and the people who used it most.
+ *
+ * A conversation counts once in the days it had a run of this Bot, whoever or whatever started the run. Spend is estimated from the tokens every run reported, at each model's public list price; a model with no known price adds nothing and is counted in unpricedRequests. Nothing anybody wrote or the Bot answered is in it.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise). An administrator of the organization reads any Bot's; the Bot's owner and its Bot admins read that Bot's (Bot Admin's access model). Anybody else is refused.
+ * @summary Read how a Bot is used
+ */
 export function useGetBotUsage<
   TData = Awaited<ReturnType<typeof getBotUsage>>,
   TError =
@@ -199,8 +220,16 @@ export function useGetBotUsage<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotUsage>>, TError>;
 };
+/**
+ * Return how one Bot was used over the last days (7, 30 or 90, ending today, UTC), each number beside the same number of days before: conversations it ran in, the people who used it, its runs and how many failed, the runs its routines, check-ins and goals started and the events their condition skipped, its estimated spend and the model most of it went to, conversations for each day, and the people who used it most.
+ *
+ * A conversation counts once in the days it had a run of this Bot, whoever or whatever started the run. Spend is estimated from the tokens every run reported, at each model's public list price; a model with no known price adds nothing and is counted in unpricedRequests. Nothing anybody wrote or the Bot answered is in it.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise). An administrator of the organization reads any Bot's; the Bot's owner and its Bot admins read that Bot's (Bot Admin's access model). Anybody else is refused.
+ * @summary Read how a Bot is used
+ */
 export function useGetBotUsage<
   TData = Awaited<ReturnType<typeof getBotUsage>>,
   TError =
@@ -231,36 +260,16 @@ export function useGetBotUsage<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotUsage<
-  TData = Awaited<ReturnType<typeof getBotUsage>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotUsageRefusedResponse
-    | BotNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  params?: GetBotUsageParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getBotUsage>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotUsage>>, TError>;
 };
 /**
+ * Return how one Bot was used over the last days (7, 30 or 90, ending today, UTC), each number beside the same number of days before: conversations it ran in, the people who used it, its runs and how many failed, the runs its routines, check-ins and goals started and the events their condition skipped, its estimated spend and the model most of it went to, conversations for each day, and the people who used it most.
+ *
+ * A conversation counts once in the days it had a run of this Bot, whoever or whatever started the run. Spend is estimated from the tokens every run reported, at each model's public list price; a model with no known price adds nothing and is counted in unpricedRequests. Nothing anybody wrote or the Bot answered is in it.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise). An administrator of the organization reads any Bot's; the Bot's owner and its Bot admins read that Bot's (Bot Admin's access model). Anybody else is refused.
  * @summary Read how a Bot is used
  */
-
 export function useGetBotUsage<
   TData = Awaited<ReturnType<typeof getBotUsage>>,
   TError =
@@ -283,7 +292,39 @@ export function useGetBotUsage<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotUsage>>, TError>;
+};
+/**
+ * Return how one Bot was used over the last days (7, 30 or 90, ending today, UTC), each number beside the same number of days before: conversations it ran in, the people who used it, its runs and how many failed, the runs its routines, check-ins and goals started and the events their condition skipped, its estimated spend and the model most of it went to, conversations for each day, and the people who used it most.
+ *
+ * A conversation counts once in the days it had a run of this Bot, whoever or whatever started the run. Spend is estimated from the tokens every run reported, at each model's public list price; a model with no known price adds nothing and is counted in unpricedRequests. Nothing anybody wrote or the Bot answered is in it.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise). An administrator of the organization reads any Bot's; the Bot's owner and its Bot admins read that Bot's (Bot Admin's access model). Anybody else is refused.
+ * @summary Read how a Bot is used
+ */
+export function useGetBotUsage<
+  TData = Awaited<ReturnType<typeof getBotUsage>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotUsageRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: GetBotUsageParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotUsage>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotUsage>>, TError>;
 } {
   const queryOptions = getGetBotUsageQueryOptions(
     organizationId,
@@ -295,7 +336,13 @@ export function useGetBotUsage<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotUsage>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -343,10 +390,21 @@ export const getGetOrganizationBotUsageQueryKey = (
   organizationId: string,
   params?: GetOrganizationBotUsageParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bot-usage`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getOrganizationBotUsage>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotUsageRefusedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetOrganizationBotUsageQueryOptions = <
@@ -396,7 +454,13 @@ export const getGetOrganizationBotUsageQueryOptions = <
     Awaited<ReturnType<typeof getOrganizationBotUsage>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getOrganizationBotUsage>>,
+      TError
+    >;
+  };
 };
 
 export type GetOrganizationBotUsageQueryResult = NonNullable<
@@ -411,6 +475,12 @@ export type GetOrganizationBotUsageQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return how the organization's Bots were used over the last days (7, 30 or 90, ending today, UTC), for Bot Admin home: how many Bots there are and how many ran, the conversations they ran in, their estimated spend, how many people used a Bot out of the organization's members, each beside the same number of days before, and the same for each Bot that ran. A Bot that didn't run in these days is not in byBot. Counts and estimated spend only, as getBotUsage.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
+ * @summary Read how the organization's Bots are used
+ */
 export function useGetOrganizationBotUsage<
   TData = Awaited<ReturnType<typeof getOrganizationBotUsage>>,
   TError =
@@ -444,8 +514,18 @@ export function useGetOrganizationBotUsage<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOrganizationBotUsage>>,
+    TError
+  >;
 };
+/**
+ * Return how the organization's Bots were used over the last days (7, 30 or 90, ending today, UTC), for Bot Admin home: how many Bots there are and how many ran, the conversations they ran in, their estimated spend, how many people used a Bot out of the organization's members, each beside the same number of days before, and the same for each Bot that ran. A Bot that didn't run in these days is not in byBot. Counts and estimated spend only, as getBotUsage.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
+ * @summary Read how the organization's Bots are used
+ */
 export function useGetOrganizationBotUsage<
   TData = Awaited<ReturnType<typeof getOrganizationBotUsage>>,
   TError =
@@ -479,39 +559,18 @@ export function useGetOrganizationBotUsage<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetOrganizationBotUsage<
-  TData = Awaited<ReturnType<typeof getOrganizationBotUsage>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotUsageRefusedResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: GetOrganizationBotUsageParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getOrganizationBotUsage>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOrganizationBotUsage>>,
+    TError
+  >;
 };
 /**
+ * Return how the organization's Bots were used over the last days (7, 30 or 90, ending today, UTC), for Bot Admin home: how many Bots there are and how many ran, the conversations they ran in, their estimated spend, how many people used a Bot out of the organization's members, each beside the same number of days before, and the same for each Bot that ran. A Bot that didn't run in these days is not in byBot. Counts and estimated spend only, as getBotUsage.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
  * @summary Read how the organization's Bots are used
  */
-
 export function useGetOrganizationBotUsage<
   TData = Awaited<ReturnType<typeof getOrganizationBotUsage>>,
   TError =
@@ -537,7 +596,48 @@ export function useGetOrganizationBotUsage<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOrganizationBotUsage>>,
+    TError
+  >;
+};
+/**
+ * Return how the organization's Bots were used over the last days (7, 30 or 90, ending today, UTC), for Bot Admin home: how many Bots there are and how many ran, the conversations they ran in, their estimated spend, how many people used a Bot out of the organization's members, each beside the same number of days before, and the same for each Bot that ran. A Bot that didn't run in these days is not in byBot. Counts and estimated spend only, as getBotUsage.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
+ * @summary Read how the organization's Bots are used
+ */
+export function useGetOrganizationBotUsage<
+  TData = Awaited<ReturnType<typeof getOrganizationBotUsage>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotUsageRefusedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: GetOrganizationBotUsageParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getOrganizationBotUsage>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getOrganizationBotUsage>>,
+    TError
+  >;
 } {
   const queryOptions = getGetOrganizationBotUsageQueryOptions(
     organizationId,
@@ -548,7 +648,13 @@ export function useGetOrganizationBotUsage<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getOrganizationBotUsage>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

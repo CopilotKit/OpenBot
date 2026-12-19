@@ -106,7 +106,7 @@ export function botChange(patch: Partial<AgentFormValues>): UpdateBotRequest {
     ...(patch.instructions === undefined
       ? {}
       : { instructions: patch.instructions }),
-  };
+  } as UpdateBotRequest;
 }
 
 /**
