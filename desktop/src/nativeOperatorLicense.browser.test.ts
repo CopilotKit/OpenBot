@@ -88,24 +88,54 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
         viewport: { width: 900, height: 750 },
       });
       try {
+        // Every heading the page ever shows, from its first paint: the license screen for a
+        // single frame counts.
+        await page.addInitScript(`
+          globalThis.__headings = [];
+          new MutationObserver(() => {
+            for (const heading of document.querySelectorAll("h1, h2")) {
+              const said = heading.textContent ?? "";
+              if (!globalThis.__headings.includes(said))
+                globalThis.__headings.push(said);
+            }
+          }).observe(document, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+          });
+        `);
         await open(page);
+        // The shell answers late, as a real IPC round trip does.
         await page.evaluate((older) => {
           globalThis.__workbench?.setAnswer(
             "native_operator_license_status",
             older
               ? {
                   mode: "script",
-                  run() {
-                    throw "Command native_operator_license_status not found";
-                  },
+                  run: () =>
+                    new Promise((_, reject) =>
+                      setTimeout(
+                        () =>
+                          reject(
+                            "Command native_operator_license_status not found",
+                          ),
+                        500,
+                      ),
+                    ),
                 }
-              : { mode: "value", value: null },
+              : { mode: "delay", ms: 500, value: null },
           );
         }, legacy === "older shell");
         await page
           .getByRole("button", { name: "Install", exact: true })
           .click();
         await page.getByRole("heading", { name: "Connect your AI" }).waitFor();
+        const headings = await page.evaluate(
+          () => (globalThis as { __headings?: string[] }).__headings,
+        );
+        console.log(`${legacy} headings shown: ${JSON.stringify(headings)}`);
+        expect(headings).toContain("Connect your AI");
+        expect(headings).not.toContain("Deployment license");
         expect(
           await page
             .getByLabel("Operator-issued license", { exact: true })
