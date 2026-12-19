@@ -123,7 +123,11 @@ fn self_contained_preflight_uses_its_own_root_and_never_asks_an_engine() {
             return;
         } else {
             assert!(detected.is_err());
-            assert!(initialize_local_installation(app.handle(), false).is_err());
+            // The launch keeps its window; detect_engine above shows the problem there.
+            assert!(matches!(
+                initialize_local_installation(app.handle(), false),
+                Ok(None)
+            ));
         }
         assert!(
             !command_log.exists(),
