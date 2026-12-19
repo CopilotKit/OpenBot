@@ -57,6 +57,8 @@ export function NativeOperatorLicense({
   }, [preparation]);
 
   if (license === null) return children;
+  // Until the shell answers, this may be a legacy build: show nothing rather than the license screen.
+  if (license === undefined && !problem) return null;
 
   async function importLicense(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

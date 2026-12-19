@@ -308,16 +308,23 @@ function Setup() {
   // Stop reconnecting: ends the wait, and the next go is not made.
   const stopReconnecting = useRef<(() => void) | null>(null);
   // Away from a saved connection with this computer picked: the setup its Continue starts may be
-  // native Mac's, which asks for less disk. Read only once this computer is picked.
-  const [nativeMacFreshSetup, setNativeMacFreshSetup] = useState(false);
+  // native Mac's, which asks for less disk. Read only once this computer is picked; null until the
+  // read lands, so the screen shows no disk figure rather than a wrong one.
+  const [nativeMacFreshSetup, setNativeMacFreshSetup] = useState<
+    boolean | null
+  >(null);
   const readNativeMacFreshSetup = useCallback(() => {
     void setupRoot()
       .then(alreadyConfigured)
-      .then((configured) => {
-        if (alive.current)
-          setNativeMacFreshSetup(configured?.nativeMacFreshSetup === true);
+      .then((configured) => configured?.nativeMacFreshSetup === true)
+      .catch((error) => {
+        // The shell refused the read: say the stock figure.
+        console.warn("setup_root", error);
+        return false;
       })
-      .catch(() => {});
+      .then((native) => {
+        if (alive.current) setNativeMacFreshSetup(native);
+      });
   }, []);
   useEffect(() => {
     alive.current = true;
@@ -1614,7 +1621,14 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         nativeStartAskedFromStatus.current = true;
         return;
       }
-      if (startOnOffer && nativeLaunch?.at === "failed" && model) {
+      // The Status window offers Start only once the services have stopped, so a ready screen is
+      // out of date: it starts them again, as a failed one does.
+      if (
+        startOnOffer &&
+        (nativeLaunch?.at === "failed" ||
+          (nativeLaunch?.at === "ready" && !showing)) &&
+        model
+      ) {
         nativeStartAskedFromStatus.current = true;
         void startNative(model);
         return;

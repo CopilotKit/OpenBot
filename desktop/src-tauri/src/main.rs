@@ -17506,7 +17506,15 @@ fn initialize_local_installation<R: tauri::Runtime>(
     if connected && native_build_selected(app) {
         return Ok(None);
     }
-    let native = native_profile(app)?;
+    // A native package or folder problem is the setup window's to show: every native command
+    // that window calls returns it. Ending setup here would exit with no window at all.
+    let native = match native_profile(app) {
+        Ok(native) => native,
+        Err(problem) => {
+            log::warn!("[launch] {}", logging::Failure::described(&problem));
+            return Ok(None);
+        }
+    };
     let selected = app
         .path()
         .app_config_dir()
@@ -17515,9 +17523,10 @@ fn initialize_local_installation<R: tauri::Runtime>(
         .and_then(|config| preparation::selected_root(&config));
     if let Some(profile) = native {
         profile.check_bundle_id(&app.config().identifier)?;
-        let root = profile.root(selected.as_deref())?;
-        if !connected {
-            remember_selected_root(&app.state::<Shell>(), &root);
+        match profile.root(selected.as_deref()) {
+            Ok(root) if !connected => remember_selected_root(&app.state::<Shell>(), &root),
+            Ok(_) => {}
+            Err(problem) => log::warn!("[launch] {}", logging::Failure::described(&problem)),
         }
         return Ok(None);
     }

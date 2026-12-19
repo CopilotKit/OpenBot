@@ -157,7 +157,8 @@ export function Welcome({
    * install or download first.
    */
   resumes?: boolean;
-  nativeMacFreshSetup?: boolean;
+  /** Setup here would be native Mac's, which needs less disk. Null: not known yet, so no figure. */
+  nativeMacFreshSetup?: boolean | null;
   /** Connecting to the OpenBot a company already runs was picked. */
   onConnect: () => void;
   /** This computer was picked again. May fail, when a saved connection has to be switched first. */
@@ -501,7 +502,7 @@ function SelfContained({
   onInstall: () => void;
   failure?: ReactNode;
   resumes: boolean;
-  nativeMacFreshSetup?: boolean;
+  nativeMacFreshSetup?: boolean | null;
   /** Continue is under way: pressed once. */
   busy?: boolean;
 }) {
@@ -518,11 +519,13 @@ function SelfContained({
           {SELF_CONTAINED_NEEDS.map((need) => (
             <li key={need}>{need}</li>
           ))}
-          <li>
-            {nativeMacFreshSetup
-              ? "10 GB of free disk space for setup"
-              : "20 GB of free disk space"}
-          </li>
+          {nativeMacFreshSetup !== null && (
+            <li>
+              {nativeMacFreshSetup
+                ? "10 GB of free disk space for setup"
+                : "20 GB of free disk space"}
+            </li>
+          )}
         </ul>
       </section>
       {resumes ? (
