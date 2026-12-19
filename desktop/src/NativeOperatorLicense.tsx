@@ -34,6 +34,8 @@ export function NativeOperatorLicense({
   const field = useRef<HTMLInputElement>(null);
   // Stops the status read in flight, so only the latest read's answer counts.
   const cancelRead = useRef(() => {});
+  // The problem on screen came from the status read, so reading again can clear it.
+  const [readProblem, setReadProblem] = useState(false);
 
   // Read on arrival, when preparation changes, and on each Retry.
   const readStatus = useCallback(() => {
@@ -41,21 +43,26 @@ export function NativeOperatorLicense({
     let ignore = false;
     // A shell that never answers must not leave the window blank.
     const timer = setTimeout(() => {
-      if (!ignore) setProblem({ said: STATUS_TIMEOUT });
+      if (ignore) return;
+      setProblem({ said: STATUS_TIMEOUT });
+      setReadProblem(true);
     }, STATUS_WAIT_MS);
     invoke<Status | null>(STATUS).then(
       (answer) => {
         if (ignore) return;
         clearTimeout(timer);
         setLicense(answer ?? null);
+        const unverified =
+          answer?.status === "preparing" && preparation === "complete";
         // A good answer replaces any problem from an earlier read.
         setProblem(
-          answer?.status === "preparing" && preparation === "complete"
+          unverified
             ? {
                 said: "OpenBot could not verify the prepared native installation.",
               }
             : null,
         );
+        setReadProblem(unverified);
       },
       (error: unknown) => {
         if (ignore) return;
@@ -64,6 +71,7 @@ export function NativeOperatorLicense({
           setLicense(null);
         } else {
           setProblem(asProblem(error));
+          setReadProblem(true);
         }
       },
     );
@@ -89,6 +97,7 @@ export function NativeOperatorLicense({
     const token = input.value;
     input.value = "";
     setProblem(null);
+    setReadProblem(false);
     setSubmitting(true);
     try {
       setLicense(
@@ -104,9 +113,10 @@ export function NativeOperatorLicense({
   }
 
   const readyToImport = Boolean(license && license.status !== "preparing");
-  // A status read went wrong, and preparation's own Retry does not apply.
+  // A status read went wrong, even after an earlier read answered, and preparation's own Retry
+  // does not apply.
   const canRetryRead = Boolean(
-    problem && !readyToImport && preparation !== "failed",
+    problem && readProblem && preparation !== "failed",
   );
   // No answer yet: this may still be a legacy build, so it is not the license screen.
   const unknown = license === undefined;
