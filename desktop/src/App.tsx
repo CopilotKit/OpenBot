@@ -1761,6 +1761,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           onThisComputer={() => setChoosing("this-computer")}
           saved={{ address }}
           resumes
+          nativeMacFreshSetup={nativeMacFreshSetup}
           onInstall={() => setChoosing(null)}
         />
       </main>

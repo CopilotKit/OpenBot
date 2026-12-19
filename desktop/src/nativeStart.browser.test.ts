@@ -468,6 +468,80 @@ describe.skipIf(!asked)("Self-Contained welcome disk guidance", () => {
           await page.close();
         }
       });
+
+      /*
+       * Settings' "choose where OpenBot runs" over a setup that resumes past the first screen shows
+       * the same choice from another branch of App. It must say the same disk figure.
+       */
+      test(`${mode} choosing again from Settings at ${width}x${height}`, async () => {
+        const page = await browser.newPage({
+          viewport: { width, height },
+          userAgent,
+        });
+        try {
+          await page.addInitScript(`
+            let control;
+            Object.defineProperty(globalThis, "__workbench", {
+              configurable: true,
+              get: () => control,
+              set: (next) => {
+                control = next;
+                next.setAnswer("connection", {
+                  mode: "value",
+                  value: { mode: "local", address: null, signedIn: false },
+                });
+                next.setAnswer("take_connection_notice", {
+                  mode: "value",
+                  value: { kind: "choose", message: null },
+                });
+                next.setAnswer("already_configured", {
+                  mode: "value",
+                  value: {
+                    values: {},
+                    saved: {
+                      modelApiKeys: { openai: true, anthropic: false },
+                      modelSessions: {},
+                      model: "open-ai-api-key",
+                    },
+                    launch: { harness: { id: "langgraph" } },
+                    localEval: {
+                      stack: "local-abc123",
+                      ownership: "created",
+                      phase: "installed",
+                      connected: true,
+                    },
+                    ${nativeMacFreshSetup ? "nativeMacFreshSetup: true," : ""}
+                  },
+                });
+              },
+            });
+          `);
+          await open(page);
+          const needs = page.getByRole("region", {
+            name: "What this computer needs",
+          });
+          await needs.waitFor();
+          // The resuming variant of the first screen: the choice asked for from Settings.
+          await page.getByRole("button", { name: "Continue" }).waitFor();
+          const disk = page.locator(".needs-list li", {
+            hasText: "free disk space",
+          });
+          const guidance = await disk.textContent();
+          if (process.env.OPENBOT_DISK_GUIDANCE_SCREENSHOTS) {
+            await settled(page);
+            await disk.evaluate((row) =>
+              row.scrollIntoView({ block: "nearest" }),
+            );
+            await page.screenshot({
+              path: `${process.env.OPENBOT_DISK_GUIDANCE_SCREENSHOTS}/choosing-${mode.replace(" ", "-")}-${width}x${height}.png`,
+            });
+          }
+          console.log(`choosing ${mode} ${width}x${height}: ${guidance}`);
+          expect(guidance).toBe(expected);
+        } finally {
+          await page.close();
+        }
+      });
     }
   }
 });
