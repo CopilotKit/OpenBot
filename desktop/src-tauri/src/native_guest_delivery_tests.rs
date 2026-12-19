@@ -1043,9 +1043,9 @@ fn start_uses_the_ready_guest_while_a_guest_update_downloads() {
 }
 
 /// The launch-time update runs on an installation with no ready guest yet (its first Start was
-/// stopped part way), while the person presses Start: Start must get its guest, not fail on the
-/// update's download. The feed trickles for longer than a test's lock wait, as a real multi-GB
-/// download outlasts the shipping one.
+/// stopped part way), while the person presses Start. The launch-time update leaves the first
+/// download to Start, so Start gets its guest. The feed trickles for longer than a test's lock
+/// wait, as a real multi-GB download outlasts the shipping one.
 #[test]
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[ignore = "uses the private FX3 loopback HTTPS update feed in slow mode"]

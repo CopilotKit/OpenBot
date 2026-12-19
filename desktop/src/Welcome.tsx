@@ -75,8 +75,9 @@ const BUSINESS_CHOICES: readonly {
  * setups say 20 GB: the backend's 15 GiB plus the 5% of the engine's disk it keeps free, about
  * 18 GiB on Docker Desktop's 64 GB disk, with OpenBot's own downloads beside it
  * (`STACK_DISK_BYTES`, `needed_in_engine`); it was 40 GB, the CLI's figure until 19 November 2026.
- * Native Mac says 10 GB, because its package no longer carries the Computer image (about 1.84 GB,
- * downloaded on first Start); the figure comes from the bundled clean-setup peak.
+ * A native Mac's first setup says 10 GB, because its package no longer carries the Computer image
+ * (downloaded on first Start; about 1.84 GB in December 2026). An already-prepared native install
+ * shows the stock figure. The 10 GB comes from the bundled clean-setup peak.
  */
 const SELF_CONTAINED_NEEDS = [
   "A Mac or a 64-bit Windows PC",

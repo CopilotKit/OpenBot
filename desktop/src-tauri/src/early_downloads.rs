@@ -178,7 +178,8 @@ pub trait Progress: Sync {
     fn size(&self, _size: u64) {}
     fn bytes(&self, _bytes: u64) {}
     /// Whoever asked for the download no longer wants it (Stop or Quit during a Start). A guest
-    /// download then ends between pieces and keeps what arrived, so the next Start resumes it.
+    /// download then ends between pieces and keeps what arrived. The next Start resumes it when
+    /// the source gave one strong ETag, and otherwise downloads it again.
     fn stopped(&self) -> bool {
         false
     }
@@ -499,7 +500,8 @@ pub(crate) fn download_immutable(
         have.bytes += read as u64;
         progress.bytes(have.bytes);
         if progress.stopped() {
-            // Kept with its saved tag, so the next attempt asks only for the rest.
+            // Kept with its saved tag (if the source sent a strong one), so the next attempt can
+            // ask only for the rest.
             have.file.sync_data().map_err(disk_error)?;
             return Err(Retryable(format!(
                 "the guest download was stopped after {} bytes",
