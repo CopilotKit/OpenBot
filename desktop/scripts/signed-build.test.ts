@@ -21,6 +21,7 @@ import {
   PINNED_OVERLAY,
   planSignedBuild,
   prepareNativeMacStage,
+  prepareNativeWindowsStage,
   type Runner,
   rustTarget,
   signingFromEnv,
@@ -306,6 +307,127 @@ test.skipIf(!nativeMac)(
     expect(
       existsSync(join(dir, "src-tauri", "target", ".native-vnext-stage-lock")),
     ).toBe(false);
+  },
+);
+
+test("the approved native Windows stage names its target and identifier, with no updater", () => {
+  const dir = desktop(stable);
+  const { run } = fakeRun();
+  const result = planSignedBuild({
+    desktop: dir,
+    platform: "win32",
+    arch: "x64",
+    overlay: "src-tauri/tauri.windows-signing.conf.json",
+    repository: "CopilotKit/OpenBot",
+    workDir: join(dir, "work"),
+    bun: "bun",
+    run,
+    nativeWindows: true,
+  });
+  expect(result.target).toBe("x86_64-pc-windows-msvc");
+  expect(result.updater).toBe(false);
+  expect(result.configs[0]).toBe(PINNED_OVERLAY);
+  expect(result.configs.slice(-2)).toEqual([
+    "src-tauri/tauri.native-vnext-windows.conf.json",
+    JSON.stringify({
+      identifier: "ai.copilotkit.openbot.desktop.native.embedded-postgres",
+    }),
+  ]);
+  const overlay = JSON.parse(readFileSync(join(dir, PINNED_OVERLAY), "utf8"));
+  expect(overlay.plugins).toBeUndefined();
+  expect(
+    buildEnv(
+      {
+        PATH: "/bin",
+        TAURI_SIGNING_PRIVATE_KEY: "fixture",
+        OPENBOT_NATIVE_WINDOWS_STAGE_SPEC: "/spec",
+        OPENBOT_NATIVE_WINDOWS_STAGE_SPEC_SHA256: "a".repeat(64),
+      },
+      result,
+    ),
+  ).toEqual({ PATH: "/bin", [nativeFlag]: "1" });
+  expect(() =>
+    prepareNativeWindowsStage(dir, "darwin", "arm64", {
+      OPENBOT_NATIVE_WINDOWS_STAGE_SPEC: "/does-not-exist",
+      OPENBOT_NATIVE_WINDOWS_STAGE_SPEC_SHA256: "a".repeat(64),
+    }),
+  ).toThrow(/Windows x64 build/);
+});
+
+test.skipIf(process.platform !== "darwin")(
+  "the real stage producer stages a Windows thin bundle that never had a guest",
+  () => {
+    const dir = realpathSync(desktop(stable));
+    const input = join(dir, "inputs");
+    const resources = join(input, "embedded-postgres");
+    const programs = [
+      "computer-vm/bin/qemu-system-x86_64.exe",
+      "computer-vm/bin/qemu-img.exe",
+      "database/bin/postgres.exe",
+      "intelligence/bin/intelligence-api.exe",
+      "openbot/bin/openbot.exe",
+    ];
+    const data = [
+      "computer-vm/share/edk2-x86_64-code.fd",
+      "computer-vm/share/edk2-i386-vars.fd",
+    ];
+    mkdirSync(input, { mode: 0o700 });
+    mkdirSync(join(dir, "scripts"));
+    copyFileSync(
+      join(import.meta.dir, "stage-native-guest-pilot.rb"),
+      join(dir, "scripts", "stage-native-guest-pilot.rb"),
+    );
+    const files = Object.fromEntries(
+      [...programs, ...data].map((name) => {
+        const path = join(resources, name);
+        const bytes = `fixture bytes for ${name}\n`;
+        const executable = programs.includes(name);
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, bytes, { mode: executable ? 0o755 : 0o644 });
+        return [name, { sha256: sha256(bytes), executable }];
+      }),
+    );
+    const manifest = JSON.stringify({
+      version: 1,
+      target: "x86_64-pc-windows-msvc",
+      provider: "embedded-postgres",
+      intelligence_commit: SHA,
+      files,
+    });
+    writeFileSync(join(resources, "manifest.json"), manifest);
+    const policy = '{"host_target":"x86_64-pc-windows-msvc"}\n';
+    writeFileSync(join(input, "guest-delivery.json"), policy);
+    const spec = join(input, "stage-spec.json");
+    const record = JSON.stringify({
+      version: 1,
+      target: "x86_64-pc-windows-msvc",
+      source_sha: SHA,
+      review_sha256: "b".repeat(64),
+      bundled_resources: "embedded-postgres",
+      bundled_manifest_sha256: sha256(manifest),
+      policy_file: "guest-delivery.json",
+      policy_sha256: sha256(policy),
+    });
+    writeFileSync(spec, record, { mode: 0o600 });
+    const root = join(dir, "src-tauri", "native-vnext");
+    const staged = prepareNativeWindowsStage(dir, "win32", "x64", {
+      OPENBOT_NATIVE_WINDOWS_STAGE_SPEC: spec,
+      OPENBOT_NATIVE_WINDOWS_STAGE_SPEC_SHA256: sha256(record),
+    });
+    try {
+      const thin = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8"));
+      expect(thin.target).toBe("x86_64-pc-windows-msvc");
+      expect(Object.keys(thin.files).sort()).toEqual(
+        [...programs, ...data, "computer-vm/guest-delivery.json"].sort(),
+      );
+      expect(
+        readFileSync(join(root, "computer-vm/guest-delivery.json"), "utf8"),
+      ).toBe(policy);
+      expect(existsSync(join(root, "computer-vm/base.qcow2"))).toBe(false);
+    } finally {
+      staged?.cleanup();
+    }
+    expect(existsSync(root)).toBe(false);
   },
 );
 

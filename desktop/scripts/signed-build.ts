@@ -24,6 +24,9 @@
  *   assembled for the same architecture.
  * - An approved native Apple silicon build stages a thin Self-Contained bundle before Tauri
  *   runs. The separate guest disk stays outside the installer.
+ * - An approved native Windows x64 build (OPENBOT_NATIVE_WINDOWS_STAGE_SPEC and its SHA-256) stages
+ *   the same thin bundle for `x86_64-pc-windows-msvc`, on a Mac that cross-builds the NSIS
+ *   installer. It names that target, carries no updater, and never carries the guest disk.
  *
  * Usage, from anywhere, after desktop-version.ts has written desktop/build-version.json:
  *
@@ -83,10 +86,16 @@ const BUILD_VERSION_OVERLAY = "src-tauri/tauri.build-version.conf.json";
 const NATIVE_MAC_OVERLAY = "src-tauri/tauri.native-vnext-macos.conf.json";
 const NATIVE_MAC_SPEC = "OPENBOT_NATIVE_MAC_STAGE_SPEC";
 const NATIVE_MAC_SPEC_PIN = "OPENBOT_NATIVE_MAC_STAGE_SPEC_SHA256";
+const NATIVE_WINDOWS_OVERLAY = "src-tauri/tauri.native-vnext-windows.conf.json";
+const NATIVE_WINDOWS_SPEC = "OPENBOT_NATIVE_WINDOWS_STAGE_SPEC";
+const NATIVE_WINDOWS_SPEC_PIN = "OPENBOT_NATIVE_WINDOWS_STAGE_SPEC_SHA256";
 const NATIVE_FLAG = "OPENBOT_BUNDLED_NATIVE_VNEXT";
 const NATIVE_TARGET = "aarch64-apple-darwin";
+const NATIVE_WINDOWS_TARGET = "x86_64-pc-windows-msvc";
 const NATIVE_PROVIDER = "embedded-postgres";
 const NATIVE_MAC_IDENTIFIER = `ai.copilotkit.openbot.desktop.native.${NATIVE_PROVIDER}`;
+// The Windows native build is the same native product, under the same identifier as the Mac one.
+const NATIVE_WINDOWS_IDENTIFIER = NATIVE_MAC_IDENTIFIER;
 const NATIVE_POLICY = "computer-vm/guest-delivery.json";
 const NATIVE_GUEST = "computer-vm/base.qcow2";
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -126,11 +135,16 @@ function digest(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-function pinnedStagePath(root: string, name: string, directory: boolean) {
+function pinnedStagePath(
+  label: string,
+  root: string,
+  name: string,
+  directory: boolean,
+) {
   const path = resolve(root, name);
   if (isAbsolute(name) || !path.startsWith(root + sep)) {
     throw new Error(
-      "Native Mac stage path must stay inside the stage spec directory.",
+      `Native ${label} stage path must stay inside the stage spec directory.`,
     );
   }
   const entry = lstatSync(path);
@@ -139,18 +153,20 @@ function pinnedStagePath(root: string, name: string, directory: boolean) {
     !(directory ? entry.isDirectory() : entry.isFile())
   ) {
     throw new Error(
-      "Native Mac stage inputs must be regular files and directories without symlinks.",
+      `Native ${label} stage inputs must be regular files and directories without symlinks.`,
     );
   }
   return path;
 }
+
+type NativeStage = { manifestPin: string; cleanup: () => void };
 
 export function prepareNativeMacStage(
   desktop: string,
   platform: Platform,
   arch: Arch,
   env: Record<string, string | undefined>,
-): { manifestPin: string; cleanup: () => void } | undefined {
+): NativeStage | undefined {
   const specPath = env[NATIVE_MAC_SPEC];
   const specPin = env[NATIVE_MAC_SPEC_PIN];
   if (!specPath && !specPin) return;
@@ -167,7 +183,53 @@ export function prepareNativeMacStage(
   ) {
     throw new Error("Native Mac staging requires an Apple Silicon Mac build.");
   }
+  return prepareNativeStage(desktop, "Mac", NATIVE_TARGET, specPath, specPin);
+}
 
+/**
+ * The Windows x64 thin native stage: the same spec, staging script and receipt as the Mac one, for
+ * `x86_64-pc-windows-msvc`. The installer carries the native host resources and the guest policy,
+ * never the guest disk (NSIS cannot hold it, and the app downloads it). The staging script uses
+ * macOS tools, so the stage is made on a Mac that cross-builds the Windows installer.
+ */
+export function prepareNativeWindowsStage(
+  desktop: string,
+  platform: Platform,
+  arch: Arch,
+  env: Record<string, string | undefined>,
+): NativeStage | undefined {
+  const specPath = env[NATIVE_WINDOWS_SPEC];
+  const specPin = env[NATIVE_WINDOWS_SPEC_PIN];
+  if (!specPath && !specPin) return;
+  if (!specPath || !specPin || !SHA256.test(specPin)) {
+    throw new Error(
+      "Native Windows staging needs both a stage spec and its approved SHA-256.",
+    );
+  }
+  if (platform !== "win32" || arch !== "x64") {
+    throw new Error("Native Windows staging requires a Windows x64 build.");
+  }
+  if (process.platform !== "darwin") {
+    throw new Error(
+      "Native Windows staging runs on a Mac that cross-builds the Windows installer.",
+    );
+  }
+  return prepareNativeStage(
+    desktop,
+    "Windows",
+    NATIVE_WINDOWS_TARGET,
+    specPath,
+    specPin,
+  );
+}
+
+function prepareNativeStage(
+  desktop: string,
+  label: string,
+  nativeTarget: string,
+  specPath: string,
+  specPin: string,
+): NativeStage {
   const path = resolve(specPath);
   const root = dirname(path);
   const specEntry = lstatSync(path);
@@ -182,12 +244,14 @@ export function prepareNativeMacStage(
     (rootEntry.mode & 0o077) !== 0
   ) {
     throw new Error(
-      "Native Mac stage spec and its directory must be private and owned by this user.",
+      `Native ${label} stage spec and its directory must be private and owned by this user.`,
     );
   }
   const bytes = readFileSync(path);
   if (createHash("sha256").update(bytes).digest("hex") !== specPin) {
-    throw new Error("Native Mac stage spec differs from its approved SHA-256.");
+    throw new Error(
+      `Native ${label} stage spec differs from its approved SHA-256.`,
+    );
   }
   const spec = parseJson(bytes.toString("utf8"), path);
   const {
@@ -202,7 +266,7 @@ export function prepareNativeMacStage(
   if (
     Object.keys(spec).length !== 8 ||
     spec.version !== 1 ||
-    target !== NATIVE_TARGET ||
+    target !== nativeTarget ||
     typeof source_sha !== "string" ||
     !/^[0-9a-f]{40}$/.test(source_sha) ||
     typeof review_sha256 !== "string" ||
@@ -214,16 +278,16 @@ export function prepareNativeMacStage(
     typeof policy_sha256 !== "string" ||
     !SHA256.test(policy_sha256)
   ) {
-    throw new Error("Invalid native Mac stage spec.");
+    throw new Error(`Invalid native ${label} stage spec.`);
   }
-  const bundled = pinnedStagePath(root, bundled_resources, true);
-  const policy = pinnedStagePath(root, policy_file, false);
+  const bundled = pinnedStagePath(label, root, bundled_resources, true);
+  const policy = pinnedStagePath(label, root, policy_file, false);
   const resourceRoot = join(desktop, "src-tauri", "native-vnext");
   const stagingRoot = join(desktop, "src-tauri", "target");
   mkdirSync(stagingRoot, { recursive: true });
   if (realpathSync(stagingRoot) !== resolve(stagingRoot)) {
     throw new Error(
-      "Native Mac staging needs a local target directory without symlinks.",
+      `Native ${label} staging needs a local target directory without symlinks.`,
     );
   }
   const lock = join(stagingRoot, ".native-vnext-stage-lock");
@@ -237,7 +301,7 @@ export function prepareNativeMacStage(
         const current = lstatSync(resourceRoot, { throwIfNoEntry: false });
         if (current?.dev !== installed.dev || current.ino !== installed.ino) {
           throw new Error(
-            "Native Mac resource stage changed during the build.",
+            `Native ${label} resource stage changed during the build.`,
           );
         }
         rmSync(resourceRoot, { recursive: true });
@@ -253,7 +317,7 @@ export function prepareNativeMacStage(
 
   try {
     if (lstatSync(resourceRoot, { throwIfNoEntry: false })) {
-      throw new Error("Native Mac resource stage already exists.");
+      throw new Error(`Native ${label} resource stage already exists.`);
     }
     scratch = mkdtempSync(join(stagingRoot, ".native-guest-stage-"));
     const result = Bun.spawnSync(
@@ -275,7 +339,7 @@ export function prepareNativeMacStage(
     );
     if (result.exitCode !== 0) {
       throw new Error(
-        `Native Mac guest staging failed: ${result.stderr.toString().trim()}`,
+        `Native ${label} guest staging failed: ${result.stderr.toString().trim()}`,
       );
     }
     const pair = join(scratch, "paired");
@@ -283,7 +347,7 @@ export function prepareNativeMacStage(
     const receipt = readJson(join(pair, "receipt.json"));
     const manifestPin = receipt.thin_manifest_sha256;
     if (
-      receipt.target !== NATIVE_TARGET ||
+      receipt.target !== nativeTarget ||
       receipt.provider !== NATIVE_PROVIDER ||
       receipt.bundled_manifest_sha256 !== bundled_manifest_sha256 ||
       receipt.policy_sha256 !== policy_sha256 ||
@@ -294,11 +358,11 @@ export function prepareNativeMacStage(
       lstatSync(join(thin, NATIVE_GUEST), { throwIfNoEntry: false })
     ) {
       throw new Error(
-        "Native Mac guest staging receipt does not match the thin resources.",
+        `Native ${label} guest staging receipt does not match the thin resources.`,
       );
     }
     if (lstatSync(resourceRoot, { throwIfNoEntry: false })) {
-      throw new Error("Native Mac resource stage already exists.");
+      throw new Error(`Native ${label} resource stage already exists.`);
     }
     const stage = lstatSync(thin);
     renameSync(thin, resourceRoot);
@@ -398,6 +462,8 @@ export function planSignedBuild(options: {
   run: Runner;
   /** Whether the approved native Mac resource stage is ready for Tauri. */
   nativeMac?: boolean;
+  /** Whether the approved native Windows x64 resource stage is ready for Tauri. */
+  nativeWindows?: boolean;
   /**
    * The Developer ID a Mac build signs with. The bundled CLI's binaries and the 1Password helper are
    * signed with it. Without one, or with one that is only whitespace, the helper is still signed,
@@ -494,8 +560,16 @@ export function planSignedBuild(options: {
     );
   }
 
+  if (options.nativeWindows) {
+    if (platform !== "win32" || arch !== "x64") {
+      throw new Error("Native Windows staging requires a Windows x64 build.");
+    }
+    // Named, so the native build checks its resources for this target wherever it is built.
+    plan.target = NATIVE_WINDOWS_TARGET;
+  }
+
   const signing = readJson(join(desktop, overlay));
-  if (plan.pinned || options.nativeMac) {
+  if (plan.pinned || options.nativeMac || options.nativeWindows) {
     writeFileSync(
       join(desktop, PINNED_OVERLAY),
       `${JSON.stringify(withoutUpdater(signing), null, 2)}\n`,
@@ -605,6 +679,13 @@ export function planSignedBuild(options: {
     );
     plan.env[NATIVE_FLAG] = "1";
   }
+  if (options.nativeWindows) {
+    plan.configs.push(
+      NATIVE_WINDOWS_OVERLAY,
+      JSON.stringify({ identifier: NATIVE_WINDOWS_IDENTIFIER }),
+    );
+    plan.env[NATIVE_FLAG] = "1";
+  }
   return plan;
 }
 
@@ -644,6 +725,8 @@ export function buildEnv(
       key !== NATIVE_FLAG &&
       key !== NATIVE_MAC_SPEC &&
       key !== NATIVE_MAC_SPEC_PIN &&
+      key !== NATIVE_WINDOWS_SPEC &&
+      key !== NATIVE_WINDOWS_SPEC_PIN &&
       !plan.unset.includes(key)
     )
       env[key] = value;
@@ -671,9 +754,30 @@ function main(argv: string[]) {
   if (!overlay)
     throw new Error("Name the signing overlay, relative to desktop/.");
   const desktop = join(import.meta.dir, "..");
-  const stage = prepareNativeMacStage(desktop, platform, arch, process.env);
+  if (
+    (process.env[NATIVE_MAC_SPEC] || process.env[NATIVE_MAC_SPEC_PIN]) &&
+    (process.env[NATIVE_WINDOWS_SPEC] || process.env[NATIVE_WINDOWS_SPEC_PIN])
+  ) {
+    throw new Error("Name either a native Mac or a native Windows stage.");
+  }
+  const windows = prepareNativeWindowsStage(
+    desktop,
+    platform,
+    arch,
+    process.env,
+  );
+  const stage =
+    windows ?? prepareNativeMacStage(desktop, platform, arch, process.env);
   try {
-    build(desktop, platform, arch, overlay, extra, stage?.manifestPin);
+    build(
+      desktop,
+      platform,
+      arch,
+      overlay,
+      extra,
+      stage?.manifestPin,
+      windows !== undefined,
+    );
   } finally {
     stage?.cleanup();
   }
@@ -686,6 +790,7 @@ function build(
   overlay: string,
   extra: string[],
   manifestPin?: string,
+  nativeWindows = false,
 ) {
   const bun = process.execPath;
   const plan = planSignedBuild({
@@ -697,11 +802,14 @@ function build(
     workDir: join(process.env.RUNNER_TEMP ?? tmpdir(), "signed-build"),
     bun,
     run: realRun,
-    nativeMac: manifestPin !== undefined,
+    nativeMac: manifestPin !== undefined && !nativeWindows,
+    nativeWindows,
     ...signingFromEnv(platform, process.env),
   });
   if (manifestPin) {
-    console.log(`Native Mac resource manifest SHA-256: ${manifestPin}.`);
+    console.log(
+      `Native ${nativeWindows ? "Windows" : "Mac"} resource manifest SHA-256: ${manifestPin}.`,
+    );
   }
   console.log(
     plan.pinned
