@@ -1,0 +1,96 @@
+require "digest"
+require "fileutils"
+require "json"
+require "open3"
+require "rbconfig"
+require "tmpdir"
+
+def assert(condition, message)
+    raise message unless condition
+end
+
+def digest(path)
+    Digest::SHA256.file(path).hexdigest
+end
+
+def fixture_file(root, name, bytes, mode = 0o644)
+    path = File.join(root, name)
+    FileUtils.mkdir_p(File.dirname(path))
+    File.binwrite(path, bytes)
+    File.chmod(mode, path)
+    path
+end
+
+Dir.mktmpdir("openbot-native-guest-stage-test-") do |root|
+    script = File.join(__dir__, "stage-native-guest-pilot.rb")
+    source = File.join(root, "input")
+    output = File.join(root, "output")
+    Dir.mkdir(output, 0o700)
+    guest = "computer-vm/base.qcow2"
+    policy_path = "computer-vm/guest-delivery.json"
+    executables = %w[
+        computer-vm/bin/qemu-system-aarch64 computer-vm/bin/qemu-img
+        database/bin/postgres intelligence/bin/intelligence-api openbot/bin/openbot
+    ]
+    data = [guest, "computer-vm/share/edk2-aarch64-code.fd", "computer-vm/share/edk2-arm-vars.fd"]
+    records = (executables + data).to_h do |name|
+        executable = executables.include?(name)
+        path = fixture_file(source, name, "fixture bytes for #{name}\n", executable ? 0o755 : 0o644)
+        [name, { "sha256" => digest(path), "executable" => executable }]
+    end
+    manifest = {
+        "version" => 1, "target" => "aarch64-apple-darwin", "provider" => "embedded-postgres",
+        "intelligence_commit" => "a" * 40, "files" => records.sort.to_h,
+    }
+    manifest_path = fixture_file(source, "manifest.json", JSON.pretty_generate(manifest) + "\n")
+    manifest_pin = digest(manifest_path)
+    policy = fixture_file(root, "policy.json", "{ \"fixture\":  true }\n\n")
+    policy_pin = digest(policy)
+    command = [RbConfig.ruby, script, source, manifest_pin, policy, policy_pin, output]
+
+    stdout, stderr, status = Open3.capture3(*command)
+    assert(status.success?, "Expected successful paired staging: #{stderr}")
+    pair = File.join(output, "paired")
+    bundled = File.join(pair, "bundled", "embedded-postgres")
+    thin = File.join(pair, "thin", "embedded-postgres")
+    assert(digest(File.join(bundled, "manifest.json")) == manifest_pin, "Bundled manifest changed")
+    assert(digest(File.join(bundled, guest)) == records.fetch(guest).fetch("sha256"), "Bundled guest changed")
+    assert(digest(File.join(pair, "guest-assets", "base.qcow2")) == records.fetch(guest).fetch("sha256"),
+        "Separate guest does not match the pinned bundled bytes")
+    assert(!File.exist?(File.join(thin, guest)), "Thin layout contains the guest")
+    assert(File.binread(File.join(thin, policy_path)) == File.binread(policy), "Policy was rewritten")
+    thin_manifest = JSON.parse(File.binread(File.join(thin, "manifest.json")))
+    expected = records.reject { |name, _entry| name == guest }
+    expected[policy_path] = { "sha256" => policy_pin, "executable" => false }
+    assert(thin_manifest == manifest.merge("files" => expected), "Unrelated manifest entries changed")
+    expected.keys.reject { |name| name == policy_path }.each do |name|
+        assert(digest(File.join(thin, name)) == digest(File.join(bundled, name)), "Retained bytes changed: #{name}")
+        mode = File.stat(File.join(bundled, name)).mode & 0o777
+        assert((File.stat(File.join(thin, name)).mode & 0o777) == mode, "Retained mode changed: #{name}")
+    end
+    receipt = JSON.parse(File.binread(File.join(pair, "receipt.json")))
+    assert(JSON.parse(stdout) == receipt, "Reported and staged receipts differ")
+    puts "PASS paired staging preserves bundled bytes and moves exactly the guest"
+
+    _, stderr, status = Open3.capture3(*command)
+    assert(!status.success? && stderr.include?("empty"), "Existing stage was not preserved")
+    assert(digest(File.join(bundled, "manifest.json")) == manifest_pin, "Repeated stage modified its predecessor")
+    puts "PASS existing staged result is preserved"
+
+    rejected = File.join(root, "rejected")
+    Dir.mkdir(rejected, 0o700)
+    base_command = [RbConfig.ruby, script, source, manifest_pin, policy]
+    _, stderr, status = Open3.capture3(*base_command, "0" * 64, rejected)
+    assert(!status.success? && stderr.include?("policy") && Dir.empty?(rejected), "Unpinned policy entered the stage")
+    puts "PASS policy with wrong pin is refused"
+
+    fixture_file(source, "database/bin/postgres", "changed non-guest bytes", 0o755)
+    _, stderr, status = Open3.capture3(*base_command, policy_pin, rejected)
+    assert(!status.success? && stderr.include?("database/bin/postgres") && Dir.empty?(rejected),
+        "Changed non-guest resource was accepted or left a partial result")
+    File.unlink(File.join(source, "database/bin/postgres"))
+    _, stderr, status = Open3.capture3(*base_command, policy_pin, rejected)
+    assert(!status.success? && stderr.include?("database/bin/postgres") && Dir.empty?(rejected),
+        "Missing non-guest resource was accepted or left a partial result")
+    puts "PASS changed and missing non-guest resources leave no partial stage"
+end
