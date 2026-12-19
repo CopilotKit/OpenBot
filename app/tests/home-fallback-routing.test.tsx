@@ -327,6 +327,141 @@ test("a start that fails while the person is writing something else on home leav
   expect(takeFailedStart()?.text).toBe("ask analyst");
 });
 
+/*
+ * A MESSAGE THAT SPEAKS TO A BOT BY NAME GOES TO THAT BOT (18 Dec 2026). Onboarding Email 1's button
+ * opens Home with "Chief of Staff, plan my week with me…" typed in. Until 1.2.25 the server's route
+ * matched that name before it asked its model; taking the call away sent every new person to their
+ * General Assistant. Emails already sent carry the link, so the words alone have to reach the Bot.
+ */
+const EMAIL_ONE =
+  "Chief of Staff, plan my week with me. Look at my calendar and tell me what needs me.";
+const CHIEF_PATH = "/api/v2/organizations/default/people/me/chief-of-staff";
+
+function chiefOfStaffState(botId: string) {
+  return {
+    chiefOfStaff: {
+      botId,
+      name: "Chief of Staff",
+      conversationId: "chief-conversation",
+      checkInId: "chief-check-in",
+      createdAt: "2026-12-16T09:00:00.000Z",
+      lastRun: null,
+      nextSweepAt: null,
+      covered: 1,
+    },
+    off: null,
+  };
+}
+
+/** A new person's roster: their own General Assistant and their own Chief of Staff. */
+function newPersonsBots() {
+  return [
+    ownGeneral({ id: "general", name: "General Assistant" }),
+    agent({ id: "chief", name: "Chief of Staff" }),
+  ];
+}
+
+function installChiefAwareFetch(starts: string[][]) {
+  installHomeRoutingFetch({
+    routeResponse: problem(500, "The router is not asked."),
+    starts,
+  });
+  const installed = global.fetch;
+  global.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === CHIEF_PATH)
+        return Response.json(chiefOfStaffState("chief"));
+      return installed(input, init);
+    },
+    { preconnect: originalFetch.preconnect },
+  );
+}
+
+test("/ with Email 1's words: the Chief of Staff is named above the box, and gets the message only when sent", async () => {
+  const starts: string[][] = [];
+  installChiefAwareFetch(starts);
+  const view = renderHome(
+    queryClientWithAgents(newPersonsBots()),
+    `/?ask=${encodeURIComponent(EMAIL_ONE)}`,
+  );
+  const box = await view.findByRole("textbox", { name: "Message" });
+  await waitFor(() => expect(box.textContent).toBe(EMAIL_ONE));
+  await waitFor(() =>
+    expect(
+      view.container
+        .querySelector("[data-answers]")
+        ?.getAttribute("data-answers"),
+    ).toBe("chief"),
+  );
+  expect(starts).toEqual([]);
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.click(await view.findByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(starts).toEqual([["chief"]]));
+});
+
+test("/?bot=chief-of-staff locks the box to the person's own Chief of Staff, with the words in it", async () => {
+  const starts: string[][] = [];
+  installChiefAwareFetch(starts);
+  const view = renderHome(
+    queryClientWithAgents(newPersonsBots()),
+    `/?bot=chief-of-staff&ask=${encodeURIComponent("plan my week with me")}`,
+  );
+  const box = await view.findByRole("textbox", { name: "Message" });
+  await waitFor(() =>
+    expect(box.textContent).toContain("plan my week with me"),
+  );
+  expect(starts).toEqual([]);
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.click(await view.findByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(starts).toEqual([["chief"]]));
+});
+
+test("/ typed in the box: a Bot spoken to by name gets it, a Bot only mentioned doesn't", async () => {
+  const starts: string[][] = [];
+  installChiefAwareFetch(starts);
+  const view = renderHome(queryClientWithAgents(newPersonsBots()));
+  await submitHomeMessage(view, "hey chief of staff what needs me today");
+  await waitFor(() => expect(starts).toEqual([["chief"]]));
+
+  cleanup();
+  const again: string[][] = [];
+  installChiefAwareFetch(again);
+  const second = renderHome(queryClientWithAgents(newPersonsBots()));
+  await submitHomeMessage(second, "don't tell my Chief of Staff about this");
+  await waitFor(() => expect(again).toEqual([["general"]]));
+});
+
+test("the name rule, on the words people and emails really use", () => {
+  const roster = [
+    ...newPersonsBots(),
+    agent({ id: "research", name: "Research" }),
+    agent({ id: "research-lead", name: "Research Lead" }),
+    agent({ id: "org-chief", name: "Chief of Staff", mine: false }),
+  ];
+  const to = (text: string) => pickBotFor({ text, skills: [], roster });
+  // Emails 1 and 3, as sent.
+  expect(to(EMAIL_ONE)).toBe("chief");
+  expect(
+    to(
+      "Chief of Staff, every Monday at 8am send me a brief of my week: meetings, deadlines and what needs me.",
+    ),
+  ).toBe("chief");
+  // Greeted, asked, or with an @ typed as words. Case and spacing don't matter.
+  expect(to("Hi Chief of Staff, what's on today?")).toBe("chief");
+  expect(to("can you ask   CHIEF OF STAFF to look at my inbox")).toBe("chief");
+  expect(to("@Research find three papers on tides")).toBe("research");
+  // The longer name wins where both start at the same place.
+  expect(to("Research Lead, review this plan")).toBe("research-lead");
+  // A name only mentioned, or inside a word, is not spoken to: the default Bot.
+  expect(to("don't send this to Research")).toBe("general");
+  expect(to("Researchers say tides are slowing")).toBe("general");
+  expect(to("plan my week")).toBe("general");
+  // Two Bots spoken to: the person picks one with @.
+  expect(() => to("ask Research and Chief of Staff to compare notes")).toThrow(
+    /Choose one with @/,
+  );
+});
+
 /** A skill as the one read of every Bot's skills answers it (`botsSkillsQueryOptions`). */
 function skill(slug: string, title: string) {
   return { slug, title, summary: "", instructions: "", tools: [] };

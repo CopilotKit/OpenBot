@@ -4,8 +4,6 @@
 import type { BotTraceExportFormatParameter } from "./botTraceExportFormatParameter";
 
 export type ExportBotRunTraceParams = {
-  /**
-   * json (the trace as getBotRunTrace answers it), opentelemetry (OTLP/JSON with OpenTelemetry's GenAI conventions, experimental) or transcript (plain text).
-   */
+  /** json (the trace as getBotRunTrace answers it), opentelemetry (OTLP/JSON with OpenTelemetry's GenAI conventions, experimental) or transcript (plain text). */
   format?: BotTraceExportFormatParameter;
 };

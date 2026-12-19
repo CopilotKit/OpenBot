@@ -1,0 +1,332 @@
+{
+  "claude": [
+    {
+      "method": "POST",
+      "path": "/api/model-provider/anthropic/v1/messages",
+      "headers": {
+        "accept": "application/json",
+        "accept-encoding": "identity",
+        "accept-language": "*",
+        "anthropic-beta": "thinking-display-updates-2026-08-18,context-management-2025-06-27",
+        "anthropic-dangerous-direct-browser-access": "true",
+        "content-type": "application/json",
+        "sec-fetch-mode": "cors",
+        "x-api-key": "<key>",
+        "x-openbot-retries": "own"
+      },
+      "body": {
+        "model": "claude-opus-5-5",
+        "stream": true,
+        "max_tokens": 128000,
+        "tools": [
+          {
+            "name": "get_weather",
+            "description": "Current weather for a city.",
+            "input_schema": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"]
+            },
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          }
+        ],
+        "thinking": {
+          "type": "adaptive",
+          "display": "updates"
+        },
+        "context_management": {
+          "edits": [
+            {
+              "type": "clear_thinking_20251015",
+              "keep": "all"
+            }
+          ]
+        },
+        "output_config": {
+          "effort": "medium"
+        },
+        "cache_control": {
+          "type": "ephemeral"
+        },
+        "messages": [
+          {
+            "role": "user",
+            "content": "Earlier question EARLIER_QUESTION_MARKER"
+          },
+          {
+            "role": "assistant",
+            "content": "Earlier answer EARLIER_ANSWER_MARKER"
+          },
+          {
+            "role": "user",
+            "content": "Latest question LATEST_QUESTION_MARKER"
+          }
+        ],
+        "system": [
+          {
+            "type": "text",
+            "text": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER",
+            "cache_control": {
+              "type": "ephemeral"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "gpt": [
+    {
+      "method": "POST",
+      "path": "/api/model-provider/v1/responses",
+      "headers": {
+        "accept": "application/json",
+        "accept-encoding": "identity",
+        "accept-language": "*",
+        "authorization": "Bearer <key>",
+        "content-type": "application/json",
+        "sec-fetch-mode": "cors",
+        "x-openbot-retries": "own"
+      },
+      "body": {
+        "model": "gpt-6.2-sol",
+        "stream": true,
+        "include": ["reasoning.encrypted_content"],
+        "tools": [
+          {
+            "type": "function",
+            "name": "get_weather",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"]
+            },
+            "description": "Current weather for a city.",
+            "strict": null
+          }
+        ],
+        "text": {
+          "verbosity": "low"
+        },
+        "store": false,
+        "prompt_cache_key": "openbot-f0616550f3805ebb22de747e2043fd5f",
+        "reasoning": {
+          "effort": "medium"
+        },
+        "input": [
+          {
+            "type": "message",
+            "role": "developer",
+            "content": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER"
+          },
+          {
+            "type": "message",
+            "role": "user",
+            "content": "Earlier question EARLIER_QUESTION_MARKER"
+          },
+          {
+            "type": "message",
+            "role": "assistant",
+            "content": "Earlier answer EARLIER_ANSWER_MARKER"
+          },
+          {
+            "type": "message",
+            "role": "user",
+            "content": "Latest question LATEST_QUESTION_MARKER"
+          }
+        ]
+      }
+    }
+  ],
+  "gemini": [
+    {
+      "method": "POST",
+      "path": "/api/model-provider/v1/chat/completions",
+      "headers": {
+        "accept": "application/json",
+        "accept-encoding": "identity",
+        "accept-language": "*",
+        "authorization": "Bearer <key>",
+        "content-type": "application/json",
+        "sec-fetch-mode": "cors",
+        "x-openbot-retries": "own"
+      },
+      "body": {
+        "model": "gemini-3.1-pro",
+        "stream": true,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "Current weather for a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": ["city"]
+              }
+            }
+          }
+        ],
+        "stream_options": {
+          "include_usage": true
+        },
+        "reasoning_effort": "high",
+        "prompt_cache_key": "openbot-76d5c03c9da1f07364509c85c00d7d2d",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER"
+          },
+          {
+            "role": "user",
+            "content": "Earlier question EARLIER_QUESTION_MARKER"
+          },
+          {
+            "role": "assistant",
+            "content": "Earlier answer EARLIER_ANSWER_MARKER"
+          },
+          {
+            "role": "user",
+            "content": "Latest question LATEST_QUESTION_MARKER"
+          }
+        ]
+      }
+    }
+  ],
+  "grok": [
+    {
+      "method": "POST",
+      "path": "/api/model-provider/v1/responses",
+      "headers": {
+        "accept": "application/json",
+        "accept-encoding": "identity",
+        "accept-language": "*",
+        "authorization": "Bearer <key>",
+        "content-type": "application/json",
+        "sec-fetch-mode": "cors",
+        "x-grok-conv-id": "openbot-1d18d19db767a442a1f1d7f2d43cbcbe",
+        "x-openbot-retries": "own"
+      },
+      "body": {
+        "model": "grok-4.3",
+        "stream": true,
+        "include": ["reasoning.encrypted_content"],
+        "tools": [
+          {
+            "type": "function",
+            "name": "get_weather",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "city": {
+                  "type": "string"
+                }
+              },
+              "required": ["city"]
+            },
+            "description": "Current weather for a city.",
+            "strict": null
+          }
+        ],
+        "text": {},
+        "store": false,
+        "prompt_cache_key": "openbot-1d18d19db767a442a1f1d7f2d43cbcbe",
+        "input": [
+          {
+            "type": "message",
+            "role": "system",
+            "content": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER"
+          },
+          {
+            "type": "message",
+            "role": "user",
+            "content": "Earlier question EARLIER_QUESTION_MARKER"
+          },
+          {
+            "type": "message",
+            "role": "assistant",
+            "content": "Earlier answer EARLIER_ANSWER_MARKER"
+          },
+          {
+            "type": "message",
+            "role": "user",
+            "content": "Latest question LATEST_QUESTION_MARKER"
+          }
+        ]
+      }
+    }
+  ],
+  "unknown": [
+    {
+      "method": "POST",
+      "path": "/api/model-provider/v1/chat/completions",
+      "headers": {
+        "accept": "application/json",
+        "accept-encoding": "identity",
+        "accept-language": "*",
+        "authorization": "Bearer <key>",
+        "content-type": "application/json",
+        "sec-fetch-mode": "cors",
+        "x-openbot-retries": "own"
+      },
+      "body": {
+        "model": "acme-large-1",
+        "stream": true,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "get_weather",
+              "description": "Current weather for a city.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                },
+                "required": ["city"]
+              }
+            }
+          }
+        ],
+        "stream_options": {
+          "include_usage": true
+        },
+        "prompt_cache_key": "openbot-2e8da27e4d93e1cc9090b73d7b709fcc",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are Test Bot. STANDING_ROLE_MARKER\n\nYou hold these tools: GRANTED_TOOLS_MARKER"
+          },
+          {
+            "role": "user",
+            "content": "Earlier question EARLIER_QUESTION_MARKER"
+          },
+          {
+            "role": "assistant",
+            "content": "Earlier answer EARLIER_ANSWER_MARKER"
+          },
+          {
+            "role": "user",
+            "content": "Latest question LATEST_QUESTION_MARKER"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -111,6 +111,7 @@ import {
   modelBaseUrl,
   providerName,
   type RunModel,
+  runHarnessProfile,
   runModel,
   runRoute,
 } from "./models.ts";
@@ -945,6 +946,15 @@ function failureContext(env: Env, run: RunModel) {
   }
 }
 
+/** The deployment's own model, for a run the server named none for; "" where none is configured. */
+function deploymentModel(env: Env): string {
+  try {
+    return botSettings(env).model;
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Answer one run, emitting its AG-UI events in order. Never throws: a failure is the run's
  * RUN_ERROR, and the error itself goes to the log.
@@ -961,8 +971,11 @@ export async function runAgent(
       : {}
   ) as Record<string, unknown>;
   // The route and its token stay in this run's model: neither is logged or sent anywhere else.
+  const chosen = runModel(props);
   const choice: RunModel = {
-    ...runModel(props),
+    ...chosen,
+    // The built-in Bot's harness profile: the server's word, else this run's model's (models.ts).
+    profile: runHarnessProfile(props, chosen.model || deploymentModel(env)),
     sendOnce: props.openbotSendOnce === true,
     botId: botIdOf(input.messages ?? []),
     route: runRoute(props),

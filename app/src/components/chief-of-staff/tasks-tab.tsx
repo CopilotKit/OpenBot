@@ -577,7 +577,7 @@ function EntryActions({
 }
 
 /**
- * An item a Bot raised: Work on it hands it to the Bot in the person's conversation with it, Useful
+ * An item a Bot raised: Work on it hands it to the Bot in a conversation of its own, Useful
  * and Not useful teach the Bot, and dismiss hides it for 30 days, as on every screen that shows one.
  */
 function ItemActions({

@@ -6,9 +6,7 @@ import type { ScreenshotMaxWidthParameter } from "./screenshotMaxWidthParameter"
 import type { ScreenshotQualityParameter } from "./screenshotQualityParameter";
 
 export type GetComputerScreenshotParams = {
-  /**
-   * What kind of picture: png, the default, or jpeg or webp, which are several times smaller. mediaType in the answer says which it is.
-   */
+  /** What kind of picture: png, the default, or jpeg or webp, which are several times smaller. mediaType in the answer says which it is. */
   format?: ScreenshotFormat;
   /**
    * How good a jpeg or webp picture is, from 1 to 100. Higher is sharper and larger. A png ignores it.

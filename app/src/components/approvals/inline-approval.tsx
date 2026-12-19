@@ -1,6 +1,6 @@
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { answeredWords, choiceWords } from "@openbot/shared/approval-choices";
-import { standingChoices } from "@openbot/shared/standing-rule";
+import { offeredChoices } from "@openbot/shared/standing-rule";
 import {
   approvalItemOf,
   approvalPhrase,
@@ -168,12 +168,9 @@ export function InlineApproval({
     }
   }, [answered, pending]);
   const handOff = request?.action.policy?.behaviour === "hand_off";
-  const choices: ApprovalDecision[] = !request
-    ? []
-    : handOff
-      ? ["handled", "deny"]
-      : ["allow_once", ...standingChoices(request.action), "deny"];
-  // A link's card allows its website, and says which (`standingChoices`).
+  // Exactly the answers the server takes on it, in its order (`offeredChoices`).
+  const choices: ApprovalDecision[] = request ? offeredChoices(request) : [];
+  // A link's card allows its website, and says which (`choiceWords`).
   const site = request?.action.policy?.site;
   /*
    * Whose computer, by the Bot's own name: the heading has no subject, so "its computer" read as the
@@ -201,8 +198,9 @@ export function InlineApproval({
     : null;
   const heading = title.charAt(0).toUpperCase() + title.slice(1);
   const caption = request
-    ? (request.action.policy?.reason ??
-      share?.caption ??
+    ? // A share says what it shares, with whom and why, before any rule's reason (shared/tool-name.ts).
+      (share?.caption ??
+      request.action.policy?.reason ??
       (handOff ? "This one is yours to do." : undefined))
     : undefined;
   // The Bot an Always allow is saved for, by name: a conversation can hold more than one.
@@ -268,7 +266,11 @@ export function InlineApproval({
               ) : share?.text || share?.files.length ? (
                 <div className="space-y-2">
                   <ShareItem target={request.action.target} />
-                  <ShareText files={share.files} text={share.text} />
+                  <ShareText
+                    files={share.files}
+                    forBot={share.forBot}
+                    text={share.text}
+                  />
                 </div>
               ) : commandOf(request.action) ? (
                 <CommandPreview command={commandOf(request.action) ?? ""} />

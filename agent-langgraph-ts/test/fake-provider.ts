@@ -62,6 +62,12 @@ export type Turn =
        */
       cutWith?: unknown;
       /**
+       * Responses API: each call's arguments sent only on its `.done` events, with no deltas, and
+       * `response.completed` with an empty `output`, as the ChatGPT plan's Codex backend answers with
+       * several calls (TauricResearch/TradingAgents#1672, pydantic/pydantic-ai#9996).
+       */
+      argumentsOnlyOnDone?: boolean;
+      /**
        * Anthropic: tool searches run on Anthropic's side before the step's words and calls, each a
        * `server_tool_use` block and its `tool_search_tool_result`, as Anthropic streams them.
        */
@@ -307,6 +313,7 @@ function responses(
     reasoning?: Reasoning[];
     cut?: Cut;
     cutWith?: unknown;
+    argumentsOnlyOnDone?: boolean;
   },
 ) {
   const model = String(body.model ?? "model");
@@ -412,13 +419,14 @@ function responses(
       item: { ...item, status: "in_progress", arguments: "" },
     });
     // In pieces, as OpenAI streams a call's arguments: a cut after the first is a call half written.
-    for (const piece of args.match(/.{1,12}/gs) ?? [""])
-      events.push({
-        type: "response.function_call_arguments.delta",
-        output_index: index,
-        item_id: id,
-        delta: piece,
-      });
+    if (!turn.argumentsOnlyOnDone)
+      for (const piece of args.match(/.{1,12}/gs) ?? [""])
+        events.push({
+          type: "response.function_call_arguments.delta",
+          output_index: index,
+          item_id: id,
+          delta: piece,
+        });
     events.push({
       type: "response.function_call_arguments.done",
       output_index: index,
@@ -439,7 +447,8 @@ function responses(
     response: {
       ...shell,
       status: "completed",
-      output,
+      // The Codex backend's `response.completed` lists nothing: each item came on its own events.
+      output: turn.argumentsOnlyOnDone ? [] : output,
       usage: { input_tokens: 3, output_tokens: 2, total_tokens: 5 },
     },
   });

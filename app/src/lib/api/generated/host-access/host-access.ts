@@ -40,11 +40,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -90,9 +124,20 @@ export const getGetHostAccessQueryKey = (
   organizationId: string,
   personId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/host-access`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getHostAccess>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | HostAccessOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetHostAccessQueryOptions = <
@@ -138,7 +183,13 @@ export const getGetHostAccessQueryOptions = <
     Awaited<ReturnType<typeof getHostAccess>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getHostAccess>>,
+      TError
+    >;
+  };
 };
 
 export type GetHostAccessQueryResult = NonNullable<
@@ -153,6 +204,10 @@ export type GetHostAccessQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the folders on a person's own computer that they gave their Bots, what is waiting for an answer in OpenBot Desktop, whether Desktop is connected, and whether this OpenBot runs in Desktop at all. A folder is named as the person sees it, never by its path. Only the person themselves may read it.
+ * @summary Read a person's folder access
+ */
 export function useGetHostAccess<
   TData = Awaited<ReturnType<typeof getHostAccess>>,
   TError =
@@ -182,8 +237,16 @@ export function useGetHostAccess<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getHostAccess>>,
+    TError
+  >;
 };
+/**
+ * Return the folders on a person's own computer that they gave their Bots, what is waiting for an answer in OpenBot Desktop, whether Desktop is connected, and whether this OpenBot runs in Desktop at all. A folder is named as the person sees it, never by its path. Only the person themselves may read it.
+ * @summary Read a person's folder access
+ */
 export function useGetHostAccess<
   TData = Awaited<ReturnType<typeof getHostAccess>>,
   TError =
@@ -213,35 +276,16 @@ export function useGetHostAccess<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetHostAccess<
-  TData = Awaited<ReturnType<typeof getHostAccess>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | HostAccessOwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getHostAccess>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getHostAccess>>,
+    TError
+  >;
 };
 /**
+ * Return the folders on a person's own computer that they gave their Bots, what is waiting for an answer in OpenBot Desktop, whether Desktop is connected, and whether this OpenBot runs in Desktop at all. A folder is named as the person sees it, never by its path. Only the person themselves may read it.
  * @summary Read a person's folder access
  */
-
 export function useGetHostAccess<
   TData = Awaited<ReturnType<typeof getHostAccess>>,
   TError =
@@ -263,7 +307,42 @@ export function useGetHostAccess<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getHostAccess>>,
+    TError
+  >;
+};
+/**
+ * Return the folders on a person's own computer that they gave their Bots, what is waiting for an answer in OpenBot Desktop, whether Desktop is connected, and whether this OpenBot runs in Desktop at all. A folder is named as the person sees it, never by its path. Only the person themselves may read it.
+ * @summary Read a person's folder access
+ */
+export function useGetHostAccess<
+  TData = Awaited<ReturnType<typeof getHostAccess>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | HostAccessOwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getHostAccess>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getHostAccess>>,
+    TError
+  >;
 } {
   const queryOptions = getGetHostAccessQueryOptions(
     organizationId,
@@ -274,7 +353,13 @@ export function useGetHostAccess<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getHostAccess>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -297,37 +382,16 @@ export const createHostAccessGrant = async (
   headers: CreateHostAccessGrantHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<HostAccessGrant> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<HostAccessGrant>(
     getCreateHostAccessGrantUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(createHostAccessGrantRequest),
     },
   );
@@ -409,6 +473,7 @@ export type CreateHostAccessGrantMutationVariables = {
 };
 
 /**
+ * Ask OpenBot Desktop to open its folder chooser, and wait for the person to pick a folder there for the Bot. The answer arrives when they choose, turn it down, or the chooser runs out of time, which can take up to two minutes. Recorded on the audit trail with the folder's name, never its path. Only the person themselves may ask, for a Bot they can use, where an administrator lets them use this computer, and only where this OpenBot runs in Desktop and Desktop is connected.
  * @summary Give a Bot a folder on this computer
  */
 export const useCreateHostAccessGrant = <
@@ -463,33 +528,12 @@ export const deleteHostAccessGrant = async (
   headers: DeleteHostAccessGrantHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeleteHostAccessGrantUrl(organizationId, personId, hostAccessGrantId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -571,6 +615,7 @@ export type DeleteHostAccessGrantMutationVariables = {
 };
 
 /**
+ * End a Bot's access to one folder, and stop anything it was doing there. Recorded on the audit trail. Only the person who gave the folder may take it away; anybody else's, or one that was never given, is not found.
  * @summary Take a folder away from a Bot
  */
 export const useDeleteHostAccessGrant = <
@@ -623,31 +668,10 @@ export const stopHostAccess = async (
   headers: StopHostAccessHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getStopHostAccessUrl(organizationId, personId), {
     ...options,
     method: "POST",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -719,6 +743,7 @@ export type StopHostAccessMutationVariables = {
 };
 
 /**
+ * End every folder a person gave their Bots, stop anything the Bots were doing in them, and tell OpenBot Desktop to stop too. Recorded on the audit trail with the folders it ended. Only the person themselves may stop it. Stopping when nothing is open is still a stop.
  * @summary Stop a person's folder access
  */
 export const useStopHostAccess = <

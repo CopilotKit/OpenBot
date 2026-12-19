@@ -33,11 +33,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -101,10 +135,20 @@ export const getListArtifactViewersQueryKey = (
   artifactId: string,
   params?: ListArtifactViewersParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/artifacts/${artifactId}/presence`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listArtifactViewers>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListArtifactViewersQueryOptions = <
@@ -158,7 +202,13 @@ export const getListArtifactViewersQueryOptions = <
     Awaited<ReturnType<typeof listArtifactViewers>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listArtifactViewers>>,
+      TError
+    >;
+  };
 };
 
 export type ListArtifactViewersQueryResult = NonNullable<
@@ -172,6 +222,10 @@ export type ListArtifactViewersQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the people who have the artifact open in OpenBot right now, the caller included, longest open first. Somebody counts as open until their viewer stops saying so (joinArtifactPresence) for 60 seconds. Empty while the organization has presence turned off. Anybody signed in who may view the artifact may list them.
+ * @summary List who has an artifact open
+ */
 export function useListArtifactViewers<
   TData = Awaited<ReturnType<typeof listArtifactViewers>>,
   TError =
@@ -205,8 +259,16 @@ export function useListArtifactViewers<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactViewers>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the people who have the artifact open in OpenBot right now, the caller included, longest open first. Somebody counts as open until their viewer stops saying so (joinArtifactPresence) for 60 seconds. Empty while the organization has presence turned off. Anybody signed in who may view the artifact may list them.
+ * @summary List who has an artifact open
+ */
 export function useListArtifactViewers<
   TData = Awaited<ReturnType<typeof listArtifactViewers>>,
   TError =
@@ -240,39 +302,16 @@ export function useListArtifactViewers<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListArtifactViewers<
-  TData = Awaited<ReturnType<typeof listArtifactViewers>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ArtifactCommentsNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  artifactId: string,
-  params?: ListArtifactViewersParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listArtifactViewers>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactViewers>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the people who have the artifact open in OpenBot right now, the caller included, longest open first. Somebody counts as open until their viewer stops saying so (joinArtifactPresence) for 60 seconds. Empty while the organization has presence turned off. Anybody signed in who may view the artifact may list them.
  * @summary List who has an artifact open
  */
-
 export function useListArtifactViewers<
   TData = Awaited<ReturnType<typeof listArtifactViewers>>,
   TError =
@@ -298,7 +337,46 @@ export function useListArtifactViewers<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactViewers>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the people who have the artifact open in OpenBot right now, the caller included, longest open first. Somebody counts as open until their viewer stops saying so (joinArtifactPresence) for 60 seconds. Empty while the organization has presence turned off. Anybody signed in who may view the artifact may list them.
+ * @summary List who has an artifact open
+ */
+export function useListArtifactViewers<
+  TData = Awaited<ReturnType<typeof listArtifactViewers>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ArtifactCommentsNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  artifactId: string,
+  params?: ListArtifactViewersParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listArtifactViewers>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listArtifactViewers>>,
+    TError
+  >;
 } {
   const queryOptions = getListArtifactViewersQueryOptions(
     organizationId,
@@ -310,7 +388,13 @@ export function useListArtifactViewers<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listArtifactViewers>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -332,33 +416,12 @@ export const joinArtifactPresence = async (
   headers: JoinArtifactPresenceHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ArtifactViewerPage> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ArtifactViewerPage>(
     getJoinArtifactPresenceUrl(organizationId, artifactId),
     {
       ...options,
       method: "PUT",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -435,6 +498,7 @@ export type JoinArtifactPresenceMutationVariables = {
 };
 
 /**
+ * Say the caller has the artifact open, and keep saying it: a viewer sends this when it opens the artifact and again every 20 seconds while it stays open. The first one tells the others who have it open, over artifactActivity. Answers the people who have it open now. While the organization has presence turned off, nothing is recorded and the list is empty.
  * @summary Say the caller has an artifact open
  */
 export const useJoinArtifactPresence = <
@@ -486,33 +550,12 @@ export const leaveArtifactPresence = async (
   headers: LeaveArtifactPresenceHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getLeaveArtifactPresenceUrl(organizationId, artifactId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -589,6 +632,7 @@ export type LeaveArtifactPresenceMutationVariables = {
 };
 
 /**
+ * Say the caller closed the artifact, so the others stop seeing them at once instead of after 60 seconds. Closing one not open changes nothing.
  * @summary Say the caller closed an artifact
  */
 export const useLeaveArtifactPresence = <

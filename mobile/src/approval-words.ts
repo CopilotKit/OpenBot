@@ -14,9 +14,10 @@
  */
 import { APPROVAL_CHOICES, choiceWords } from "./shared-copy/approval-choices";
 import {
+  approvalPhrase,
   formatDateTime,
-  routinesAsk,
   settingsAsk,
+  shareWords,
   appName as sharedAppName,
 } from "./shared-copy/tool-name";
 
@@ -39,10 +40,10 @@ export type ApprovalActionWords = {
 };
 
 /*
- * A SETTINGS TOOL OR A ROUTINES SCREEN'S TOOL, IN THE WEB'S OWN WORDS. `settingsAsk` and `routinesAsk` come from the
- * phone's written copy of shared/tool-name.ts (`bun run mobile:shared`), never a list kept here: the phone kept one,
- * and a tool added after it was written (`manage_shared_conversation`, `manage_bot`, `share_bot`) read as its raw
- * name, "manage shared conversation on OpenBot settings", on the phone's approval card.
+ * EVERY APPROVAL IN THE WEB'S OWN WORDS. `approvalPhrase`, `shareWords` and `settingsAsk` come from the phone's written
+ * copy of shared/tool-name.ts (`bun run mobile:shared`), never a list kept here: the phone kept one, and a tool added
+ * after it was written (`manage_shared_conversation`, `manage_bot`, `share_bot`) read as its raw name, "manage shared
+ * conversation on OpenBot settings", on the phone's approval card.
  */
 
 /** OpenBot's own settings app (`SETTINGS_APP` on the server). */
@@ -59,11 +60,6 @@ function words(name: string): string {
     .toLowerCase();
 }
 
-/** A name's words, lower case: `GMAIL_SEND_EMAIL` and `sendEmail` alike. */
-function wordsIn(name: string): string[] {
-  return words(name).split(" ").filter(Boolean);
-}
-
 /**
  * An app by its key, as a person says it: "composio-googlesheets" as "Google Sheets", "github" as
  * "GitHub". The web's one naming rule (shared/app-name.ts), from the phone's generated copy: this
@@ -73,64 +69,20 @@ export function appName(server: string): string {
   return sharedAppName(server);
 }
 
-/** The brokers whose apps a deployment keys `<broker>-<app>`, for taking the app's words off an action. */
-const BROKER_PREFIXES = ["composio-", "arcade-"] as const;
-
 /**
- * An app's action in words, without the app's name it starts with: `GMAIL_SEND_EMAIL` on
- * composio-gmail as "send email", `notion-fetch` on notion as "fetch". The phone read "gmail send
- * email on composio-gmail" (dogfooding, 9 Dec 2026). The web's `appToolName` does this and more.
- */
-function appActionWords(server: string, tool: string): string {
-  const prefix = BROKER_PREFIXES.find(
-    (each) => server.startsWith(each) && server.length > each.length,
-  );
-  const app = wordsIn(prefix ? server.slice(prefix.length) : server);
-  const said = wordsIn(tool);
-  const leads =
-    said.length > app.length && app.every((word, at) => said[at] === word);
-  return (leads ? said.slice(app.length) : said).join(" ");
-}
-
-/**
- * What the Bot asks to do: "change your organization's settings" for a settings change, as the web
- * card says it; an app's action in words on the app by its name, "send email on Gmail"; otherwise
- * the action in words on where it acts.
+ * What the Bot asks to do, in the words every web card, Slack and Teams ping and Tasks line uses:
+ * the phone's copy of `approvalPhrase` (shared/tool-name.ts), never a list of its own. "Change your
+ * organization's settings", "send email on Gmail", "share private information with Sam Rivera's
+ * Bot “Pipeline”". The line names the Bot first, so a command on its computer is "on its computer".
+ *
+ * FOUND IN DOGFOODING (18 Dec 2026): the phone kept its own copy, which knew settings, Routines and
+ * an app's own tools, and named everything else by its raw ref on its raw scope. A Chief of Staff's
+ * share with a colleague's Bot read "Chief of Staff wants to share private information on
+ * handoff:1Mt7tF67ptV6GXI3SaG6ZWuKXJ8TZ4si"; a folder read by its grant's id, a hand-off by the
+ * tool's name.
  */
 export function approvalAsk(action: ApprovalActionWords): string {
-  if (action.toolRef.startsWith(`${SETTINGS_APP}/`)) {
-    const ask = settingsAsk(
-      action.toolRef.slice(SETTINGS_APP.length + 1),
-      action.args,
-      action.target,
-    );
-    if (ask) return ask;
-  }
-  if (action.toolRef.startsWith(`${ROUTINES_APP}/`)) {
-    const ask = routinesAsk(
-      action.toolRef.slice(ROUTINES_APP.length + 1),
-      action.target,
-    );
-    if (ask) return ask;
-  }
-  const slash = action.toolRef.indexOf("/");
-  const tool = slash > 0 ? action.toolRef.slice(slash + 1) : action.toolRef;
-  const from = action.account ? ` from ${action.account}` : "";
-  // An app's own tool, asked about on the app itself (`<app>/<tool>` on `<app>`).
-  const app = slash > 0 ? action.toolRef.slice(0, slash) : "";
-  if (app && app === action.scope) {
-    const said = appActionWords(app, tool) || words(tool);
-    if (said) return `${said}${from} on ${appName(app)}`;
-  }
-  const said = words(tool.replace(/^computer_|^host_/, "")) || action.toolRef;
-  /*
-   * A command on the Bot's own computer, asked about on its `workspace`, as the web card says it:
-   * whose computer, never "on workspace" (dogfooding, 8 and 16 Dec 2026). The line names the Bot
-   * first ("Scout wants to run command on its computer"), so "its" is the Bot's.
-   */
-  if (action.toolRef.startsWith("computer_") && action.scope === "workspace")
-    return `${said}${from} on its computer`;
-  return action.scope ? `${said}${from} on ${action.scope}` : `${said}${from}`;
+  return approvalPhrase(action);
 }
 
 /**
@@ -221,13 +173,41 @@ export function handsOff(action: ApprovalActionWords): boolean {
   return action.policy?.behaviour === "hand_off";
 }
 
+const PHONE_DECISIONS: readonly string[] = Object.keys(DECISION_LABELS);
+
 /**
- * The answers offered, in the web app's order: for a hand-off, I did it myself and Don't do it; otherwise Allow once,
- * the two standing answers where the server takes them, and Deny.
+ * The answers offered, in order: exactly the ones the server takes on the request (`allowedDecisions`), as the web
+ * card offers them (shared/standing-rule.ts `offeredChoices`, of which this is a copy). A link a Bot found offered
+ * Always allow, which the server refused (dogfooding, 18 Dec 2026): the phone worked its answers out for itself, and a
+ * build older than the server's rule offered what it refused. A value the phone doesn't know is left off. From a
+ * server from before the list: for a hand-off, I did it myself and Don't do it; otherwise Allow once, the two
+ * standing answers where the server takes them, and Deny.
  */
-export function approvalChoices(action: ApprovalActionWords): PhoneDecision[] {
+export function approvalChoices(
+  action: ApprovalActionWords,
+  allowedDecisions?: readonly string[],
+): PhoneDecision[] {
+  if (allowedDecisions)
+    return allowedDecisions.filter((choice): choice is PhoneDecision =>
+      PHONE_DECISIONS.includes(choice),
+    );
   if (handsOff(action)) return ["handled", "deny"];
   return ["allow_once", ...standingChoices(action), "deny"];
+}
+
+/**
+ * What a shared conversation's card offers: Allow once and Deny at most, since an approval there covers one action,
+ * and of those only what the server takes from this reader (`allowedDecisions`, worked out per person). A member who
+ * may only read the conversation is offered Deny alone. From a server from before the list, both. A copy of
+ * shared/standing-rule.ts `sharedChoices`.
+ */
+export function sharedApprovalChoices(
+  allowedDecisions?: readonly string[],
+): ("allow_once" | "deny")[] {
+  const takes = allowedDecisions ?? ["allow_once", "deny"];
+  return (["allow_once", "deny"] as const).filter((choice) =>
+    takes.includes(choice),
+  );
 }
 
 /**
@@ -262,14 +242,39 @@ export function decisionDescription(
   return choiceWords(choice, action.policy?.site).description;
 }
 
-/** Under the request's title: why it asks, or for a hand-off, that it is the person's to do. */
+/**
+ * Under the request's title, as the web card says it: for a share with another person's Bot, what it
+ * shares, who reads it and why (shared/tool-name.ts `shareWords`); otherwise why it asks, or for a
+ * hand-off that it is the person's to do.
+ */
 export function approvalCaption(
   action: ApprovalActionWords,
 ): string | undefined {
   return (
+    shareWords(action)?.caption ??
     action.policy?.reason ??
     (handsOff(action) ? "This one is yours to do." : undefined)
   );
+}
+
+/** Whether a share's text is instructions for another person's Bot, shown only when asked. */
+export function shareForBot(action: ApprovalActionWords): boolean {
+  return shareWords(action)?.forBot === true;
+}
+
+/** Whether a request is one to share something private with other people (`openbot/share_private_information`). */
+export function isShare(action: ApprovalActionWords): boolean {
+  return shareWords(action) !== undefined;
+}
+
+/**
+ * The text a request to share something private would send, whole, as the web card shows it under
+ * its sentence. Undefined for any other request, and for a share that carries no text.
+ */
+export function approvalShareText(
+  action: ApprovalActionWords,
+): string | undefined {
+  return shareWords(action)?.text;
 }
 
 /** One row of a change: the setting's name on its screen, and its value before and after, in words. */
@@ -764,8 +769,21 @@ export function approvalCard(action: ApprovalActionWords): {
   lead?: string;
   lines: { label: string; value: string }[];
   stacked?: true;
+  /** What a share would send, whole: drawn as the text it is, never as "Preview", "Audience" and "Recipients". */
+  text?: string;
+  /** The text is instructions for another person's Bot, shown only when asked. */
+  forBot?: true;
 } {
   const caption = approvalCaption(action);
+  if (isShare(action)) {
+    const text = approvalShareText(action);
+    return {
+      caption,
+      lines: [],
+      ...(text ? { text } : {}),
+      ...(shareForBot(action) ? { forBot: true as const } : {}),
+    };
+  }
   const change = approvalChange(action.target, action.toolRef);
   if (!change)
     return { caption, lines: actionDetails(action.target, action.args) };

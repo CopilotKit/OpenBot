@@ -11,6 +11,7 @@ import type {
   AppAccessRequestChannel,
   AppAccessRequestRoute,
   NotificationSettings,
+  UpdateNotificationSettingsRequest,
 } from "@/lib/api/generated/model";
 import {
   updateBotNotificationSettings,
@@ -227,14 +228,16 @@ export function setUpdateRoutingMutationOptions(queryClient: QueryClient) {
         organizationId(),
         "me",
         (await takesListEntryChanges(queryClient))
-          ? {
+          ? ({
               routingChanges: {
                 [kind]: toggle.on
                   ? { add: [toggle.transport] }
                   : { remove: [toggle.transport] },
               },
-            }
-          : { routing: { [kind]: transports } },
+            } as UpdateNotificationSettingsRequest)
+          : ({
+              routing: { [kind]: transports },
+            } as UpdateNotificationSettingsRequest),
         { "Idempotency-Key": idempotencyKey() },
         { fallback: "Could not save where updates go" },
       );
