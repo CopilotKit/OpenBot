@@ -262,7 +262,12 @@ const ITEMS = {
     "Reply to the three tickets about the login outage",
     "Action: Three customers wrote in after this morning's outage. Each wants to know it's fixed.",
     "started",
-    { originBots: [{ id: "support", name: "Support" }], sourceApp: "Zendesk" },
+    {
+      originBots: [{ id: "support", name: "Support" }],
+      sourceApp: "Zendesk",
+      // Started in a conversation of its own, which its card's Open goes back to.
+      conversationId: "conv_item_started",
+    },
   ),
   dismissed: item(
     "item_hidden",
