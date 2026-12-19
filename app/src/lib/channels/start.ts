@@ -44,6 +44,7 @@ import {
   createChannelMutationOptions,
   deleteChannelMutationOptions,
 } from "./mutations";
+import { addressedByName, severalNamedSaid } from "./addressed-by-name";
 import {
   pendingStartPath,
   settlePendingStart,
@@ -105,11 +106,19 @@ export const NO_BOT_HAS_THE_SKILLS =
  * recipient: ChatGPT, Teams and Slack take an explicit `@`, and a plain message goes to the default.
  * So an untagged message goes to the default Bot, and `@` chooses another.
  *
+ * A message that speaks to a Bot by its name ("Chief of Staff, plan my week", "ask Writer to …")
+ * goes to that Bot (`addressedByName`): the names as written, matched here, still with no request
+ * and no model. The server's route matched names this way before it asked its model, and taking the
+ * call away took the name match with it (Onboarding Email 1, 18 Dec 2026). Two Bots named refuses,
+ * so the person picks one with `@`.
+ *
  * One rule stays: a message that runs `/` skills goes only to a Bot whose runs have them. The
  * default Bot when it does, else the first Bot that does in the same order (`botsFor` is what the
  * `/` menu itself was built from). None at all refuses, and the composer keeps the message.
  */
 export function pickBotFor(input: {
+  /** The message's words, for a Bot it speaks to by name. */
+  text?: string;
   /** The `/` skills the message runs. */
   skills: readonly string[];
   roster: readonly AgentProfile[] | undefined;
@@ -119,10 +128,19 @@ export function pickBotFor(input: {
   const fallback = fallbackBot(input.roster);
   if (!fallback)
     throw new Error("There's no Bot to send this to. Try again in a moment.");
-  if (input.skills.length === 0) return fallback.id;
   const holds = (agentId: string) =>
     input.skills.every((slug) => input.botsFor?.(slug).includes(agentId));
   const roster = input.roster ?? [];
+  if (input.text) {
+    // Only a Bot that can take the message's skills can be the one it names, as the server had it.
+    const named = addressedByName(
+      input.text,
+      input.skills.length ? roster.filter((agent) => holds(agent.id)) : roster,
+    );
+    if (named.kind === "one") return named.bot.id;
+    if (named.kind === "several") throw new Error(severalNamedSaid(named));
+  }
+  if (input.skills.length === 0) return fallback.id;
   const holder = [
     fallback,
     ...roster.filter((agent) => agent.id !== fallback.id),
@@ -526,6 +544,8 @@ export function useStartChannel(
      * chosen.
      */
     pickBot: (input: {
+      /** The message's words, for a Bot it speaks to by name. */
+      text?: string;
       skills: readonly string[];
       roster: readonly AgentProfile[] | undefined;
       /** The ids of the Bots whose runs have a skill, for a message that runs `/` skills. */
@@ -553,6 +573,7 @@ export function useStartChannel(
       onPicked?: (agentId: string) => void;
     }) => {
       const agentId = pickBotFor({
+        text: input.text,
         skills: input.skills,
         roster: input.roster,
         ...(input.botsFor ? { botsFor: input.botsFor } : {}),

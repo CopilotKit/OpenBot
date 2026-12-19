@@ -9,6 +9,8 @@ COPY agent-langgraph-ts/package.json agent-langgraph-ts/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 COPY shared/app-note.ts shared/client-executed-tools.ts shared/context-overflow.ts shared/context-room.ts shared/context-summary.ts shared/context-window.ts shared/learned-window.ts shared/listen-port.ts shared/model-call-log.ts shared/model-call-policy.json shared/model-call-policy.ts shared/model-pass.ts shared/model-providers.json shared/model-providers.ts shared/model-retry.json shared/model-retry.ts shared/openai-api.ts shared/output-limit.json shared/output-limit.ts shared/plan-reminder.ts shared/progress-update-rule.json shared/progress-update.ts shared/reasoning-tags.json shared/reasoning-tags.ts shared/recall-earlier-results.ts shared/server-tool-pairs.ts shared/subagent.ts shared/thinking-edit.ts shared/tool-search.ts /shared/
+# Which harness profile a built-in Bot runs on (models.ts `runHarnessProfile`): the rule alone, not the profiles.
+COPY shared/harness-profile/index.ts shared/harness-profile/gpt-verbosity.ts /shared/harness-profile/
 COPY agent-langgraph-ts/src ./src
 
 ENV NODE_ENV=production PORT=4215

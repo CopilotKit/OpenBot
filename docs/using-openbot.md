@@ -50,8 +50,22 @@ too, or File → New Conversation in the Mac's menu bar). In a browser, ⌘K or 
 Write what you want and send it: your default Bot answers, and the line above the box names it.
 Your default Bot is your own General Assistant (when OpenBot runs on your own computer, the Bot you
 picked at setup), whichever Bot you talked to last. If you don't have one, it's the Bot you last
-talked to. Type @ to choose another Bot. A skill picked with / that your default Bot doesn't have
-goes to the first of your Bots that has it.
+talked to. Type @ to choose another Bot, or start your message with a Bot's name ("Chief of Staff,
+plan my week"), say hi to it by name ("hi Research, …"), or ask it by name ("ask Research to …"): the
+line above the box names the Bot your message goes to. A Bot only mentioned along the way ("don't
+tell Research") isn't chosen. If your message names two Bots, OpenBot asks you to pick one with @. A
+skill picked with / that your default Bot doesn't have goes to the first of your Bots that has it.
+
+### Links that open a Bot with a message ready
+
+A link can open OpenBot with a message already typed in the box. Nothing is sent until you send it.
+
+- `/?ask=<words>` opens Home with the words in the box. Words that start with a Bot's name go to that
+  Bot when you send them.
+- `/?bot=chief-of-staff&ask=<words>` opens Home's box for your own Chief of Staff, whoever opens the
+  link. `?bot=` also takes a Bot's id, or `general-assistant` for your own General Assistant.
+- `/chief-of-staff?ask=<words>` opens your Chief of Staff's conversation with the words in its box.
+- `/channel/<conversation id>?ask=<words>` does the same for any conversation of yours.
 
 You don't have to click the message box first. On Home and in a conversation, start typing anywhere
 outside a box, and your words go into the message box, from the first letter. Keys held with ⌘, Ctrl
@@ -394,7 +408,8 @@ files icon, beside the canvas and the Computer). It lists, newest first:
 - **Links**: each web address said in the conversation, by you or a Bot, once, with its site and
   how many times it was said.
 - **Sites read**: the websites a Bot read with a web search or by opening a page, each with how many
-  of its pages it read. Open a site to see those pages.
+  of its pages it read. Open a site to see those pages. A page that didn't load (the site refused
+  it, or it wasn't there) isn't listed as read: a Bot never has a page it couldn't open to cite.
 
 On a computer the list opens in the panel beside the conversation. When an artifact or the canvas
 is already there, it drops down from the button instead. On a phone it opens as a sheet.
