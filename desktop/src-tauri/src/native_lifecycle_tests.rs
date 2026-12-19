@@ -1076,10 +1076,16 @@ fn prepare_root_is_not_legacy(home: &Path, directory: &Path) -> bool {
 fn saved_connected_startup_ignores_missing_native_resources() {
     let resources = test_support::temp_root("missing-native-resources");
     fs::create_dir_all(&resources).unwrap();
-    let pin = "669b9163dd5917cd0a583cf85ff186cc7d69175fec9cb33dcdfe7be423b56b452";
+    // A well-formed SHA-256 pin, so the absent manifest is the only thing wrong.
+    let pin = "669b9163dd5917cd0a583cf85ff186cc7d69175fec9cb33dcdfe7be423b56b45";
     let missing = native_vnext::Profile::verify(&resources, pin)
         .err()
         .expect("the manifest is missing");
+    let detail = missing.detail.as_deref().unwrap_or_default();
+    assert!(
+        detail.starts_with("manifest.json: ") && detail.contains("No such file or directory"),
+        "expected the missing-manifest problem, got {missing:?}"
+    );
     let shell = Shell::default();
     assert!(shell.native_vnext.set(Err(missing)).is_ok());
     let app = tauri::test::mock_builder()
@@ -1094,9 +1100,14 @@ fn saved_connected_startup_ignores_missing_native_resources() {
     fs::remove_dir_all(resources).unwrap();
 }
 
+/// The bundled profile prepares in full. The thin profile's signed guest source (the pinned G2
+/// fixture names a loopback feed that nothing serves here) cannot be reached, so its Prepare refuses
+/// with the download problem before any provider root, installation record or PostgreSQL data exist.
+/// `thin_guest_update_activates_on_next_start_with_data_kept` proves Prepare succeeds once the feed
+/// is reachable and trusted.
 #[test]
 #[ignore = "requires the independently pinned paired bundled and thin G2 resources"]
-fn verified_thin_profile_refuses_prepare_until_guest_boot_is_wired() {
+fn verified_thin_profile_refuses_prepare_while_its_guest_source_is_unreachable() {
     const BUNDLED: &str = "b4bd4357e40825602abf79ff40e73dcd8dced0d08180458dab3b593def198525";
     const THIN: &str = "0a8c1a30b0b9891b2cbcc2fc164858632361fdd9ec6879ef616c985777736a8a";
 
@@ -1115,6 +1126,8 @@ fn verified_thin_profile_refuses_prepare_until_guest_boot_is_wired() {
     std::env::set_var("PATH", &bin);
     std::env::set_var("OPENBOT_TEST_ENGINE_LOG", &command_log);
     std::env::set_var("OPENBOT_TEST_NATIVE_REQUIRE_MANAGED", "1");
+    // No fixture authority: the thin feed must be neither reachable nor trusted.
+    std::env::remove_var("OPENBOT_TEST_NATIVE_GUEST_CA");
 
     for (label, pin) in [("bundled", BUNDLED), ("thin", THIN)] {
         let home = scratch.join(label);
@@ -1222,9 +1235,15 @@ fn verified_thin_profile_refuses_prepare_until_guest_boot_is_wired() {
                 "16"
             );
         } else {
+            let refusal = preparation.expect_err("thin Prepare must refuse an unreachable feed");
+            assert_eq!(
+                refusal["said"],
+                "OpenBot could not download its Computer. Check your connection and try again.",
+                "thin Prepare must refuse for its unreachable guest source, got {refusal:?}"
+            );
             assert!(
-                preparation.is_err() && !home.join("OpenBot-native").exists() && !record && !postgres,
-                "thin Setup must refuse before publishing any native state until guest boot is wired"
+                !home.join("OpenBot-native").exists() && !record && !postgres,
+                "thin Prepare must refuse before publishing any native state"
             );
         }
     }
