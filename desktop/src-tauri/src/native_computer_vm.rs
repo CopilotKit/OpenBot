@@ -49,7 +49,8 @@ const GUEST_DELIVERY: &str = "computer-vm/guest-delivery.json";
 // Sparse: the data disk only holds what the stock workspace and browser profiles write.
 const DATA_DISK_SIZE: &str = "16G";
 
-/// Where the Computer's system image comes from: bundled in the app, or downloaded by Setup.
+/// Where the Computer's system image comes from: bundled in the app, or downloaded into the
+/// installation's verified guest cache (by Start on a cache miss, or by an update check).
 enum GuestSource {
     Bundled,
     Delivered,
