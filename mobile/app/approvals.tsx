@@ -326,13 +326,14 @@ export default function TasksScreen() {
         request.action.target,
         request.action.toolRef,
       );
-      // A share says who reads it in its caption and shows its text whole, never its fields.
+      // A share says what, with whom and why in its caption, and its text on request, never its fields.
       const shared = approvalShareText(request.action);
       const details =
         change || isShare(request.action)
           ? []
           : actionDetails(request.action.target, request.action.args);
-      const choices = approvalChoices(request.action);
+      // Exactly the answers the server takes on it, where it says (`allowedDecisions`).
+      const choices = approvalChoices(request.action, request.allowedDecisions);
       // Allow once and Deny side by side (I did it myself and Don't do it for a hand-off); the standing answers,
       // when the server takes them, quieter under them.
       const lasting = (choice: PhoneDecision) =>

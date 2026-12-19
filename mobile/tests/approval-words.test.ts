@@ -19,7 +19,9 @@ import {
   SHEETS_RULE,
 } from "../../app/tests/approval-edit-payloads";
 import {
+  offeredChoices as webOfferedChoices,
   offersStandingRule as webOffersStandingRule,
+  sharedChoices as webSharedChoices,
   standingChoices as webStandingChoices,
 } from "../../shared/standing-rule";
 import {
@@ -42,6 +44,7 @@ import {
   decisionLabel,
   offersStandingRule,
   ruleTitle,
+  sharedApprovalChoices,
   standingChoices,
 } from "../src/approval-words";
 
@@ -603,6 +606,70 @@ test("a found link offers its website for the conversation, as the web card does
     { ...organizationChange, policy: { source: "default", behaviour: "ask" } },
   ])
     expect(standingChoices(action)).toEqual(webStandingChoices(action));
+});
+
+/*
+ * The phone offers exactly the answers the server takes (`allowedDecisions`), as the web card does
+ * (dogfooding, 18 Dec 2026): a link's card offered Always allow, which the server refused. A rule the
+ * phone has never heard of is the server's to say; a value it doesn't know is left off.
+ */
+test("the answers offered are the server's own list, as the web's, and worked out only without one", () => {
+  const cases: [ApprovalActionWords, string[] | undefined][] = [
+    [
+      {
+        ...organizationChange,
+        policy: { source: "link", behaviour: "ask", site: "clerk.com" },
+      },
+      ["allow_once", "allow_conversation", "deny"],
+    ],
+    [
+      {
+        ...organizationChange,
+        policy: { source: "a_rule_added_later", behaviour: "ask" },
+      },
+      ["allow_once", "allow_for_a_week", "deny"],
+    ],
+    [organizationChange, ["allow_once", "deny"]],
+    [{ ...organizationChange, policy: { source: "default" } }, undefined],
+    [
+      {
+        ...organizationChange,
+        policy: { source: "team_rule", behaviour: "hand_off" },
+      },
+      undefined,
+    ],
+  ];
+  for (const [action, allowedDecisions] of cases)
+    expect(approvalChoices(action, allowedDecisions)).toEqual(
+      webOfferedChoices({ action, allowedDecisions }),
+    );
+  expect(approvalChoices(cases[0][0], cases[0][1])).not.toContain(
+    "allow_always",
+  );
+  expect(approvalChoices(cases[1][0], cases[1][1])).toEqual([
+    "allow_once",
+    "deny",
+  ]);
+});
+
+/*
+ * FOUND WITH TRAVIS'S P2 (18 Dec 2026): a shared conversation's card offered Allow once to a member
+ * who may only read it, which the server refused. Its answers are the server's list for that reader.
+ */
+test("a shared conversation's card offers what the server takes from this reader, as the web's", () => {
+  const lists: (string[] | undefined)[] = [
+    ["allow_once", "deny"],
+    ["deny"],
+    [],
+    ["allow_once", "allow_conversation", "allow_always", "deny"],
+    undefined,
+  ];
+  for (const allowedDecisions of lists)
+    expect(sharedApprovalChoices(allowedDecisions)).toEqual(
+      webSharedChoices({ allowedDecisions }),
+    );
+  expect(sharedApprovalChoices(["deny"])).toEqual(["deny"]);
+  expect(sharedApprovalChoices([])).toEqual([]);
 });
 
 test("another action's arguments read as labelled lines, as on the web", () => {
