@@ -1440,11 +1440,13 @@ function fullBrowserFiles(
         // A draft skips the job and runs it once marked ready (scripts/runner-class.test.ts); a
         // skipped job never passed, so it proves nothing either way. Main's push may wait for its
         // batch in `settle` first (scripts/ci-settle.ts), which changes when the job starts, never
-        // what runs.
+        // what runs. It also waits for `format, lint, types` and is skipped when that fails, as the
+        // whole run is then red: that too changes when it starts, never what a passing run ran.
         [
           "needs.changes.outputs.app_browser_webkit == 'true'",
           "needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'",
           "needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped')",
+          "needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped') && (needs.static.result == 'success' || needs.static.result == 'skipped')",
         ].includes(String(job.if)) &&
         JSON.stringify(Object.keys(matrix ?? {}).sort()) ===
           '["engine","shard"]' &&
@@ -1892,6 +1894,7 @@ function liveDeps(
           if (!present()) {
             historyCommand([
               "git",
+              // not a download: an optional read inside the history's time budget; a miss skips this tree
               "fetch",
               "--no-tags",
               "--filter=blob:none",

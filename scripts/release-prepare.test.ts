@@ -118,7 +118,8 @@ test("a stable patch promotes the changelog and moves Cargo", () => {
   const { root, read } = fixture("0.2.0");
   const result = prepareRelease(root, "patch", "stable");
   expect(result.version).toBe("0.2.1");
-  expect(result.base).toBe("main");
+  // Every release PR goes into its release branch, never main (scripts/release-never-main.test.ts).
+  expect(result.base).toBe("release/0.2");
   expect(result.notes).toBe(LEGACY_NOTES);
   expect(JSON.parse(read("package.json")).version).toBe("0.2.1");
   expect(read("CHANGELOG.md")).toBe(
@@ -411,7 +412,7 @@ test("the CLI entry writes version and base to GITHUB_OUTPUT, and the notes to a
   expect(code).toBe(0);
   const file = join(temp, "release-notes.md");
   expect(readFileSync(output, "utf8")).toBe(
-    `version=0.2.1\nbase=main\nnotes_file=${file}\n`,
+    `version=0.2.1\nbase=release/0.2\nnotes_file=${file}\n`,
   );
   expect(readFileSync(file, "utf8")).toBe(LEGACY_NOTES);
   expect(readFileSync(summary, "utf8")).toContain("Notes since v0.1.0:");

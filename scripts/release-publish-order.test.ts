@@ -289,7 +289,10 @@ test("a stable release from main opens the PR that runs main's images again", ()
     "!cancelled() && github.ref == 'refs/heads/main' && needs.metadata.outputs.is_release == 'true' && needs.github-release.result == 'success'",
   );
   const steps = job("main-images").steps ?? [];
-  const run = steps.find((step) => step.run)?.run ?? "";
+  const run =
+    steps.find(
+      (step) => step.run && step.name !== "Clear the first try's checkout",
+    )?.run ?? "";
   expect(run).toContain("FILE=backend-images.env");
   expect(run).toContain("bash scripts/gh.sh pr create");
 });
@@ -298,7 +301,10 @@ test("a stable release from main opens the PR that runs main's images again", ()
 // v1.2.4, and copying the line from there put main back on v1.2.4's images twice.
 test("the PR that runs main's images writes `main`, never a line copied from an earlier commit", () => {
   const steps = job("main-images").steps ?? [];
-  const run = steps.find((step) => step.run)?.run ?? "";
+  const run =
+    steps.find(
+      (step) => step.run && step.name !== "Clear the first try's checkout",
+    )?.run ?? "";
   expect(run).toContain("bash scripts/release-main-images.sh");
   expect(run).not.toContain("parents[0]");
   const checkout = steps.find((step) =>
@@ -310,7 +316,10 @@ test("the PR that runs main's images writes `main`, never a line copied from an 
 });
 
 test("the merge-back keeps main's own image tag and CLI", () => {
-  const run = job("merge-back").steps?.find((step) => step.run)?.run ?? "";
+  const run =
+    job("merge-back").steps?.find(
+      (step) => step.run && step.name !== "Clear the first try's checkout",
+    )?.run ?? "";
   expect(run).toContain(
     "MAIN_KEEPS=(desktop/intelligence-cli.json backend-images.env)",
   );

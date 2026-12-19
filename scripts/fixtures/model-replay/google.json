@@ -143,6 +143,15 @@
       "response": {
         "content": "OK"
       }
+    },
+    {
+      "match": {
+        "model": "gemini-helium",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
     }
   ]
 }

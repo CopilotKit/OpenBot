@@ -83,24 +83,23 @@ export function classify(
     string | undefined,
   ];
   const prerelease = suffix !== undefined;
-  // A version belongs to one branch. A stable release merges into main. A candidate or beta merges
-  // into the `release/X.Y` branch its own version names, so 0.3.0-rc.2 can only come from
-  // `release/0.3`. A stable version on that branch is the final cut from a candidate, which gets
-  // the extra check in `verify`. A labelled release PR anywhere else was opened against the wrong
-  // branch, and that is a mistake to stop on, not a push to ignore.
+  // A version belongs to one branch: the `release/X.Y` branch its own version names, so 0.3.0 and
+  // 0.3.0-rc.2 can only come from `release/0.3`. Nothing is ever released from main
+  // (docs/releasing.md, "Release branches"). A stable version there is published as stable, and
+  // brought back to main by the merge back (`finalFromCandidate`, which `verify` also compares with
+  // the version's last candidate when one was cut). A labelled release PR anywhere else was opened
+  // against the wrong branch, and that is a mistake to stop on, not a push to ignore.
   const ownBranch = `release/${major}.${minor}`;
-  if (!prerelease && branch === "main")
-    return { release: true, version, prerelease, finalFromCandidate: false };
-  if (prerelease && branch === ownBranch)
-    return { release: true, version, prerelease, finalFromCandidate: false };
-  if (!prerelease && branch === ownBranch)
-    return { release: true, version, prerelease, finalFromCandidate: true };
+  if (branch === ownBranch)
+    return {
+      release: true,
+      version,
+      prerelease,
+      finalFromCandidate: !prerelease,
+    };
   return {
     release: "refused",
-    message:
-      `${version} was merged into ${branch}, but it can only be released from ` +
-      (prerelease ? ownBranch : `main or ${ownBranch}`) +
-      ".",
+    message: `${version} was merged into ${branch}, but it can only be released from ${ownBranch}, never main.`,
   };
 }
 

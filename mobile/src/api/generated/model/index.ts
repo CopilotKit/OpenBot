@@ -111,6 +111,7 @@ export * from "./approvalActionKind";
 export * from "./approvalActionKindPolicy";
 export * from "./approvalActionKinds";
 export * from "./approvalDecision";
+export * from "./approvalDecisionAnswer";
 export * from "./approvalLeft";
 export * from "./approvalLeftKind";
 export * from "./approvalMode";

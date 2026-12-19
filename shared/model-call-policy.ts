@@ -216,6 +216,29 @@ export type Continuation = {
   readonly verified: boolean;
 };
 
+/**
+ * A model request that never starts answering, or whose stream goes quiet part way, on a route that
+ * opts in (`stall` on its row; a row without one keeps the gateway's plain silence limit):
+ * - `first_event_seconds`: how long the gateway waits for the first event of a streamed answer
+ *   (the Responses API's `response.created`, sent as soon as the provider takes the request) before
+ *   it abandons the request and sends it again on a fresh connection, plus
+ *   `first_event_seconds_per_32kb` for each 32 KB of request (Claude Code's allowance for sending it);
+ * - `idle_seconds`: how long a stream may then send nothing before it counts as stalled;
+ * - `retries`: how many times a request that never started is sent again, with full-jitter backoff;
+ * - `fresh_connection`: each try after a stall goes out on a new connection, over HTTP, never the
+ *   socket or pooled connection that went quiet.
+ */
+export type StallPolicy = {
+  readonly first_event_seconds: number;
+  /** Added to the first-event window per 32 KB of request, for the time a large body takes to send. */
+  readonly first_event_seconds_per_32kb: number;
+  readonly idle_seconds: number;
+  readonly retries: number;
+  readonly fresh_connection: boolean;
+  readonly verified: boolean;
+  readonly sources: readonly string[];
+};
+
 export type PriceCliff = {
   readonly model: string;
   readonly above_input_tokens: number;
@@ -249,6 +272,8 @@ export type RoutePolicy = {
     readonly native_compaction: NativeCompaction | null;
   };
   readonly continuation: Continuation | null;
+  /** How a request that never starts answering, or stalls part way, is abandoned and sent again. */
+  readonly stall?: StallPolicy | null;
   readonly speed_tier: {
     readonly field: string;
     readonly value: string;
@@ -713,6 +738,48 @@ function requireCacheCharges(row: JsonObject, where: string): void {
   }
 }
 
+/**
+ * A route's stall rule: windows in whole seconds, the first well under the idle one (a first event
+ * that may take as long as the silence it guards against guards nothing), a bounded number of tries.
+ */
+function requireStall(value: Json, where: string): void {
+  const at = `${where}.stall`;
+  if (!isObject(value)) fail(`${at} must be an object, or null.`);
+  for (const key of ["first_event_seconds", "idle_seconds"] as const) {
+    const seconds = value[key];
+    if (
+      typeof seconds !== "number" ||
+      !Number.isInteger(seconds) ||
+      seconds < 1
+    )
+      fail(`${at}.${key} must be a whole number of seconds, at least 1.`);
+  }
+  if ((value.first_event_seconds as number) >= (value.idle_seconds as number))
+    fail(`${at}.first_event_seconds must be shorter than idle_seconds.`);
+  const per32kb = value.first_event_seconds_per_32kb;
+  if (typeof per32kb !== "number" || !(per32kb >= 0))
+    fail(
+      `${at}.first_event_seconds_per_32kb must be a number of seconds, 0 or more.`,
+    );
+  const retries = value.retries;
+  if (
+    typeof retries !== "number" ||
+    !Number.isInteger(retries) ||
+    retries < 0 ||
+    retries > 10
+  )
+    fail(`${at}.retries must be a whole number from 0 to 10.`);
+  for (const key of ["fresh_connection", "verified"] as const)
+    if (typeof value[key] !== "boolean")
+      fail(`${at}.${key} must be true or false.`);
+  if (!isNames(value.sources)) fail(`${at}.sources must list its sources.`);
+}
+
+/** A route's stall rule, or undefined where the row takes none or it is not verified. */
+export function stallPolicyOf(route: RoutePolicy): StallPolicy | undefined {
+  return route.stall?.verified ? route.stall : undefined;
+}
+
 /** A route's refusal shapes, each one a shape `refusalIn` can read. */
 function requireRefusals(value: Json, where: string): void {
   if (!isObject(value)) fail(`${where}.refusals must be an object.`);
@@ -951,6 +1018,8 @@ function readPolicy(): {
     for (const [index, host] of hosts.entries())
       requirePattern(host, `${where}.hosts[${index}]`);
     if (row.refusals !== undefined) requireRefusals(row.refusals, where);
+    if (row.stall !== undefined && row.stall !== null)
+      requireStall(row.stall, where);
     routes[id] = { ...(row as unknown as RoutePolicy), id };
   }
 

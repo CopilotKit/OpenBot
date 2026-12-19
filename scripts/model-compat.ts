@@ -91,6 +91,8 @@ const PROBE_TOOL = {
     required: ["order"],
   },
 };
+/** The lock's name for the ChatGPT plan's Codex client version, read from the LangGraph harness. */
+const CODEX_CLIENT = "codex-client";
 const RUN_TIMEOUT_MS = 300_000;
 const START_TIMEOUT_MS = 120_000;
 
@@ -1340,7 +1342,7 @@ async function check(argv: string[]): Promise<number> {
         if (harness.image)
           clients[harness.image] = {
             ...clients[harness.image],
-            [tag]: { ...clients[harness.image]?.[tag], "codex-client": sends },
+            [tag]: { ...clients[harness.image]?.[tag], [CODEX_CLIENT]: sends },
           };
         if (!codex.ok) {
           results.push({
@@ -1596,10 +1598,21 @@ export function buildLock(
     }
     if (!Object.keys(providers).length) continue;
     const found = tag ? clients[harness]?.[tag] : undefined;
+    /*
+     * The Codex client version is read only when a run checks OpenAI (the ChatGPT plan, above),
+     * so a run of another provider says nothing about it, and the lock keeps what it said. A
+     * Google-only run for gemini-helium (2026-12-18) dropped it from the LangGraph harness, and the
+     * lock no longer matched the version the harness pins.
+     */
+    const codexBefore = before?.clients[CODEX_CLIENT];
+    const measured =
+      found && Object.keys(found).length
+        ? found[CODEX_CLIENT] === undefined && codexBefore !== undefined
+          ? { ...found, [CODEX_CLIENT]: codexBefore }
+          : found
+        : undefined;
     engines[harness] = {
-      clients: sortedRecord(
-        found && Object.keys(found).length ? found : (before?.clients ?? {}),
-      ),
+      clients: sortedRecord(measured ?? before?.clients ?? {}),
       providers: sortedRecord(providers),
     };
   }
@@ -1760,7 +1773,7 @@ export function pinnedClients(
   const codex = /^DEFAULT_CLIENT_VERSION\s*=\s*"([^"]+)"/m.exec(
     read("src/chatgpt_models.py"),
   )?.[1];
-  if (codex) pinned["codex-client"] = codex;
+  if (codex) pinned[CODEX_CLIENT] = codex;
   return pinned;
 }
 

@@ -263,6 +263,12 @@ export type ComposerProps = {
    */
   onAddressedChange?: (agentId: string | null) => void;
   /**
+   * The Bot the box's words speak to by name with no `@` ("Chief of Staff, plan my week"), or null,
+   * for a box whose send picks that Bot (`pickBotFor`): `onAddressedChange` is told it too, so the
+   * screen names and offers the models of the Bot the message will go to.
+   */
+  addressedByWords?: (text: string) => string | null;
+  /**
    * Park this message until the turn in flight is over, instead of refusing the keystroke.
    *
    * Its presence is what lets a person type at a Bot that is already working. Without it the
@@ -544,6 +550,7 @@ export function Composer({
   commands = NO_COMMANDS,
   onSubmit,
   onAddressedChange,
+  addressedByWords,
   onQueue,
   onStop,
   disabled = false,
@@ -1987,7 +1994,8 @@ export function Composer({
       lockedTo(toDraft(withoutLocked(value, lockedAgent), staged), lockedAgent),
     [lockedAgent, staged, value],
   );
-  const addressed = draft.agentId;
+  // A Bot named with `@` (or the locked one), else the one the words speak to by name, if asked.
+  const addressed = draft.agentId ?? addressedByWords?.(draft.text) ?? null;
   const onAddressedChangeRef = useRef(onAddressedChange);
   onAddressedChangeRef.current = onAddressedChange;
   useEffect(() => {

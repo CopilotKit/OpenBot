@@ -125,7 +125,9 @@ conversation: talk to it like any other Bot. Beside its name are links to two li
   count as its row in Conversations: questions to answer, actions to allow, tasks to read and what your Bots
   found. What can't wait is marked **Now** and is the only thing pushed to you; the rest waits for
   your morning brief. Anything a Bot found has **Work on it**, **Useful**, **Not useful** and dismiss.
-  Press **Useful** and its thumb fills in, and stays filled whenever you come back; if it couldn't be
+  **Work on it** opens a new conversation with the Bot, for that one thing alone, and the Bot starts
+  on it there. Each thing gets its own, so two never share a conversation. Once started, its card
+  says so, and **Open** takes you back to that same conversation. Press **Useful** and its thumb fills in, and stays filled whenever you come back; if it couldn't be
   saved, the row says so and the thumb stays empty. **Not useful** takes the item off the list. A
   task its Bot says looks finished has **Mark done** and **Not yet**. Then what your Bots are
   working on, with what each is waiting on, then what on the list was done today, folded under
@@ -137,7 +139,11 @@ Neither list shows routine runs. A routine's runs are on its page: open **Routin
 and choose the routine (see [See how a routine went](routines.md#see-how-a-routine-went)). Made and
 Done each link there.
 
-**Look now**, in its conversation's header, has it look at once. Its **Settings** say when it last
+**Look now**, in its conversation's header and at the top of **All tasks**, has it look across your
+Bots and apps at once, instead of waiting for its next scheduled look. The button reads
+**Looking…** until the look ends, wherever you go meanwhile. Then a note says what it found, with
+**Open** to see it on **All tasks**, or that nothing from it needs you, or why it couldn't look. If it
+looked a few minutes ago, or is looking already, it says so instead. Its **Settings** say when it last
 looked and when it looks next.
 
 Or ask any of your Bots in a conversation: "set up my Chief of Staff, but leave Finance out". It
@@ -275,6 +281,14 @@ the approvals and questions waiting on you, and your tasks. Each says which Bots
 - **Being handled**: what a Bot is working on, and what it is waiting on.
 - **Done**: what was finished today.
 
+**Click an item to open it**, here, in the **Needs you** panel and in your morning brief alike. It
+opens where you answer it or work on it: its conversation, or the page in the app it came from (an
+email opens in Gmail, in a new tab). A run paused at its limit with no conversation opens on its row
+here, with **Keep going** and **Stop here**. An approval your Chief of Staff asked during one of its
+looks waits in your Chief of Staff's conversation, above the message box, with **Allow once** and
+**Deny**.
+An item with nowhere to open is plain text.
+
 **Needs you** at the top of Conversations is the only count in the sidebar. Its panel lists what
 needs you from every Bot, with **All tasks** for what is being handled and done. On the Bots page,
 the Chief of Staff's row opens its conversation.
@@ -298,8 +312,9 @@ On weekdays, within half an hour after 8:00 your time, your Chief of Staff takes
 the day. It starts at the same minute every day, a minute of your own, so not every brief starts at
 once. It rebuilds your Tasks list and posts one brief in its conversation, with a notification: its
 read of the day, what needs you with Now first, and what your Bots are working on. Where it can, it drafts a
-first step for you to review, such as a reply. Nothing is sent until you say so. Open the
-conversation later and the brief shows what has been done since.
+first step for you to review, such as a reply. Nothing is sent until you say so. Click an item, or
+its **Open**, to go where you answer it, as on **All tasks**. Open the conversation later and the
+brief shows what has been done since.
 
 **On OpenBot Desktop, when your computer was asleep or the app was closed.** OpenBot Desktop works
 only while your computer is awake and the app is open. If your brief's time passed while it wasn't,
