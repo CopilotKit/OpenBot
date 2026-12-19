@@ -1119,7 +1119,7 @@ fn check_access(child: &mut OwnedChild, token: Option<&str>) -> Result<u16, Prob
 
 struct ComputerListener {
     port: u16,
-    _reservation: TcpListener,
+    _reservation: Option<TcpListener>,
     stop: Option<oneshot::Sender<()>>,
     worker: Option<thread::JoinHandle<()>>,
 }
@@ -1134,10 +1134,18 @@ impl ComputerListener {
             .build()
             .map_err(problem)?;
         // The owner keeps the address reserved even if the accept worker exits.
+        #[cfg(unix)]
+        let (reservation, accepting) = {
+            let accepting = reservation.try_clone().map_err(problem)?;
+            (Some(reservation), accepting)
+        };
+        // Windows: tokio does not see accepts on a duplicated socket, so the worker owns the
+        // original and the address is held for as long as the worker runs.
+        #[cfg(windows)]
+        let (reservation, accepting) = (None::<TcpListener>, reservation);
         let listener = {
             let _entered = runtime.enter();
-            tokio::net::TcpListener::from_std(reservation.try_clone().map_err(problem)?)
-                .map_err(problem)?
+            tokio::net::TcpListener::from_std(accepting).map_err(problem)?
         };
         let (stop, mut stopped) = oneshot::channel();
         let worker = thread::Builder::new().name("native-computer-listener".into()).spawn(move || {
@@ -1577,9 +1585,10 @@ mod windows_host {
         }
 
         pub(crate) fn stop(&mut self) -> io::Result<()> {
-            if let Some((stream, drain)) = self.link.take() {
+            // Windows does not wake a blocked recv on shutdown; the drain ends when QEMU closes
+            // its end, which Stop guarantees by ending the owned QEMU.
+            if let Some((stream, _drain)) = self.link.take() {
                 let _ = stream.shutdown(Shutdown::Both);
-                let _ = drain.join();
             }
             Ok(())
         }
@@ -1662,21 +1671,24 @@ mod windows_tests {
             .unwrap()
             .get(format!("{}{READY}", computer.origin()))
             .send()
-            .unwrap()
-            .status();
+            .map(|response| response.status());
         println!(
-            "WIN_COMPUTER_READY=governed readiness, 401/404 credential checks, broker {READY} {health} after {}s",
+            "WIN_COMPUTER_READY=governed readiness, 401/404 credential checks, broker {READY} {health:?} after {}s",
             started.elapsed().as_secs()
         );
-        assert_eq!(health, 200);
 
         let child = Arc::clone(&computer.child);
+        let stopping = Instant::now();
         computer.stop().unwrap();
         let owned = child.lock().unwrap();
         let active = owned.active_processes().unwrap();
-        println!("WIN_STOP_JOB_ACTIVE_PROCESSES={active}");
+        println!(
+            "WIN_STOP_JOB_ACTIVE_PROCESSES={active} after {}s",
+            stopping.elapsed().as_secs()
+        );
         assert_eq!(active, 0);
         assert!(owned.wait_for_exit(Duration::ZERO).unwrap());
+        assert_eq!(health.unwrap(), 200);
         println!("WIN_THIN_COMPUTER=pass elapsed={}s", started.elapsed().as_secs());
     }
 }
