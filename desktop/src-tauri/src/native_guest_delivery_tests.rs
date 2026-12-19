@@ -89,10 +89,14 @@ fn key() -> Ed25519KeyPair {
 }
 
 fn policy(key: &Ed25519KeyPair) -> GuestPolicy {
+    policy_at(key, ORIGIN)
+}
+
+fn policy_at(key: &Ed25519KeyPair, origin: &str) -> GuestPolicy {
     let bytes = serde_json::to_vec(&json!({
         "kind": "openbot-native-guest-policy", "version": 1,
         "keys": [base64::engine::general_purpose::STANDARD.encode(key.public_key())],
-        "origins": [ORIGIN], "descriptor_uri": format!("{ORIGIN}/descriptor.json"),
+        "origins": [origin], "descriptor_uri": format!("{origin}/descriptor.json"),
         "channel": "neutral-fixture", "host_target": HOST, "guest_target": GUEST_TARGET,
         "capabilities": {"launcher": 1, "firmware": "uefi-v1", "boot_policy": "boot-v1", "data_layout": "data-v1"}
     })).unwrap();
@@ -586,6 +590,88 @@ fn an_invalid_installation_state_is_refused() {
     }
 }
 
+/// A loopback guest origin that counts and drops every connection: any request the cache makes
+/// to its feed shows up in the count.
+#[cfg(unix)]
+fn counting_origin() -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("https://{}", listener.local_addr().unwrap());
+    let seen = std::sync::Arc::new(AtomicUsize::new(0));
+    let counter = seen.clone();
+    std::thread::spawn(move || {
+        for connection in listener.incoming() {
+            counter.fetch_add(1, Ordering::SeqCst);
+            drop(connection);
+        }
+    });
+    (origin, seen)
+}
+
+/// The first download belongs to Start. A background update on an installation with no ready
+/// guest (for example one whose first Start was stopped part way) must not begin that download:
+/// it would hold the image's lock, and the person's Start would wait on it and then fail.
+#[test]
+#[cfg(unix)]
+fn a_guest_update_leaves_the_first_download_to_start() {
+    use std::sync::atomic::Ordering;
+    let (origin, seen) = counting_origin();
+    let root = GuestCache::create();
+    let cache = AcquisitionCache::with_client(
+        &root.0,
+        policy_at(&key(), &origin),
+        super::guest_client(None).unwrap(),
+    )
+    .unwrap();
+    let qemu_img = std::path::Path::new("/nonexistent/qemu-img");
+
+    let refreshed = cache.refresh(qemu_img, &());
+    println!(
+        "no ready guest: refresh returned {:?} after {} feed connection(s)",
+        refreshed
+            .as_ref()
+            .map(|image| image.is_some())
+            .map_err(ToString::to_string),
+        seen.load(Ordering::SeqCst)
+    );
+    assert!(
+        matches!(refreshed, Ok(None)),
+        "the update did not leave the first download to Start: {:?}",
+        refreshed.map(|_| ()).map_err(|error| error.to_string())
+    );
+    assert_eq!(
+        seen.load(Ordering::SeqCst),
+        0,
+        "the update contacted the feed"
+    );
+    assert!(fs::read_dir(&cache.directory).unwrap().all(|entry| !entry
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .ends_with(".partial")));
+
+    // Once a guest is ready, the update checks the feed as before.
+    let identity = published_policy()
+        .verify(PUBLISHED_DESCRIPTOR)
+        .unwrap()
+        .identity;
+    record_ready(&cache, 11, &identity);
+    let checked = cache.refresh(qemu_img, &());
+    println!(
+        "ready guest: refresh returned {:?} after {} feed connection(s)",
+        checked
+            .as_ref()
+            .map(|image| image.is_some())
+            .map_err(ToString::to_string),
+        seen.load(Ordering::SeqCst)
+    );
+    assert!(matches!(checked, Err(DeliveryError::RetryableMissing(_))));
+    assert!(
+        seen.load(Ordering::SeqCst) > 0,
+        "the update did not check the feed"
+    );
+}
+
 #[test]
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[ignore = "uses the private G1 neutral TLS fixture and a pinned qemu-img"]
@@ -953,6 +1039,48 @@ fn start_uses_the_ready_guest_while_a_guest_update_downloads() {
         installation_floor(&root)
     );
     assert_eq!(finished.unwrap(), Some(11));
+    assert_eq!(installation_floor(&root), 11);
+}
+
+/// The launch-time update runs on an installation with no ready guest yet (its first Start was
+/// stopped part way), while the person presses Start: Start must get its guest, not fail on the
+/// update's download. The feed trickles for longer than a test's lock wait, as a real multi-GB
+/// download outlasts the shipping one.
+#[test]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[ignore = "uses the private FX3 loopback HTTPS update feed in slow mode"]
+fn a_first_start_gets_its_guest_while_the_launch_time_update_runs() {
+    use std::time::{Duration, Instant};
+
+    let feed = UpdateFeed::configured();
+    let root = GuestCache::create();
+    feed.publish("b-slow");
+    let background = {
+        let cache = feed.cache(&root);
+        let qemu = feed.qemu.clone();
+        std::thread::spawn(move || {
+            cache
+                .refresh(&qemu, &())
+                .map(|image| image.map(|image| image.descriptor().sequence()))
+        })
+    };
+    std::thread::sleep(Duration::from_secs(2));
+    let began = Instant::now();
+    let start = feed.cache(&root).select(&feed.qemu, &());
+    println!(
+        "first Start during the launch-time update: {} after {:.1} s",
+        describe(&start),
+        began.elapsed().as_secs_f64()
+    );
+    let finished = background.join().unwrap();
+    println!(
+        "launch-time update finished: {:?}",
+        finished.as_ref().map_err(ToString::to_string)
+    );
+    let Ok(GuestSelection::CompatibleCandidate(image)) = start else {
+        panic!("the first Start failed while the launch-time update ran")
+    };
+    assert_eq!(image.descriptor().sequence(), 11);
     assert_eq!(installation_floor(&root), 11);
 }
 

@@ -829,8 +829,15 @@ operator issued for the installation. Setup goes like this:
    installation** and shows the problem, such as "OpenBot did not hear back from the local
    installation.". Press **Retry** to check again. When the check works, the problem goes away.
    OpenBot also checks again when preparing finishes. If that check gets no answer or fails, the
-   license screen stays and shows the problem with **Retry**. Press **Retry**: when the check
-   works, **Operator-issued license** shows and you can import the license.
+   license screen stays and shows the problem with **Retry**. On a first install, press **Retry**:
+   when the check works, **Operator-issued license** shows and you can import the license. If this
+   computer was set up before, **Operator-issued license** already shows beside **Retry**, and you
+   can import the license at once. Once the screen says "Deployment license verified.", a check
+   that started before the import finished does not change it, and a check that fails or gets no
+   answer does not hide it: press **Continue**. If an import fails, the screen says why, also when
+   a license was verified before, and you can import again. If a check was running during the
+   import, **Retry** also shows, to check again. The reason the import failed stays on the screen
+   until you import again.
 3. **AI.** Choose an AI provider and give its key, as on any other setup.
 4. **Finishing setup.** OpenBot starts its local services ("Starting the local services…"). When it
    says "OpenBot's local services are running.", press **Open OpenBot**. The usage-data choice is on

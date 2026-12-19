@@ -15,7 +15,11 @@ const DESCRIPTOR_KIND: &str = "openbot-native-guest";
 const DOCUMENT_LIMIT: u64 = 64 * 1024;
 const STATE_LIMIT: u64 = 256 * 1024;
 const MAX_SEQUENCE: u64 = (1 << 53) - 1;
+#[cfg(not(test))]
 const LOCK_WAIT: Duration = Duration::from_secs(30);
+/// Tests wait less, so a fixture download can outlast the wait the way a real one does.
+#[cfg(test)]
+const LOCK_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Debug)]
 pub enum DeliveryError {
@@ -570,11 +574,26 @@ impl GuestCache {
     /// installation has not made ready yet, download and verify it into the cache. The running
     /// Computer is untouched; the next Start selects the newest ready guest. A guest already ready
     /// is not hashed again, so a check with nothing new costs one descriptor request.
+    ///
+    /// With no ready guest yet, it does nothing: the first download belongs to Start, which the
+    /// person can stop. An update holding that image's lock for the whole download would make
+    /// their Start wait on it and fail.
     pub fn refresh(
         &self,
         qemu_img: &Path,
         progress: &dyn Progress,
     ) -> Result<Option<VerifiedGuestImage>, DeliveryError> {
+        {
+            let _state = self.lock("state.lock")?;
+            let state = self.state()?;
+            if !state
+                .versions
+                .iter()
+                .any(|(version, record)| record.ready && *version >= state.floor)
+            {
+                return Ok(None);
+            }
+        }
         let descriptor = self.policy.fetch_descriptor(&self.client)?;
         {
             let _state = self.lock("state.lock")?;
