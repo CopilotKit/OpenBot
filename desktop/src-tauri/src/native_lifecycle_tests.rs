@@ -227,6 +227,11 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             if profile.declares_resource("computer-vm/base.qcow2").unwrap() {
                 fixture_computer_monitor(profile);
                 println!("ordinary native Desktop first Start owns the packaged QEMU Computer");
+            } else if profile
+                .declares_resource("computer-vm/guest-delivery.json")
+                .unwrap()
+            {
+                prove_delivered_guest_boot(profile, Path::new(root.as_str().unwrap()));
             }
             intelligence_status().unwrap()
         } else {
@@ -447,6 +452,69 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         start.unwrap_err()["said"],
         "Import an operator-issued license before starting this native installation."
     );
+}
+
+/// A thin package's first Start downloaded the signed guest, and that exact verified image
+/// backs the root overlay of the one owned QEMU/HVF process, with the separate data disk.
+fn prove_delivered_guest_boot(profile: &native_vnext::Profile, root: &Path) {
+    let sha = std::env::var("OPENBOT_TEST_NATIVE_GUEST_SHA256").expect("the signed guest digest");
+    let length: u64 = std::env::var("OPENBOT_TEST_NATIVE_GUEST_BYTES")
+        .expect("the signed guest length")
+        .parse()
+        .unwrap();
+    let (downloaded, size) = native_computer_vm::guest_download_progress();
+    println!("thin first Start guest download progress {downloaded} of {size} bytes");
+    assert_eq!((downloaded, size), (length, length));
+    let cached = root.join(format!("guest-cache/{sha}.qcow2"));
+    assert_eq!(fs::metadata(&cached).unwrap().len(), length);
+    let state = root.join("computer-vm");
+    let base = state.join(format!("base-{sha}.qcow2"));
+    let mut hash = Sha256::new();
+    std::io::copy(&mut fs::File::open(&base).unwrap(), &mut hash).unwrap();
+    assert_eq!(
+        format!("{:x}", hash.finalize()),
+        sha,
+        "the managed base must be the verified download"
+    );
+    let image_tool = profile
+        .verified_resource("computer-vm/bin/qemu-img", true)
+        .unwrap();
+    let info = |path: &Path| -> serde_json::Value {
+        let output = std::process::Command::new(&image_tool)
+            .env_clear()
+            .args(["info", "--output=json", "--force-share", "-f", "qcow2"])
+            .arg(path)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let overlay = state.join(format!("root-{sha}.qcow2"));
+    assert_eq!(
+        info(&overlay)["backing-filename"].as_str().map(Path::new),
+        Some(base.as_path())
+    );
+    let data = state.join("data.qcow2");
+    assert!(info(&data).get("backing-filename").is_none());
+    assert!(state.join("data.initialized").is_file());
+    let (pid, _) = fixture_computer_monitor(profile);
+    let output = std::process::Command::new("/bin/ps")
+        .args(["-ww", "-o", "command=", "-p", &pid.to_string()])
+        .env_clear()
+        .output()
+        .unwrap();
+    let command = String::from_utf8(output.stdout).unwrap();
+    assert!(command.contains("virt,accel=hvf"), "{command}");
+    assert!(
+        command.contains(&format!("file={}", overlay.display())),
+        "{command}"
+    );
+    assert!(
+        command.contains(&format!("file={}", data.display())),
+        "{command}"
+    );
+    assert!(command.contains("serial=openbot-init-v1"), "{command}");
+    println!("thin first Start booted verified guest {sha} under owned QEMU pid {pid} with accel=hvf, root overlay and split data disk");
 }
 
 fn live_fixture_children() -> Vec<(u32, PathBuf)> {

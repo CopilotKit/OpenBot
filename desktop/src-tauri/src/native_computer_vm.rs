@@ -12,6 +12,8 @@ use crate::{
     native_vnext::Profile,
 };
 use openbot_desktop_lib::{
+    early_downloads::Progress,
+    native_guest_delivery::{self as delivery, DeliveryError, GuestCache, GuestPolicy},
     native_vnext_process::{Launch, OwnedChild},
     problem::Problem,
 };
@@ -28,7 +30,10 @@ use std::{
     },
     path::{Path, PathBuf},
     process::Command,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -40,6 +45,15 @@ const READY: &str = "/health/working";
 const QMP_SOCKET: &str = "monitor.sock";
 const GUEST_POLICY_MARKER: &str = "computer-vm/guest-policy-runtime";
 const GUEST_POLICY_VERSION: &[u8] = b"stock-qemu-egress-v1\n";
+const GUEST_DELIVERY: &str = "computer-vm/guest-delivery.json";
+// Sparse: the data disk only holds what the stock workspace and browser profiles write.
+const DATA_DISK_SIZE: &str = "16G";
+
+/// Where the Computer's system image comes from: bundled in the app, or downloaded by Setup.
+enum GuestSource {
+    Bundled,
+    Delivered,
+}
 
 pub(super) struct ManagedComputer {
     child: Arc<Mutex<OwnedChild>>,
@@ -62,8 +76,22 @@ impl ManagedComputer {
         let firmware =
             profile.verified_resource("computer-vm/share/edk2-aarch64-code.fd", false)?;
         let variables = profile.verified_resource("computer-vm/share/edk2-arm-vars.fd", false)?;
-        let (source, base_digest) =
-            profile.verified_resource_with_digest("computer-vm/base.qcow2", false)?;
+        let (kind, source, base_digest) = if profile.declares_resource("computer-vm/base.qcow2")? {
+            let (source, digest) =
+                profile.verified_resource_with_digest("computer-vm/base.qcow2", false)?;
+            (GuestSource::Bundled, source, digest)
+        } else {
+            let policy = guest_policy(profile)?
+                .ok_or_else(|| problem("This native package declares no Computer image."))?;
+            let cache =
+                GuestCache::with_client(root, policy, guest_client()?).map_err(guest_problem)?;
+            let image = cache
+                .select(&image_tool, &GuestProgress::default())
+                .map_err(guest_problem)?
+                .into_image();
+            let digest = image.descriptor().sha256().to_owned();
+            (GuestSource::Delivered, image.path().to_owned(), digest)
+        };
         profile.verify_resource_directory("computer-vm/bin")?;
         profile.verify_resource_directory("computer-vm/lib")?;
         profile.verify_resource_directory("computer-vm/share")?;
@@ -95,7 +123,24 @@ impl ManagedComputer {
             return Err(problem("Unsafe managed Computer state directory."));
         }
         let base = prepare_base(&state, &source, &base_digest)?;
-        let disk = prepare_disk(&state, &image_tool, &base)?;
+        // A delivered guest gets its own root overlay per verified image, and keeps the stock
+        // workspace and browser profiles on a separate data disk that outlives the image.
+        let (disk, initialized, data) = match kind {
+            GuestSource::Bundled => (
+                prepare_disk(&state, &image_tool, &base, "state.qcow2")?,
+                state.join("initialized"),
+                None,
+            ),
+            GuestSource::Delivered => {
+                let root = format!("root-{base_digest}.qcow2");
+                let data = prepare_data_disk(&state, &image_tool)?;
+                (
+                    prepare_disk(&state, &image_tool, &base, &root)?,
+                    state.join(format!("root-{base_digest}.initialized")),
+                    Some(data),
+                )
+            }
+        };
         let vars = state.join("firmware-vars.fd");
         if !private_file_exists(&vars)? {
             let staged = Scratch::new_in(&state)?;
@@ -111,7 +156,6 @@ impl ManagedComputer {
         {
             return Err(problem("The managed Computer firmware state is damaged."));
         }
-        let initialized = state.join("initialized");
         let scratch = Scratch::new()?;
         let pending_egress = carrier_executable
             .as_deref()
@@ -189,6 +233,20 @@ impl ManagedComputer {
             "-netdev".into(),
             network.into(),
         ]);
+        if let Some((data, initialized)) = &data {
+            // The sealed guest formats the disk only when it carries the initialization serial.
+            let serial = if *initialized {
+                "openbot-data-v1"
+            } else {
+                "openbot-init-v1"
+            };
+            args.extend([
+                "-drive".into(),
+                drive("if=none,id=data,format=qcow2", data)?,
+                "-device".into(),
+                format!("virtio-blk-pci,drive=data,serial={serial}").into(),
+            ]);
+        }
         if let Some((_, readiness)) = &pending_egress {
             let ready_socket = readiness
                 .socket_path()
@@ -301,6 +359,11 @@ impl ManagedComputer {
                     .map_err(problem)?;
             }
             private_record(&initialized)?.sync_all().map_err(problem)?;
+        }
+        if let Some((data, false)) = &data {
+            private_record(&data_marker(data))?
+                .sync_all()
+                .map_err(problem)?;
         }
         managed.listener = Some(ComputerListener::start(Arc::clone(&managed.child))?);
         if let Some((mut carrier, verified)) = egress {
@@ -432,8 +495,8 @@ fn verify_base(base: &Path, digest: &str) -> Result<(), Problem> {
     Ok(())
 }
 
-fn prepare_disk(state: &Path, tool: &Path, base: &Path) -> Result<PathBuf, Problem> {
-    let disk = state.join("state.qcow2");
+fn prepare_disk(state: &Path, tool: &Path, base: &Path, name: &str) -> Result<PathBuf, Problem> {
+    let disk = state.join(name);
     let base_info = image_info(tool, base)?;
     if base_info.get("backing-filename").is_some()
         || base_info["format-specific"]["data"]
@@ -470,6 +533,109 @@ fn prepare_disk(state: &Path, tool: &Path, base: &Path) -> Result<PathBuf, Probl
         ));
     }
     Ok(disk)
+}
+
+/// The private durable data disk, and whether the guest has already initialized it.
+fn prepare_data_disk(state: &Path, tool: &Path) -> Result<(PathBuf, bool), Problem> {
+    let disk = state.join("data.qcow2");
+    if !private_file_exists(&disk)? {
+        let scratch = Scratch::new_in(state)?;
+        let stage = scratch.0.join("data.qcow2");
+        run(
+            Command::new(tool)
+                .env_clear()
+                .args(["create", "-q", "-f", "qcow2"])
+                .arg(&stage)
+                .arg(DATA_DISK_SIZE),
+            "Create the private Computer data disk",
+        )?;
+        fs::set_permissions(&stage, fs::Permissions::from_mode(0o600)).map_err(problem)?;
+        fs::rename(stage, &disk).map_err(problem)?;
+    }
+    let info = image_info(tool, &disk)?;
+    if info.get("backing-filename").is_some()
+        || info["format-specific"]["data"].get("data-file").is_some()
+    {
+        return Err(problem(
+            "The managed Computer data disk depends on another disk.",
+        ));
+    }
+    let initialized = private_file_exists(&data_marker(&disk))?;
+    Ok((disk, initialized))
+}
+
+fn data_marker(disk: &Path) -> PathBuf {
+    disk.with_extension("initialized")
+}
+
+/// The verified guest download policy, when this package delivers its Computer separately.
+pub(super) fn guest_policy(profile: &Profile) -> Result<Option<GuestPolicy>, Problem> {
+    if !profile.declares_resource(GUEST_DELIVERY)? {
+        return Ok(None);
+    }
+    let (path, digest) = profile.verified_resource_with_digest(GUEST_DELIVERY, false)?;
+    GuestPolicy::from_bundled_resource(&path, &digest)
+        .map(Some)
+        .map_err(guest_problem)
+}
+
+pub(super) fn guest_client() -> Result<reqwest::blocking::Client, Problem> {
+    // Test builds alone may trust their own loopback fixture authority.
+    #[cfg(test)]
+    if let Some(path) = std::env::var_os("OPENBOT_TEST_NATIVE_GUEST_CA") {
+        let pem = fs::read(path).map_err(problem)?;
+        return delivery::guest_client(Some(&pem)).map_err(guest_problem);
+    }
+    delivery::guest_client(None).map_err(guest_problem)
+}
+
+pub(super) fn guest_problem(error: DeliveryError) -> Problem {
+    match error {
+        DeliveryError::DesktopUpdateRequired(detail) => {
+            Problem::with("Update Desktop for the newer Agent Computer.", detail)
+        }
+        DeliveryError::RetryableMissing(detail) => Problem::with(
+            "OpenBot could not download its Computer. Check your connection and try again.",
+            detail,
+        ),
+        DeliveryError::Unsafe(detail) => {
+            Problem::with("OpenBot refused the downloaded Computer image.", detail)
+        }
+    }
+}
+
+static GUEST_SIZE: AtomicU64 = AtomicU64::new(0);
+static GUEST_BYTES: AtomicU64 = AtomicU64::new(0);
+
+/// Bytes of the current Computer image download, and its signed size.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(super) fn guest_download_progress() -> (u64, u64) {
+    (
+        GUEST_BYTES.load(Ordering::SeqCst),
+        GUEST_SIZE.load(Ordering::SeqCst),
+    )
+}
+
+#[derive(Default)]
+struct GuestProgress {
+    logged: AtomicU64,
+}
+
+impl Progress for GuestProgress {
+    fn size(&self, size: u64) {
+        GUEST_SIZE.store(size, Ordering::SeqCst);
+        log::info!("[guest] downloading the Computer image: {size} bytes");
+    }
+
+    fn bytes(&self, bytes: u64) {
+        GUEST_BYTES.store(bytes, Ordering::SeqCst);
+        let size = GUEST_SIZE.load(Ordering::SeqCst);
+        let logged = self.logged.load(Ordering::SeqCst);
+        if bytes >= logged.saturating_add(256 << 20) || (bytes == size && logged != size) {
+            self.logged.store(bytes, Ordering::SeqCst);
+            log::info!("[guest] downloaded {bytes} of {size} Computer image bytes");
+        }
+    }
 }
 
 fn image_info(tool: &Path, path: &Path) -> Result<Value, Problem> {

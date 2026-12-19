@@ -306,6 +306,49 @@ impl GuestPolicy {
         })
     }
 
+    /// Fetch and verify the channel's current signed descriptor without touching any cache.
+    /// Setup uses this to refuse before it creates an installation that has no guest source.
+    pub fn check_source(
+        &self,
+        client: &reqwest::blocking::Client,
+    ) -> Result<VerifiedGuestDescriptor, DeliveryError> {
+        self.fetch_descriptor(client)
+    }
+
+    fn fetch_descriptor(
+        &self,
+        client: &reqwest::blocking::Client,
+    ) -> Result<VerifiedGuestDescriptor, DeliveryError> {
+        let mut response = client
+            .get(self.descriptor_uri.clone())
+            .send()
+            .map_err(|error| {
+                DeliveryError::RetryableMissing(format!(
+                    "could not reach the guest descriptor: {error}"
+                ))
+            })?;
+        if response.status() != reqwest::StatusCode::OK {
+            let status = response.status();
+            let detail = format!("the guest descriptor source answered {status}");
+            return Err(if status.is_redirection() {
+                DeliveryError::Unsafe(detail)
+            } else {
+                DeliveryError::RetryableMissing(detail)
+            });
+        }
+        let mut bytes = Vec::new();
+        response
+            .by_ref()
+            .take(DOCUMENT_LIMIT + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| {
+                DeliveryError::RetryableMissing(format!(
+                    "could not read the guest descriptor: {error}"
+                ))
+            })?;
+        self.verify(&bytes)
+    }
+
     fn allowed_url(document: &PolicyDocument, text: &str) -> Result<Url, DeliveryError> {
         let url = https_url(text)?;
         if !document
@@ -439,6 +482,23 @@ struct PartialRecord {
     etag: Option<String>,
 }
 
+/// The HTTPS client used for every guest request. `extra_root_pem` exists only so a test build
+/// can trust its own loopback fixture authority; shipping callers pass `None`.
+pub fn guest_client(
+    extra_root_pem: Option<&[u8]>,
+) -> Result<reqwest::blocking::Client, DeliveryError> {
+    let mut builder = early_downloads::immutable_client();
+    if let Some(pem) = extra_root_pem {
+        let certificate = reqwest::Certificate::from_pem(pem).map_err(|error| {
+            DeliveryError::Unsafe(format!("invalid guest fixture authority: {error}"))
+        })?;
+        builder = builder.add_root_certificate(certificate);
+    }
+    builder
+        .build()
+        .map_err(|error| DeliveryError::Unsafe(format!("could not prepare guest HTTPS: {error}")))
+}
+
 /// The cache and eligibility state belong to one verified native installation root.
 pub struct GuestCache {
     directory: PathBuf,
@@ -457,7 +517,8 @@ impl GuestCache {
         Self::with_client(installation_root, policy, client)
     }
 
-    fn with_client(
+    /// Open with a client from [`guest_client`].
+    pub fn with_client(
         installation_root: &Path,
         policy: GuestPolicy,
         client: reqwest::blocking::Client,
@@ -506,35 +567,7 @@ impl GuestCache {
         progress: &dyn Progress,
         waits: &[Duration],
     ) -> Result<VerifiedGuestImage, DeliveryError> {
-        let mut response = self
-            .client
-            .get(self.policy.descriptor_uri.clone())
-            .send()
-            .map_err(|error| {
-                DeliveryError::RetryableMissing(format!(
-                    "could not reach the guest descriptor: {error}"
-                ))
-            })?;
-        if response.status() != reqwest::StatusCode::OK {
-            let status = response.status();
-            let detail = format!("the guest descriptor source answered {status}");
-            return Err(if status.is_redirection() {
-                DeliveryError::Unsafe(detail)
-            } else {
-                DeliveryError::RetryableMissing(detail)
-            });
-        }
-        let mut bytes = Vec::new();
-        response
-            .by_ref()
-            .take(DOCUMENT_LIMIT + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|error| {
-                DeliveryError::RetryableMissing(format!(
-                    "could not read the guest descriptor: {error}"
-                ))
-            })?;
-        let descriptor = self.policy.verify(&bytes)?;
+        let descriptor = self.policy.fetch_descriptor(&self.client)?;
         self.record_verified(&descriptor)?;
 
         let _only = self.lock(&format!("{}.lock", descriptor.sha256))?;

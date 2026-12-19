@@ -64,11 +64,11 @@ pub(super) fn installation_id(root: &Path, profile: &Profile) -> Result<Option<S
 
 pub(super) fn prepare(profile: &Profile, selected: &Path) -> Result<(), Problem> {
     ensure_provider(profile)?;
-    ensure_guest_source(profile)?;
     let root = profile.root(Some(selected))?;
     if prepared_at(&root, profile)? {
         return Ok(());
     }
+    ensure_guest_source(profile)?;
     let initdb = profile.verified_resource("database/bin/initdb", true)?;
     let parent = root
         .parent()
@@ -155,18 +155,24 @@ fn ensure_provider(profile: &Profile) -> Result<(), Problem> {
 }
 
 /// A thin package declares a guest delivery policy in place of the bundled Computer image.
-/// This build cannot boot a delivered guest yet, so preparation refuses before it creates
-/// the provider root, PostgreSQL data or an installation record.
+/// Preparation first fetches and verifies the channel's signed descriptor, so an unreachable or
+/// untrusted guest source refuses before the provider root, PostgreSQL data or an installation
+/// record exist. Start downloads and verifies the image itself into the prepared installation.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 fn ensure_guest_source(profile: &Profile) -> Result<(), Problem> {
-    if profile.declares_resource("computer-vm/guest-delivery.json")?
-        && !profile.declares_resource("computer-vm/base.qcow2")?
-    {
-        return Err(Problem::refusal(
-            "This OpenBot package downloads its Computer separately, and this build cannot start a downloaded Computer yet. Use the full native package.",
-        ));
+    if profile.declares_resource("computer-vm/base.qcow2")? {
+        return Ok(());
     }
-    Ok(())
+    let Some(policy) = crate::native_computer_vm::guest_policy(profile)? else {
+        return Err(Problem::refusal(
+            "This OpenBot package has no Computer image and no Computer download policy.",
+        ));
+    };
+    let client = crate::native_computer_vm::guest_client()?;
+    policy
+        .check_source(&client)
+        .map(|_| ())
+        .map_err(crate::native_computer_vm::guest_problem)
 }
 
 #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
