@@ -3259,6 +3259,56 @@ fn watch_security_floor<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
 }
 
+/// Check for a newer signed Computer image at launch and every 12 to 18 minutes after, on the
+/// security floor's schedule: the native package has no app updater of its own. A newer image is
+/// downloaded beside the running Computer, and the next Start boots it.
+fn watch_guest_updates<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let handle = app.clone();
+    let watching = std::thread::Builder::new()
+        .name("openbot-guest-updates".into())
+        .spawn(move || {
+            app_update::watch(
+                app_update::Schedule::new(app_update::EVERY),
+                std::time::SystemTime::now,
+                |tick| {
+                    std::thread::sleep(tick);
+                    true
+                },
+                || refresh_native_guest(&handle),
+            )
+        });
+    if let Err(error) = watching {
+        log::error!("[guest] could not start checking for Computer image updates: {error}");
+    }
+}
+
+/// Download a newer signed Computer image for a prepared thin native installation, if the feed
+/// has one. Blocking: the schedule's thread, or one of its own when somebody checks for updates.
+fn refresh_native_guest<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        let Ok(Some(profile)) = native_profile(app) else {
+            return;
+        };
+        let selected = app.state::<Shell>().selected_root.lock().unwrap().clone();
+        let refreshed = profile
+            .root(selected.as_deref())
+            .and_then(|root| native_computer_vm::refresh_guest(profile, &root));
+        match refreshed {
+            Ok(Some(sequence)) => {
+                log::info!("[guest] Computer image sequence {sequence} is ready for the next Start")
+            }
+            Ok(None) => log::info!("[guest] no newer Computer image"),
+            Err(problem) => log::warn!(
+                "[guest] could not check for a newer Computer image: {}",
+                problem.detail.unwrap_or(problem.said)
+            ),
+        }
+    }
+    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+    let _ = app;
+}
+
 /// Read the security floor now, keep a newer one that verifies, and hold OpenBot here below it.
 /// Blocking: the schedule's thread, or one of its own when somebody checks for updates.
 fn read_security_floor<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
@@ -3706,6 +3756,9 @@ async fn check_app_update_now<R: tauri::Runtime>(
     // Somebody asked about updates: the security floor is read again too, beside the feed.
     let floor = app.clone();
     std::thread::spawn(move || read_security_floor(&floor));
+    // And a newer Computer image, for the next Start of a thin native installation.
+    let guest = app.clone();
+    std::thread::spawn(move || refresh_native_guest(&guest));
     let handle = app.clone();
     let asked = tauri::async_runtime::spawn_blocking(move || {
         // Bounded by the release the company's OpenBot runs now, as the schedule's reads are.
@@ -17880,6 +17933,7 @@ fn main() {
             remember_setup_url(app.handle())?;
             // After the setup page's address is known, which the notice is shown at.
             watch_security_floor(app.handle());
+            watch_guest_updates(app.handle());
             if let Some(main) = app.get_webview_window("main") {
                 match_title_bar(&main.as_ref().window(), WindowPage::Setup);
             }

@@ -561,6 +561,43 @@ impl GuestCache {
         self.acquire_with_waits(qemu_img, progress, crate::deployment::retry_waits())
     }
 
+    /// Update time: fetch the channel's current signed descriptor and, when it names a guest this
+    /// installation has not made ready yet, download and verify it into the cache. The running
+    /// Computer is untouched; the next Start selects the newest ready guest. A guest already ready
+    /// is not hashed again, so a check with nothing new costs one descriptor request.
+    pub fn refresh(
+        &self,
+        qemu_img: &Path,
+        progress: &dyn Progress,
+    ) -> Result<Option<VerifiedGuestImage>, DeliveryError> {
+        let descriptor = self.policy.fetch_descriptor(&self.client)?;
+        {
+            let _state = self.lock("state.lock")?;
+            let state = self.state()?;
+            state.check(&descriptor)?;
+            let ready = state
+                .versions
+                .get(&descriptor.sequence)
+                .is_some_and(|record| record.ready);
+            let path = self.directory.join(format!("{}.qcow2", descriptor.sha256));
+            if ready
+                && open_existing(&path)?
+                    .map(|file| file.metadata())
+                    .transpose()?
+                    .is_some_and(|metadata| metadata.len() == descriptor.bytes)
+            {
+                return Ok(None);
+            }
+        }
+        self.acquire_verified(
+            descriptor,
+            qemu_img,
+            progress,
+            crate::deployment::retry_waits(),
+        )
+        .map(Some)
+    }
+
     fn acquire_with_waits(
         &self,
         qemu_img: &Path,
@@ -568,6 +605,16 @@ impl GuestCache {
         waits: &[Duration],
     ) -> Result<VerifiedGuestImage, DeliveryError> {
         let descriptor = self.policy.fetch_descriptor(&self.client)?;
+        self.acquire_verified(descriptor, qemu_img, progress, waits)
+    }
+
+    fn acquire_verified(
+        &self,
+        descriptor: VerifiedGuestDescriptor,
+        qemu_img: &Path,
+        progress: &dyn Progress,
+        waits: &[Duration],
+    ) -> Result<VerifiedGuestImage, DeliveryError> {
         self.record_verified(&descriptor)?;
 
         let _only = self.lock(&format!("{}.lock", descriptor.sha256))?;

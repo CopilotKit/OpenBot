@@ -1215,3 +1215,224 @@ fn verified_thin_profile_refuses_prepare_until_guest_boot_is_wired() {
         }
     }
 }
+
+/// A thin installation checks for a newer signed Computer image when somebody checks for updates,
+/// downloads it while the current Computer keeps running, and boots it at the next Start with the
+/// same data disk. With the feed offline, Start still boots the cached image.
+#[test]
+#[ignore = "requires the thin fixture bundle and a local signed guest feed serving A, then B"]
+fn thin_guest_update_activates_on_next_start_with_data_kept() {
+    let env = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+    let bundle = PathBuf::from(env("OPENBOT_TEST_NATIVE_BUNDLE"));
+    let sha_a = env("OPENBOT_TEST_NATIVE_GUEST_A_SHA256");
+    let sha_b = env("OPENBOT_TEST_NATIVE_GUEST_B_SHA256");
+    assert_ne!(sha_a, sha_b);
+    let feed_mode = PathBuf::from(env("OPENBOT_TEST_NATIVE_GUEST_FEED_MODE"));
+    let feed_log = PathBuf::from(env("OPENBOT_TEST_NATIVE_GUEST_FEED_LOG"));
+    let feed_requests = || {
+        fs::read_to_string(&feed_log)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    assert_eq!(fs::read_to_string(&feed_mode).unwrap().trim(), "a");
+    let resources = bundle.join("Contents/Resources/native-vnext");
+    let manifest = fs::read(resources.join("manifest.json")).unwrap();
+    let profile =
+        native_vnext::Profile::verify(&resources, &format!("{:x}", Sha256::digest(manifest)))
+            .expect("the thin fixture resources should be valid");
+    assert!(!profile.declares_resource("computer-vm/base.qcow2").unwrap());
+    assert!(profile
+        .declares_resource("computer-vm/guest-delivery.json")
+        .unwrap());
+    let home = test_support::temp_root("native-guest-update");
+    fs::create_dir_all(home.join("bin")).unwrap();
+    std::env::set_var("HOME", &home);
+    std::env::set_var("PATH", home.join("bin"));
+    let shell = Shell::default();
+    assert!(shell.native_vnext.set(Ok(Some(profile))).is_ok());
+    let app = tauri::test::mock_builder()
+        .manage(shell)
+        .invoke_handler(tauri::generate_handler![default_root, prepare_installation])
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    let invoke = |command: &str, body| {
+        tauri::test::get_ipc_response(
+            &window,
+            tauri::webview::InvokeRequest {
+                cmd: command.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: "tauri://localhost".parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(body),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.into(),
+            },
+        )
+        .map(|response| response.deserialize::<serde_json::Value>().unwrap())
+    };
+    let root = invoke("default_root", serde_json::json!({})).unwrap();
+    invoke(
+        "prepare_installation",
+        serde_json::json!({"root": root, "harness": null}),
+    )
+    .expect("thin Prepare should verify feed A");
+    let directory = PathBuf::from(root.as_str().unwrap());
+    let profile = native_profile(app.handle()).unwrap().unwrap();
+    let token = native_intelligence::credential(
+        &directory,
+        "NATIVE_OPENBOT_COMPUTER_TOKEN",
+        native_intelligence::random_hex,
+    )
+    .unwrap();
+    let state = directory.join("computer-vm");
+    let data = state.join("data.qcow2");
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .unwrap();
+    let post = |origin: &str, path: &str, body: serde_json::Value| -> serde_json::Value {
+        client
+            .post(format!("{origin}{path}"))
+            .bearer_auth(token.as_str())
+            .header("x-openbot-bot-id", "guest-update-fixture")
+            .json(&body)
+            .send()
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .unwrap()
+    };
+    let booted_root = || {
+        let (pid, _) = fixture_computer_monitor(profile);
+        let output = std::process::Command::new("/bin/ps")
+            .args(["-ww", "-o", "command=", "-p", &pid.to_string()])
+            .env_clear()
+            .output()
+            .unwrap();
+        let command = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            command.contains(&format!("file={}", data.display())),
+            "{command}"
+        );
+        [&sha_a, &sha_b]
+            .into_iter()
+            .find(|sha| {
+                command.contains(&format!(
+                    "file={}",
+                    state.join(format!("root-{sha}.qcow2")).display()
+                ))
+            })
+            .cloned()
+            .unwrap_or_else(|| panic!("QEMU booted no known root overlay: {command}"))
+    };
+    let launch = || {
+        native_computer_vm::ManagedComputer::launch(profile, &directory, &token, None)
+            .expect("the managed Computer should start")
+    };
+    let file = "guest-update-marker.txt";
+    let marker = format!(
+        "kept-across-guest-update-{}",
+        native_intelligence::random_hex()
+    );
+
+    // Feed A: first Start downloads A, boots root-{A} over a new data disk; write the marker.
+    let mut computer = launch();
+    assert_eq!(booted_root(), sha_a, "first Start must boot guest A");
+    post(
+        &computer.origin(),
+        "/files/write",
+        serde_json::json!({"path": file, "contents": marker}),
+    );
+    let data_inode = {
+        use std::os::unix::fs::MetadataExt as _;
+        fs::metadata(&data).unwrap().ino()
+    };
+    println!("first Start booted guest A {sha_a} and wrote the data marker");
+
+    // Publish B, then check for updates. B is cached while A keeps running.
+    fs::write(&feed_mode, "b\n").unwrap();
+    let before = feed_requests();
+    tauri::async_runtime::block_on(check_app_update_now(app.handle().clone())).ok();
+    let cached_b = directory.join(format!("guest-cache/{sha_b}.qcow2"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(900);
+    let quiet = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let ready_b = loop {
+        let guest_state = fs::read_to_string(directory.join("guest-cache/state.json")).unwrap();
+        let state: serde_json::Value = serde_json::from_str(&guest_state).unwrap();
+        if state["versions"]["11"]["ready"] == true && cached_b.is_file() {
+            break true;
+        }
+        let asked = feed_requests() > before;
+        if std::time::Instant::now() > deadline || (!asked && std::time::Instant::now() > quiet) {
+            break false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    };
+    println!(
+        "Check for Updates after B was published: B ready in the cache {ready_b}; feed requests since {}",
+        feed_requests() - before
+    );
+    computer
+        .prove(&token)
+        .expect("A must keep running while B downloads");
+    assert_eq!(booted_root(), sha_a, "the running Computer must stay on A");
+    computer.stop().unwrap();
+    drop(computer);
+
+    // Next Start boots B over the same data disk and reads the marker back.
+    let mut computer = launch();
+    let second = booted_root();
+    println!("Start after the update booted guest {second}");
+    assert_eq!(
+        second, sha_b,
+        "the next Start must boot the updated guest B"
+    );
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        assert_eq!(
+            fs::metadata(&data).unwrap().ino(),
+            data_inode,
+            "same data disk"
+        );
+    }
+    assert_eq!(
+        post(
+            &computer.origin(),
+            "/files/read",
+            serde_json::json!({"path": file})
+        )["text"],
+        marker.as_str()
+    );
+    println!("guest B read back the marker written under guest A from the same data disk");
+    computer.stop().unwrap();
+    drop(computer);
+
+    // Feed offline: Start still boots the cached B and asks the feed nothing.
+    fs::write(&feed_mode, "offline\n").unwrap();
+    let before = feed_requests();
+    let mut computer = launch();
+    assert_eq!(booted_root(), sha_b);
+    assert_eq!(
+        post(
+            &computer.origin(),
+            "/files/read",
+            serde_json::json!({"path": file})
+        )["text"],
+        marker.as_str()
+    );
+    assert_eq!(
+        feed_requests(),
+        before,
+        "a cached Start must not contact the feed"
+    );
+    println!("feed offline: Start booted cached guest B with no feed requests");
+    computer.stop().unwrap();
+    drop(computer);
+    fs::remove_dir_all(&home).unwrap();
+}
