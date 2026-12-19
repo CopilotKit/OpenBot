@@ -80,12 +80,13 @@ function step(screen: Screen, event: Event): Screen {
       const now = { ...screen, reading: event.final ? null : screen.reading };
       if (now.import.at === "running") {
         // The import's answer is newer than this read: hold what the read said until it comes.
+        // Only the latest answer is held, so a later answer replaces an earlier problem.
         return {
           ...now,
           import:
             outcome.said === "problem"
               ? { ...now.import, failed: outcome.problem }
-              : { ...now.import, dropped: true },
+              : { ...now.import, dropped: true, failed: null },
         };
       }
       if (outcome.said === "legacy")
@@ -129,16 +130,20 @@ function step(screen: Screen, event: Event): Screen {
     case "import failed": {
       const running = screen.import;
       if (running.at !== "running") return screen;
-      // A read that failed during the import, or before it, keeps its problem. A read the import
-      // made out of date, or one still in flight that is now out of date, leaves the status
-      // unread. Either way the screen offers Retry.
-      const check: Screen["check"] = running.failed
-        ? { at: "failed", problem: running.failed }
-        : screen.check.at === "failed"
-          ? screen.check
-          : running.dropped || screen.reading !== null
-            ? { at: "dropped" }
-            : screen.check;
+      // A read that failed during the import, or before it, keeps its problem, except beside a
+      // verified license, where a read failure is only logged. A read the import made out of
+      // date, or one still in flight that is now out of date, leaves the status unread. Either
+      // way the screen offers Retry.
+      const verified =
+        screen.license.at === "known" && screen.license.status === "valid";
+      const check: Screen["check"] =
+        running.failed && !verified
+          ? { at: "failed", problem: running.failed }
+          : screen.check.at === "failed"
+            ? screen.check
+            : running.dropped || screen.reading !== null
+              ? { at: "dropped" }
+              : screen.check;
       return {
         ...screen,
         reading: null,

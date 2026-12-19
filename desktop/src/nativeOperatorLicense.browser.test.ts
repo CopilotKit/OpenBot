@@ -107,8 +107,8 @@ async function stage(
 }
 
 /**
- * Waits until the fake shell has seen `done`: that many events, or that event (at most 20 s).
- * Then waits for the window to rest.
+ * Waits until the fake shell has seen `done`: that many events, or that event. The wait has no
+ * clock of its own: the test's own limit ends it. Then waits for the window to rest.
  */
 async function untilOrder(page: Page, done: number | string) {
   const seen = await page.evaluate(async (wanted) => {
@@ -117,27 +117,42 @@ async function untilOrder(page: Page, done: number | string) {
       typeof wanted === "number"
         ? (shell.__order?.length ?? 0) >= wanted
         : Boolean(shell.__order?.includes(wanted));
-    const until = Date.now() + 20_000;
-    while (!reached() && Date.now() < until)
-      await new Promise((rest) => setTimeout(rest, 50));
+    while (!reached()) await new Promise((rest) => setTimeout(rest, 50));
     return [...(shell.__order ?? [])];
   }, done);
   await settled(page);
   return seen;
 }
 
-/** Waits until the latest status read has settled (at most 20 s). */
+/**
+ * Waits until the latest status read has settled, and says how. The wait has no clock of its own:
+ * the test's own limit ends it.
+ */
 async function untilLatestReadSettles(page: Page) {
   return page.evaluate(async () => {
-    const until = Date.now() + 20_000;
     const latest = () =>
       globalThis.__workbench
         ?.calls()
         .filter(({ command }) => command === "native_operator_license_status")
         .at(-1)?.settled;
-    while (!latest() && Date.now() < until)
-      await new Promise((rest) => setTimeout(rest, 50));
-    return latest() ?? "pending";
+    while (!latest()) await new Promise((rest) => setTimeout(rest, 50));
+    return latest();
+  });
+}
+
+/**
+ * Adds "read timed out" to the fake shell's order each time the window gives up waiting for a
+ * status read (it warns with the timeout message), so a test can prove its 10-second wait ran out.
+ */
+async function noteTimeouts(page: Page) {
+  await page.evaluate(() => {
+    const shell = globalThis as { __order?: string[] };
+    const warn = console.warn;
+    console.warn = (...said: unknown[]) => {
+      if (said[1] === "OpenBot did not hear back from the local installation.")
+        shell.__order?.push("read timed out");
+      warn(...said);
+    };
   });
 }
 
@@ -1032,6 +1047,185 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
       await page.close();
     }
   }, 30_000);
+
+  test("a status read that fails during a failed import over a verified license adds no problem or Retry", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 900, height: 750 },
+    });
+    try {
+      await open(page);
+      // The first import is verified before preparation ends. The second import is still running
+      // when the read after preparation starts and fails; then the second import fails.
+      await stage(page, {
+        prepMs: 3_000,
+        read: { ms: 200, ending: { fails: UNREADABLE } },
+        imports: [
+          { ms: 0, ending: { status: "valid" } },
+          { ms: 4_000, ending: { fails: REFUSED } },
+        ],
+      });
+      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await importLicense(page);
+      expect(await untilOrder(page, 2)).toEqual([
+        "import started",
+        "import answered",
+      ]);
+      await importLicense(page);
+      const seen = await untilOrder(page, 6);
+      const after = await shown(page);
+      console.log(
+        `read failure during a failed import over a verified license: ${JSON.stringify({ ...after, seen })}`,
+      );
+      expect(seen).toEqual([
+        "import started",
+        "import answered",
+        "import started",
+        "read started",
+        "read answered",
+        "import failed",
+      ]);
+      expect(await page.getByText(REFUSED, { exact: true }).count()).toBe(1);
+      // A read that fails beside a verified license is only logged.
+      expect(await page.getByText(UNREADABLE, { exact: true }).count()).toBe(0);
+      expect(after.statusLines).toContain("Deployment license verified.");
+      expect(after.buttons).toContain("Continue");
+      expect(after.buttons).not.toContain("Retry");
+      expect(after.licenseField).toBe(1);
+    } finally {
+      await page.close();
+    }
+  }, 45_000);
+
+  test("a status read that times out during an import, then answers, leaves no timeout problem when the import fails", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 900, height: 750 },
+    });
+    try {
+      await open(page);
+      // The read after preparation starts during the import, passes its 10-second wait, then
+      // answers. The import fails after that.
+      await stage(page, {
+        prepMs: 1_500,
+        read: { ms: 11_000, ending: { status: "missing" } },
+        imports: [{ ms: 13_500, ending: { fails: REFUSED } }],
+      });
+      await noteTimeouts(page);
+      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await importLicense(page);
+      const seen = await untilOrder(page, "import failed");
+      const after = await shown(page);
+      console.log(
+        `read timed out then answered during a failed import: ${JSON.stringify({ ...after, seen })}`,
+      );
+      expect(seen).toEqual([
+        "import started",
+        "read started",
+        "read timed out",
+        "read answered",
+        "import failed",
+      ]);
+      expect(await page.getByText(REFUSED, { exact: true }).count()).toBe(1);
+      // The read did answer, so its timeout is out of date.
+      expect(
+        await page
+          .getByText("OpenBot did not hear back from the local installation.", {
+            exact: true,
+          })
+          .count(),
+      ).toBe(0);
+      // Its answer came during the import, so it never counted: Retry reads again.
+      expect(after.buttons).toContain("Retry");
+      expect(after.licenseField).toBe(1);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test('a status read that answers "preparing" after preparation completed offers Retry, not the form', async () => {
+    const page = await browser.newPage({
+      viewport: { width: 900, height: 750 },
+    });
+    try {
+      await open(page);
+      await stage(page, {
+        prepMs: 1_500,
+        read: { ms: 200, ending: { status: "preparing" } },
+        imports: [{ ms: 0, ending: { status: "valid" } }],
+      });
+      await page.getByRole("button", { name: "Install", exact: true }).click();
+      const seen = await untilOrder(page, "read answered");
+      const after = await shown(page);
+      console.log(
+        `"preparing" after preparation completed: ${JSON.stringify({ ...after, seen })}`,
+      );
+      expect(seen).toEqual(["read started", "read answered"]);
+      expect(
+        await page
+          .getByText(
+            "OpenBot could not verify the prepared native installation.",
+            { exact: true },
+          )
+          .count(),
+      ).toBe(1);
+      expect(after.buttons).toContain("Retry");
+      expect(after.licenseField).toBe(0);
+      // Retry's "missing" shows the form, with no problem and no Retry.
+      await page.getByRole("button", { name: "Retry", exact: true }).click();
+      expect(await untilOrder(page, "read again")).toContain("read again");
+      await page
+        .getByLabel("Operator-issued license", { exact: true })
+        .waitFor();
+      const again = await shown(page);
+      expect(again.buttons).not.toContain("Retry");
+      expect(
+        await page
+          .getByText(
+            "OpenBot could not verify the prepared native installation.",
+            { exact: true },
+          )
+          .count(),
+      ).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 45_000);
+
+  test("a status read that answers after its 10-second wait still counts", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 900, height: 750 },
+    });
+    try {
+      await open(page);
+      await stage(page, {
+        prepMs: 1_500,
+        read: { ms: 12_500, ending: { status: "missing" } },
+        imports: [{ ms: 0, ending: { status: "valid" } }],
+      });
+      await noteTimeouts(page);
+      await page.getByRole("button", { name: "Install", exact: true }).click();
+      const silence = page.getByText(
+        "OpenBot did not hear back from the local installation.",
+        { exact: true },
+      );
+      expect(await untilOrder(page, "read timed out")).toEqual([
+        "read started",
+        "read timed out",
+      ]);
+      await silence.waitFor();
+      await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
+      const seen = await untilOrder(page, "read answered");
+      const after = await shown(page);
+      console.log(
+        `read answered after its wait: ${JSON.stringify({ ...after, seen })}`,
+      );
+      expect(seen).toEqual(["read started", "read timed out", "read answered"]);
+      expect(await silence.count()).toBe(0);
+      expect(after.buttons).not.toContain("Retry");
+      expect(after.licenseField).toBe(1);
+    } finally {
+      await page.close();
+    }
+  }, 45_000);
 
   test("the connected path never requests an operator license", async () => {
     const page = await browser.newPage({

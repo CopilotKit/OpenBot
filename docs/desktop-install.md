@@ -164,7 +164,9 @@ license](using-openbot.md#set-up-openbot-desktop-with-a-deployment-license).
   native installation." also shows **Retry**. A failed import always shows its problem, also beside
   a verified license, and the form stays so the person can import again. If the import made a
   status read out of date, the screen also shows **Retry** to read the status again. A read that
-  failed during the import keeps its problem. Otherwise a failed import shows no **Retry**. The
+  failed during the import keeps its problem, unless a later read answered before the import
+  failed, or the license is verified (then the failure is only logged, as above). Otherwise a
+  failed import shows no **Retry**. The
   import's problem stays until the next import: a good answer to **Retry** clears only what a
   status read said. A failed preparation shows **Retry preparation** instead.
 - **Native Start and Finishing setup.** Continue on AI calls `start_stack` for the native root
