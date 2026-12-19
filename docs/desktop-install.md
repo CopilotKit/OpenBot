@@ -125,6 +125,32 @@ run waits for Open OpenBot. Any other saved state,
 including an installation that an earlier app connected to a hosted Intelligence, starts at the
 first screen and keeps its finished install.
 
+### Native Self-Contained on Apple silicon
+
+A package built for the native profile runs the same window with three differences. The
+person-facing steps are in [Set up OpenBot Desktop with a deployment
+license](using-openbot.md#set-up-openbot-desktop-with-a-deployment-license).
+
+- **Welcome's disk figure.** What this computer needs says "10 GB of free disk space for setup"
+  when the native side reports `nativeMacFreshSetup` in `already_configured`, and "20 GB of free
+  disk space" otherwise (stock Mac and Windows). The native package no longer carries the Computer
+  image, which downloads on first Start. On the screen shown when switching from a saved
+  connection, the disk line waits until that flag is read, so a native Mac never shows 20 GB first
+  (`desktop/src/Welcome.tsx`).
+- **Deployment license instead of Account.** When the shell's
+  `native_operator_license_status` answers with a status, the Account step becomes **Deployment license**
+  (`desktop/src/NativeOperatorLicense.tsx`). It says "Preparing the local installation…" while
+  Install prepares, then takes the **Operator-issued license** and **Import license**
+  (`native_operator_license_import`). **Continue** shows once the license is valid and goes to AI.
+  A failed preparation shows its problem with **Retry preparation**. A legacy build, whose shell
+  has no such command, keeps its Account step, and the window shows nothing until the shell
+  answers.
+- **Native Start and Finishing setup.** Continue on AI calls `start_stack` for the native root
+  (`startNative` in `desktop/src/App.tsx`). Finishing setup says "Starting the local services…",
+  then "OpenBot's local services are running." with **Open OpenBot** (`show_openbot`) and the
+  usage-data choice. A failed Start shows its problem with **Retry** and **Back** to AI. Start in
+  the Status window starts the services again once they have stopped, also from a ready screen.
+
 ## Usage data and account attribution
 
 The last setup screen, Finishing setup, ends with a usage-data checkbox, checked by default, above
