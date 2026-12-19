@@ -712,7 +712,8 @@ done`,
   );
   const ran: string[] = [];
   for (const one of settleSteps) {
-    if (!one.run) continue;
+    // The checkout's own steps (its clearing before a second try: scripts/ci-downloads.test.ts).
+    if (!one.run || one.name === "Clear the first try's checkout") continue;
     if (one.if) {
       expect(one.if).toBe("steps.wait.outputs.stood_down == 'true'");
       if (!readFileSync(at("output"), "utf8").includes("stood_down=true"))

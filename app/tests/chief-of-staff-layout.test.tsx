@@ -652,6 +652,13 @@ for (const engine of engines)
                 "You asked it to work on",
               ])
                 await page.getByText(said).waitFor();
+              // The started item's Open, to the conversation made for it alone, under what it says.
+              const open = page.getByRole("button", {
+                name: "Open: Reply to the three tickets about the login outage",
+              });
+              await expectSettled(() => open.getAttribute("href")).toBe(
+                "/channel/conv_item_started",
+              );
               /*
                * NOTHING IN THE PERSON'S NAME THEY DIDN'T TYPE (David, 2026-12-08): the first look is
                * the Bot's own message and its cards, and Work on it opens with the item as the app's

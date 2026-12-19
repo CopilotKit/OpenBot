@@ -20,6 +20,7 @@ import { notificationDestination } from "../src/links";
 import { createPendingHides, UNDO_MS } from "../src/pending-hide";
 import {
   briefLine,
+  itemConversationToOpen,
   lookLine,
   proactiveLine,
   wakeUpLine,
@@ -356,6 +357,48 @@ describe("swiping an item away", () => {
       expect(text).toContain("<SwipeItemRow");
       expect(text).toContain("<UndoBar");
     }
+  });
+});
+
+/*
+ * EACH ITEM ITS OWN CONVERSATION. Found in dogfooding, 18 Dec 2026, on this app: a person pressed one of their Chief of
+ * Staff's items and landed on another's work, because every item went to the one conversation with that Bot. A started
+ * item names the conversation made for it, and Open goes there and nowhere else.
+ */
+describe("a started item opens its own conversation", () => {
+  const example = parse(source("..", "api", "openapi", "schedules.yaml"))
+    .components.examples.CheckInItemWorkInConversationExample.value as {
+    checkInItem: { status: string; conversationId?: string | null };
+    conversation: { id: string };
+  };
+
+  test("Open goes to the conversation the server made for that item, as the spec's own example answers", () => {
+    const item = example.checkInItem;
+    expect(itemConversationToOpen(item)).toBe(example.conversation.id);
+    // Already in it: nothing to open.
+    expect(itemConversationToOpen(item, example.conversation.id)).toBeNull();
+    // Another item's conversation is never where this one opens.
+    expect(itemConversationToOpen(item, "another-items-conversation")).toBe(
+      example.conversation.id,
+    );
+  });
+
+  test("an item not started, or from a server that names no conversation, has nothing to open", () => {
+    const { conversationId: _named, ...before } = example.checkInItem;
+    expect(itemConversationToOpen(before)).toBeNull();
+    expect(
+      itemConversationToOpen({ ...example.checkInItem, conversationId: null }),
+    ).toBeNull();
+    for (const status of ["open", "dismissed", "superseded"])
+      expect(
+        itemConversationToOpen({ ...example.checkInItem, status }),
+      ).toBeNull();
+  });
+
+  test("every card an item is drawn on offers Open", () => {
+    const items = source("src", "check-ins.tsx");
+    expect(items).toContain("itemConversationToOpen(item, here)");
+    expect(items).toContain("accessibilityLabel={`Open: ");
   });
 });
 
