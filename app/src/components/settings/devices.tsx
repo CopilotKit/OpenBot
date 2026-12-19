@@ -1,11 +1,13 @@
+import { formatDateTime } from "@openbot/shared/time-text";
 import {
   useInfiniteQuery,
   useMutation,
   useMutationState,
   useQuery,
 } from "@tanstack/react-query";
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import { IconDevices, IconSend } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
@@ -91,7 +93,7 @@ export function deliveryLine(
   return [
     CHANNEL[delivery.transport],
     STATE[delivery.state],
-    new Date(delivery.createdAt).toLocaleString(),
+    formatDateTime(delivery.createdAt),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -106,8 +108,15 @@ export function NativeDevices() {
     filters: { mutationKey: removePushDeviceKey, status: "pending" },
     select: (write) => write.state.variables as string,
   });
+  /** The phone asked about before it is removed, kept while the dialog closes. */
+  const [dropping, setDropping] = useState<{ id: string; name: string } | null>(
+    null,
+  );
+  const [asking, setAsking] = useState(false);
   const saidAbove = useHoldSaidAbove() && isHeld(devices.error);
-  const error = (saidAbove ? null : devices.error) ?? remove.error;
+  // A refused removal is said in the dialog that asked, while it is open.
+  const error =
+    (saidAbove ? null : devices.error) ?? (asking ? null : remove.error);
   return (
     <PageSection
       description="Sign in to the OpenBot app on your phone and turn on notifications to add it here."
@@ -134,7 +143,14 @@ export function NativeDevices() {
                 <ItemActions>
                   <Button
                     disabled={removing.includes(device.id)}
-                    onClick={() => remove.mutate(device.id)}
+                    onClick={() => {
+                      remove.reset();
+                      setDropping({
+                        id: device.id,
+                        name: PLATFORM[device.platform],
+                      });
+                      setAsking(true);
+                    }}
                     size="sm"
                     variant="outline"
                   >
@@ -146,6 +162,24 @@ export function NativeDevices() {
           ))}
         </PageRows>
       )}
+      <ConfirmDialog
+        action="Remove"
+        error={remove.error}
+        onConfirm={() => {
+          if (!dropping) return;
+          remove.mutate(dropping.id, { onSuccess: () => setAsking(false) });
+        }}
+        onOpenChange={setAsking}
+        open={asking}
+        pending={dropping !== null && removing.includes(dropping.id)}
+        pendingAction="Removing…"
+        title={`Remove this ${dropping?.name ?? ""} device?`}
+      >
+        <p>
+          It stops getting notifications from your Bots. Turn on notifications
+          in the OpenBot app on it to add it again.
+        </p>
+      </ConfirmDialog>
     </PageSection>
   );
 }

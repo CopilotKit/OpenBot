@@ -1,0 +1,2503 @@
+{
+  "run": 48610997721,
+  "attempt": 1,
+  "note": "CI on a throwaway pull request (#3384) with a deliberate test failure: tests (shard 5 of 5) failed, Stop a run cancelled the rest once it had ended, and the always() jobs ran after. Trimmed to the fields the scripts read.",
+  "jobs": [
+    {
+      "completed_at": "2026-12-10T18:01:15Z",
+      "conclusion": "success",
+      "name": "changes",
+      "runner_name": "GitHub Actions 1002086231",
+      "started_at": "2026-12-10T18:00:36Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:00:44Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:00:51Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:00:54Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:00:54Z",
+          "conclusion": "success",
+          "name": "Record the tested checkout"
+        },
+        {
+          "completed_at": "2026-12-10T18:00:55Z",
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "completed_at": "2026-12-10T18:00:57Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:01:12Z",
+          "conclusion": "success",
+          "name": "Decide what runs"
+        },
+        {
+          "completed_at": "2026-12-10T18:01:13Z",
+          "conclusion": "success",
+          "name": "The tests set aside"
+        },
+        {
+          "completed_at": "2026-12-10T18:01:13Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:01:13Z",
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:01:13Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:01:13Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:00:46Z",
+      "conclusion": "success",
+      "name": "server serves this commit",
+      "runner_name": "GitHub Actions 1002086232",
+      "started_at": "2026-12-10T18:00:36Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:00:42Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:00:44Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:00:44Z",
+          "conclusion": "success",
+          "name": "Switched on"
+        },
+        {
+          "completed_at": "2026-12-10T18:00:44Z",
+          "conclusion": "skipped",
+          "name": "Run actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc"
+        },
+        {
+          "completed_at": "2026-12-10T18:00:44Z",
+          "conclusion": "skipped",
+          "name": "The server's checks, on this commit"
+        },
+        {
+          "completed_at": "2026-12-10T18:00:44Z",
+          "conclusion": "skipped",
+          "name": "Stop the server's check"
+        },
+        {
+          "completed_at": "2026-12-10T18:00:44Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:00:44Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:00:44Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:07:34Z",
+      "conclusion": "success",
+      "name": "app (real browser, desktop setup window)",
+      "runner_name": "openbot-ubuntu-16core-1002086416",
+      "started_at": "2026-12-10T18:03:08Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:03:12Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:17Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:19Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:22Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:23Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:23Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:07:11Z",
+          "conclusion": "success",
+          "name": "Run files=("
+        },
+        {
+          "completed_at": "2026-12-10T18:07:31Z",
+          "conclusion": "success",
+          "name": "Run bun scripts/flaky-tests.ts run --root desktop -- \\"
+        },
+        {
+          "completed_at": "2026-12-10T18:07:31Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:07:31Z",
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:07:32Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:07:32Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:08:41Z",
+      "conclusion": "success",
+      "name": "app (real browser)",
+      "runner_name": "openbot-ubuntu-16core-1002086371",
+      "started_at": "2026-12-10T18:02:39Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:02:42Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:47Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:48Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:54Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:54Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:54Z",
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "completed_at": "2026-12-10T18:08:38Z",
+          "conclusion": "success",
+          "name": "Run # One file per line, sorted: pull requests that each add a file then merge cleanly."
+        },
+        {
+          "completed_at": "2026-12-10T18:08:38Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:08:38Z",
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:08:39Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:08:39Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:04:17Z",
+      "conclusion": "success",
+      "name": "API spec",
+      "runner_name": "GitHub Actions 1002086310",
+      "started_at": "2026-12-10T18:01:39Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:01:48Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:01:56Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:01:58Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:07Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:08Z",
+          "conclusion": "success",
+          "name": "The bundled spec matches its sources"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:11Z",
+          "conclusion": "success",
+          "name": "Lint the spec"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:18Z",
+          "conclusion": "success",
+          "name": "The generated clients match the spec"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:19Z",
+          "conclusion": "success",
+          "name": "Install oasdiff"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:21Z",
+          "conclusion": "success",
+          "name": "No breaking change against the base branch"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:24Z",
+          "conclusion": "success",
+          "name": "The published releases"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:07Z",
+          "conclusion": "success",
+          "name": "No breaking change against any release whose apps are served"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:45Z",
+          "conclusion": "success",
+          "name": "The 12-month support window holds"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:46Z",
+          "conclusion": "success",
+          "name": "Install the AsyncAPI CLI"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:11Z",
+          "conclusion": "success",
+          "name": "The live channels' breaking-change check works"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:13Z",
+          "conclusion": "success",
+          "name": "No breaking change to the live channels against the base branch"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:13Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:13Z",
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:13Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:13Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:10:54Z",
+      "conclusion": "cancelled",
+      "name": "app (real browser, Chromium) (shard 2 of 3)",
+      "runner_name": "openbot-ubuntu-16core-1002086431",
+      "started_at": "2026-12-10T18:03:18Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:03:21Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:23Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:24Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:30Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:30Z",
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:30Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:51Z",
+          "conclusion": "cancelled",
+          "name": "Run # One file per line, sorted: pull requests that each add a file then merge cleanly."
+        },
+        {
+          "completed_at": "2026-12-10T18:10:51Z",
+          "conclusion": "skipped",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:51Z",
+          "conclusion": "skipped",
+          "name": "Run bun scripts/flaky-tests.ts run -- \\"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:51Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:51Z",
+          "conclusion": "skipped",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:51Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:52Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:04:58Z",
+      "conclusion": "success",
+      "name": "format, lint, types",
+      "runner_name": "GitHub Actions 1002086449",
+      "started_at": "2026-12-10T18:03:29Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:03:33Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:36Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:37Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:46Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:49Z",
+          "conclusion": "success",
+          "name": "Run bun run format:check"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:55Z",
+          "conclusion": "success",
+          "name": "Run bun run lint"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:57Z",
+          "conclusion": "success",
+          "name": "Servers in tests listen on 127.0.0.1, port 0"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:48Z",
+          "conclusion": "success",
+          "name": "Run bun run typecheck"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:49Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:53Z",
+          "conclusion": "success",
+          "name": "Run bun run typecheck"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:53Z",
+          "conclusion": "success",
+          "name": "Desktop version tracks the release version"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:54Z",
+          "conclusion": "success",
+          "name": "Every recorded Desktop launch still starts this release's server"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:54Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:54Z",
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:54Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:54Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:04:07Z",
+      "conclusion": "success",
+      "name": "native types",
+      "runner_name": "GitHub Actions 1002086334",
+      "started_at": "2026-12-10T18:02:02Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:02:07Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:12Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:17Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:32Z",
+          "conclusion": "success",
+          "name": "Run npm ci --prefix mobile --ignore-scripts"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:37Z",
+          "conclusion": "success",
+          "name": "Run npm run --prefix mobile typecheck"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:39Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:51Z",
+          "conclusion": "success",
+          "name": "Run npm run --prefix mobile test:packages"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:53Z",
+          "conclusion": "success",
+          "name": "Run npm run --prefix mobile doctor"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:05Z",
+          "conclusion": "success",
+          "name": "Run npm run --prefix mobile bundle"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:05Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:05Z",
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:05Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:05Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:05Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:10:43Z",
+      "conclusion": "cancelled",
+      "name": "app (real browser, Chromium) (shard 3 of 3)",
+      "runner_name": "openbot-ubuntu-16core-1002086377",
+      "started_at": "2026-12-10T18:02:41Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:02:44Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:49Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:50Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:53Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:53Z",
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:53Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "cancelled",
+          "name": "Run # One file per line, sorted: pull requests that each add a file then merge cleanly."
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "skipped",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "skipped",
+          "name": "Run bun scripts/flaky-tests.ts run -- \\"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "skipped",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:10:54Z",
+      "conclusion": "cancelled",
+      "name": "app (real browser, WebKit) (shard 1 of 3)",
+      "runner_name": "openbot-ubuntu-16core-1002086372",
+      "started_at": "2026-12-10T18:02:39Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:02:44Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:46Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:48Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:57Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:57Z",
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:57Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:51Z",
+          "conclusion": "cancelled",
+          "name": "Run # One file per line, sorted: pull requests that each add a file then merge cleanly."
+        },
+        {
+          "completed_at": "2026-12-10T18:10:51Z",
+          "conclusion": "skipped",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:51Z",
+          "conclusion": "skipped",
+          "name": "Run bun scripts/flaky-tests.ts run -- \\"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:51Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:51Z",
+          "conclusion": "skipped",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:52Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:52Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:03:43Z",
+      "conclusion": "success",
+      "name": "build",
+      "runner_name": "openbot-ubuntu-16core-1002086378",
+      "started_at": "2026-12-10T18:02:41Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:02:45Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:47Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:48Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:52Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:40Z",
+          "conclusion": "success",
+          "name": "Run bun run build"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:40Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:40Z",
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:40Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:40Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:03:35Z",
+      "conclusion": "success",
+      "name": "startup (macos-latest)",
+      "runner_name": "GitHub Actions 1002086373",
+      "started_at": "2026-12-10T18:02:41Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:02:52Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:03Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:04Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:29Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:31Z",
+          "conclusion": "success",
+          "name": "Run bun test app/tests/build-cache.test.ts"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:31Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:31Z",
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:32Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:33Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:02:45Z",
+      "conclusion": "success",
+      "name": "compose config",
+      "runner_name": "GitHub Actions 1002086336",
+      "started_at": "2026-12-10T18:02:07Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:02:12Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:17Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:18Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:32Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:42Z",
+          "conclusion": "success",
+          "name": "Run bun test tests/compose.test.ts"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:42Z",
+          "conclusion": "success",
+          "name": "Run docker compose --env-file /dev/null --profile harness config --format json >/dev/null"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:42Z",
+          "conclusion": "success",
+          "name": "Compose v2.24.5 reads the file with no harness picked"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:42Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:43Z",
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:43Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:43Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:10:43Z",
+      "conclusion": "cancelled",
+      "name": "app (real browser, WebKit) (shard 2 of 3)",
+      "runner_name": "openbot-ubuntu-16core-1002086442",
+      "started_at": "2026-12-10T18:03:25Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:03:30Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:32Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:33Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:37Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:37Z",
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:37Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "cancelled",
+          "name": "Run # One file per line, sorted: pull requests that each add a file then merge cleanly."
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "skipped",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "skipped",
+          "name": "Run bun scripts/flaky-tests.ts run -- \\"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "skipped",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:02:52Z",
+      "conclusion": "success",
+      "name": "typescript langgraph engine",
+      "runner_name": "GitHub Actions 1002086317",
+      "started_at": "2026-12-10T18:01:45Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:01:49Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:01:53Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:01:54Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce"
+        },
+        {
+          "completed_at": "2026-12-10T18:01:59Z",
+          "conclusion": "success",
+          "name": "Run npm ci"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:04Z",
+          "conclusion": "success",
+          "name": "Run npm run typecheck"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:50Z",
+          "conclusion": "success",
+          "name": "Run npm test"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:50Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:50Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:50Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:50Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:10:43Z",
+      "conclusion": "cancelled",
+      "name": "app (real browser, Chromium) (shard 1 of 3)",
+      "runner_name": "openbot-ubuntu-16core-1002086380",
+      "started_at": "2026-12-10T18:02:44Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:02:51Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:58Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:00Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:09Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:09Z",
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:09Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "cancelled",
+          "name": "Run # One file per line, sorted: pull requests that each add a file then merge cleanly."
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "skipped",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "skipped",
+          "name": "Run bun scripts/flaky-tests.ts run -- \\"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "skipped",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:40Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:10:53Z",
+      "conclusion": "cancelled",
+      "name": "app (real browser, WebKit) (shard 3 of 3)",
+      "runner_name": "openbot-ubuntu-16core-1002086456",
+      "started_at": "2026-12-10T18:03:35Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:03:39Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:40Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:41Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:45Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:45Z",
+          "conclusion": "success",
+          "name": "Run bun run generate:app-config"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:45Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:51Z",
+          "conclusion": "cancelled",
+          "name": "Run # One file per line, sorted: pull requests that each add a file then merge cleanly."
+        },
+        {
+          "completed_at": "2026-12-10T18:10:51Z",
+          "conclusion": "skipped",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:51Z",
+          "conclusion": "skipped",
+          "name": "Run bun scripts/flaky-tests.ts run -- \\"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:51Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:51Z",
+          "conclusion": "skipped",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:52Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:10:52Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:08:36Z",
+      "conclusion": "failure",
+      "name": "tests (shard 5 of 5)",
+      "runner_name": "openbot-ubuntu-16core-1002086452",
+      "started_at": "2026-12-10T18:03:34Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:03:37Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:40Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:41Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:41Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/test-shard@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:45Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:51Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:51Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:51Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:08:19Z",
+          "conclusion": "failure",
+          "name": "Run bun run test:ci"
+        },
+        {
+          "completed_at": "2026-12-10T18:08:19Z",
+          "conclusion": "skipped",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "completed_at": "2026-12-10T18:08:34Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:08:34Z",
+          "conclusion": "skipped",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:08:35Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:08:35Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:09:26Z",
+      "conclusion": "success",
+      "name": "tests (shard 3 of 5)",
+      "runner_name": "openbot-ubuntu-16core-1002086446",
+      "started_at": "2026-12-10T18:03:29Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:03:33Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:35Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:37Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:37Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/test-shard@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:42Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:43Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:44Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:44Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:09:22Z",
+          "conclusion": "success",
+          "name": "Run bun run test:ci"
+        },
+        {
+          "completed_at": "2026-12-10T18:09:23Z",
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "completed_at": "2026-12-10T18:09:23Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:09:23Z",
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:09:23Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:09:23Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:09:28Z",
+      "conclusion": "success",
+      "name": "tests (shard 2 of 5)",
+      "runner_name": "openbot-ubuntu-16core-1002086470",
+      "started_at": "2026-12-10T18:03:43Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:03:46Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:48Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:49Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:49Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/test-shard@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:55Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:55Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:56Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:56Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:09:25Z",
+          "conclusion": "success",
+          "name": "Run bun run test:ci"
+        },
+        {
+          "completed_at": "2026-12-10T18:09:26Z",
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "completed_at": "2026-12-10T18:09:26Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:09:26Z",
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:09:27Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:09:27Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:02:58Z",
+      "conclusion": "success",
+      "name": "startup (windows-latest)",
+      "runner_name": "openbot-windows-16core-1002086297",
+      "started_at": "2026-12-10T18:01:21Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:01:43Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:01:56Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:01:58Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:54Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:55Z",
+          "conclusion": "success",
+          "name": "Run bun test app/tests/build-cache.test.ts"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:55Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:55Z",
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:57Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:57Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:02:54Z",
+      "conclusion": "success",
+      "name": "python harness (agent-strands-harness)",
+      "runner_name": "GitHub Actions 1002086338",
+      "started_at": "2026-12-10T18:02:09Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:02:12Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:15Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:19Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:52Z",
+          "conclusion": "success",
+          "name": "Regressions"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:52Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:52Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:53Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:53Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:06:22Z",
+      "conclusion": "success",
+      "name": "python harness (agent-crewai)",
+      "runner_name": "GitHub Actions 1002086374",
+      "started_at": "2026-12-10T18:02:39Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:02:44Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:49Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:55Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:06:20Z",
+          "conclusion": "success",
+          "name": "Regressions"
+        },
+        {
+          "completed_at": "2026-12-10T18:06:20Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:06:20Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:06:20Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:06:20Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:07:14Z",
+      "conclusion": "success",
+      "name": "tests (shard 4 of 5)",
+      "runner_name": "openbot-ubuntu-16core-1002086443",
+      "started_at": "2026-12-10T18:03:26Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:03:30Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:33Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:34Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:34Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/test-shard@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:42Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:43Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:44Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:44Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:07:10Z",
+          "conclusion": "success",
+          "name": "Run bun run test:ci"
+        },
+        {
+          "completed_at": "2026-12-10T18:07:11Z",
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "completed_at": "2026-12-10T18:07:11Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:07:11Z",
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:07:11Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:07:12Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:02:49Z",
+      "conclusion": "success",
+      "name": "python harness (agent-microsoft)",
+      "runner_name": "GitHub Actions 1002086339",
+      "started_at": "2026-12-10T18:02:10Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:02:17Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:20Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:25Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:47Z",
+          "conclusion": "success",
+          "name": "Regressions"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:47Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:47Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:47Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:47Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:02:53Z",
+      "conclusion": "success",
+      "name": "python harness (agent-llamaindex)",
+      "runner_name": "GitHub Actions 1002086322",
+      "started_at": "2026-12-10T18:01:49Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:01:52Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:01:57Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:00Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:51Z",
+          "conclusion": "success",
+          "name": "Regressions"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:51Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:51Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:51Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:51Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:03:16Z",
+      "conclusion": "success",
+      "name": "python harness (agent-adk)",
+      "runner_name": "GitHub Actions 1002086343",
+      "started_at": "2026-12-10T18:02:13Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:02:17Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:22Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:27Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:13Z",
+          "conclusion": "success",
+          "name": "Regressions"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:13Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:14Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:14Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:14Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:04:30Z",
+      "conclusion": "success",
+      "name": "python harness (agent-claude-sdk)",
+      "runner_name": "GitHub Actions 1002086419",
+      "started_at": "2026-12-10T18:03:10Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:03:13Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:18Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:22Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:28Z",
+          "conclusion": "success",
+          "name": "Regressions"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:28Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:28Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:28Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:28Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:09:28Z",
+      "conclusion": "success",
+      "name": "tests (shard 1 of 5)",
+      "runner_name": "openbot-ubuntu-16core-1002086471",
+      "started_at": "2026-12-10T18:03:43Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:03:47Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:51Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:53Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:53Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/test-shard@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:00Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:00Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:01Z",
+          "conclusion": "success",
+          "name": "Run bun install --frozen-lockfile"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:01Z",
+          "conclusion": "success",
+          "name": "Run CopilotKit/OpenBot/.github/actions/flaky-tests-quarantine@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:09:23Z",
+          "conclusion": "success",
+          "name": "Run bun run test:ci"
+        },
+        {
+          "completed_at": "2026-12-10T18:09:25Z",
+          "conclusion": "success",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "completed_at": "2026-12-10T18:09:25Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:09:25Z",
+          "conclusion": "success",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:09:26Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:09:26Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:03:10Z",
+      "conclusion": "success",
+      "name": "python harness (agent-pydantic-ai)",
+      "runner_name": "GitHub Actions 1002086353",
+      "started_at": "2026-12-10T18:02:29Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:02:34Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:37Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:42Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:07Z",
+          "conclusion": "success",
+          "name": "Regressions"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:07Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:07Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:07Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:07Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:03:34Z",
+      "conclusion": "success",
+      "name": "python harness (agent-openai-agents)",
+      "runner_name": "GitHub Actions 1002086395",
+      "started_at": "2026-12-10T18:02:53Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:03:06Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:09Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:14Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:31Z",
+          "conclusion": "success",
+          "name": "Regressions"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:31Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:31Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:31Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:31Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:04:28Z",
+      "conclusion": "success",
+      "name": "python harness (agent-langroid)",
+      "runner_name": "GitHub Actions 1002086418",
+      "started_at": "2026-12-10T18:03:10Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:03:13Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:15Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:20Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:26Z",
+          "conclusion": "success",
+          "name": "Regressions"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:26Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:26Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:26Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:26Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:03:21Z",
+      "conclusion": "success",
+      "name": "python harness (agent-antigravity)",
+      "runner_name": "GitHub Actions 1002086381",
+      "started_at": "2026-12-10T18:02:43Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:02:47Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:50Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:53Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:19Z",
+          "conclusion": "success",
+          "name": "Regressions"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:19Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:19Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:19Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:19Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:03:34Z",
+      "conclusion": "success",
+      "name": "python harness (agent-strands)",
+      "runner_name": "GitHub Actions 1002086354",
+      "started_at": "2026-12-10T18:02:29Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:02:34Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:37Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:02:43Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:32Z",
+          "conclusion": "success",
+          "name": "Regressions"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:32Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:32Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:32Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:32Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:03:51Z",
+      "conclusion": "success",
+      "name": "python harness (agent-ag2)",
+      "runner_name": "GitHub Actions 1002086420",
+      "started_at": "2026-12-10T18:03:10Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:03:13Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:18Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:22Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:48Z",
+          "conclusion": "success",
+          "name": "Regressions"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:48Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:48Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:49Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:49Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:04:49Z",
+      "conclusion": "success",
+      "name": "python harness (agent-agno)",
+      "runner_name": "GitHub Actions 1002086448",
+      "started_at": "2026-12-10T18:03:29Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:03:32Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:34Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:37Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:47Z",
+          "conclusion": "success",
+          "name": "Regressions"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:47Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:47Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:47Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:04:47Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:05:49Z",
+      "conclusion": "success",
+      "name": "python harness (agent-langgraph-agui)",
+      "runner_name": "GitHub Actions 1002086447",
+      "started_at": "2026-12-10T18:03:29Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:03:34Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:40Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:03:57Z",
+          "conclusion": "success",
+          "name": "Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:05:46Z",
+          "conclusion": "success",
+          "name": "Regressions"
+        },
+        {
+          "completed_at": "2026-12-10T18:05:46Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:05:46Z",
+          "conclusion": "success",
+          "name": "Post Run actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
+        },
+        {
+          "completed_at": "2026-12-10T18:05:46Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:05:46Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:01:16Z",
+      "conclusion": "skipped",
+      "name": "tests (changed files)",
+      "runner_name": null,
+      "started_at": "2026-12-10T18:01:16Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-10T18:01:16Z",
+      "conclusion": "skipped",
+      "name": "component list",
+      "runner_name": null,
+      "started_at": "2026-12-10T18:01:16Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-10T18:01:16Z",
+      "conclusion": "skipped",
+      "name": "component dockerfile (${{ matrix.image }})",
+      "runner_name": null,
+      "started_at": "2026-12-10T18:01:16Z",
+      "status": "completed",
+      "steps": []
+    },
+    {
+      "completed_at": "2026-12-10T18:12:36Z",
+      "conclusion": "failure",
+      "name": "tests",
+      "runner_name": "GitHub Actions 1002087131",
+      "started_at": "2026-12-10T18:12:20Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:12:25Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:12:30Z",
+          "conclusion": "success",
+          "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:12:32Z",
+          "conclusion": "success",
+          "name": "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:12:33Z",
+          "conclusion": "success",
+          "name": "Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
+        },
+        {
+          "completed_at": "2026-12-10T18:12:34Z",
+          "conclusion": "failure",
+          "name": "The shards passed and add up to the floor"
+        },
+        {
+          "completed_at": "2026-12-10T18:12:34Z",
+          "conclusion": "skipped",
+          "name": "Run actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+        },
+        {
+          "completed_at": "2026-12-10T18:12:34Z",
+          "conclusion": "skipped",
+          "name": "Run CopilotKit/OpenBot/.github/actions/stop-on-failure@414e2f38bb2eabb5d678e0161fdb14bc6ccef0fb"
+        },
+        {
+          "completed_at": "2026-12-10T18:12:34Z",
+          "conclusion": "skipped",
+          "name": "Post Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6"
+        },
+        {
+          "completed_at": "2026-12-10T18:12:34Z",
+          "conclusion": "success",
+          "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+        },
+        {
+          "completed_at": "2026-12-10T18:12:34Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:13:07Z",
+      "conclusion": "failure",
+      "name": "verify",
+      "runner_name": "GitHub Actions 1002087209",
+      "started_at": "2026-12-10T18:13:02Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completed_at": "2026-12-10T18:13:02Z",
+          "conclusion": "success",
+          "name": "Set up job"
+        },
+        {
+          "completed_at": "2026-12-10T18:13:06Z",
+          "conclusion": "failure",
+          "name": "Require every check"
+        },
+        {
+          "completed_at": "2026-12-10T18:13:06Z",
+          "conclusion": "success",
+          "name": "Complete job"
+        }
+      ]
+    },
+    {
+      "completed_at": "2026-12-10T18:12:36Z",
+      "conclusion": "cancelled",
+      "name": "release note",
+      "runner_name": null,
+      "started_at": "2026-12-10T18:12:37Z",
+      "status": "completed",
+      "steps": []
+    }
+  ]
+}

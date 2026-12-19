@@ -36,6 +36,8 @@ const reasons: LocalReason[] = [
   "resources-short",
   "stack-lost",
   "backend-gone",
+  "other-organization",
+  "licence-unverified",
   "unrecognized",
 ];
 
@@ -137,7 +139,7 @@ test("every failure gives a plain, non-empty sentence without its own name or In
 });
 
 test("the reason and failure lists in this test match the source", () => {
-  expect(new Set(reasons).size).toBe(21);
+  expect(new Set(reasons).size).toBe(23);
   expect(localFailures.length).toBe(19);
 });
 
@@ -241,43 +243,59 @@ test("specific wording and actions", () => {
     );
   expect(short({ disk: true })).toEqual({
     state: "blocked",
-    said: "Docker Desktop doesn't have enough free disk space. OpenBot needs 40 GB free. Raise the disk limit in Docker Desktop > Settings > Resources, or free space in Docker, then Retry.",
+    said: "Docker Desktop doesn't have enough free disk space. OpenBot needs 15 GB free. Raise the disk limit in Docker Desktop > Settings > Resources, or free space in Docker, then Retry.",
     action: "retry",
   });
   expect(short({ cpu: true }).said).toBe(
     "Docker Desktop doesn't have enough CPUs. OpenBot needs 4 CPUs. Raise the CPU limit in Docker Desktop > Settings > Resources, then Retry.",
   );
   expect(short({ memory: true }).said).toBe(
-    "Docker Desktop doesn't have enough memory. OpenBot needs 4 GB of free memory. Raise the memory limit in Docker Desktop > Settings > Resources, then Retry.",
+    "Docker Desktop doesn't have enough memory. OpenBot needs 4 GB of free memory. Raise the memory limit in Docker Desktop > Settings > Resources to at least 6 GB, then Retry.",
   );
   expect(short({ cpu: true, memory: true, disk: true }).said).toBe(
-    "Docker Desktop doesn't have enough CPUs, memory and free disk space. OpenBot needs 4 CPUs, 4 GB of free memory and 40 GB free. Raise the limits in Docker Desktop > Settings > Resources, or free space in Docker, then Retry.",
+    "Docker Desktop doesn't have enough CPUs, memory and free disk space. OpenBot needs 4 CPUs, 4 GB of free memory and 15 GB free. Raise the limits in Docker Desktop > Settings > Resources, with memory at 6 GB or more, or free space in Docker, then Retry.",
+  );
+  // The CLI's own figure, from its "(requires 19)": since 19 November 2026 it asks 15 GB and the
+  // 5% of Docker's disk the backend keeps free, not 40 GB.
+  expect(
+    short({
+      disk: true,
+      cpus: "8",
+      memoryGb: "7.6",
+      diskGb: "12",
+      neededGb: "19",
+    }).said,
+  ).toBe(
+    "Docker Desktop has 12 GB of free disk space. OpenBot needs 19 GB. Raise the disk limit in Docker Desktop > Settings > Resources, or free space in Docker, then Retry.",
   );
   expect(short({ podman: true, disk: true }).said).toBe(
-    "OpenBot doesn't have enough free disk space. It needs 40 GB free. Stop your Podman machine, run podman machine set --disk-size 160, start it again, then Retry.",
+    "OpenBot doesn't have enough free disk space. It needs 15 GB free. Stop your Podman machine, run podman machine set --disk-size 160, start it again, then Retry.",
   );
   // With the CLI's own numbers, as `local_eval.rs` reads them from its error.
   expect(
     short({ disk: true, cpus: "9.8", memoryGb: "18.9", diskGb: "0" }).said,
   ).toBe(
-    "Docker Desktop has 0 GB of free disk space. OpenBot needs 40 GB. Raise the disk limit in Docker Desktop > Settings > Resources, or free space in Docker, then Retry.",
+    "Docker Desktop has 0 GB of free disk space. OpenBot needs 15 GB. Raise the disk limit in Docker Desktop > Settings > Resources, or free space in Docker, then Retry.",
   );
   expect(
     short({ cpu: true, cpus: "2", memoryGb: "5.2", diskGb: "51" }).said,
   ).toBe(
     "Docker Desktop has 2 CPUs. OpenBot needs 4. Raise the CPU limit in Docker Desktop > Settings > Resources, then Retry.",
   );
+  // A Docker Desktop memory limit of 4 GB, which leaves its containers 2.9 GB: raising it to 4 GB
+  // again can't help, so the window names a limit that works.
   expect(short({ memory: true, memoryGb: "2.9" }).said).toBe(
-    "Docker Desktop has 2.9 GB of free memory. OpenBot needs 4 GB. Raise the memory limit in Docker Desktop > Settings > Resources, then Retry.",
+    "Docker Desktop has 2.9 GB of free memory. OpenBot needs 4 GB. Raise the memory limit in Docker Desktop > Settings > Resources to at least 6 GB, then Retry.",
   );
   expect(
     short({ cpu: true, disk: true, cpus: "2", memoryGb: "6", diskGb: "12" })
       .said,
   ).toBe(
-    "Docker Desktop has 2 CPUs and 12 GB of free disk space. OpenBot needs 4 CPUs and 40 GB of free disk space. Raise the limits in Docker Desktop > Settings > Resources, or free space in Docker, then Retry.",
+    "Docker Desktop has 2 CPUs and 12 GB of free disk space. OpenBot needs 4 CPUs and 15 GB of free disk space. Raise the limits in Docker Desktop > Settings > Resources, or free space in Docker, then Retry.",
   );
   // OpenBot's own check after a start that failed (`local_eval::checked_call`), as it reports
-  // each case. A nearly full disk is said as k3s's, beside the 40 GB only when it is below it.
+  // each case. A nearly full disk is said as k3s's, beside what its check needs only when it is
+  // below it.
   expect(
     short({
       podman: true,
@@ -285,36 +303,46 @@ test("specific wording and actions", () => {
       diskGb: "30.5",
       nearlyFull: true,
       diskSizeGb: "1006.8",
+      neededGb: "66",
       wsl: true,
       drive: "C:",
     }).said,
   ).toBe(
-    "OpenBot is nearly out of disk space. It has 30.5 GB free of 1006.8 GB. It needs 40 GB. Free up space on drive C:, then Retry.",
+    "OpenBot is nearly out of disk space. It has 30.5 GB free of 1006.8 GB. It needs 66 GB. Free up space on drive C:, then Retry.",
   );
-  // C: is what ran short, as `local_eval.rs` reports it after a start that failed on Windows.
+  // C: is what ran short, as `local_eval.rs` reports it after a start that failed on Windows:
+  // the CLI's 15 GB, where the engine's disk grows.
   expect(
     short({
       podman: true,
       disk: true,
-      diskGb: "30",
+      diskGb: "13",
+      neededGb: "15",
       wsl: true,
       drive: "C:",
       freeOnDrive: true,
     }).said,
   ).toBe(
-    "This computer has 30 GB of free space on drive C:, and OpenBot needs 40 GB. Free up some space, then Retry.",
+    "This computer has 13 GB of free space on drive C:, and OpenBot needs 15 GB. Free up some space, then Retry.",
   );
-  // OpenBot's machine's own disk is what ran short, and C: has room: never said as C:'s.
+  // OpenBot's machine's own disk is what ran short, and C: has room: never said as C:'s. Inside
+  // it the CLI asks 15 GB and 5% of its 1006.8 GB disk.
   expect(
-    short({ podman: true, disk: true, diskGb: "10", wsl: true, drive: "C:" })
-      .said,
+    short({
+      podman: true,
+      disk: true,
+      diskGb: "10",
+      neededGb: "66",
+      wsl: true,
+      drive: "C:",
+    }).said,
   ).toBe(
-    "OpenBot has 10 GB of free disk space. It needs 40 GB. Free up space on drive C:, then Retry.",
+    "OpenBot has 10 GB of free disk space. It needs 66 GB. Free up space on drive C:, then Retry.",
   );
   // On Windows, never `podman machine set --disk-size`: Podman refuses it for WSL machines, even
   // when WSL did not say which drive holds the disk.
   expect(short({ podman: true, disk: true, wsl: true }).said).toBe(
-    "OpenBot doesn't have enough free disk space. It needs 40 GB free. Free up space on the drive OpenBot is installed on, then Retry.",
+    "OpenBot doesn't have enough free disk space. It needs 15 GB free. Free up space on the drive OpenBot is installed on, then Retry.",
   );
   expect(
     short({
@@ -335,7 +363,7 @@ test("specific wording and actions", () => {
       diskSizeGb: "60",
     }).said,
   ).toBe(
-    "OpenBot is nearly out of disk space. It has 8 GB free of 60 GB. It needs 40 GB. Stop your Podman machine, run podman machine set --disk-size 160, start it again, then Retry.",
+    "OpenBot is nearly out of disk space. It has 8 GB free of 60 GB. Stop your Podman machine, run podman machine set --disk-size 160, start it again, then Retry.",
   );
   // Space was freed and k3s still says the disk is low: wait, rather than free more.
   expect(
@@ -379,7 +407,7 @@ test("specific wording and actions", () => {
       drive: "C:",
     }).said,
   ).toBe(
-    "OpenBot is nearly out of disk space. It has 30.5 GB free of 1006.8 GB. It needs 40 GB. Free up space on drive C:, then Retry.",
+    "OpenBot is nearly out of disk space. It has 30.5 GB free of 1006.8 GB. Free up space on drive C:, then Retry.",
   );
   expect(degraded().said).toBe(
     "OpenBot is running but not working properly. Retry to start it again.",
@@ -399,7 +427,7 @@ test("specific wording and actions", () => {
       freeOnDrive: true,
     }),
   ).toBe(
-    "This computer has 13.2 GB of free space on drive C:, and OpenBot needs 40 GB. Free up some space, then Try again.",
+    "This computer has 13.2 GB of free space on drive C:, and OpenBot needs 15 GB. Free up some space, then Try again.",
   );
   // Windows G on Docker Desktop: its disk is a sparse virtual disk on C:, and C: ran short. Said
   // as C:'s, never as Docker's disk limit, which had 938.3 GB free.
@@ -414,7 +442,7 @@ test("specific wording and actions", () => {
       freeOnDrive: true,
     }),
   ).toBe(
-    "This computer has 13.9 GB of free space on drive C:, and OpenBot needs 40 GB. Free up some space, then Try again.",
+    "This computer has 13.9 GB of free space on drive C:, and OpenBot needs 15 GB. Free up some space, then Try again.",
   );
   // A disk that is short is never said as out of space, measured or not.
   expect(
@@ -427,7 +455,7 @@ test("specific wording and actions", () => {
       drive: "C:",
     }),
   ).toBe(
-    "OpenBot doesn't have enough free disk space. It needs 40 GB free. Free up space on drive C:, then Try again.",
+    "OpenBot doesn't have enough free disk space. It needs 15 GB free. Free up space on drive C:, then Try again.",
   );
   // A report that does not say which is still about resources, never "partway through".
   expect(
@@ -649,9 +677,11 @@ test("a licence that is not valid blocks a ready Intelligence", () => {
       ...base,
       intelligence: report({ readiness: "ready", licence }),
     }).intelligence;
+  // Retry renews it (LocalIntelligence.test.tsx: an ended licence is renewed).
   expect(row("expired")).toEqual({
     state: "blocked",
-    said: "The evaluation licence has expired.",
+    said: "Your OpenBot license has ended. Retry to renew it.",
+    action: "retry",
   });
   expect(row("missing")).toEqual({
     state: "blocked",
@@ -668,7 +698,7 @@ test("a licence that is not valid blocks a ready Intelligence", () => {
   expect(row("unknown").state).toBe("unknown");
 });
 
-test("a licence expiring in four days is ready with a warning", () => {
+test("a licence ending within 14 days is ready with a warning", () => {
   const now = Date.parse("2026-10-21T18:00:00Z");
   const expiring = (licenceExpiresAt: string) =>
     localReadiness({
@@ -682,9 +712,13 @@ test("a licence expiring in four days is ready with a warning", () => {
     }).intelligence;
   expect(expiring("2026-10-25T18:00:00.000Z")).toEqual({
     state: "ready",
-    said: "OpenBot is ready. Its evaluation licence expires within 5 days.",
+    said: "OpenBot is ready. Its license ends within 14 days. Renew it from the banner in OpenBot.",
   });
-  expect(expiring("2026-10-27T18:00:00.000Z")).toEqual({
+  expect(expiring("2026-11-03T18:00:00.000Z")).toMatchObject({
+    state: "ready",
+    said: expect.stringContaining("14 days"),
+  });
+  expect(expiring("2026-11-05T18:00:00.000Z")).toEqual({
     state: "ready",
     said: "OpenBot is ready.",
   });
@@ -841,9 +875,9 @@ test("an update with no room says what is free and what the update needs", () =>
   );
   // Memory short as well: said after the disk.
   expect(resourcesShortSaid({ ...mac, memory: true })).toBe(
-    "This Mac has 7.5 GB of free space, and OpenBot needs about 13 GB to update. Free up some space, then Retry. Docker Desktop doesn't have enough memory. OpenBot needs 4 GB of free memory. Raise the memory limit in Docker Desktop > Settings > Resources, then Retry.",
+    "This Mac has 7.5 GB of free space, and OpenBot needs about 13 GB to update. Free up some space, then Retry. Docker Desktop doesn't have enough memory. OpenBot needs 4 GB of free memory. Raise the memory limit in Docker Desktop > Settings > Resources to at least 6 GB, then Retry.",
   );
-  // A first setup on that Mac: its own disk, said as the Mac's, with the setup's 40 GB.
+  // A first setup on that Mac: its own disk, said as the Mac's, with the setup's 15 GB.
   expect(
     engineTooSmallSaid({
       podman: false,
@@ -855,6 +889,6 @@ test("an update with no room says what is free and what the update needs", () =>
       mac: true,
     }),
   ).toBe(
-    "This Mac has 7.5 GB of free space, and OpenBot needs 40 GB. Free up some space, then Try again.",
+    "This Mac has 7.5 GB of free space, and OpenBot needs 15 GB. Free up some space, then Try again.",
   );
 });

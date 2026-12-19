@@ -9,7 +9,9 @@ import {
   SHEETS_RULE,
 } from "./approval-edit-payloads";
 import { approvalInboxResponse } from "./approvals-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * An approval card for an app's edits says what each edit changes, and why it asks in the app's own
@@ -41,7 +43,7 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     // The transcript the app draws, from the conversation the test serves.
     entrypoints: [
       join(import.meta.dir, "approval-answered-layout.fixture.tsx"),
@@ -190,7 +192,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -205,7 +207,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route: Route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -216,7 +218,7 @@ async function open(
         contentType: "application/json",
         body: JSON.stringify(MESSAGES),
       });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {

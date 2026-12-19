@@ -1,17 +1,14 @@
 import { useId } from "react";
 import { IconSearch } from "@/components/icons";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
 import {
   Item,
   ItemActions,
   ItemContent,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { loadFailure } from "@/lib/load-failure";
 import { MISSING_TEAM } from "@/lib/teams/names";
 import { cn } from "@/lib/utils";
@@ -91,19 +88,18 @@ export function TeamChecklist({
   return (
     <div className={cn("flex min-w-0 flex-col gap-2", className)}>
       {search.searchable ? (
-        <InputGroup>
+        <SearchInput
+          aria-label="Search teams"
+          autoComplete="off"
+          onChange={(event) => search.setTyped(event.target.value)}
+          placeholder="Search teams"
+          spellCheck={false}
+          value={search.typed}
+        >
           <InputGroupAddon>
             <IconSearch />
           </InputGroupAddon>
-          <InputGroupInput
-            aria-label="Search teams"
-            autoComplete="off"
-            onChange={(event) => search.setTyped(event.target.value)}
-            placeholder="Search teams"
-            spellCheck={false}
-            value={search.typed}
-          />
-        </InputGroup>
+        </SearchInput>
       ) : null}
       <TeamListStatus search={search} />
       {choices.length === 0 ? (

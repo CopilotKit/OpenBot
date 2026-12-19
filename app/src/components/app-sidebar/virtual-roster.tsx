@@ -2,15 +2,10 @@ import {
   type UseInfiniteQueryResult,
   useQueryClient,
 } from "@tanstack/react-query";
-import {
-  defaultRangeExtractor,
-  type Range,
-  useVirtualizer,
-} from "@tanstack/react-virtual";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   type ReactNode,
   type RefObject,
-  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -18,6 +13,7 @@ import {
 } from "react";
 import { SidebarGroupLabel } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useFocusBand } from "@/hooks/use-focus-band";
 import {
   type ChannelSummary,
   channelKeys,
@@ -125,6 +121,9 @@ export function rosterItems(
 /** The lines the roster's first page takes: its labels and the server's fifty rows. */
 const TOP_ITEMS = 52;
 
+/** Lines drawn past each end of what is in sight, and either side of the row with focus. */
+const OVERSCAN = 12;
+
 /** How far below the top the pages held have to start for the top to be read on its own. */
 const JUMP_FROM_ROWS = 150;
 
@@ -205,8 +204,9 @@ export function meetsNextPage(data: {
  * The roster's lines, virtualized in the sidebar's own scroller (`scrollRoot`).
  *
  * `renderRow` draws a conversation's row; `renderMore` the line that loads older ones. Keyboard focus
- * stays: the row that has it is kept drawn while it is scrolled out of sight, so focus is never
- * dropped to the page, and Tab moves on to the next row, which the browser scrolls into view.
+ * stays: the row that has it, and the rows either side, are drawn as soon as it has focus and while
+ * it is scrolled out of sight (`useFocusBand`), so focus is never dropped to the page, and Tab and
+ * Shift+Tab move on to the next row however fast they are pressed.
  */
 export function VirtualRoster({
   items,
@@ -226,7 +226,8 @@ export function VirtualRoster({
   const queryClient = useQueryClient();
   const list = useRef<HTMLDivElement>(null);
   const [scrollMargin, setScrollMargin] = useState(0);
-  const focused = useRef<number | null>(null);
+  // The row with focus, and the rows either side, stay drawn wherever the scroll is.
+  const { rangeExtractor, focusProps } = useFocusBand(OVERSCAN);
 
   // Where the list starts in the scroller: under the search box.
   useLayoutEffect(() => {
@@ -254,19 +255,12 @@ export function VirtualRoster({
     };
   }, [scrollRoot]);
 
-  const rangeExtractor = useCallback((range: Range) => {
-    const indexes = defaultRangeExtractor(range);
-    const kept = focused.current;
-    if (kept === null || indexes.includes(kept)) return indexes;
-    return [...indexes, kept].sort((a, b) => a - b);
-  }, []);
-
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scrollRoot.current,
     estimateSize: (index) => estimateFor(items[index], view),
     getItemKey: (index) => items[index]?.key ?? index,
-    overscan: 12,
+    overscan: OVERSCAN,
     /*
      * Rows are measured on the next frame, not inside the ResizeObserver's own callback: measured
      * there, the new height moved the rows below in the same frame, and WebKit (Safari, OpenBot
@@ -340,16 +334,7 @@ export function VirtualRoster({
       // Not shrunk to the scroller: its rows are placed absolutely, so it has no height of its own.
       className="relative w-full shrink-0"
       data-slot="roster"
-      onBlurCapture={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
-          focused.current = null;
-      }}
-      onFocusCapture={(event) => {
-        const line = (event.target as HTMLElement).closest<HTMLElement>(
-          "[data-index]",
-        );
-        focused.current = line ? Number(line.dataset.index) : null;
-      }}
+      {...focusProps}
       style={{ height: virtualizer.getTotalSize() }}
     >
       {virtual.map((one) => {

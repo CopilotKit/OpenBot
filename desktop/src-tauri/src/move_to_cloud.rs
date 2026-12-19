@@ -769,6 +769,7 @@ fn wait_for_export(
                 detail: format!("the export wasn't ready after {:?}", limits.export),
             });
         }
+        // exact-wait: polls this machine's own OpenBot export.
         std::thread::sleep(limits.poll);
     }
 }
@@ -1347,6 +1348,37 @@ impl Api {
         Ok(personal.needs_connecting())
     }
 
+    /**
+    A request in this API's organization for another part of the app (`agent_sync::upload`, the
+    coding agents' sync): `path` under `/api/v2/organizations/{organization}`, with `body` as
+    `content_type`, answered with its status and its body read whole. A POST or PUT carries one
+    Idempotency-Key, the same on every attempt; a 401 and a 429 are handled as for every call here.
+    */
+    pub(crate) fn exchange(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        content_type: Option<&'static str>,
+        body: Option<Vec<u8>>,
+    ) -> Result<(u16, Vec<u8>), String> {
+        let key = idempotency_key();
+        let keyed = matches!(method, reqwest::Method::POST | reqwest::Method::PUT);
+        let answered = self.send(method, &self.in_organization(path), &|request| {
+            let mut request = request;
+            if keyed {
+                request = request.header("Idempotency-Key", &key);
+            }
+            if let Some(content_type) = content_type {
+                request = request.header(reqwest::header::CONTENT_TYPE, content_type);
+            }
+            match &body {
+                Some(body) => request.body(body.clone()),
+                None => request,
+            }
+        })?;
+        Ok((answered.status, answered.body))
+    }
+
     fn send(
         &self,
         method: reqwest::Method,
@@ -1365,7 +1397,8 @@ impl Api {
     401) and every attempt (connecting, sending and reading the answer) end by it, and a 429 is
     waited out only when its wait ends before it. Credentials out of time are `Unsent`: nothing was
     sent with them. Without one, the client's own 10-minute timeout holds, and a 429 is waited out
-    up to five times, 60 seconds at most each.
+    up to five times, 60 seconds at most each: its `Retry-After` (5 s when it names none) to half as
+    long again, at random.
     */
     fn answer(
         &self,
@@ -1425,7 +1458,12 @@ impl Api {
                 continue;
             }
             if status == 429 && throttled < 5 {
-                let wait = Duration::from_secs(retry_after.unwrap_or(5).min(60));
+                // Never sooner than Cloud asked, and spread up to half as long again at random, so
+                // the computers it held back together do not all come back at the same moment.
+                let floor = Duration::from_secs(retry_after.unwrap_or(5).min(60));
+                let wait = floor
+                    .mul_f64(1.0 + 0.5 * rand::random::<f64>())
+                    .min(Duration::from_secs(60));
                 if deadline.is_none_or(|deadline| Instant::now() + wait < deadline) {
                     throttled += 1;
                     std::thread::sleep(wait);

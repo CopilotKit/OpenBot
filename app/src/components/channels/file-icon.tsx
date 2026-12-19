@@ -1,4 +1,6 @@
 import {
+  IconCode,
+  IconDatabase,
   IconFile,
   IconFileText,
   IconFileTypeCsv,
@@ -7,9 +9,11 @@ import {
   IconFileTypePdf,
   IconFileTypePpt,
   IconFileTypeXls,
+  IconGitCompare,
   IconJson,
   IconMarkdown,
   IconPhoto,
+  IconTable,
   type Icon,
 } from "@/components/icons";
 import {
@@ -39,6 +43,22 @@ export const FILE_TYPE_ICONS = {
   "text/csv": IconFileTypeCsv,
   "application/json": IconJson,
   "text/html": IconFileTypeHtml,
+  "text/x-diff": IconGitCompare,
+  "text/tab-separated-values": IconTable,
+  "text/yaml": IconCode,
+  "application/toml": IconCode,
+  "application/x-sql": IconDatabase,
+  "text/x-python": IconCode,
+  "application/typescript": IconCode,
+  "text/x-golang": IconCode,
+  "text/x-rust": IconCode,
+  "text/x-java-source": IconCode,
+  "text/x-ruby": IconCode,
+  "text/x-c": IconCode,
+  "text/x-c++": IconCode,
+  "text/x-csharp": IconCode,
+  "text/x-php": IconCode,
+  "application/x-sh": IconCode,
 } as const satisfies Record<AcceptedFileType["mimeType"], Icon>;
 
 /** A file's icon by the type the server found in it; the plain file icon for a type not known. */

@@ -84,7 +84,7 @@ function idle(extra?: Partial<LauncherState>): LauncherState {
 }
 
 /**
- * A request for the wheel, as the computer records one (`agent-computer/src/control.ts`): a person's own take is
+ * A request for the wheel, as the computer records one (the computer): a person's own take is
  * `manual`, carrying the words the app asks with; a request the Bot raised is `model`.
  */
 const request = (

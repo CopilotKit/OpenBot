@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   chmodSync,
   existsSync,
@@ -12,31 +12,41 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
-  CACHE_WRITERS,
+  BROWSER_JOBS as BROWSER_JOB_IDS,
+  type BrowserJob,
+  browserFilesAt,
+  discoveryLine,
+  IN_NO_JOB,
+} from "./browser-files";
+import {
+  browserEngines,
   type Change,
   CI_RULES,
   DESKTOP_RULES,
   type Deps,
   decide,
   decideDesktopMainPush,
-  decideMainPush,
-  decideMergeGroup,
   isBrowserTest,
   isBunTest,
   isCode,
   isDocs,
   isIgnored,
   isTestFile,
-  type MergeGroup,
+  ownBase,
   PUBLISHED_IMAGES,
   type PullRequest,
   PYTHON_HARNESSES,
-  queuedPullRequest,
+  rulesOf,
   SHARDS,
   SUITE_RULE,
+  TESTED_CHECKOUT_STEP,
   testedCheckout,
+  WEBKIT_LABELS,
+  WEBKIT_SHARDS,
 } from "./ci-changes";
-import type { CiRun } from "./release-ci-gate";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (4,299 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(25_000);
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -55,17 +65,7 @@ const NAME_CHANGELOG = [
   "shared/tests/api-deprecations.test.ts",
 ];
 
-/**
- * Release v1.2.7's own pull request (#2648), and #2654, the change whose CHANGELOG.md line collided
- * with #2646: their files as GitHub lists them.
- */
-const RELEASE_1_2_7_FILES = [
-  "CHANGELOG.md",
-  "backend-images.env",
-  "desktop/src-tauri/Cargo.lock",
-  "desktop/src-tauri/Cargo.toml",
-  "package.json",
-];
+/** #2654, the change whose CHANGELOG.md line collided with #2646: its files as GitHub lists them. */
 const PR_2654_FILES = [
   "CHANGELOG.md",
   "api/openapi-address-length.test.ts",
@@ -138,12 +138,117 @@ const readTracked = (path: string) => {
 const isBrowserFile = (file: string) =>
   isBrowserTest(file, { read: readTracked });
 
-/** This checkout, as the merge group's `changes` job reads it. */
-const REAL = { mentions: realMentions, read: readTracked };
+/**
+ * How long a run of the real CLI may take before the test kills it. A run that waited out a stall
+ * is killed here, with no exit code, and fails on that rather than on how long it took.
+ */
+const CLI_OUTER_BOUND_MS = 60_000;
+
+/**
+ * What a loaded machine did to each `gh` call of these tests, measured on a shared Mac: 500 to
+ * 850 ms a call, where an idle one takes a few. Two such calls spent a 1 s history budget before
+ * the run reached the Git probe, and seven decisions in a row outlasted their test's 15 s.
+ */
+const LOADED_GH_CALL_MS = 500;
+
+/** A promisor remote: what CI's partial-clone checkout (ci.yml, `filter: blob:none`) fetches from. */
+type Remote = {
+  /** Never answers, as a stalled network: each contact waits until its client is gone. */
+  stalls?: boolean;
+  /** The local Git command each contact came from, in order: `fetch`, or the command that lazily fetched. */
+  contacts: string[];
+};
+
+/** Runs `git` in `cwd`, without the test's PATH shims. */
+async function gitIn(cwd: string, ...args: string[]): Promise<string> {
+  const proc = Bun.spawn(["git", "-c", "commit.gpgsign=false", ...args], {
+    cwd,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [out, err, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  if (code !== 0) throw new Error(`git ${args.join(" ")}: ${err}`);
+  return out.trim();
+}
+
+/** The file name the fake `gh` serves an endpoint's recorded response from. */
+const responseFile = (endpoint: string) =>
+  endpoint.replace(/[^A-Za-z0-9._-]/g, "_");
+
+/**
+ * The fake `gh`: it answers from files written before the run, so a call costs one shell, not a
+ * runtime's start. It keeps the real CLI's contract: `api` prints the endpoint's JSON (an array of
+ * every page with `--paginate --slurp`) or fails, and `run download` (an artifact: the run's
+ * artifacts, then the archive) fails, as for a run with no such artifact. Each REST request the real
+ * CLI would make is a line in `requests`: one a call, one a page with `--paginate`, two for
+ * `run download`.
+ */
+const FAKE_GH = `#!/bin/bash
+F="$CI_FIXTURE"
+# Timed on purpose: a loaded runner's slow API, to show no decision depends on how slow it is.
+if [ -n "$CI_GH_DELAY" ]; then sleep "$CI_GH_DELAY"; fi
+if [ "$1" = run ] && [ "$2" = download ]; then
+  printf 'run download %s\\nrun download %s\\n' "$3" "$3" >> "$F/requests"
+  exit 1
+fi
+endpoint=""; slurp=""; paginate=""
+for arg in "$@"; do
+  case "$arg" in
+    repos/*) [ -z "$endpoint" ] && endpoint="$arg" ;;
+    --slurp) slurp=".slurp" ;;
+    --paginate) paginate=1 ;;
+  esac
+done
+case "$endpoint" in */actions/runs*) : > "$F/history-called" ;; esac
+file="$F/responses/\${endpoint//[^A-Za-z0-9._-]/_}$slurp.json"
+if [ -n "$endpoint" ] && [ -f "$file" ] && [ -n "$paginate" ] && [ -n "$slurp" ]; then
+  # One request a page: the slurped file is the array of pages.
+  pages=$(grep -o '"jobs":' "$file" | wc -l)
+  [ "$pages" -gt 0 ] || pages=1
+  for _ in $(seq 1 "$pages"); do echo "$endpoint" >> "$F/requests"; done
+else
+  echo "$endpoint" >> "$F/requests"
+fi
+[ -n "$endpoint" ] && [ -f "$file" ] || exit 1
+cat "$file"
+`;
+
+/**
+ * How many runs of the CLI go at once. Side by side, a test of several states takes a few runs'
+ * time rather than their sum; more at once would be a burst of processes that starves the test
+ * files a CI runner runs beside this one (the guards job runs four groups of files in parallel).
+ */
+const CLI_RUNS_AT_ONCE = 3;
+let cliRuns = 0;
+const waitingForARun: (() => void)[] = [];
+
+/** Holds one of the CLI's places until `work` ends, waiting for one if all are taken. */
+async function inACliPlace<T>(work: () => Promise<T>): Promise<T> {
+  if (cliRuns < CLI_RUNS_AT_ONCE) cliRuns++;
+  else await new Promise<void>((resolve) => waitingForARun.push(resolve));
+  try {
+    return await work();
+  } finally {
+    // The place passes straight to the next waiting run, or is given back.
+    const next = waitingForARun.shift();
+    if (next) next();
+    else cliRuns--;
+  }
+}
 
 /** Runs the real Actions entry point with a local repository and recorded GitHub responses. */
-function actionsDecision(options: {
-  event: "pull_request" | "merge_group" | "push";
+function actionsDecision(
+  options: Parameters<typeof runActionsDecision>[0],
+): Promise<Record<string, string>> {
+  return inACliPlace(() => runActionsDecision(options));
+}
+
+async function runActionsDecision(options: {
+  event: "pull_request" | "push";
   responses: (sha: string, commits: string[]) => Record<string, unknown>;
   proof?: boolean | string;
   proofs?: (commits: string[]) => Record<string, string>;
@@ -151,142 +256,175 @@ function actionsDecision(options: {
   base?: string;
   baseIndex?: number;
   expectFailure?: boolean;
-  grepExit?: number;
   historyBudgetMs?: number;
-  probeDelayMs?: number;
-  queue?: {
-    delays?: Partial<Record<"api" | "fetch" | "presence", number>>;
-    fetchFails?: boolean;
-    calls: string[];
-    reason: string;
-  };
-}) {
-  const directory = mkdtempSync(join(tmpdir(), "openbot-ci-changes-test-"));
+  /** How long each `gh` call takes first: the API of a loaded machine. */
+  ghDelayMs?: number;
+  /**
+   * The checkout is a partial clone of this remote, and the run's checkout proof
+   * (`ci-tested-tree-1`) is a commit only the remote has, with the head's tree.
+   */
+  remote?: Remote;
+  /**
+   * CI checks out GitHub's merge of the head into `base` (its first parent), as a pull request's
+   * run does: GITHUB_SHA is that merge, a commit no run is listed under.
+   */
+  merge?: boolean;
+  /** Filled with the REST requests the run made, as the fake `gh` counts them. */
+  requests?: string[];
+}): Promise<Record<string, string>> {
+  const root = mkdtempSync(join(tmpdir(), "openbot-ci-changes-test-"));
   try {
-    const git = (...args: string[]) => {
-      const result = Bun.spawnSync(
-        ["git", "-c", "commit.gpgsign=false", ...args],
-        { cwd: directory },
-      );
-      if (result.exitCode !== 0) throw new Error(result.stderr.toString());
-      return result.stdout.toString().trim();
-    };
-    git("init", "--quiet");
-    git(
-      "-c",
-      "user.name=CI",
-      "-c",
-      "user.email=ci@example.test",
-      "commit",
-      "--quiet",
-      "--allow-empty",
-      "-m",
-      "test",
-    );
-    const commits = [git("rev-parse", "HEAD")];
+    const repo = join(root, "repo");
+    const bin = join(root, "bin");
+    const fixture = join(root, "fixture");
+    for (const directory of [
+      repo,
+      bin,
+      join(fixture, "responses"),
+      join(fixture, "proofs"),
+    ])
+      mkdirSync(directory, { recursive: true });
+    const git = (...args: string[]) => gitIn(repo, ...args);
+    const author = ["-c", "user.name=CI", "-c", "user.email=ci@example.test"];
+    await git("init", "--quiet");
+    await git(...author, "commit", "--quiet", "--allow-empty", "-m", "test");
+    const commits = [await git("rev-parse", "HEAD")];
     for (const files of options.commits ?? []) {
       for (const [file, content] of Object.entries(files)) {
         if (content === null) {
-          rmSync(join(directory, file), { force: true });
+          rmSync(join(repo, file), { force: true });
           continue;
         }
-        mkdirSync(dirname(join(directory, file)), { recursive: true });
-        writeFileSync(join(directory, file), content);
+        mkdirSync(dirname(join(repo, file)), { recursive: true });
+        writeFileSync(join(repo, file), content);
       }
-      git("add", "--all");
-      git(
-        "-c",
-        "user.name=CI",
-        "-c",
-        "user.email=ci@example.test",
-        "commit",
-        "--quiet",
-        "-m",
-        "next",
-      );
-      commits.push(git("rev-parse", "HEAD"));
+      await git("add", "--all");
+      await git(...author, "commit", "--quiet", "-m", "next");
+      commits.push(await git("rev-parse", "HEAD"));
     }
     const sha = commits.at(-1) as string;
     const repository = "CopilotKit/OpenBot";
-    const fixture = join(directory, "fixture.json");
-    writeFileSync(
-      fixture,
-      JSON.stringify({
-        responses: options.responses(sha, commits),
-        proof: options.proof,
-        proofs: options.proofs?.(commits),
-        sha,
-        queue: options.queue,
-        queueCalls: join(directory, "queue-calls.jsonl"),
-        historyCalls:
-          options.historyBudgetMs === undefined
-            ? undefined
-            : join(directory, "history-called"),
-      }),
-    );
-    const gh = join(directory, "gh");
-    writeFileSync(
-      gh,
-      `#!${process.execPath}
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-const fixture = JSON.parse(readFileSync(process.env.CI_FIXTURE, "utf8"));
-const args = process.argv.slice(2);
-if (args[0] === "run" && args[1] === "download") {
-  const name = args[args.indexOf("--name") + 1];
-  const proof = fixture.proofs?.[name] ?? (fixture.proof && name === "ci-tested-tree-1" ? (typeof fixture.proof === "string" ? fixture.proof : fixture.sha) : undefined);
-  if (!proof) process.exit(1);
-  writeFileSync(join(args[args.indexOf("--dir") + 1], "ci-tested-tree.txt"), proof);
-} else {
-  const endpoint = args.find((arg) => arg.startsWith("repos/"));
-  if (fixture.queue && endpoint?.includes("/pulls/")) {
-    appendFileSync(fixture.queueCalls, JSON.stringify("api") + "\\n");
-    Bun.sleepSync(fixture.queue.delays?.api ?? 0);
-  }
-  if (fixture.historyCalls && endpoint?.includes("/actions/runs")) writeFileSync(fixture.historyCalls, "called");
-  if (!(endpoint in fixture.responses)) process.exit(1);
-  const response = fixture.responses[endpoint];
-  console.log(JSON.stringify(args.includes("--slurp") ? (Array.isArray(response) ? response : [response]) : (Array.isArray(response) ? response[0] : response)));
-}
-`,
-    );
-    chmodSync(gh, 0o755);
-    if (
-      options.grepExit !== undefined ||
-      options.probeDelayMs !== undefined ||
-      options.queue
-    ) {
+
+    const proofs = { ...options.proofs?.(commits) };
+    if (options.proof && proofs["ci-tested-tree-1"] === undefined)
+      proofs["ci-tested-tree-1"] =
+        typeof options.proof === "string" ? options.proof : sha;
+    if (options.remote) {
       const realGit = Bun.which("git");
       if (!realGit) throw new Error("git is not installed");
-      const wrappedGit = join(directory, "git");
+      // The remote has the checkout's history and one commit more: the tested merge, which CI's
+      // checkout never fetched, with the head's tree so the proof covers everything.
+      const origin = join(root, "origin.git");
+      await gitIn(root, "clone", "--quiet", "--bare", repo, origin);
+      const tested = await gitIn(
+        origin,
+        ...author,
+        "commit-tree",
+        `${sha}^{tree}`,
+        "-p",
+        sha,
+        "-m",
+        "tested merge",
+      );
+      await gitIn(origin, "update-ref", "refs/heads/tested", tested);
+      await gitIn(origin, "config", "uploadpack.allowFilter", "true");
+      await gitIn(origin, "config", "uploadpack.allowAnySHA1InWant", "true");
+      proofs["ci-tested-tree-1"] = tested;
+      // Every contact names the local command it came from (the `git` shim below exports it).
+      const contacts = join(root, "remote-contacts");
+      const uploadPack = join(bin, "upload-pack");
       writeFileSync(
-        wrappedGit,
-        `#!${process.execPath}
-const args = process.argv.slice(2);
-const fixture = JSON.parse(require("node:fs").readFileSync(process.env.CI_FIXTURE, "utf8"));
-if (fixture.queue && ["fetch", "cat-file"].includes(args[0])) {
-  const command = args[0] === "fetch" ? "fetch" : "presence";
-  require("node:fs").appendFileSync(fixture.queueCalls, JSON.stringify(command) + "\\n");
-  Bun.sleepSync(fixture.queue.delays?.[command] ?? 0);
-  if (command === "fetch") process.exit(fixture.queue.fetchFails ? 1 : 0);
-}
-if (args[0] === "cat-file" && ${options.probeDelayMs !== undefined}) {
-  require("node:fs").writeFileSync(${JSON.stringify(join(directory, "probe-called"))}, "called");
-  Bun.sleepSync(${options.probeDelayMs ?? 0});
-}
-if (args[0] === "grep" && ${options.grepExit !== undefined}) {
-  if (${options.grepExit} !== 1) console.error("fatal: failed to read test file");
-  process.exit(${options.grepExit});
-}
-const result = Bun.spawnSync([${JSON.stringify(realGit)}, ...args]);
-process.stdout.write(result.stdout);
-process.stderr.write(result.stderr);
-process.exit(result.exitCode);
+        uploadPack,
+        `#!/bin/bash
+echo "\${OPENBOT_TEST_GIT_COMMAND:-unknown}" >> ${JSON.stringify(contacts)}
+if [ ${options.remote.stalls ? 1 : 0} = 1 ]; then
+  # Never answers, and ends when the client closes its end of the pipe (the deadline killed the
+  # fetch), so no stalled remote outlives the test. Git may start this through \`sh -c\`, so the
+  # client's exit, not the parent's, is what ends it.
+  exec 2>/dev/null
+  while read -r -t ${(CLI_OUTER_BOUND_MS * 2) / 1000} _; do :; done
+  exit 1
+fi
+exec ${JSON.stringify(realGit)} upload-pack "$@"
 `,
       );
-      chmodSync(wrappedGit, 0o755);
+      chmodSync(uploadPack, 0o755);
+      writeFileSync(
+        join(bin, "git"),
+        `#!/bin/bash
+export OPENBOT_TEST_GIT_COMMAND="$1"
+exec ${JSON.stringify(realGit)} "$@"
+`,
+      );
+      chmodSync(join(bin, "git"), 0o755);
+      for (const [key, value] of [
+        ["core.repositoryformatversion", "1"],
+        ["extensions.partialClone", "origin"],
+        ["remote.origin.url", origin],
+        ["remote.origin.promisor", "true"],
+        ["remote.origin.partialclonefilter", "blob:none"],
+        ["remote.origin.uploadpack", uploadPack],
+      ])
+        await git("config", key, value);
+      options.remote.contacts = [];
     }
-    const event = join(directory, "event.json");
+
+    // A run's proof is its `changes` job's step name (ci.yml, `Tested checkout <sha>`), in the job
+    // list the API answers for that run: added to the first page of a run whose list is answered.
+    const responses = options.responses(sha, commits);
+    for (const [name, proof] of Object.entries(proofs)) {
+      const run = name.replace(/^ci-tested-tree-/, "");
+      const endpoint = `repos/CopilotKit/OpenBot/actions/runs/${run}/jobs?filter=all&per_page=100`;
+      const listed = responses[endpoint] as
+        | { jobs: unknown[] }
+        | { jobs: unknown[] }[]
+        | undefined;
+      if (!listed) continue;
+      const pages = Array.isArray(listed) ? [...listed] : [listed];
+      const first = pages[0] as { jobs: unknown[] };
+      pages[0] = {
+        ...first,
+        jobs: [
+          ...first.jobs,
+          {
+            name: "changes",
+            conclusion: "success",
+            steps: [{ name: `${TESTED_CHECKOUT_STEP} ${proof}` }],
+          },
+        ],
+      };
+      responses[endpoint] = Array.isArray(listed) ? pages : pages[0];
+    }
+    let checkout = sha;
+    if (options.merge) {
+      const base = options.base ?? commits[options.baseIndex ?? 0];
+      checkout = await git(
+        ...author,
+        "commit-tree",
+        `${sha}^{tree}`,
+        "-p",
+        base as string,
+        "-p",
+        sha,
+        "-m",
+        "Merge head into base",
+      );
+    }
+    for (const [endpoint, response] of Object.entries(responses)) {
+      const file = join(fixture, "responses", responseFile(endpoint));
+      writeFileSync(
+        `${file}.json`,
+        `${JSON.stringify(Array.isArray(response) ? response[0] : response)}\n`,
+      );
+      writeFileSync(
+        `${file}.slurp.json`,
+        `${JSON.stringify(Array.isArray(response) ? response : [response])}\n`,
+      );
+    }
+    writeFileSync(join(bin, "gh"), FAKE_GH);
+    chmodSync(join(bin, "gh"), 0o755);
+
+    const event = join(root, "event.json");
     writeFileSync(
       event,
       JSON.stringify({
@@ -296,28 +434,24 @@ process.exit(result.exitCode);
           head: { ref: "fix", sha, repo: { full_name: repository } },
           base: { sha: options.base ?? commits[options.baseIndex ?? 0] },
         },
-        merge_group: {
-          base_sha: options.commits?.length
-            ? commits[options.baseIndex ?? 0]
-            : "b".repeat(40),
-          head_sha: sha,
-          head_ref: `refs/heads/gh-readonly-queue/main/pr-7-${sha}`,
-        },
       }),
     );
-    const output = join(directory, "outputs");
-    const result = Bun.spawnSync(
+    const output = join(root, "outputs");
+    const cli = Bun.spawn(
       [process.execPath, join(ROOT, "scripts/ci-changes.ts"), "ci"],
       {
-        cwd: directory,
+        cwd: repo,
         env: {
           ...process.env,
-          PATH: `${directory}:${process.env.PATH}`,
+          PATH: `${bin}:${process.env.PATH}`,
           CI_FIXTURE: fixture,
+          ...(options.ghDelayMs
+            ? { CI_GH_DELAY: String(options.ghDelayMs / 1000) }
+            : {}),
           GITHUB_EVENT_NAME: options.event,
           GITHUB_EVENT_PATH: event,
           GITHUB_REPOSITORY: repository,
-          GITHUB_SHA: sha,
+          GITHUB_SHA: checkout,
           GITHUB_REF:
             options.event === "push" ? "refs/heads/main" : "refs/pull/7/merge",
           GITHUB_RUN_ID: "2",
@@ -326,28 +460,41 @@ process.exit(result.exitCode);
           GITHUB_STEP_SUMMARY: "",
           CI_HISTORY_BUDGET_MS: String(options.historyBudgetMs ?? 45_000),
         },
+        stdout: "ignore",
+        stderr: "pipe",
+        timeout: CLI_OUTER_BOUND_MS,
       },
     );
+    const [stderr, exitCode] = await Promise.all([
+      new Response(cli.stderr).text(),
+      cli.exited,
+    ]);
+    if (options.requests) {
+      const requests = join(fixture, "requests");
+      options.requests.push(
+        ...(existsSync(requests)
+          ? readFileSync(requests, "utf8").split("\n").filter(Boolean)
+          : []),
+      );
+    }
+    if (options.remote) {
+      const contacts = join(root, "remote-contacts");
+      options.remote.contacts = existsSync(contacts)
+        ? readFileSync(contacts, "utf8").split("\n").filter(Boolean)
+        : [];
+    }
     if (options.expectFailure) {
-      expect(result.exitCode).not.toBe(0);
+      expect(exitCode).not.toBe(0);
       expect(existsSync(output)).toBe(false);
       return {};
     }
-    expect(result.exitCode).toBe(0);
-    if (options.queue) {
-      const calls = existsSync(join(directory, "queue-calls.jsonl"))
-        ? readFileSync(join(directory, "queue-calls.jsonl"), "utf8")
-            .trim()
-            .split("\n")
-            .map((line) => JSON.parse(line))
-        : [];
-      expect(calls).toEqual(options.queue.calls);
-      expect(result.stdout.toString()).toContain(options.queue.reason);
-    }
+    // A run killed at the outer bound has no exit code; its stderr says what it was doing.
+    expect({ exitCode, stderr: exitCode === 0 ? "" : stderr }).toEqual({
+      exitCode: 0,
+      stderr: "",
+    });
     if (options.historyBudgetMs === 0)
-      expect(existsSync(join(directory, "history-called"))).toBe(false);
-    if (options.probeDelayMs !== undefined)
-      expect(existsSync(join(directory, "probe-called"))).toBe(true);
+      expect(existsSync(join(fixture, "history-called"))).toBe(false);
     return Object.fromEntries(
       [
         ...readFileSync(output, "utf8").matchAll(
@@ -356,7 +503,7 @@ process.exit(result.exitCode);
       ].map((match) => [match[1], match[3]]),
     );
   } finally {
-    rmSync(directory, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
   }
 }
 
@@ -368,6 +515,8 @@ const PR: PullRequest = {
   head: "c3",
   base: "main",
 };
+/** The same pull request labelled `webkit`: its cross-browser list runs in both engines. */
+const WEBKIT_PR: PullRequest = { ...PR, labels: ["webkit"] };
 
 /**
  * A pull request's history: `c3` pushed, `c2` and `c1` its earlier pushes, `m0` the main commit it
@@ -384,8 +533,15 @@ function deps(options: {
   return {
     ancestors: () => ["c3", "c2", "c1", "m0"],
     passed: (sha) => new Set(options.passed[sha] ?? []),
+    // From the event's base (`main`), the pull request's own diff: everything it changed since any
+    // of its pushes, as on a real pull request that has not merged main in.
     diff: (from): Change[] =>
-      (options.changes[from] ?? []).map((path) => ({
+      (
+        options.changes[from] ??
+        (from === PR.base
+          ? [...new Set(Object.values(options.changes).flat())]
+          : [])
+      ).map((path) => ({
         path,
         deleted: options.deleted?.includes(path) ?? false,
       })),
@@ -530,13 +686,134 @@ describe("a pull request push", () => {
     expect(result.run.suite).toBe(false);
   });
 
+  // FOUND IN CI (16 December 2026): OpenBot #4096 merged a busy main in, its newest commits not yet
+  // passed, and its own last passing push came before the merge: everything main took on in
+  // between, 230 browser tests, went into `tests (changed files)`, past its 25-minute limit.
+  test("a pull request that merges main in runs the tests for its own changes, none of main's", () => {
+    const own = "app/tests/composer-dictation-language.test.tsx";
+    const mainBrowser = "app/tests/main-only-browser.test.tsx";
+    const mainUnit = "app/tests/main-only.test.ts";
+    const mainDoc = "docs/using-openbot.md";
+    const namesMainDoc = "app/tests/names-the-doc-browser.test.tsx";
+    const browser =
+      "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES";
+    const base = deps({
+      passed: {},
+      changes: {},
+      mentions: { [mainDoc]: [namesMainDoc] },
+      files: {
+        [own]: browser,
+        [mainBrowser]: browser,
+        [namesMainDoc]: browser,
+        ".github/workflows/ci.yml": readTracked(
+          ".github/workflows/ci.yml",
+        ) as string,
+      },
+    });
+    // The merge CI checks out, on main's line, whose two newest commits have not passed yet; and the
+    // pull request's own line, which passed at `before-merge`, before main was merged in.
+    const histories = {
+      checkout: ["checkout", "main", "main-1", "old"],
+      head: ["head", "before-merge", "old"],
+    };
+    const mainTookOn = [mainBrowser, mainUnit, mainDoc];
+    const result = decide(
+      "ci",
+      { ...PR, head: "head", checkout: "checkout", base: "main" },
+      {
+        ...base,
+        ancestors: (head) => histories[head as keyof typeof histories],
+        passed: (sha) =>
+          new Set(["before-merge", "old"].includes(sha) ? ALL_CI : []),
+        diff: (from, to) => {
+          expect(to).toBe("checkout");
+          // From the event's base, the pull request's own diff; from any earlier pass, main's too.
+          const paths =
+            from === "main"
+              ? [own]
+              : from === "before-merge"
+                ? mainTookOn
+                : [own, ...mainTookOn];
+          return paths.map((path) => ({ path, deleted: false }));
+        },
+      },
+    );
+    const owed = [...result.tests, ...result.browserTests];
+    expect(owed).toContain(own);
+    for (const file of [mainBrowser, mainUnit, namesMainDoc])
+      expect(owed).not.toContain(file);
+  });
+
+  // The same class from the other end: the event's base.sha can be older than the main commit
+  // GitHub merged the pull request with, and the diff from it then holds main's work too.
+  test("the pull request's own diff is GitHub's Files changed, in real Git, after it merges main in", () => {
+    const root = mkdtempSync(join(tmpdir(), "openbot-own-base-"));
+    const git = (...args: string[]) => {
+      const result = Bun.spawnSync(["git", "-C", root, ...args], {
+        env: {
+          ...process.env,
+          GIT_AUTHOR_NAME: "t",
+          GIT_AUTHOR_EMAIL: "t@example.com",
+          GIT_COMMITTER_NAME: "t",
+          GIT_COMMITTER_EMAIL: "t@example.com",
+        },
+      });
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+      return result.stdout.toString().trim();
+    };
+    const commit = (path: string) => {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), path);
+      git("add", path);
+      git("commit", "--quiet", "-m", path);
+      return git("rev-parse", "HEAD");
+    };
+    try {
+      git("init", "--quiet", "--initial-branch=main");
+      const forkPoint = commit("README.md");
+      git("checkout", "--quiet", "-b", "pr");
+      commit("app/src/own.ts");
+      git("checkout", "--quiet", "main");
+      const staleBase = commit("app/src/main-a.ts");
+      git("checkout", "--quiet", "pr");
+      git("merge", "--quiet", "--no-edit", "main");
+      const head = git("rev-parse", "HEAD");
+      git("checkout", "--quiet", "main");
+      commit("app/src/main-b.ts");
+      // GitHub's merge, as CI checks it out: main's newest commit, then the pull request's head.
+      git("merge", "--quiet", "--no-ff", "--no-edit", "pr");
+      const checkout = git("rev-parse", "HEAD");
+      const parentsOf = (sha: string) =>
+        git("rev-list", "--parents", "--max-count=1", sha).split(" ").slice(1);
+      const filesFrom = (base: string) =>
+        git("diff", "--name-only", base, checkout).split("\n").filter(Boolean);
+      // GitHub's Files changed: the three-dot diff from the merge base of main and the head.
+      const filesChanged = git("diff", "--name-only", `${checkout}^1...${head}`)
+        .split("\n")
+        .filter(Boolean);
+      for (const eventBase of [forkPoint, staleBase]) {
+        expect(
+          filesFrom(ownBase(eventBase, checkout, head, parentsOf)),
+        ).toEqual(["app/src/own.ts"]);
+      }
+      expect(filesChanged).toEqual(["app/src/own.ts"]);
+      // Before: from the event's base, main's own commits read as the pull request's.
+      expect(filesFrom(staleBase)).toContain("app/src/main-b.ts");
+      // Anything but a merge of the head keeps the event's base.
+      expect(ownBase(staleBase, head, head, parentsOf)).toBe(staleBase);
+      expect(ownBase(staleBase, undefined, head, parentsOf)).toBe(staleBase);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("script fixture markers stay ordinary suite tests rather than browser obligations", () => {
     const scripts = [
       "scripts/ci-changes.test.ts",
       "scripts/ci-run-tests.test.ts",
     ];
     for (const source of [false, true]) {
-      const paths = [...scripts, ...(source ? ["server/src/main.ts"] : [])];
+      const paths = [...scripts, ...(source ? ["core/src/main.ts"] : [])];
       const base = deps({
         passed: { c2: ALL_CI },
         changes: { c2: paths },
@@ -588,24 +865,25 @@ describe("a pull request push", () => {
   });
   test("scheduled cross-browser jobs cover listed files without duplicate partial work", () => {
     const listed = "app/tests/composer-dictation-language.test.tsx";
-    const unlisted = "app/tests/artifact-print-browser.test.ts";
+    // In `app (real browser)` since it builds the app first: a job that runs covers it too.
+    const printPage = "app/tests/artifact-print-browser.test.ts";
     const desktop = "desktop/src/setupLayout.browser.test.ts";
     for (const extra of [false, true]) {
-      const files = [listed, ...(extra ? [unlisted, desktop] : [])];
+      const files = [listed, ...(extra ? [printPage, desktop] : [])];
       const base = deps({
         passed: { c2: ALL_CI },
         changes: { c2: ["app/src/main.tsx", ...files] },
         files: {
           [listed]:
             "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
-          [unlisted]:
+          [printPage]:
             "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
           ".github/workflows/ci.yml": readTracked(
             ".github/workflows/ci.yml",
           ) as string,
         },
       });
-      const result = decide("ci", PR, {
+      const result = decide("ci", WEBKIT_PR, {
         ...base,
         diff: (from, to) =>
           from === PR.base
@@ -613,24 +891,28 @@ describe("a pull request push", () => {
             : base.diff(from, to),
       });
       expect(result.run.app_browser_webkit).toBe(true);
-      expect(result.browserTests).toEqual(extra ? [unlisted] : []);
-      expect(result.webkitTests).toEqual(extra ? [unlisted] : []);
-      // The app changed, so the desktop setup window's job runs its whole file: no second run.
+      expect(result.browserTests).toEqual([]);
+      expect(result.webkitTests).toEqual([]);
+      // The app changed, so `app (real browser)` runs the print page's file and the desktop setup
+      // window's job runs its whole file: no second run of either.
       expect(result.run.app_browser).toBe(true);
       expect(result.desktopBrowserTests).toEqual([]);
-      expect(result.run.partial).toBe(extra);
+      expect(result.run.partial).toBe(false);
     }
   });
   test("sharded full-array coverage requires the complete supported engine and shard matrix", () => {
     const file = "app/tests/selected.browser.test.ts";
     const run = `files=(\n  ${file}\n)\nbun test --parallel --shard="$TEST_SHARD" "\${files[@]}"`;
     const job = {
-      name: `app (real browser, ${expression("matrix.engine")}) (shard ${expression("matrix.shard")} of 3)`,
+      name: `app (real browser, ${expression("matrix.engine")}) (shard ${expression("matrix.shard")} of ${WEBKIT_SHARDS})`,
       if: "needs.changes.outputs.app_browser_webkit == 'true'",
       strategy: {
-        matrix: { engine: ["Chromium", "WebKit"], shard: [1, 2, 3] },
+        matrix: {
+          engine: ["Chromium", "WebKit"],
+          shard: Array.from({ length: WEBKIT_SHARDS }, (_, index) => index + 1),
+        },
       },
-      env: { TEST_SHARD: `${expression("matrix.shard")}/3` },
+      env: { TEST_SHARD: `${expression("matrix.shard")}/${WEBKIT_SHARDS}` },
       steps: [{ run }],
     };
     const cases = [
@@ -731,16 +1013,33 @@ describe("a pull request push", () => {
     }
   });
 
-  test("the cross-browser baseline requires every engine's three successful shards", () => {
+  test("the cross-browser baseline requires every one of each engine's successful shards", () => {
     const checks = ["Chromium", "WebKit"].flatMap((engine) =>
-      [1, 2, 3].map(
-        (shard) => `app (real browser, ${engine}) (shard ${shard} of 3)`,
+      Array.from({ length: WEBKIT_SHARDS }, (_, index) => index + 1).map(
+        (shard) =>
+          `app (real browser, ${engine}) (shard ${shard} of ${WEBKIT_SHARDS})`,
       ),
     );
     for (const missing of [...checks, undefined]) {
-      const result = decide(
+      // Without a WebKit label, the list runs in Chromium alone, so only its shards must pass.
+      const chromiumOnly = decide(
         "ci",
         PR,
+        deps({
+          passed: {
+            c2: ALL_CI.filter((check) => check !== missing),
+            c1: ALL_CI,
+          },
+          changes: { c1: ["app/src/main.tsx"] },
+        }),
+      );
+      expect({ missing, run: chromiumOnly.run.app_browser_webkit }).toEqual({
+        missing,
+        run: missing?.includes("Chromium") ?? false,
+      });
+      const result = decide(
+        "ci",
+        WEBKIT_PR,
         deps({
           passed: {
             c2: ALL_CI.filter((check) => check !== missing),
@@ -831,6 +1130,56 @@ describe("a pull request push", () => {
     }
   });
 
+  test("only a job's own discovery line, unaltered, proves it covers the files it finds", () => {
+    const file = "app/tests/selected-engines.test.tsx";
+    const source =
+      "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES";
+    const line = discoveryLine("app-browser-webkit");
+    const run = `${line}\n[ "\${#files[@]}" -gt 0 ] || exit 1\nbun test --parallel "\${files[@]}"`;
+    for (const [step, covered, fileSource] of [
+      [{ run }, true, source],
+      // The file is found for the Chromium list, not this job.
+      [{ run }, false, "process.env.OPENBOT_APP_BROWSER"],
+      // Another job's line, a filtered or extended list, or another directory proves nothing.
+      [
+        { run: run.replace("app-browser-webkit", "app-browser") },
+        false,
+        source,
+      ],
+      [{ run: run.replace(line, `${line} | head -1`) }, false, source],
+      [{ run: `${run}\nfiles+=(app/tests/other.test.tsx)` }, false, source],
+      [{ run: `${run}\nunset 'files[0]'` }, false, source],
+      [
+        {
+          run: run.replace(line, line.replace("mapfile -t", "mapfile -t -n 1")),
+        },
+        false,
+        source,
+      ],
+      [{ run, "working-directory": "app" }, false, source],
+      [{ run, if: "matrix.shard == 1" }, false, source],
+    ] as const) {
+      const base = deps({ passed: { c2: ALL_CI }, changes: {} });
+      const result = decide("ci", WEBKIT_PR, {
+        ...base,
+        diff: (from, to) =>
+          from === PR.base
+            ? [{ path: file, deleted: false }]
+            : base.diff(from, to),
+        read: (path) =>
+          path === ".github/workflows/ci.yml"
+            ? JSON.stringify({
+                jobs: { "app-browser-webkit": { steps: [step] } },
+              })
+            : fileSource,
+      });
+      expect({ step, covered: result.browserTests.length === 0 }).toEqual({
+        step,
+        covered,
+      });
+    }
+  });
+
   test("an outstanding WebKit test survives a docs-only push after Chromium passed", () => {
     const file = "app/tests/composer-dictation-language.test.tsx";
     for (const recovered of [false, true]) {
@@ -839,13 +1188,15 @@ describe("a pull request push", () => {
           c2: recovered
             ? ALL_CI
             : ALL_CI.filter(
-                (name) => name !== "app (real browser, WebKit) (shard 2 of 3)",
+                (name) =>
+                  name !==
+                  `app (real browser, WebKit) (shard 2 of ${WEBKIT_SHARDS})`,
               ),
           c1: ALL_CI,
         },
         changes: {
           c2: ["README.md"],
-          c1: ["server/src/main.ts", file, "README.md"],
+          c1: ["core/src/main.ts", file, "README.md"],
         },
         files: {
           [file]:
@@ -855,7 +1206,7 @@ describe("a pull request push", () => {
           ) as string,
         },
       });
-      const result = decide("ci", PR, {
+      const result = decide("ci", WEBKIT_PR, {
         ...base,
         // The whole PR still includes the older edit; current passing baselines must supersede it.
         diff: (from, to) =>
@@ -867,6 +1218,17 @@ describe("a pull request push", () => {
       expect(result.run.app_browser_webkit).toBe(false);
       expect(result.browserTests).toEqual(recovered ? [] : [file]);
       expect(result.webkitTests).toEqual(recovered ? [] : [file]);
+      // Without the label, the list never ran it in WebKit on this pull request: its own change
+      // is owed there, in `tests (changed files)`, however the list's Chromium shards did.
+      const unlabelled = decide("ci", PR, {
+        ...base,
+        diff: (from, to) =>
+          from === PR.base
+            ? [{ path: file, deleted: false }]
+            : base.diff(from, to),
+      });
+      expect(unlabelled.run.app_browser_webkit).toBe(false);
+      expect(unlabelled.webkitTests).toEqual([file]);
     }
   });
 
@@ -895,11 +1257,13 @@ describe("a pull request push", () => {
     const file = "app/tests/with-shared-engines.test.tsx";
     const result = decide(
       "ci",
-      PR,
+      WEBKIT_PR,
       deps({
         passed: {
           c2: ALL_CI.filter(
-            (name) => name !== "app (real browser, WebKit) (shard 2 of 3)",
+            (name) =>
+              name !==
+              `app (real browser, WebKit) (shard 2 of ${WEBKIT_SHARDS})`,
           ),
           c1: ALL_CI,
         },
@@ -924,7 +1288,7 @@ describe("a pull request push", () => {
         deps({
           passed: { c2: ALL_CI },
           changes: {
-            c2: [...(source ? ["server/src/main.ts"] : []), app, desktop],
+            c2: [...(source ? ["core/src/main.ts"] : []), app, desktop],
           },
           files: { [app]: "process.env.OPENBOT_APP_BROWSER" },
         }),
@@ -1110,22 +1474,76 @@ describe("a pull request push", () => {
       PR,
       deps({
         passed: { c2: ALL_CI },
-        changes: { c2: ["server/src/routes/bots.ts"] },
+        changes: { c2: ["core/src/routes/bots.ts"] },
       }),
     );
     expect(decision.run.app_browser).toBe(true);
     expect(decision.run.app_browser_webkit).toBe(false);
   });
 
-  test("a changed WebKit test still runs in WebKit when a server change runs the browser jobs", () => {
+  test("without a WebKit label, a changed WebKit test runs in WebKit on its own, not the whole list", () => {
+    const file = "app/tests/composer-dictation-language.test.tsx";
     const decision = decide(
       "ci",
       PR,
       deps({
         passed: { c2: ALL_CI },
+        changes: { c2: ["core/src/routes/bots.ts", file] },
+        files: {
+          [file]:
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+        },
+      }),
+    );
+    expect(decision.run.app_browser).toBe(true);
+    expect(decision.run.app_browser_webkit).toBe(false);
+    expect(decision.browserTests).toContain(file);
+    expect(decision.webkitTests).toContain(file);
+  });
+
+  test("without a WebKit label, a changed WebKit test the Chromium-only list runs still runs in WebKit", () => {
+    const file = "app/tests/composer-dictation-language.test.tsx";
+    const decision = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { c2: ALL_CI },
+        changes: { c2: ["app/src/main.tsx", file] },
+        files: {
+          [file]:
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+          ".github/workflows/ci.yml": readTracked(
+            ".github/workflows/ci.yml",
+          ) as string,
+        },
+      }),
+    );
+    expect(decision.run.app_browser_webkit).toBe(true);
+    expect(decision.webkitTests).toContain(file);
+  });
+
+  test("the cross-browser list's engines: Chromium alone on a pull request, both with a WebKit label and off pull requests", () => {
+    expect(browserEngines(PR)).toEqual(["Chromium"]);
+    expect(browserEngines(undefined)).toEqual(["Chromium", "WebKit"]);
+    for (const label of WEBKIT_LABELS)
+      expect(browserEngines({ ...PR, labels: [label] })).toEqual([
+        "Chromium",
+        "WebKit",
+      ]);
+    expect(browserEngines({ ...PR, labels: ["documentation"] })).toEqual([
+      "Chromium",
+    ]);
+  });
+
+  test("a changed WebKit test still runs in WebKit when a server change runs the browser jobs", () => {
+    const decision = decide(
+      "ci",
+      WEBKIT_PR,
+      deps({
+        passed: { c2: ALL_CI },
         changes: {
           c2: [
-            "server/src/routes/bots.ts",
+            "core/src/routes/bots.ts",
             "app/tests/composer-dictation-language.test.tsx",
           ],
         },
@@ -1169,6 +1587,20 @@ describe("a pull request push", () => {
     );
     expect(running(decision)).toEqual(["partial"]);
     expect(decision.tests).toEqual(["tests/api-docs.test.ts"]);
+  });
+
+  test("this tree's docs run no job, only the tests that name one", () => {
+    const changed = [...UNREAD_DOCS, "CHANGELOG.md"];
+    const decision = decide("ci", PR, {
+      ...deps({ passed: { c2: ALL_CI }, changes: { c2: changed } }),
+      mentions: realMentions,
+      read: readTracked,
+    });
+    const named = realMentions(UNREAD_DOCS);
+    expect(running(decision)).toEqual(named.length > 0 ? ["partial"] : []);
+    expect(decision.tests).toEqual(
+      named.filter((file) => !isBrowserFile(file)).sort(),
+    );
   });
 
   test("CHANGELOG.md alone runs nothing, not even the tests that name it", () => {
@@ -1237,7 +1669,7 @@ describe("a pull request push", () => {
       deps({
         // c2 skipped the harnesses; they last passed on m0, and the harness changed since.
         passed: {
-          c2: ALL_CI.filter((name) => !name.startsWith("python harness (")),
+          c2: ALL_CI.filter((name) => name !== "python harnesses"),
           m0: ALL_CI,
         },
         changes: { c2: [], m0: ["agent-crewai/src/agent.py"] },
@@ -1446,7 +1878,7 @@ describe("everything runs", () => {
   test("full-ci retains changed app and Desktop browser files without history lookups", () => {
     const app = "app/tests/artifact-print-browser.test.ts";
     const desktop = "desktop/src/unlisted.browser.test.ts";
-    for (const event of ["pull_request", "merge_group"]) {
+    {
       const base = deps({
         passed: {},
         changes: {},
@@ -1466,23 +1898,16 @@ describe("everything runs", () => {
           return [app, desktop].map((path) => ({ path, deleted: false }));
         },
       };
-      const result =
-        event === "pull_request"
-          ? decide(
-              "ci",
-              {
-                ...PR,
-                base: "base",
-                checkout: "checkout",
-                labels: ["full-ci"],
-              },
-              noHistory,
-            )
-          : decideMergeGroup("ci", [app, desktop], noHistory, {
-              head: "checkout",
-              base: "base",
-              pr: { labels: ["full-ci"] },
-            });
+      const result = decide(
+        "ci",
+        {
+          ...PR,
+          base: "base",
+          checkout: "checkout",
+          labels: ["full-ci"],
+        },
+        noHistory,
+      );
       expect(result.browserTests).toEqual([app]);
       expect(result.webkitTests).toEqual([app]);
       expect(result.desktopBrowserTests).toEqual([desktop]);
@@ -1549,859 +1974,93 @@ describe("CHANGELOG.md", () => {
   });
 });
 
-describe("a merge group", () => {
-  const everyJob = [...CI_RULES.map((rule) => rule.output), "suite"].sort();
-
-  test("dependency discovery accepts grep's no-match status but fails on unreadable tests", () => {
-    for (const grepExit of [undefined, 1, 128]) {
-      const result = actionsDecision({
-        event: "merge_group",
-        commits: [
-          {
-            "README.md": "changed docs",
-            "app/tests/unlisted.test.ts":
-              grepExit === 1
-                ? "OPENBOT_APP_BROWSER"
-                : "README.md OPENBOT_APP_BROWSER",
-          },
-        ],
-        grepExit,
-        expectFailure: grepExit === 128,
-        responses: (sha, commits) => ({
-          [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
-            files: [{ filename: "README.md" }],
-          },
-          "repos/CopilotKit/OpenBot/pulls/7": {
-            labels: [],
-            head: { sha, repo: { full_name: "someone/OpenBot" } },
-          },
-        }),
-      });
-      if (grepExit !== 128) {
-        expect(result.suite).toBe("false");
-        expect(result.partial).toBe(String(grepExit === undefined));
-        expect(JSON.parse(result.browser_tests)).toEqual(
-          grepExit === undefined ? ["app/tests/unlisted.test.ts"] : [],
-        );
-      }
-    }
-  });
-
-  test("a source file renamed to a document cannot use the docs-only shortcut", () => {
-    const result = actionsDecision({
-      event: "merge_group",
-      commits: [{ "README.md": "renamed source body" }],
-      responses: (sha, commits) => ({
-        [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
-          files: [
-            {
-              filename: "README.md",
-              previous_filename: "server/src/main.ts",
-              status: "renamed",
-            },
-          ],
-        },
-        "repos/CopilotKit/OpenBot/pulls/7": {
-          labels: [],
-          head: { sha, repo: { full_name: "someone/OpenBot" } },
-        },
-        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-          { workflow_runs: [] },
-      }),
-    });
-    expect(result.ignored_only).toBe("false");
-    expect(result.suite).toBe("true");
-    expect(result.build).toBe("true");
-  });
-
-  test("rename expansion does not mistake 150 complete API entries for the 300-file cap", () => {
-    const result = actionsDecision({
-      event: "merge_group",
-      responses: (sha) => ({
-        [`repos/CopilotKit/OpenBot/compare/${"b".repeat(40)}...${sha}`]: {
-          files: Array.from({ length: 150 }, (_, index) => ({
-            filename: `docs/new-${index}.md`,
-            previous_filename: `docs/old-${index}.md`,
-            status: "renamed",
-          })),
-        },
-        "repos/CopilotKit/OpenBot/pulls/7": {
-          labels: [],
-          head: { sha, repo: { full_name: "someone/OpenBot" } },
-        },
-      }),
-    });
-    expect(result.ignored_only).toBe("true");
-    expect(result.suite).toBe("false");
-  });
-
-  test("docs require readable queued-PR metadata before they can skip full checks", () => {
-    const minimal = { mentions: () => [], read: () => "" };
-    for (const group of [
-      undefined,
-      { head: "merge" },
-      { head: "merge", pr: { labels: ["full-ci"] } },
-    ]) {
-      const result = decideMergeGroup("ci", ["README.md"], minimal, group);
-      expect(result.ignoredOnly).toBe(false);
-      expect(running(result)).toEqual(everyJob);
-    }
-    const readable = decideMergeGroup("ci", ["README.md"], minimal, {
-      head: "merge",
-      pr: { labels: [] },
-    });
-    expect(readable.ignoredOnly).toBe(true);
-    expect(running(readable)).toEqual([]);
-  });
-
-  test("the real docs-only merge-group CLI runs full checks when its full-ci label cannot be read", () => {
-    for (const budget of [0, 600]) {
-      const result = actionsDecision({
-        event: "merge_group",
-        historyBudgetMs: budget,
-        commits: [{ "README.md": "docs" }],
-        queue: {
-          delays: { api: 1_800 },
-          calls: budget === 0 ? [] : ["api"],
-          reason: "pull request could not be read",
-        },
-        responses: (sha, commits) => ({
-          [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
-            files: [{ filename: "README.md" }],
-          },
-          "repos/CopilotKit/OpenBot/pulls/7": {
-            labels: [{ name: "full-ci" }],
-            head: { sha, repo: { full_name: "CopilotKit/OpenBot" } },
-          },
-        }),
-      });
-      expect(result.ignored_only).toBe("false");
-      expect(result.suite).toBe("true");
-      expect(result.build).toBe("true");
-    }
-  });
-
-  test("that changes only CHANGELOG.md runs nothing, not even the tests that name it", () => {
-    const decision = decideMergeGroup("ci", ["CHANGELOG.md"], REAL, GROUP);
-    expect(running(decision)).toEqual([]);
-    expect(decision.ignoredOnly).toBe(true);
-    expect(decision.reasons[0]).toContain("CHANGELOG.md");
-  });
-
-  test("of this tree's docs runs no job, only the tests that name one", () => {
-    const decision = decideMergeGroup(
-      "ci",
-      [...UNREAD_DOCS, "CHANGELOG.md"],
-      REAL,
-      GROUP,
-    );
-    expect(running(decision)).toEqual(
-      decision.tests.length > 0 ? ["partial"] : [],
-    );
-    expect(decision.tests).toEqual(
-      realMentions(UNREAD_DOCS)
-        .filter((file) => !isBrowserFile(file))
-        .sort(),
-    );
-    expect(decision.ignoredOnly).toBe(true);
-  });
-
-  test("a doc a test reads runs that test, and no job", () => {
-    const decision = decideMergeGroup(
-      "ci",
-      ["docs/agent-frameworks.md"],
-      REAL,
-      GROUP,
-    );
-    expect(running(decision)).toEqual(["partial"]);
-    expect(decision.tests).toContain(
-      "tests/agent-frameworks-receivers.test.ts",
-    );
-  });
-
-  test("runs everything for a key under docs/, the API's Markdown and a fixture", () => {
-    for (const path of [
-      // scripts/release-files.sh verifies releases with it; tests/release-charts.test.ts reads it.
-      "docs/cosign.pub",
-      // The API job reads api/'s Markdown: the accepted breaking changes.
-      "api/accepted-breaking-changes.md",
-      // scripts/release-note-check.test.ts reads it as #2654's description.
-      "scripts/release-note-check.fixtures/pr-2654.md",
-    ]) {
-      const decision = decideMergeGroup("ci", [path], REAL);
-      expect({
-        path,
-        run: running(decision).filter((job) => job !== "partial"),
-      }).toEqual({
-        path,
-        run: everyJob,
-      });
-    }
-  });
-
-  test("with code in it runs everything, CHANGELOG.md or not", () => {
-    for (const files of [
-      PR_2654_FILES,
-      RELEASE_1_2_7_FILES,
-      ["app/src/lib/marks.ts"],
-      ["README.md", "app/src/lib/marks.ts"],
-    ]) {
-      const decision = decideMergeGroup("ci", files, REAL);
-      expect(running(decision).filter((job) => job !== "partial")).toEqual(
-        everyJob,
-      );
-      expect(decision.ignoredOnly).toBe(false);
-    }
-  });
-
-  test("an empty group runs everything; unreadable changed paths cannot claim browser coverage", () => {
-    expect(running(decideMergeGroup("ci", [], REAL))).toEqual(everyJob);
-    expect(() => decideMergeGroup("ci", undefined, REAL)).toThrow(
-      "changed browser files",
-    );
-  });
-
-  test("ci.yml: the image builds follow the group's `components` decision, and always run on main", () => {
-    const parsed = Bun.YAML.parse(
-      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
-    ) as {
-      jobs: Record<
-        string,
-        {
-          if?: string;
-          needs?: string | string[];
-          outputs?: Record<string, string>;
-        }
-      >;
-    };
-    const list = parsed.jobs["component-list"];
-    expect(list.needs).toEqual("changes");
-    expect(list.if).toContain(
-      "(github.event_name == 'merge_group' && needs.changes.outputs.components == 'true')",
-    );
-    expect(list.if).toContain(
-      "(github.event_name != 'pull_request' && github.event_name != 'merge_group')",
-    );
-    expect(parsed.jobs.changes?.outputs?.components).toContain(
-      "steps.decide.outputs.components",
-    );
-  });
-
-  /**
-   * A merge group `g` on main's `b`, which sits on `b1`; the queued pull request's head `h` branched
-   * from `b1` too. `passed[sha]` are the checks that passed there, `changes[sha]` what changed from
-   * that commit to `g`.
-   */
-  function groupDeps(options: {
-    passed: Record<string, string[]>;
-    changes: Record<string, string[]>;
-  }): Deps {
-    const histories: Record<string, string[]> = {
-      g: ["g", "b", "b1"],
-      h: ["h", "b1"],
-    };
-    return {
-      ancestors: (head) => histories[head] ?? [head],
-      passed: (sha) => new Set(options.passed[sha] ?? []),
-      diff: (from, to): Change[] => {
-        expect(to).toBe("g");
-        return (options.changes[from] ?? []).map((path) => ({
-          path,
-          deleted: false,
-        }));
-      },
-      mentions: () => [],
-      read: () => "",
-      releaseViolations: () => [],
-    };
-  }
-  const COMPONENTS = CI_RULES.find((rule) => rule.output === "components")
-    ?.checks as string[];
-  const GROUP: MergeGroup = { head: "g", pr: { labels: [], head: "h" } };
-
-  test("an exact PR proof is found before obsolete main-history lookups", () => {
-    const base = groupDeps({ passed: {}, changes: {} });
-    const visited: string[] = [];
-    const result = decideMergeGroup(
-      "ci",
-      ["app/src/main.tsx"],
-      {
-        ...base,
-        passed: (sha) => {
-          visited.push(sha);
-          if (sha === "b" || sha === "b1")
-            throw new Error("obsolete main history must not be queried");
-          return new Set(sha === "h" ? ALL_CI : []);
-        },
-        diff: (from) =>
-          from === "h" ? [] : [{ path: "app/src/main.tsx", deleted: false }],
-      },
-      GROUP,
-    );
-    expect(visited).toEqual(["g", "h"]);
-    expect(result.run.suite).toBe(false);
-    expect(result.run.app_browser_webkit).toBe(false);
-  });
-
-  test("an empty tree diff wins over an earlier equal-input test-only diff", () => {
-    const file = "app/tests/composer-dictation-language.test.tsx";
-    const base = groupDeps({
-      passed: { g: ALL_CI, h: ALL_CI },
-      changes: { g: [file], h: [] },
-    });
-    const result = decideMergeGroup(
-      "ci",
-      [file],
-      {
-        ...base,
-        read: () =>
-          "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
-      },
-      GROUP,
-    );
-    expect(result.browserTests).toEqual([]);
-    expect(result.run.partial).toBe(false);
-  });
-
-  test("a merge group without passing baselines retains changed browser files from its event base", () => {
-    const file = "app/tests/artifact-print-browser.test.ts";
-    const base = groupDeps({ passed: {}, changes: { "event-base": [file] } });
-    const result = decideMergeGroup(
-      "ci",
-      [file],
-      {
-        ...base,
-        read: () => "process.env.OPENBOT_APP_BROWSER",
-      },
-      { ...GROUP, base: "event-base" },
-    );
-    expect(result.run.app_browser).toBe(true);
-    expect(result.browserTests).toEqual([file]);
-    expect(result.webkitTests).toEqual([file]);
-  });
-
-  test("compares a PR's passing jobs with its tested merge tree, never its untested head", () => {
-    // h needs a fix on main. CI passed on merge m with that fix. Main later reverted it:
-    // g equals h, but differs from the actual passing merge m, so its checks are owed.
-    const base = groupDeps({
-      passed: { b: ALL_CI, h: ALL_CI },
-      changes: { b: ["app/src/feature.ts"], h: [], m: ["shared/fix.ts"] },
-    });
-    const proof = {
-      ...base,
-      testedTrees: (sha: string) =>
-        sha === "h" ? ["m"] : sha === "b" ? ["b"] : [],
-    };
-    const result = decideMergeGroup("ci", ["app/src/feature.ts"], proof, GROUP);
-    expect(result.run.suite).toBe(true);
-    expect(result.run.app_browser).toBe(true);
-    expect(result.run.build).toBe(true);
-  });
-
-  test("full-ci forces checks even for docs alone", () => {
-    const result = decideMergeGroup("ci", ["README.md"], REAL, {
-      head: "g",
-      pr: { labels: ["full-ci"] },
-    });
-    expect(running(result).filter((job) => job !== "partial")).toEqual(
-      everyJob,
-    );
-  });
-  /** The pull request changed the app; main changed a harness since the pull request branched. */
-  const APP_PR_HARNESS_MAIN = {
-    passed: {
-      b: [...ALL_CI],
-      h: ALL_CI.filter((c) => !COMPONENTS.includes(c)),
-    },
-    changes: {
-      b: ["app/src/lib/marks.ts"],
-      h: ["agent-crewai/src/main.py"],
-    },
-  };
-
-  test("skips a job when nothing it reads changed since it passed on main, or since it passed on the pull request", () => {
-    const decision = decideMergeGroup(
-      "ci",
-      ["app/src/lib/marks.ts"],
-      groupDeps(APP_PR_HARNESS_MAIN),
-      GROUP,
-    );
-    // The harnesses, the images, the native app and the TypeScript engine read none of the app: main's
-    // run of `b` stands in. The WebKit list reads none of the harness: the pull request's run of `h`
-    // stands in. The rest read both changes, so they run.
-    expect(running(decision)).toEqual([
-      "api",
-      "app_browser",
-      "build",
-      "startup",
-      "static",
-      "suite",
-    ]);
-    expect(decision.ignoredOnly).toBe(false);
-  });
-
-  test("runs a job whose files changed on both sides, so two changes that only break together meet a run", () => {
-    const decision = decideMergeGroup(
-      "ci",
-      ["shared/model_providers.py"],
-      groupDeps({
-        passed: { b: ALL_CI, h: ALL_CI },
-        changes: {
-          b: ["shared/model_providers.py"],
-          h: ["shared/model-providers.json"],
-        },
-      }),
-      GROUP,
-    );
-    expect(decision.run.python_harness).toBe(true);
-    expect(decision.run.components).toBe(true);
-    expect(decision.run.mobile).toBe(false);
-  });
-
-  test("decides from main alone when the pull request's head is not ours to trust or could not be fetched", () => {
-    const decision = decideMergeGroup(
-      "ci",
-      ["app/src/lib/marks.ts"],
-      groupDeps(APP_PR_HARNESS_MAIN),
-      { head: "g", pr: { labels: [] } },
-    );
-    // Without the pull request's run, the WebKit list reads the app change since main's run.
-    expect(decision.run.app_browser_webkit).toBe(true);
-    expect(decision.run.python_harness).toBe(false);
-    // The summary says why, so a slow fetch is never a silent rerun of what the pull request passed.
-    const slow = decideMergeGroup(
-      "ci",
-      ["app/src/lib/marks.ts"],
-      groupDeps(APP_PR_HARNESS_MAIN),
-      {
-        head: "g",
-        pr: { labels: [], noHead: "its head could not be fetched: timed out" },
-      },
-    );
-    expect(slow.reasons[0]).toContain(
-      "The pull request's own runs are not used: its head could not be fetched: timed out.",
-    );
-  });
-
-  test("runs everything for a pull request labelled full-ci, or one that could not be read", () => {
-    for (const group of [
-      { head: "g", pr: { labels: ["full-ci"], head: "h" } },
-      { head: "g" },
-    ] as MergeGroup[]) {
-      const decision = decideMergeGroup(
-        "ci",
-        ["app/src/lib/marks.ts"],
-        groupDeps(APP_PR_HARNESS_MAIN),
-        group,
-      );
-      expect(running(decision)).toEqual(everyJob);
-    }
-  });
-
-  test("runs a job with no passing commit on either side", () => {
-    const decision = decideMergeGroup(
-      "ci",
-      ["README.md", "app/src/lib/marks.ts"],
-      groupDeps({ passed: {}, changes: {} }),
-      GROUP,
-    );
-    expect(running(decision)).toEqual(everyJob);
-  });
-
-  for (const stall of ["api", "fetch", "presence"] as const) {
-    test(`the real merge-group CLI drops stalled queued-PR ${stall} within its shared budget`, () => {
-      const started = performance.now();
-      const result = actionsDecision({
-        event: "merge_group",
-        historyBudgetMs: 600,
-        commits: [{ "server/src/main.ts": "changed" }],
-        queue: {
-          delays: { [stall]: 1_800 },
-          calls:
-            stall === "api"
-              ? ["api"]
-              : stall === "fetch"
-                ? ["api", "fetch"]
-                : ["api", "fetch", "presence"],
-          reason:
-            stall === "api"
-              ? "pull request could not be read"
-              : stall === "fetch"
-                ? "passed on main."
-                : "labelled full-ci",
-        },
-        responses: (sha, commits) => ({
-          [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
-            files: [{ filename: "server/src/main.ts" }],
-          },
-          "repos/CopilotKit/OpenBot/pulls/7": {
-            labels: stall === "presence" ? [{ name: "full-ci" }] : [],
-            head: { sha, repo: { full_name: "CopilotKit/OpenBot" } },
-          },
-        }),
-      });
-      expect(performance.now() - started).toBeLessThan(1_500);
-      expect(result.suite).toBe("true");
-    });
-  }
-
-  test("the queued head's fetch has its own deadline, not what the API call left", () => {
-    const result = actionsDecision({
-      event: "merge_group",
-      historyBudgetMs: 600,
-      commits: [{ "server/src/main.ts": "changed" }],
-      queue: {
-        delays: { api: 350, fetch: 350 },
-        calls: ["api", "fetch", "presence"],
-        reason: "passed on main or on the pull request",
-      },
-      responses: (sha, commits) => ({
-        [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
-          files: [{ filename: "server/src/main.ts" }],
-        },
-        "repos/CopilotKit/OpenBot/pulls/7": {
-          labels: [],
-          head: { sha, repo: { full_name: "CopilotKit/OpenBot" } },
-        },
-      }),
-    });
-    expect(result.suite).toBe("true");
-  });
-
-  test("a fetch that runs out of its own deadline falls back to main and says so", () => {
-    const result = actionsDecision({
-      event: "merge_group",
-      historyBudgetMs: 600,
-      commits: [{ "server/src/main.ts": "changed" }],
-      queue: {
-        delays: { fetch: 900 },
-        calls: ["api", "fetch"],
-        reason:
-          "The pull request's own runs are not used: its head could not be fetched",
-      },
-      responses: (sha, commits) => ({
-        [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
-          files: [{ filename: "server/src/main.ts" }],
-        },
-        "repos/CopilotKit/OpenBot/pulls/7": {
-          labels: [],
-          head: { sha, repo: { full_name: "CopilotKit/OpenBot" } },
-        },
-      }),
-    });
-    expect(result.suite).toBe("true");
-  });
-
-  test("a readable same-repository queued head still supplies PR history", () => {
-    const result = actionsDecision({
-      event: "merge_group",
-      commits: [{ "server/src/main.ts": "changed" }],
-      queue: {
-        calls: ["api", "fetch", "presence"],
-        reason: "passed on main or on the pull request",
-      },
-      responses: (sha, commits) => ({
-        [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
-          files: [{ filename: "server/src/main.ts" }],
-        },
-        "repos/CopilotKit/OpenBot/pulls/7": {
-          labels: [],
-          head: { sha, repo: { full_name: "CopilotKit/OpenBot" } },
-        },
-      }),
-    });
-    expect(result.suite).toBe("true");
-  });
-
-  test("zero queued-PR budget avoids even its API call and falls back safely", () => {
-    const result = actionsDecision({
-      event: "merge_group",
-      historyBudgetMs: 0,
-      commits: [{ "server/src/main.ts": "changed" }],
-      queue: { calls: [], reason: "pull request could not be read" },
-      responses: (sha, commits) => ({
-        [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
-          files: [{ filename: "server/src/main.ts" }],
-        },
-        "repos/CopilotKit/OpenBot/pulls/7": {
-          labels: [],
-          head: { sha, repo: { full_name: "CopilotKit/OpenBot" } },
-        },
-      }),
-    });
-    expect(result.suite).toBe("true");
-  });
-
-  test("queued-PR lookup retains labels after fetch failure and never fetches a fork", () => {
-    for (const fork of [false, true]) {
-      const result = actionsDecision({
-        event: "merge_group",
-        commits: [{ "README.md": "docs" }],
-        queue: {
-          fetchFails: true,
-          calls: fork ? ["api"] : ["api", "fetch"],
-          reason: "labelled full-ci",
-        },
-        responses: (sha, commits) => ({
-          [`repos/CopilotKit/OpenBot/compare/${commits[0]}...${sha}`]: {
-            files: [{ filename: "README.md" }],
-          },
-          "repos/CopilotKit/OpenBot/pulls/7": {
-            labels: [{ name: "full-ci" }],
-            head: {
-              sha,
-              repo: { full_name: fork ? "Other/Fork" : "CopilotKit/OpenBot" },
-            },
-          },
-        }),
-      });
-      expect(result.suite).toBe("true");
-    }
-  });
-
-  test("reads the queued pull request from the group's ref", () => {
-    const sha = "bff854d1ab9cc25580bd3efa3308a7f954069c5c";
-    expect(
-      queuedPullRequest(`refs/heads/gh-readonly-queue/main/pr-2581-${sha}`),
-    ).toBe(2581);
-    expect(queuedPullRequest(`gh-readonly-queue/release/1.2/pr-7-${sha}`)).toBe(
-      7,
-    );
-    for (const ref of [
-      "refs/heads/main",
-      `gh-readonly-queue/main/pr-x-${sha}`,
-      "gh-readonly-queue/main/pr-7-abc",
-    ]) {
-      expect({ ref, pr: queuedPullRequest(ref) }).toEqual({
-        ref,
-        pr: undefined,
-      });
-    }
-  });
+/** A pull request run of ci.yml on this repository, as the Actions API lists it. */
+const prRun = (run_attempt?: number) => ({
+  id: 1,
+  event: "pull_request",
+  path: ".github/workflows/ci.yml",
+  ...(run_attempt === undefined ? {} : { run_attempt }),
+  head_repository: { full_name: "CopilotKit/OpenBot" },
 });
 
-describe("the checkout a passing run proves", () => {
-  test("a potentially lazy-fetching Git presence probe stays inside the history deadline", () => {
-    const started = performance.now();
-    const file = "app/tests/artifact-print-browser.test.ts";
-    const result = actionsDecision({
-      event: "pull_request",
-      historyBudgetMs: 1_000,
-      probeDelayMs: 3_000,
-      proof: true,
-      commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
-      responses: (sha) => ({
-        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-          {
-            workflow_runs: [
-              {
-                id: 1,
-                event: "pull_request",
-                path: ".github/workflows/ci.yml",
-                head_repository: { full_name: "CopilotKit/OpenBot" },
-              },
-            ],
-          },
-        "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-          { jobs: API_BASELINE_JOBS },
-      }),
-    });
-    expect(performance.now() - started).toBeLessThan(2_500);
-    expect(result.suite).toBe("true");
-    expect(JSON.parse(result.browser_tests)).toEqual([file]);
+/**
+ * The run's checkout proof is a commit CI's partial clone never fetched. Asking the local clone
+ * whether it has it must not fetch it: only the explicit fetch, which the history deadline bounds,
+ * reaches the remote. Then the proof stands and nothing it covers runs again.
+ */
+async function probeAsksTheLocalCloneOnly(ghDelayMs?: number) {
+  const remote: Remote = { contacts: [] };
+  const result = await actionsDecision({
+    event: "pull_request",
+    remote,
+    ghDelayMs,
+    responses: (sha) => ({
+      [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]: {
+        workflow_runs: [prRun()],
+      },
+      "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100": {
+        jobs: API_BASELINE_JOBS,
+      },
+    }),
   });
+  expect(remote.contacts).toEqual(["fetch"]);
+  expect(result.suite).toBe("false");
+  expect(result.static).toBe("false");
+}
 
-  test("CLI CI script edits run unit fixtures in the full suite without browser partial work", () => {
-    const result = actionsDecision({
-      event: "pull_request",
-      historyBudgetMs: 0,
-      commits: [
-        {
-          "scripts/ci-changes.ts": "// changed CI source",
-          "scripts/ci-changes.test.ts":
-            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
-          "scripts/ci-run-tests.test.ts":
-            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
-        },
-      ],
-      responses: () => ({}),
-    });
-    expect(result.suite).toBe("true");
-    expect(result.partial).toBe("false");
-    expect(JSON.parse(result.browser_tests)).toEqual([]);
-    expect(JSON.parse(result.tests)).toEqual([]);
+/**
+ * A remote that never answers: the deadline cuts the fetch, the run proves nothing, and the job
+ * decides with the local diff. However much of the 1 s budget the API calls before it spent, the
+ * decision is the same, and no presence probe ever waited on the remote.
+ */
+async function silentRemoteIsCutAtTheDeadline(ghDelayMs?: number) {
+  const file = "app/tests/artifact-print-browser.test.ts";
+  const remote: Remote = { stalls: true, contacts: [] };
+  const result = await actionsDecision({
+    event: "pull_request",
+    historyBudgetMs: 1_000,
+    remote,
+    ghDelayMs,
+    commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
+    responses: (sha) => ({
+      [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]: {
+        workflow_runs: [prRun()],
+      },
+      "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100": {
+        jobs: API_BASELINE_JOBS,
+      },
+    }),
   });
+  expect(remote.contacts.filter((command) => command !== "fetch")).toEqual([]);
+  expect(result.suite).toBe("true");
+  expect(JSON.parse(result.browser_tests)).toEqual([file]);
+}
 
-  test("zero history budget runs unresolved checks and keeps current unlisted browser files", () => {
-    const file = "app/tests/artifact-print-browser.test.ts";
-    const result = actionsDecision({
-      event: "pull_request",
-      historyBudgetMs: 0,
-      commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
-      responses: (sha) => ({
-        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-          {
-            workflow_runs: [
-              {
-                id: 1,
-                event: "push",
-                head_branch: "main",
-                path: ".github/workflows/ci.yml",
-                run_attempt: 1,
-                head_repository: { full_name: "CopilotKit/OpenBot" },
-              },
-            ],
-          },
-        "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-          { jobs: API_BASELINE_JOBS },
-      }),
-    });
-    expect(result.static).toBe("true");
-    expect(result.suite).toBe("true");
-    expect(JSON.parse(result.browser_tests)).toEqual([file]);
-  });
-
-  test("a cached static proof survives unreadable older history for unresolved checks", () => {
-    const result = actionsDecision({
-      event: "pull_request",
-      commits: [{ "README.md": "docs" }],
-      responses: (sha) => ({
-        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-          {
-            workflow_runs: [
-              {
-                id: 1,
-                event: "push",
-                head_branch: "main",
-                path: ".github/workflows/ci.yml",
-                run_attempt: 1,
-                head_repository: { full_name: "CopilotKit/OpenBot" },
-              },
-            ],
-          },
-        "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-          { jobs: [{ name: "format, lint, types", conclusion: "success" }] },
-      }),
-    });
-    expect(result.static).toBe("false");
-    expect(result.suite).toBe("true");
-  });
-  test("restoring an unlisted browser file remains owed even when its old main tree passed", () => {
-    const file = "app/tests/artifact-print-browser.test.ts";
-    const content = "process.env.OPENBOT_APP_BROWSER";
-    for (const event of ["pull_request", "merge_group"] as const) {
-      const result = actionsDecision({
-        event,
-        commits: [
-          {
-            [file]: content,
-            ".github/workflows/ci.yml": readTracked(
-              ".github/workflows/ci.yml",
-            ) as string,
-          },
-          { [file]: null },
-          { [file]: content },
-        ],
-        baseIndex: 2,
-        responses: (sha, commits) => ({
-          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-            { workflow_runs: [] },
-          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[2]}&per_page=100`]:
-            { workflow_runs: [] },
-          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[1]}&per_page=100`]:
-            {
-              workflow_runs: [
-                {
-                  id: 1,
-                  event: "push",
-                  head_branch: "main",
-                  path: ".github/workflows/ci.yml",
-                  run_attempt: 1,
-                  head_repository: { full_name: "CopilotKit/OpenBot" },
-                },
-              ],
-            },
-          "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-            { jobs: API_BASELINE_JOBS },
-          [`repos/CopilotKit/OpenBot/compare/${commits[2]}...${sha}`]: {
-            files: [{ filename: file }],
-          },
-          "repos/CopilotKit/OpenBot/pulls/7": {
-            labels: [],
-            head: { sha, repo: { full_name: "someone/OpenBot" } },
-          },
-        }),
-      });
-      expect(JSON.parse(result.browser_tests)).toEqual([file]);
-      expect(result.partial).toBe("true");
-      expect(result.suite).toBe("false");
-      expect(result.static).toBe("false");
-      expect(result.app_browser).toBe("false");
-    }
-  });
-
-  test("only supported producer events provide reusable fixed-list browser checks", () => {
-    const file = "app/tests/composer-dictation-language.test.tsx";
-    for (const [event, head_branch, covered] of [
-      ["workflow_dispatch", "feature", false],
-      ["schedule", "main", false],
-      ["push", "feature", false],
-      ["push", "main", true],
-    ] as const) {
-      const result = actionsDecision({
+/**
+ * Each state of the earlier run's `tests (changed files)` job: only a passing (or skipped) latest
+ * attempt lets its fixed browser jobs stand in, and the current unlisted files run either way. The
+ * states are independent runs of the CLI, so they run side by side (`CLI_RUNS_AT_ONCE`): the test
+ * takes a few runs' time, not seven.
+ */
+async function partialResultsGovernFixedJobReuse(
+  ghDelayMs?: number,
+  states = [
+    "failure",
+    "cancelled",
+    "missing",
+    "unreadable",
+    "success",
+    "skipped",
+    "retry",
+  ],
+) {
+  const app = "app/tests/artifact-print-browser.test.ts";
+  const desktop = "desktop/src/unlisted.browser.test.ts";
+  const results = await Promise.all(
+    states.map((state) =>
+      actionsDecision({
         event: "pull_request",
-        commits: [
-          {
-            [file]: "process.env.OPENBOT_APP_BROWSER",
-            ".github/workflows/ci.yml": readTracked(
-              ".github/workflows/ci.yml",
-            ) as string,
-          },
-        ],
-        responses: (sha, commits) => ({
-          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-            {
-              workflow_runs: [
-                {
-                  id: 1,
-                  event,
-                  head_branch,
-                  path: ".github/workflows/ci.yml",
-                  run_attempt: 1,
-                  head_repository: { full_name: "CopilotKit/OpenBot" },
-                },
-              ],
-            },
-          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[0]}&per_page=100`]:
-            { workflow_runs: [] },
-          "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-            { jobs: API_BASELINE_JOBS },
-        }),
-      });
-      expect(JSON.parse(result.browser_tests)).toEqual([]);
-      expect(result.app_browser_webkit).toBe(String(!covered));
-      expect(result.partial).toBe("false");
-      expect(result.suite).toBe("false");
-      expect(result.static).toBe("false");
-      expect(result.build).toBe("false");
-    }
-  });
-
-  test("current unlisted work remains owed while partial results govern fixed-job reuse", () => {
-    const app = "app/tests/artifact-print-browser.test.ts";
-    const desktop = "desktop/src/unlisted.browser.test.ts";
-    for (const state of [
-      "failure",
-      "cancelled",
-      "missing",
-      "unreadable",
-      "success",
-      "skipped",
-      "retry",
-    ]) {
-      const recovered = ["success", "skipped", "retry"].includes(state);
-      const result = actionsDecision({
-        event: "pull_request",
+        ghDelayMs,
         commits: [
           {
             "app/src/main.tsx": "changed source",
@@ -2463,33 +2122,267 @@ describe("the checkout a passing run proves", () => {
               },
           };
         },
-      });
-      expect(JSON.parse(result.browser_tests)).toEqual([app]);
-      expect(JSON.parse(result.desktop_browser_tests)).toEqual([desktop]);
-      expect(result.partial).toBe("true");
-      expect(result.app_browser).toBe(String(!recovered));
+      }),
+    ),
+  );
+  for (const [index, state] of states.entries()) {
+    const result = results[index];
+    const recovered = ["success", "skipped", "retry"].includes(state);
+    expect({ state, browser: JSON.parse(result.browser_tests) }).toEqual({
+      state,
+      browser: [app],
+    });
+    expect(JSON.parse(result.desktop_browser_tests)).toEqual([desktop]);
+    expect(result.partial).toBe("true");
+    expect({ state, app_browser: result.app_browser }).toEqual({
+      state,
+      app_browser: String(!recovered),
+    });
+    expect(result.suite).toBe("false");
+    expect(result.static).toBe("false");
+    expect(result.build).toBe("false");
+  }
+}
+
+describe("the checkout a passing run proves", () => {
+  test("the Git presence probe asks the local clone only; the deadline-bounded fetch is the one call to the remote", async () => {
+    await probeAsksTheLocalCloneOnly();
+  });
+
+  // A CLI that waited on the remote is killed at its outer bound and fails on its exit code.
+  test(
+    "a remote that never answers is cut at the history deadline, and the job runs what it could not prove",
+    async () => {
+      await silentRemoteIsCutAtTheDeadline();
+    },
+    CLI_OUTER_BOUND_MS * 2,
+  );
+
+  // Both used to fail under load: the probe's test because two slow `gh` calls spent its 1 s budget
+  // before the probe started, the partial-results test because its seven runs went one at a time.
+  test(
+    "a loaded machine's slow GitHub API changes none of these decisions",
+    async () => {
+      await Promise.all([
+        probeAsksTheLocalCloneOnly(LOADED_GH_CALL_MS),
+        silentRemoteIsCutAtTheDeadline(LOADED_GH_CALL_MS),
+        // One state of each outcome: not recovered, recovered, recovered by a failed-only rerun.
+        partialResultsGovernFixedJobReuse(LOADED_GH_CALL_MS, [
+          "failure",
+          "success",
+          "retry",
+        ]),
+      ]);
+    },
+    CLI_OUTER_BOUND_MS * 2,
+  );
+
+  test("CLI CI script edits run unit fixtures in the full suite without browser partial work", async () => {
+    const result = await actionsDecision({
+      event: "pull_request",
+      historyBudgetMs: 0,
+      commits: [
+        {
+          "scripts/ci-changes.ts": "// changed CI source",
+          "scripts/ci-changes.test.ts":
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+          "scripts/ci-run-tests.test.ts":
+            "process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES",
+        },
+      ],
+      responses: () => ({}),
+    });
+    expect(result.suite).toBe("true");
+    expect(result.partial).toBe("false");
+    expect(JSON.parse(result.browser_tests)).toEqual([]);
+    expect(JSON.parse(result.tests)).toEqual([]);
+  });
+
+  test("zero history budget runs unresolved checks and keeps current unlisted browser files", async () => {
+    const file = "app/tests/artifact-print-browser.test.ts";
+    const result = await actionsDecision({
+      event: "pull_request",
+      historyBudgetMs: 0,
+      commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
+      responses: (sha) => ({
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+          {
+            workflow_runs: [
+              {
+                id: 1,
+                event: "push",
+                head_branch: "main",
+                path: ".github/workflows/ci.yml",
+                run_attempt: 1,
+                head_repository: { full_name: "CopilotKit/OpenBot" },
+              },
+            ],
+          },
+        "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+          { jobs: API_BASELINE_JOBS },
+      }),
+    });
+    expect(result.static).toBe("true");
+    expect(result.suite).toBe("true");
+    expect(JSON.parse(result.browser_tests)).toEqual([file]);
+  });
+
+  test("a cached static proof survives unreadable older history for unresolved checks", async () => {
+    const result = await actionsDecision({
+      event: "pull_request",
+      commits: [{ "README.md": "docs" }],
+      responses: (sha) => ({
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+          {
+            workflow_runs: [
+              {
+                id: 1,
+                event: "push",
+                head_branch: "main",
+                path: ".github/workflows/ci.yml",
+                run_attempt: 1,
+                head_repository: { full_name: "CopilotKit/OpenBot" },
+              },
+            ],
+          },
+        "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+          { jobs: [{ name: "format, lint, types", conclusion: "success" }] },
+      }),
+    });
+    expect(result.static).toBe("false");
+    expect(result.suite).toBe("true");
+  });
+  test("restoring a browser file a job lists owes nothing once its old main tree passed", async () => {
+    const file = "app/tests/artifact-print-browser.test.ts";
+    const content = "process.env.OPENBOT_APP_BROWSER";
+    const result = await actionsDecision({
+      event: "pull_request",
+      commits: [
+        {
+          [file]: content,
+          ".github/workflows/ci.yml": readTracked(
+            ".github/workflows/ci.yml",
+          ) as string,
+        },
+        { [file]: null },
+        { [file]: content },
+      ],
+      baseIndex: 2,
+      responses: (sha, commits) => ({
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+          { workflow_runs: [] },
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[2]}&per_page=100`]:
+          { workflow_runs: [] },
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[1]}&per_page=100`]:
+          {
+            workflow_runs: [
+              {
+                id: 1,
+                event: "push",
+                head_branch: "main",
+                path: ".github/workflows/ci.yml",
+                run_attempt: 1,
+                head_repository: { full_name: "CopilotKit/OpenBot" },
+              },
+            ],
+          },
+        "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+          { jobs: API_BASELINE_JOBS },
+        [`repos/CopilotKit/OpenBot/compare/${commits[2]}...${sha}`]: {
+          files: [{ filename: file }],
+        },
+        "repos/CopilotKit/OpenBot/pulls/7": {
+          labels: [],
+          head: { sha, repo: { full_name: "someone/OpenBot" } },
+        },
+      }),
+    });
+    // The print page's test is in `app (real browser)` now, which main's own push runs whole: a pull
+    // request that only sits on main's restoring it owes nothing. Before, it was in no job, so it
+    // was owed here (IN_NO_JOB in scripts/browser-files.ts, now empty).
+    expect(JSON.parse(result.browser_tests)).toEqual([]);
+    expect(result.partial).toBe("false");
+    expect(result.suite).toBe("false");
+    expect(result.static).toBe("false");
+    expect(result.app_browser).toBe("false");
+  });
+
+  test("only supported producer events provide reusable fixed-list browser checks", async () => {
+    const file = "app/tests/composer-dictation-language.test.tsx";
+    const producers = [
+      ["workflow_dispatch", "feature", false],
+      ["schedule", "main", false],
+      ["push", "feature", false],
+      ["push", "main", true],
+    ] as const;
+    const results = await Promise.all(
+      producers.map(([event, head_branch]) =>
+        actionsDecision({
+          event: "pull_request",
+          // The workflow on the base, so the pull request's own diff is the browser file alone: a
+          // pull request that changes a workflow runs everything (.github/ci-run-everything.json).
+          commits: [
+            {
+              ".github/workflows/ci.yml": readTracked(
+                ".github/workflows/ci.yml",
+              ) as string,
+            },
+            { [file]: "process.env.OPENBOT_APP_BROWSER" },
+          ],
+          baseIndex: 1,
+          responses: (sha, commits) => ({
+            [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+              {
+                workflow_runs: [
+                  {
+                    id: 1,
+                    event,
+                    head_branch,
+                    path: ".github/workflows/ci.yml",
+                    run_attempt: 1,
+                    head_repository: { full_name: "CopilotKit/OpenBot" },
+                  },
+                ],
+              },
+            [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[0]}&per_page=100`]:
+              { workflow_runs: [] },
+            "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+              { jobs: API_BASELINE_JOBS },
+          }),
+        }),
+      ),
+    );
+    for (const [index, [event, head_branch, covered]] of producers.entries()) {
+      const result = results[index];
+      expect(JSON.parse(result.browser_tests)).toEqual([]);
+      expect({ event, head_branch, webkit: result.app_browser_webkit }).toEqual(
+        { event, head_branch, webkit: String(!covered) },
+      );
+      expect(result.partial).toBe("false");
       expect(result.suite).toBe("false");
       expect(result.static).toBe("false");
       expect(result.build).toBe("false");
     }
-  }, 15_000);
-
-  test("historical API failure still runs changed browser files from the local PR diff", () => {
-    const file = "app/tests/artifact-print-browser.test.ts";
-    for (const event of ["pull_request", "merge_group"] as const) {
-      const result = actionsDecision({
-        event,
-        commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
-        responses: () => ({}),
-      });
-      expect(result.suite).toBe("true");
-      expect(JSON.parse(result.browser_tests)).toEqual([file]);
-      expect(result.partial).toBe("true");
-    }
   });
 
-  test("unreadable historical evidence and local changes fail the changes job", () => {
-    actionsDecision({
+  test("current unlisted work remains owed while partial results govern fixed-job reuse", async () => {
+    await partialResultsGovernFixedJobReuse();
+  }, 15_000);
+
+  test("historical API failure still runs changed browser files from the local PR diff", async () => {
+    const file = "app/tests/artifact-print-browser.test.ts";
+    const result = await actionsDecision({
+      event: "pull_request",
+      commits: [{ [file]: "process.env.OPENBOT_APP_BROWSER" }],
+      responses: () => ({}),
+    });
+    expect(result.suite).toBe("true");
+    expect(JSON.parse(result.browser_tests)).toEqual([file]);
+    expect(result.partial).toBe("true");
+  });
+
+  test("unreadable historical evidence and local changes fail the changes job", async () => {
+    await actionsDecision({
       event: "pull_request",
       commits: [
         {
@@ -2502,23 +2395,13 @@ describe("the checkout a passing run proves", () => {
       responses: () => ({}),
     });
   });
-  test("passing checks on later job pages remain reusable after partial reruns", () => {
-    const result = actionsDecision({
+  test("passing checks on later job pages remain reusable after partial reruns", async () => {
+    const result = await actionsDecision({
       event: "pull_request",
       proof: true,
       responses: (sha) => ({
         [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-          {
-            workflow_runs: [
-              {
-                id: 1,
-                path: ".github/workflows/ci.yml",
-                event: "pull_request",
-                run_attempt: 3,
-                head_repository: { full_name: "CopilotKit/OpenBot" },
-              },
-            ],
-          },
+          { workflow_runs: [prRun(3)] },
         "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
           [
             {
@@ -2535,74 +2418,129 @@ describe("the checkout a passing run proves", () => {
     expect(result.app_browser).toBe("false");
     expect(result.app_browser_webkit).toBe("false");
   });
-  test("first attempts and successful partial reruns reuse the run-scoped checkout proof", () => {
-    for (const attempt of [1, 2]) {
-      const result = actionsDecision({
-        event: "pull_request",
-        proof: true,
-        responses: (sha) => ({
-          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-            {
-              workflow_runs: [
-                {
-                  id: 1,
-                  path: ".github/workflows/ci.yml",
-                  event: "pull_request",
-                  run_attempt: attempt,
-                  head_repository: { full_name: "CopilotKit/OpenBot" },
-                },
-              ],
-            },
-          "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-            { jobs: API_BASELINE_JOBS },
+  test("first attempts and successful partial reruns reuse the run-scoped checkout proof", async () => {
+    const results = await Promise.all(
+      [1, 2].map((attempt) =>
+        actionsDecision({
+          event: "pull_request",
+          proof: true,
+          responses: (sha) => ({
+            [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+              { workflow_runs: [prRun(attempt)] },
+            "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+              { jobs: API_BASELINE_JOBS },
+          }),
         }),
-      });
+      ),
+    );
+    for (const result of results) {
       expect(result.suite).toBe("false");
       expect(result.static).toBe("false");
     }
   });
 
-  test("missing or malformed artifacts cannot stand in for a tested checkout", () => {
-    for (const proof of [false, "not a commit"]) {
-      const result = actionsDecision({
-        event: "pull_request",
-        proof,
-        responses: (sha) => ({
-          [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
-            {
-              workflow_runs: [
-                {
-                  id: 1,
-                  path: ".github/workflows/ci.yml",
-                  event: "pull_request",
-                  run_attempt: 2,
-                  head_repository: { full_name: "CopilotKit/OpenBot" },
-                },
-              ],
-            },
-          "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-            { jobs: API_BASELINE_JOBS },
+  test("a missing or malformed proof cannot stand in for a tested checkout", async () => {
+    const results = await Promise.all(
+      [false, "not a commit"].map((proof) =>
+        actionsDecision({
+          event: "pull_request",
+          proof,
+          responses: (sha) => ({
+            [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+              { workflow_runs: [prRun(2)] },
+            "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
+              { jobs: API_BASELINE_JOBS },
+          }),
         }),
-      });
+      ),
+    );
+    for (const result of results) {
       expect(result.suite).toBe("true");
       expect(result.static).toBe("true");
     }
   });
 
-  test("the proof uploader uses the same run-scoped name across attempts", () => {
+  test("ci.yml's `changes` names the commit it checked out in a step, on every event, and checks it", () => {
     const workflow = Bun.YAML.parse(
       readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
     ) as {
       jobs: {
-        changes: { steps: { uses?: string; with?: { name?: string } }[] };
+        changes: {
+          steps: {
+            name?: string;
+            if?: string;
+            run?: string;
+            uses?: string;
+            env?: Record<string, string>;
+          }[];
+        };
       };
     };
-    const artifact = workflow.jobs.changes.steps.find((step) =>
-      step.uses?.startsWith("actions/upload-artifact@"),
+    const steps = workflow.jobs.changes.steps;
+    const proof = steps.find(
+      (step) =>
+        step.name === `${TESTED_CHECKOUT_STEP} ${expression("github.sha")}`,
     );
-    expect(artifact?.with?.name).toBe(
-      `ci-tested-tree-${expression("github.run_id")}`,
+    expect(proof).toBeDefined();
+    expect(proof?.if).toBeUndefined();
+    expect(proof?.env?.TESTED).toBe(expression("github.sha"));
+    expect(proof?.run).toContain("git rev-parse HEAD");
+    // It comes after the checkout it names.
+    expect(steps.indexOf(proof as (typeof steps)[number])).toBeGreaterThan(
+      steps.findIndex((step) => step.uses?.startsWith("actions/checkout@")),
     );
+  });
+
+  /**
+   * What one pull request run's `changes` asks of the Actions token's REST hour, read through the
+   * fake `gh` that counts each request the real CLI makes: a new head on an earlier head whose run
+   * passed, over a base whose push run passed. 12 Dec 2026, before: 8 (the merge commit's empty
+   * listing, and two a pull request run read for its proof artifact), measured against GitHub at
+   * 5 to 10 a run. Held to .github/api-budgets.json.
+   */
+  test("a pull request run's history costs its budget's REST requests: no listing of the merge, no artifact", async () => {
+    const budgets = JSON.parse(
+      readFileSync(join(ROOT, ".github/api-budgets.json"), "utf8"),
+    ) as Record<string, { rest: number; graphql: number }>;
+    const budget =
+      budgets[
+        "ci-changes per pull request run, a new head on an earlier head and a base that passed"
+      ];
+    expect(budget).toBeDefined();
+    const requests: string[] = [];
+    const run = (id: number, event: string) => ({
+      id,
+      event,
+      head_branch: event === "push" ? "main" : "fix",
+      path: ".github/workflows/ci.yml",
+      run_attempt: 1,
+      head_repository: { full_name: "CopilotKit/OpenBot" },
+    });
+    const result = await actionsDecision({
+      event: "pull_request",
+      merge: true,
+      requests,
+      commits: [{ "README.md": "earlier head" }, { "docs/a.md": "new head" }],
+      // The earlier head's run tested its own merge with the base: here, the earlier head itself.
+      proofs: (commits) => ({ "ci-tested-tree-5": commits[1] as string }),
+      responses: (sha, commits) => ({
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${sha}&per_page=100`]:
+          { workflow_runs: [] },
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[1]}&per_page=100`]:
+          { workflow_runs: [run(5, "pull_request")] },
+        [`repos/CopilotKit/OpenBot/actions/runs?head_sha=${commits[0]}&per_page=100`]:
+          { workflow_runs: [run(6, "push")] },
+        "repos/CopilotKit/OpenBot/actions/runs/5/jobs?filter=all&per_page=100":
+          { jobs: API_BASELINE_JOBS },
+        "repos/CopilotKit/OpenBot/actions/runs/6/jobs?filter=all&per_page=100":
+          { jobs: API_BASELINE_JOBS },
+      }),
+    });
+    // The earlier head's run stood in: nothing it covers runs again.
+    expect(result.static).toBe("false");
+    expect(result.suite).toBe("false");
+    expect(requests.filter((r) => r.startsWith("run download"))).toEqual([]);
+    expect(requests.length).toBeLessThanOrEqual(budget?.rest ?? 0);
   });
 
   const head = "a".repeat(40);
@@ -2618,9 +2556,9 @@ describe("the checkout a passing run proves", () => {
       ).toBeUndefined();
     }
   });
-  test("main and merge groups prove their SHA, and Desktop explicitly tests the PR head", () => {
+  test("main proves its SHA, an old merge-queue run proves nothing, and Desktop tests the PR head", () => {
     expect(testedCheckout("ci", head, "push")).toBe(head);
-    expect(testedCheckout("ci", head, "merge_group")).toBe(head);
+    expect(testedCheckout("ci", head, "merge_group")).toBeUndefined();
     expect(testedCheckout("desktop", head, "pull_request")).toBe(head);
     expect(
       testedCheckout("ci", head, "pull_request_target", merge),
@@ -2629,187 +2567,27 @@ describe("the checkout a passing run proves", () => {
 });
 
 describe("main's run of a push", () => {
-  const SHA = "cad6dc08eb158054ed3fc37c0aa7b9d0cb3dc4eb";
-  const REPOSITORY = "CopilotKit/OpenBot";
-  /** CI's runs at a commit, as the Actions API lists them; the merge queue's by default. */
-  const ciRun = (overrides: Partial<CiRun> = {}): CiRun => ({
-    id: 46561913641,
-    html_url: "https://github.com/CopilotKit/OpenBot/actions/runs/46561913641",
-    path: ".github/workflows/ci.yml",
-    event: "merge_group",
-    head_branch:
-      "gh-readonly-queue/main/pr-2581-bff854d1ab9cc25580bd3efa3308a7f954069c5c",
-    head_sha: SHA,
-    status: "completed",
-    conclusion: "success",
-    head_repository: { full_name: REPOSITORY },
-    ...overrides,
-  });
   const everyJob = [...CI_RULES.map((rule) => rule.output), "suite"].sort();
 
-  test("main runs the macOS startup omitted by a queue that ran Windows startup", () => {
-    const decision = decideMainPush(
-      [ciRun()],
-      SHA,
-      REPOSITORY,
-      ["app/src/main.tsx"],
-      () => [{ name: "startup (windows-latest)", conclusion: "success" }],
-    );
-    expect(running(decision)).toEqual(["startup"]);
-  });
-
-  test("main reuses a queue's safely skipped startup", () => {
-    const decision = decideMainPush(
-      [ciRun()],
-      SHA,
-      REPOSITORY,
-      ["app/src/main.tsx"],
-      () => [{ name: "startup (windows-latest)", conclusion: "skipped" }],
-    );
-    expect(running(decision)).toEqual([]);
-  });
-
-  test("main reuses an explicitly skipped whole startup matrix", () => {
-    const decision = decideMainPush([ciRun()], SHA, REPOSITORY, [], () => [
-      { name: `startup (${expression("matrix.os")})`, conclusion: "skipped" },
-    ]);
-    expect(running(decision)).toEqual([]);
-  });
-
-  test("main runs startup when queue jobs are missing or unreadable", () => {
-    for (const read of [
-      () => [],
-      () => {
-        throw new Error("unreadable jobs");
-      },
-    ]) {
-      expect(
-        decideMainPush([ciRun()], SHA, REPOSITORY, [], read).run.startup,
-      ).toBe(true);
-    }
-  });
-
-  test("main reads every page of actual queue jobs and handles unreadable results", () => {
-    for (const conclusion of ["success", "skipped", undefined]) {
-      const result = actionsDecision({
-        event: "push",
-        responses: (sha) => ({
-          [`repos/CopilotKit/OpenBot/actions/workflows/ci.yml/runs?head_sha=${sha}&event=merge_group&per_page=100`]:
-            { workflow_runs: [ciRun({ id: 1, head_sha: sha })] },
-          [`repos/CopilotKit/OpenBot/compare/${"b".repeat(40)}...${sha}`]: {
-            files: [{ filename: "app/src/main.tsx" }],
-          },
-          ...(conclusion
-            ? {
-                "repos/CopilotKit/OpenBot/actions/runs/1/jobs?filter=all&per_page=100":
-                  [
-                    { jobs: [{ name: "build", conclusion: "success" }] },
-                    {
-                      jobs: [{ name: "startup (windows-latest)", conclusion }],
-                    },
-                  ],
-              }
-            : {}),
-        }),
-      });
-      expect(result.startup).toBe(conclusion === "skipped" ? "false" : "true");
-      expect(result.suite).toBe("false");
-    }
-  });
-
-  test("the latest attempt's explicit startup skip supersedes older queue attempts", () => {
-    const result = decideMainPush([ciRun()], SHA, REPOSITORY, [], () => [
-      {
-        name: "startup (windows-latest)",
-        conclusion: "success",
-        run_attempt: 1,
-      },
-      {
-        name: "startup (windows-latest)",
-        conclusion: "skipped",
-        run_attempt: 2,
-      },
-    ]);
-    expect(result.run.startup).toBe(false);
-  });
-
-  test("a commit the merge queue passed runs none of the checks again, and names the queue's run", () => {
-    const decision = decideMainPush(
-      [ciRun()],
-      SHA,
-      REPOSITORY,
-      ["app/src/lib/marks.ts"],
-      () => [{ name: "startup (windows-latest)", conclusion: "skipped" }],
-    );
-    expect(running(decision)).toEqual([]);
-    expect(decision.queueRun?.html_url).toBe(
-      "https://github.com/CopilotKit/OpenBot/actions/runs/46561913641",
-    );
-    expect(decision.reasons[0]).toContain(
-      "Tested in the merge queue: https://github.com/CopilotKit/OpenBot/actions/runs/46561913641",
-    );
-  });
-
-  test("a commit whose queue run failed, was cancelled or is still going runs everything", () => {
-    for (const run of [
-      ciRun({ conclusion: "failure" }),
-      ciRun({ conclusion: "cancelled" }),
-      ciRun({ status: "in_progress", conclusion: null }),
-    ]) {
-      const decision = decideMainPush([run], SHA, REPOSITORY, []);
-      expect(running(decision)).toEqual(everyJob);
-      expect(decision.queueRun).toBeUndefined();
-    }
-  });
-
-  test("a commit the queue never tested (an admin's merge, a direct push) runs everything", () => {
-    for (const runs of [
-      [],
-      // main's own run, a queue run of another commit or of another branch's queue: none stands in.
-      [ciRun({ event: "push", head_branch: "main" })],
-      [ciRun({ head_sha: "b".repeat(40) })],
-      [ciRun({ head_branch: "gh-readonly-queue/release/1.2/pr-7-abc" })],
-      [ciRun({ head_repository: { full_name: "someone/OpenBot" } })],
-      [ciRun({ path: ".github/workflows/desktop.yml" })],
-    ]) {
-      const decision = decideMainPush(runs, SHA, REPOSITORY, []);
-      expect(running(decision)).toEqual(everyJob);
-      expect(decision.queueRun).toBeUndefined();
-    }
-  });
-
-  test("a queue-tested push still runs the jobs whose cache key it changed", () => {
+  // With no merge queue, main's push is the first run of the merged tree: it runs every job, and asks
+  // the API about no other run (the queue lookup used to wait up to two minutes for one).
+  test("runs every job, reading no other run", async () => {
+    const result = await actionsDecision({
+      event: "push",
+      historyBudgetMs: 0,
+      commits: [{ "app/src/lib/marks.ts": "export {};\n" }],
+      responses: () => ({}),
+    });
     expect(
-      running(
-        decideMainPush(
-          [ciRun()],
-          SHA,
-          REPOSITORY,
-          ["mobile/package-lock.json"],
-          () => [{ name: "startup (windows-latest)", conclusion: "skipped" }],
-        ),
-      ),
-    ).toEqual(["mobile"]);
-    expect(
-      running(
-        decideMainPush(
-          [ciRun()],
-          SHA,
-          REPOSITORY,
-          ["agent-crewai/requirements.txt"],
-          () => [{ name: "startup (windows-latest)", conclusion: "skipped" }],
-        ),
-      ),
-    ).toEqual(["python_harness"]);
-    // Files it could not read run every job that writes a cache, never a check it can skip less.
-    expect(
-      running(decideMainPush([ciRun()], SHA, REPOSITORY, undefined)),
-    ).toEqual(["mobile", "python_harness", "startup"]);
+      Object.entries(result)
+        .filter(([, value]) => value === "true")
+        .map(([output]) => output)
+        .sort(),
+    ).toEqual(everyJob);
+    expect(result.queue_run).toBeUndefined();
   });
 
-  test("ci.yml: every job that writes an Actions cache is one main keeps when it skips", () => {
-    // A cache written by a merge group is read only by its own ref, gone once it merges, so main
-    // writes them. `changes` writes Bun's on Linux itself, and `component dockerfile` the images'.
+  test("ci.yml: the image builds follow a pull request's `components` decision, and always run on main", () => {
     const parsed = Bun.YAML.parse(
       readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
     ) as {
@@ -2817,33 +2595,116 @@ describe("main's run of a push", () => {
         string,
         {
           if?: string;
-          "runs-on"?: string;
-          strategy?: { matrix?: { os?: string[] } };
-          steps?: { uses?: string; with?: Record<string, unknown> }[];
+          needs?: string | string[];
+          outputs?: Record<string, string>;
         }
       >;
     };
-    const keptBy = new Map(
-      CACHE_WRITERS.map((writer) => [writer.output, writer]),
+    const list = parsed.jobs["component-list"];
+    expect(list.needs).toEqual("changes");
+    expect(list.if).toContain("github.event_name != 'pull_request'");
+    expect(list.if).toContain("needs.changes.outputs.components == 'true'");
+    expect(list.if).toContain(
+      "contains(github.event.pull_request.labels.*.name, 'full-ci')",
     );
-    for (const [id, job] of Object.entries(parsed.jobs)) {
-      if (id === "changes" || !job.if?.includes("needs.changes.outputs."))
-        continue;
-      const output = /needs\.changes\.outputs\.(\w+)/.exec(job.if)?.[1] ?? "";
-      for (const step of job.steps ?? []) {
-        const caches =
-          (step.uses?.startsWith("actions/setup-") &&
-            typeof step.with?.cache === "string") ||
-          (step.uses?.startsWith("oven-sh/setup-bun") &&
-            step.with?.["no-cache"] !== true &&
-            (job.strategy?.matrix?.os ?? []).some((os) =>
-              os.startsWith("macos"),
-            ));
-        if (caches) {
-          expect({ id, kept: keptBy.has(output) }).toEqual({ id, kept: true });
-        }
+    expect(list.if).not.toContain("merge_group");
+    expect(parsed.jobs.changes?.outputs?.components).toContain(
+      "steps.decide.outputs.components",
+    );
+  });
+
+  test("a change to the script that builds the images builds them on its pull request", () => {
+    const components = CI_RULES.find((rule) => rule.output === "components");
+    expect(components?.checks).toEqual([
+      "component list",
+      "component dockerfiles",
+    ]);
+    expect(components?.reads("scripts/component-dockerfiles.sh")).toBe(true);
+    // ci.yml's job runs that script, so the two cannot drift apart.
+    expect(
+      readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+    ).toContain("run: bash scripts/component-dockerfiles.sh");
+  });
+});
+
+/*
+ * REGRESSION (1.2.16, 2026-12-11). The release policy was checked only when publishing, so the
+ * starting database #3463 wrote (0242) first failed at 1.2.16's publish. A pull request that changes
+ * the policy, or anything its check reads, now runs the check, in `API spec`, which `verify`
+ * requires.
+ */
+describe("the release policy check", () => {
+  const ci = Bun.YAML.parse(
+    readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+  ) as {
+    jobs: Record<
+      string,
+      {
+        name?: string;
+        if?: string;
+        needs?: string | string[];
+        outputs?: Record<string, string>;
+        steps?: { run?: string; if?: string }[];
       }
+    >;
+  };
+
+  test("runs on a pull request that changes the policy or what its check reads", () => {
+    for (const path of [
+      "release-policy.json",
+      "scripts/release-manifest.ts",
+      "backend-images.env",
+      "shared/release-policy.schema.json",
+    ]) {
+      const decision = decide(
+        "ci",
+        PR,
+        deps({
+          passed: { m0: ["API spec"] },
+          changes: { m0: [path] },
+        }),
+      );
+      expect({ path, run: decision.run.release_policy }).toEqual({
+        path,
+        run: true,
+      });
     }
+  });
+
+  test("is skipped on a pull request that changes nothing it reads, once it passed", () => {
+    const decision = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { m0: ["API spec"] },
+        changes: { m0: ["app/src/lib/marks.ts"] },
+      }),
+    );
+    expect(decision.run.release_policy).toBe(false);
+  });
+
+  test("runs on every push to main", () => {
+    expect(
+      decide("ci", undefined, deps({ passed: {}, changes: {} })).run,
+    ).toMatchObject({ release_policy: true });
+  });
+
+  test("ci.yml: the check runs in a job verify requires, whenever the plan decides it, and checks before publishing", () => {
+    const job = ci.jobs.api;
+    expect(job?.name).toBe("API spec");
+    expect(ci.jobs.verify?.needs).toContain("api");
+    expect(ci.jobs.changes?.outputs?.release_policy).toContain(
+      "steps.decide.outputs.release_policy",
+    );
+    const gate = "needs.changes.outputs.release_policy == 'true'";
+    // The job runs whenever the plan decides to check the policy, even when the spec is unchanged.
+    expect(job?.if?.split(" || ")).toContain(gate);
+    const check = job?.steps?.find((step) =>
+      step.run?.includes(
+        "bun scripts/release-manifest.ts --validate-policy --before-publish",
+      ),
+    );
+    expect(check?.if).toBe(gate);
   });
 });
 
@@ -2866,7 +2727,7 @@ describe("a release PR", () => {
     "tests/release-policy.test.ts",
   ];
 
-  test("of only the release files runs the lint, the tests that read them, and the API spec's support window", () => {
+  test("of only the release files runs everything, as main does: no test selection on what ships", () => {
     const decision = decide(
       "ci",
       RELEASE,
@@ -2879,11 +2740,29 @@ describe("a release PR", () => {
         },
       }),
     );
-    // `API spec` too: its support window counts a new deprecation from the release, so a sunset too
-    // close to it fails here rather than on main once it is published (v1.2.8 skipped it, and two
-    // sunsets 364 days after v1.2.8 failed main's checks after the release).
-    expect(running(decision)).toEqual(["api", "partial", "static"]);
-    expect(decision.tests).toEqual(RELEASE_TESTS);
+    // Every job, `API spec` (its support window counts a new deprecation from the release) and the
+    // release policy (the release PR pins the backend tag to its own version) among them.
+    expect(running(decision)).toEqual(
+      rulesOf("ci")
+        .map((rule) => rule.output)
+        .sort(),
+    );
+    expect(decision.run.partial).toBe(false);
+  });
+
+  test("a pin labelled release, the release policy alone, runs everything too", () => {
+    // Release policy for 1.2.18 (#3535): `release`-labelled, off a branch of its own.
+    const decision = decide(
+      "ci",
+      { ...PR, labels: ["release"], headRef: "release-policy-1-2-18" },
+      deps({
+        passed: {},
+        changes: { m0: [".github/database-guard", "release-policy.json"] },
+      }),
+    );
+    expect(decision.run.suite).toBe(true);
+    expect(decision.run.app_browser_webkit).toBe(true);
+    expect(decision.run.partial).toBe(false);
   });
 
   test("builds no Desktop app", () => {
@@ -2956,7 +2835,7 @@ describe("the Desktop workflow", () => {
           changes: {
             c2: [
               "desktop/src/App.test.tsx",
-              ...(source ? ["server/src/main.ts"] : []),
+              ...(source ? ["core/src/main.ts"] : []),
             ],
           },
         }),
@@ -3077,11 +2956,15 @@ function jobNames(workflow: string): string[] {
     for (const [key, listed] of dimensions) {
       // The image matrix is dynamic; its source is the published-image list.
       const values: unknown = listed;
+      // The cross-browser list's engines come from `changes`: both, at most.
       const choices =
         typeof values === "string" &&
         values.includes("needs.component-list.outputs.components")
           ? PUBLISHED_IMAGES
-          : (values as unknown[]);
+          : typeof values === "string" &&
+              values.includes("needs.changes.outputs.browser_engines")
+            ? browserEngines(undefined)
+            : (values as unknown[]);
       total *= choices.length;
       expanded = expanded.flatMap((value) =>
         choices.map((choice) =>
@@ -3111,6 +2994,7 @@ describe("the rules name the jobs the workflows run", () => {
       "synchronize",
       "reopened",
       "labeled",
+      "ready_for_review",
     ]);
     expect(workflow.jobs.changes.if).toBeUndefined();
     expect(workflow.jobs.verify.if).toBe("always()");
@@ -3123,7 +3007,7 @@ describe("the rules name the jobs the workflows run", () => {
         string,
         {
           strategy?: {
-            matrix?: { engine?: string[]; shard?: number[] };
+            matrix?: { engine?: string; shard?: number[] };
             "fail-fast"?: boolean;
           };
           name?: string;
@@ -3133,22 +3017,30 @@ describe("the rules name the jobs the workflows run", () => {
       >;
     };
     const job = ci.jobs["app-browser-webkit"];
-    expect(job.strategy?.matrix?.engine).toEqual(["Chromium", "WebKit"]);
-    expect(job.strategy?.matrix?.shard).toEqual([1, 2, 3]);
+    // Its engines come from `changes` (browserEngines): both, but on a pull request without a
+    // WebKit label.
+    expect(job.strategy?.matrix?.engine).toBe(
+      expression("fromJSON(needs.changes.outputs.browser_engines)"),
+    );
+    expect(job.strategy?.matrix?.shard).toEqual(
+      Array.from({ length: WEBKIT_SHARDS }, (_, index) => index + 1),
+    );
     expect(job.strategy?.["fail-fast"]).toBe(false);
     expect(job.name).toBe(
-      `app (real browser, ${expression("matrix.engine")}) (shard ${expression("matrix.shard")} of 3)`,
+      `app (real browser, ${expression("matrix.engine")}) (shard ${expression("matrix.shard")} of ${WEBKIT_SHARDS})`,
     );
-    expect(job.env?.TEST_SHARD).toBe(`${expression("matrix.shard")}/3`);
+    expect(job.env?.TEST_SHARD).toBe(
+      `${expression("matrix.shard")}/${WEBKIT_SHARDS}`,
+    );
     const rule = CI_RULES.find((rule) => rule.output === "app_browser_webkit");
-    expect(rule?.checks).toEqual([
-      "app (real browser, Chromium) (shard 1 of 3)",
-      "app (real browser, Chromium) (shard 2 of 3)",
-      "app (real browser, Chromium) (shard 3 of 3)",
-      "app (real browser, WebKit) (shard 1 of 3)",
-      "app (real browser, WebKit) (shard 2 of 3)",
-      "app (real browser, WebKit) (shard 3 of 3)",
-    ]);
+    expect(rule?.checks).toEqual(
+      ["Chromium", "WebKit"].flatMap((engine) =>
+        Array.from({ length: WEBKIT_SHARDS }, (_, index) => index + 1).map(
+          (shard) =>
+            `app (real browser, ${engine}) (shard ${shard} of ${WEBKIT_SHARDS})`,
+        ),
+      ),
+    );
     const clipboard = job.steps.find((step) =>
       step.run?.includes("copies with one press"),
     );
@@ -3169,8 +3061,7 @@ describe("the rules name the jobs the workflows run", () => {
     ).toHaveLength(SHARDS);
   });
 
-  test("ci.yml: the harness matrix is every harness with tests, and the rule waits on each", () => {
-    const names = jobNames("ci.yml");
+  test("ci.yml: the harness job tests every harness with tests, and the rule waits on it", () => {
     const withTests = readdirSync(ROOT)
       .filter(
         (dir) =>
@@ -3179,9 +3070,29 @@ describe("the rules name the jobs the workflows run", () => {
       )
       .sort();
     expect([...PYTHON_HARNESSES].sort()).toEqual(withTests);
-    expect(names.filter((name) => name.startsWith("python harness ("))).toEqual(
-      PYTHON_HARNESSES.map((harness) => `python harness (${harness})`),
-    );
+    const job = (
+      Bun.YAML.parse(
+        readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+      ) as {
+        jobs: Record<
+          string,
+          {
+            name?: string;
+            steps?: { run?: string; env?: Record<string, string> }[];
+          }
+        >;
+      }
+    ).jobs["python-harness"];
+    expect(job?.name).toBe("python harnesses");
+    const step = job?.steps?.find((each) => each.env?.HARNESSES);
+    expect(step?.env?.HARNESSES?.trim().split(/\s+/)).toEqual([
+      ...PYTHON_HARNESSES,
+    ]);
+    // Each harness to its end, and each that failed named in an error of its own.
+    expect(step?.run).toContain(`wait "\${pids[$harness]}"`);
+    expect(step?.run).toContain("::error title=python harness ($harness)::");
+    const rule = CI_RULES.find((each) => each.output === "python_harness");
+    expect(rule?.checks).toContain("python harnesses");
   });
 
   test("ci.yml: each real-browser job's Playwright image is the playwright-core the root pins", () => {
@@ -3195,48 +3106,92 @@ describe("the rules name the jobs the workflows run", () => {
     ) as { dependencies?: Record<string, string> };
     const version = root.dependencies?.["playwright-core"];
     expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    const pinned = new RegExp(
+      `^mcr\\.microsoft\\.com/playwright:v${version?.replaceAll(".", "\\.")}-noble@sha256:[0-9a-f]{64}$`,
+    );
     for (const job of [
       "app-browser",
       "app-browser-webkit",
       "app-browser-desktop",
     ]) {
-      expect(parsed.jobs[job]?.env?.PLAYWRIGHT_IMAGE ?? "").toMatch(
-        new RegExp(
-          `^mcr\\.microsoft\\.com/playwright:v${version?.replaceAll(".", "\\.")}-noble@sha256:[0-9a-f]{64}$`,
-        ),
-      );
+      expect(parsed.jobs[job]?.env?.PLAYWRIGHT_IMAGE ?? "").toMatch(pinned);
     }
+    // And every other place any workflow names the image (the changed tests, the release's tests,
+    // the scheduled date-bomb run), so a bump that misses one workflow fails here, not on a
+    // schedule weeks later.
+    const workflows = readdirSync(join(ROOT, ".github/workflows")).filter(
+      (file) => file.endsWith(".yml") || file.endsWith(".yaml"),
+    );
+    const naming: string[] = [];
+    for (const file of workflows) {
+      const text = readFileSync(join(ROOT, ".github/workflows", file), "utf8");
+      const named = [
+        ...text.matchAll(
+          /(?:PLAYWRIGHT_IMAGE: |image: )(mcr\.microsoft\.com\/playwright\S*)/g,
+        ),
+      ].map((match) => match[1]);
+      if (named.length > 0) naming.push(file);
+      for (const image of named)
+        expect({ file, image }).toEqual({
+          file,
+          image: expect.stringMatching(pinned),
+        });
+    }
+    expect(naming).toEqual(
+      expect.arrayContaining([
+        "ci.yml",
+        "publish-release.yml",
+        "date-bomb.yml",
+      ]),
+    );
   });
 
-  test("ci.yml: runs for main's merge queue, where `verify` is the check it waits on", () => {
-    // main merges through a merge queue, which waits for `verify` on each merge group. Without the
-    // merge_group trigger no run reports it there, and every queued pull request waits until the
-    // queue's timeout removes it.
+  test("ci.yml: runs on main's pushes and on pull requests, with no merge queue, and `verify` reports", () => {
+    // A pull request merges once its own required check, `verify`, passes; every push to main then
+    // runs the whole suite. A merge_group trigger would start runs nothing waits on.
     const parsed = Bun.YAML.parse(
       readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
     ) as {
       on: Record<string, unknown>;
       jobs: Record<string, { name?: string; if?: string }>;
     };
-    expect(Object.keys(parsed.on)).toContain("merge_group");
+    expect(Object.keys(parsed.on)).toEqual(
+      expect.arrayContaining(["pull_request", "push"]),
+    );
+    expect(Object.keys(parsed.on)).not.toContain("merge_group");
     expect(parsed.jobs.verify?.name).toBe("verify");
     expect(parsed.jobs.verify?.if).toBe("always()");
   });
 
-  test("ci.yml: every download from github.com is retried on any error", () => {
-    // github.com's release downloads answered some runs HTTP 618 on 30 November. curl's plain
-    // --retry counts only a few status codes as transient, so it failed the job at once, and in
-    // the merge queue a failed run removes every pull request in its group.
+  test("ci.yml: every download from github.com comes from the cache, and is retried on any error on a miss", () => {
+    // github.com's release downloads answered some runs HTTP 618 on 30 November, and 504 on 16
+    // December. curl's plain --retry counts only a few status codes as transient, so it failed the
+    // job at once; and a retry rides out a blip, not an hour of a slow host. So each pinned tool
+    // comes through .github/actions/cached-tool (scripts/ci-tool-cache.test.ts), whose download on
+    // a miss retries on any error.
     const parsed = Bun.YAML.parse(
       readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
-    ) as { jobs: Record<string, { steps?: { run?: string }[] }> };
-    const downloads = Object.values(parsed.jobs)
-      .flatMap((job) => job.steps ?? [])
-      .flatMap((step) => (step.run ?? "").split("\n"))
-      .filter((line) => /\bcurl\b.*https:\/\/github\.com\//.test(line));
-    expect(downloads.length).toBeGreaterThan(0);
-    for (const line of downloads)
-      expect(line).toMatch(/--retry \d+ --retry-all-errors/);
+    ) as {
+      jobs: Record<
+        string,
+        { steps?: { run?: string; uses?: string; with?: { url?: string } }[] }
+      >;
+    };
+    const steps = Object.values(parsed.jobs).flatMap((job) => job.steps ?? []);
+    expect(
+      steps
+        .flatMap((step) => (step.run ?? "").split("\n"))
+        .filter((line) => /\bcurl\b.*https:\/\/github\.com\//.test(line)),
+    ).toEqual([]);
+    const cached = steps.filter((step) =>
+      step.with?.url?.startsWith("https://github.com/"),
+    );
+    expect(cached.length).toBeGreaterThan(0);
+    for (const step of cached)
+      expect(step.uses).toBe("$/.github/actions/cached-tool");
+    expect(
+      readFileSync(join(ROOT, ".github/actions/cached-tool/tool.sh"), "utf8"),
+    ).toMatch(/--retry \d+ --retry-all-errors/);
   });
 
   test("ci.yml: each real-browser job runs its files side by side, in one step", () => {
@@ -3253,10 +3208,14 @@ describe("the rules name the jobs the workflows run", () => {
     ]) {
       const lists = (parsed.jobs[job]?.steps ?? [])
         .map((step) => step.run ?? "")
-        .filter((run) => /\bbun test\b/.test(run) && !/\s-t\s/.test(run));
+        // A run narrowed by `bun test -t` (not mapfile's own -t) is the one exception.
+        .filter(
+          (run) =>
+            /\bbun test\b/.test(run) && !/\bbun test\b.*\s-t\s/.test(run),
+        );
       expect({ job, steps: lists.length }).toEqual({ job, steps: 1 });
-      const files = lists[0]?.match(/\S+\.test\.tsx?\b/g) ?? [];
-      if (files.length > 1) {
+      // A list of more than one file runs them side by side; a new file joins a list by itself.
+      if (browserFilesAt(job as BrowserJob, ROOT).length > 1) {
         expect({
           job,
           parallel: /\bbun test --parallel\b/.test(lists[0] ?? ""),
@@ -3268,46 +3227,129 @@ describe("the rules name the jobs the workflows run", () => {
     }
   });
 
-  test("ci.yml: each real-browser list names one file per line, sorted", () => {
-    // The lists were one long line each, so every pull request that added a browser test changed
-    // that one line, and on a busy night every such pull request conflicted with every other. One
-    // file per line in order puts two additions on different lines, and git merges them.
+  test("ci.yml: no real-browser job names its files; each finds them in the tree by its one line", () => {
+    // Each job held a written list, so a pull request that only added a browser test had to change
+    // ci.yml, which runs everything (.github/ci-run-everything.json): #3577 ran every job whole for
+    // one new file. scripts/browser-files.ts finds each job's files, and scripts/ci-changes.ts trusts
+    // exactly this line to prove what a running job covers.
     const parsed = Bun.YAML.parse(
       readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
     ) as { jobs: Record<string, { steps?: { run?: string }[] }> };
-    for (const job of ["app-browser", "app-browser-webkit"]) {
-      const run = (parsed.jobs[job]?.steps ?? [])
-        .map((step) => step.run ?? "")
-        .find((step) => /\bbun test --parallel\b/.test(step));
-      const list = run?.match(/^files=\(\n([\s\S]*?)\n\)$/m)?.[1] ?? "";
-      const files = list.split("\n").map((line) => line.trim());
-      expect({ job, files: files.length > 1 }).toEqual({ job, files: true });
+    for (const job of BROWSER_JOB_IDS) {
+      const runs = (parsed.jobs[job]?.steps ?? []).map(
+        (step) => step.run ?? "",
+      );
+      const full = runs.filter((run) => run.includes(`"\${files[@]}"`));
+      expect({ job, steps: full.length }).toEqual({ job, steps: 1 });
       expect({
         job,
-        lines: files.filter((file) => !/^\S+\.test\.tsx?$/.test(file)),
-      }).toEqual({ job, lines: [] });
-      expect({ job, files }).toEqual({ job, files: files.toSorted() });
+        finds: full[0]
+          ?.split("\n")
+          .some((line) => line.trim() === discoveryLine(job)),
+      }).toEqual({ job, finds: true });
+      // No literal list: a `files=(` array or a test file named on a full run.
+      expect({ job, literal: /\bfiles=\(/.test(full[0] ?? "") }).toEqual({
+        job,
+        literal: false,
+      });
       expect({
         job,
-        outside: (run ?? "").replace(list, "").match(/\S+\.test\.tsx?\b/g),
-      }).toEqual({ job, outside: null });
-      expect(run).toContain(` "\${files[@]}"`);
+        named: (full[0] ?? "").match(/\S+\.test\.tsx?\b/g),
+      }).toEqual({ job, named: null });
     }
+    // And no step anywhere in ci.yml writes a list of browser test files out.
+    expect(
+      Object.values(parsed.jobs)
+        .flatMap((job) => job.steps ?? [])
+        .filter((step) => /^\s*files=\(\s*$/m.test(step.run ?? "")),
+    ).toEqual([]);
+  });
+
+  test("a pull request that only adds a browser test runs it alone, in its engines, and main's full jobs then run it", () => {
+    // Before, the new file ran only once a ci.yml list named it, and that edit ran every job whole.
+    const added = "app/tests/brand-new-browser.test.tsx";
+    const files = {
+      [added]:
+        'import { test } from "./renderer-crash"; process.env.OPENBOT_APP_BROWSER; process.env.OPENBOT_APP_ENGINES;',
+      ".github/workflows/ci.yml": readTracked(
+        ".github/workflows/ci.yml",
+      ) as string,
+    };
+    // Only the new file: no full browser job, the file in `tests (changed files)` in both engines.
+    const only = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { m0: ALL_CI },
+        changes: { m0: [added], main: [added] },
+        files,
+      }),
+    );
+    expect(only.run.app_browser).toBe(false);
+    expect(only.run.app_browser_webkit).toBe(false);
+    expect(only.run.suite).toBe(false);
+    expect(only.run.partial).toBe(true);
+    expect(only.browserTests).toEqual([added]);
+    expect(only.webkitTests).toEqual([added]);
+    // With app code too, the full jobs run, and with a WebKit label the cross-browser matrix runs
+    // the new file in both engines: nothing is left to run again in `tests (changed files)`.
+    const withCode = decide(
+      "ci",
+      WEBKIT_PR,
+      deps({
+        passed: { m0: ALL_CI },
+        changes: {
+          m0: ["app/src/main.tsx", added],
+          main: ["app/src/main.tsx", added],
+        },
+        files,
+      }),
+    );
+    expect(withCode.run.app_browser_webkit).toBe(true);
+    expect(withCode.browserTests).toEqual([]);
+    expect(withCode.webkitTests).toEqual([]);
+    // Without one, the matrix runs it in Chromium, and `tests (changed files)` in WebKit too.
+    const unlabelled = decide(
+      "ci",
+      PR,
+      deps({
+        passed: { m0: ALL_CI },
+        changes: {
+          m0: ["app/src/main.tsx", added],
+          main: ["app/src/main.tsx", added],
+        },
+        files,
+      }),
+    );
+    expect(unlabelled.run.app_browser_webkit).toBe(true);
+    expect(unlabelled.webkitTests).toEqual([added]);
+    // A file every job reads (a stylesheet) runs everything, in the matrix's engines alone: without
+    // a WebKit label, the new file still runs in WebKit in `tests (changed files)`.
+    const everything = (pr: PullRequest) =>
+      decide(
+        "ci",
+        pr,
+        deps({
+          passed: { m0: ALL_CI },
+          changes: {
+            m0: ["app/src/theme.css", added],
+            main: ["app/src/theme.css", added],
+          },
+          files,
+        }),
+      );
+    expect(everything(PR).run.app_browser_webkit).toBe(true);
+    expect(everything(PR).webkitTests).toEqual([added]);
+    expect(everything(WEBKIT_PR).webkitTests).toEqual([]);
   });
 
   test("ci.yml: every real-browser test file is in a real-browser job, or on the shrinking list of those not yet", () => {
     // A real-browser test skips itself unless OPENBOT_APP_BROWSER=1, which only the real-browser
-    // jobs set, and those jobs name their files one by one. A file nobody named never ran in CI:
-    // approval-answered-layout.test.tsx failed all 8 of its cases on main for days (a later change
-    // folded the answer it looks for into its turn's work line) and nothing went red. A new file has
-    // to be named in a job; the files below were never named when this rule came in, and come off
-    // this list as each is made to pass and named. A name left here once its file is named, or
-    // gone, fails too, so the list only shrinks.
-    const NOT_YET_IN_CI = [
-      // Loads the built print page the export worker serves: it waits for a build step in its job.
-      "app/tests/artifact-print-browser.test.ts",
-    ];
-    const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
+    // jobs set. A file no job ran never ran in CI: approval-answered-layout.test.tsx failed all 8
+    // of its cases on main for days (a later change folded the answer it looks for into its turn's
+    // work line) and nothing went red. Each job now finds its files (scripts/browser-files.ts), so a
+    // new file is in one by itself; IN_NO_JOB names the few kept out, and only shrinks: a name left
+    // there once its file is gone, or no longer a browser test, fails too.
     const browserTests = ["app/tests", "extension/tests"].flatMap((dir) =>
       readdirSync(join(ROOT, dir), { recursive: true, encoding: "utf8" })
         .filter((file) => /\.test\.tsx?$/.test(file))
@@ -3318,16 +3360,19 @@ describe("the rules name the jobs the workflows run", () => {
           ),
         ),
     );
-    const named = (file: string) =>
-      new RegExp(`(^|\\s)${file.replaceAll(".", "\\.")}(\\s|$)`, "m").test(ci);
-    expect(
-      browserTests.filter(
-        (file) => !named(file) && !NOT_YET_IN_CI.includes(file),
+    const inJobs = new Set(
+      BROWSER_JOB_IDS.flatMap((job) =>
+        browserFilesAt(job, ROOT).map((file) =>
+          job === "app-browser-desktop" ? `desktop/${file}` : file,
+        ),
       ),
+    );
+    expect(
+      browserTests.filter((file) => !inJobs.has(file) && !(file in IN_NO_JOB)),
     ).toEqual([]);
     expect(
-      NOT_YET_IN_CI.filter(
-        (file) => !browserTests.includes(file) || named(file),
+      Object.keys(IN_NO_JOB).filter(
+        (file) => !browserTests.includes(file) || inJobs.has(file),
       ),
     ).toEqual([]);
   });
@@ -3352,19 +3397,26 @@ describe("the rules name the jobs the workflows run", () => {
     const parsed = Bun.YAML.parse(
       readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
     ) as { jobs: Record<string, { steps?: { run?: string }[] }> };
-    const inWebKit = Object.values(parsed.jobs)
-      .flatMap((job) => job.steps ?? [])
-      .map((step) => step.run ?? "")
+    const inWebKit = Object.entries(parsed.jobs)
+      .flatMap(([id, job]) =>
+        (job.steps ?? []).map((step) => [id, step.run ?? ""] as const),
+      )
       // The cross-browser list names its engine by the matrix's BROWSER_ENGINE, WebKit in one leg.
-      .filter((run) =>
+      .filter(([, run]) =>
         /OPENBOT_APP_ENGINES?=(?:\S*\bwebkit\b|"\$BROWSER_ENGINE")/.test(run),
       )
-      .flatMap((run) => {
+      .flatMap(([id, run]) => {
         const folder = run.match(
           /--workdir "\$GITHUB_WORKSPACE\/([^"]+)"/,
         )?.[1];
-        return (run.match(/\S+\.test\.tsx?\b/g) ?? []).map((file) =>
-          folder ? `${folder}/${file}` : file,
+        // The files a step names, and those its job finds in the tree (scripts/browser-files.ts).
+        const found =
+          (BROWSER_JOB_IDS as readonly string[]).includes(id) &&
+          run.includes(discoveryLine(id as BrowserJob))
+            ? browserFilesAt(id as BrowserJob, ROOT)
+            : [];
+        return [...(run.match(/\S+\.test\.tsx?\b/g) ?? []), ...found].map(
+          (file) => (folder ? `${folder}/${file}` : file),
         );
       });
     const askForEngines = ["app/tests", "extension/tests"].flatMap((dir) =>
@@ -3403,7 +3455,7 @@ describe("the rules name the jobs the workflows run", () => {
   test("ci.yml: the WebKit list fits a fork's 4-core runner and keeps the larger runners' settings", () => {
     // On a fork's standard runner, eight workers timed tests out and crashed WebKit's renderer on
     // every outside pull request that touched the app. There it runs two at a time with more time
-    // per test; on the 16-core runners it stays at eight, 5 seconds and 30 minutes.
+    // per test; on the larger runners it runs one file per two cores and 30 minutes.
     const parsed = Bun.YAML.parse(
       readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
     ) as {
@@ -3420,22 +3472,29 @@ describe("the rules name the jobs the workflows run", () => {
     const job = parsed.jobs["app-browser-webkit"];
     const fork =
       "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository";
-    expect(job?.["runs-on"]).toBe(
-      `\${{ ${fork} && 'ubuntu-latest' || 'openbot-ubuntu-16core' }}`,
-    );
-    expect(job?.env?.TEST_WORKERS).toBe(`\${{ ${fork} && '2' || '8' }}`);
-    expect(job?.env?.TEST_TIMEOUT_MS).toBe(
-      `\${{ ${fork} && '15000' || '5000' }}`,
-    );
+    // A fork's standard runner, and otherwise the other browser jobs' runner (its class is
+    // scripts/runner-class.test.ts's).
+    expect(job?.["runs-on"]).toStartWith(`\${{ ${fork} && 'ubuntu-latest' || `);
+    expect(job?.["runs-on"]).toBe(parsed.jobs["app-browser"]?.["runs-on"]);
+    // One file per two of the runner's cores, whatever its size, as browserParallel
+    // (scripts/ci-run-tests.ts): a fixed eight on 8 cores timed tests out.
+    expect(job?.env?.TEST_WORKERS).toBeUndefined();
+    // A fork's 15 s on every runner now: a loaded larger runner failed tests at 5
+    // (scripts/browser-test-timeout.ts).
+    expect(job?.env?.TEST_TIMEOUT_MS).toBe("15000");
     expect(String(job?.["timeout-minutes"])).toBe(
       `\${{ ${fork} && 60 || 30 }}`,
     );
     const list = (job?.steps ?? [])
       .map((step) => step.run ?? "")
       .find((run) => /\bbun test --parallel\b/.test(run));
+    expect(list).toContain("TEST_WORKERS=$(( $(nproc) / 2 ))");
     expect(list).toContain(
-      'bun test --parallel="$TEST_WORKERS" --timeout="$TEST_TIMEOUT_MS" ',
+      'bun test --parallel="$TEST_WORKERS" --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" ',
     );
+    // A file that marks its groups `describe.concurrent` runs four of its tests at a time on the
+    // larger runners, and one at a time on a fork's 4 cores, where two files at once fill them.
+    expect(job?.env?.TEST_CONCURRENCY).toBe(`\${{ ${fork} && '1' || '4' }}`);
   });
 
   test("desktop.yml: core, each platform the shared build makes, and the live tests beside them", () => {
@@ -3452,11 +3511,21 @@ describe("the rules name the jobs the workflows run", () => {
     const platforms = JSON.parse(parsed.jobs.app.with.platforms) as string[];
     const live = names.filter((name) => name.startsWith("live ("));
     expect(live.length).toBeGreaterThan(0);
+    // Windows' Rust tests run beside its build, in two jobs (desktop-build.yml's `tests`).
+    const windowsTests = platforms.includes("windows")
+      ? ["app / tests (windows, rust)", "app / tests (windows, window)"]
+      : [];
     expect(DESKTOP_RULES.find((rule) => rule.output === "app")?.checks).toEqual(
-      [...platforms.map((platform) => `app / app (${platform})`), ...live],
+      [
+        ...platforms.map((platform) => `app / app (${platform})`),
+        ...windowsTests,
+        ...live,
+      ],
     );
     // The live jobs stand on the app's gate, so a commit that skips the builds skips them too.
-    expect(parsed.jobs.live.if).toBe("needs.changes.outputs.app == 'true'");
+    expect(parsed.jobs.live.if).toBe(
+      (parsed.jobs as unknown as Record<string, { if: string }>).app.if,
+    );
   });
 
   // The Docker regression tests moved out of the Linux build into desktop.yml's live jobs. Every
@@ -3480,6 +3549,7 @@ describe("the rules name the jobs the workflows run", () => {
       runs.map((step) => step.run?.match(/--lib (\S+) --/)?.[1]).sort(),
     ).toEqual([
       "ai_connection::tests::real_engine",
+      "app_update::tests::live",
       "host_access::live",
       "local_eval::stack_lost_live::engine",
       "local_images::live",
@@ -3488,7 +3558,7 @@ describe("the rules name the jobs the workflows run", () => {
     ]);
     for (const step of runs) {
       expect(suite.map((name) => `matrix.suite == '${name}'`)).toContain(
-        step.if,
+        String(step.if),
       );
     }
     for (const name of suite) {

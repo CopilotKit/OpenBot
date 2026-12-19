@@ -1,10 +1,16 @@
 import {
+  OUTSIDE_STEPS,
+  USE_AN_API_KEY_INSTEAD,
+} from "@openbot/shared/outside-steps";
+import { type ClipboardEvent, useEffect, useRef, useState } from "react";
+import {
   IconClipboard,
   IconExternalLink,
+  IconInfoCircle,
   IconMoodSad,
 } from "@/components/icons";
-import { type ClipboardEvent, useEffect, useRef, useState } from "react";
 import { IllustrationFrame } from "@/components/onboarding/illustration-frame";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -39,13 +45,13 @@ const LANDING = "localhost:1455/auth/callback?code=ac_…";
 export const CHATGPT_DEAD_PAGE = "This site can't be reached";
 
 /**
- * ChatGPT's own settings, opened on Security and login: where a person turns on device code
- * sign-in. The address OpenAI's help center links to (help.openai.com, article 7967234); OpenAI's
- * Codex docs say device code sign-in is turned on there for a personal account, and in workspace
- * permissions by the workspace's admin.
+ * ChatGPT's own security settings: where a person with a personal account turns on device code
+ * sign-in, at the address OpenAI's help center links to. A work or school workspace's admin turns it
+ * on in the workspace's permissions instead. Both, with OpenAI's docs for each, in
+ * shared/outside-steps.ts.
  */
 export const CHATGPT_SECURITY_SETTINGS =
-  "https://chatgpt.com/#settings/Security";
+  OUTSIDE_STEPS.chatgptDeviceCodeYours.opens;
 
 /** The link to ChatGPT's security settings, in the same style as the sign-in page's link. */
 export function ChatGptSettingsLink({
@@ -72,27 +78,105 @@ export function ChatGptSettingsLink({
  */
 export function ChatGptCodeSteps() {
   return (
-    <ol className="flex flex-col gap-2.5 text-sm">
+    <ol className="flex flex-col gap-5 text-sm leading-relaxed">
       <Step number={1}>
-        <span className="flex flex-col gap-1">
-          <span>
-            Turn on device code sign-in in ChatGPT. Under Security and login,
-            switch on “Enable device code sign-in”.
+        <span className="grid gap-1">
+          <strong className="font-semibold">Turn on device code sign-in</strong>
+          <span className="text-muted-foreground">
+            {OUTSIDE_STEPS.chatgptDeviceCodeYours.says}
           </span>
           <span>
             <ChatGptSettingsLink />
           </span>
           <span className="text-muted-foreground">
-            On a Team or Enterprise workspace, your ChatGPT workspace admin
-            turns it on.
+            {OUTSIDE_STEPS.chatgptDeviceCodeWorkspace.says}{" "}
+            {USE_AN_API_KEY_INSTEAD}
+          </span>
+          <span className="text-muted-foreground">
+            If OpenAI's page asks for this later and mentions a command, you
+            only need the switch. Then get a new code here.
           </span>
         </span>
       </Step>
-      <Step number={2}>Sign in with ChatGPT below to get a code.</Step>
+      <Step number={2}>
+        <span className="grid gap-1">
+          <strong className="font-semibold">Get a sign-in code</strong>
+          <span className="text-muted-foreground">
+            Click “Sign in with ChatGPT” below to get a code.
+          </span>
+        </span>
+      </Step>
       <Step number={3}>
-        Enter the code on OpenAI's page and approve. It finishes on its own.
+        <span className="grid gap-1">
+          <strong className="font-semibold">Approve in your browser</strong>
+          <span className="text-muted-foreground">
+            Enter the code on OpenAI's page and approve. OpenBot picks up the
+            sign-in automatically.
+          </span>
+        </span>
       </Step>
     </ol>
+  );
+}
+
+/**
+ * While a ChatGPT code waits: what to do when OpenAI's page refuses it. OpenAI says so only on its
+ * own page, in Codex's words ("then run 'codex login --device-auth' again"), and its poll keeps
+ * answering "still waiting" (read live, 10 December 2026), so OpenBot can't see it happen. This says it first, in OpenBot's words, with the one press that
+ * carries on here: a new code, on OpenAI's page again. Nothing starts over.
+ *
+ * Coming back to this tab puts focus on that press, as the paste box does for the browser way: the
+ * person who just turned the setting on is one key from going on.
+ */
+export function ChatGptCodeRefused({ onNewCode }: { onNewCode: () => void }) {
+  const press = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    let left = document.visibilityState !== "visible";
+    const back = () => {
+      if (document.visibilityState !== "visible") {
+        left = true;
+        return;
+      }
+      if (!left) return;
+      left = false;
+      press.current?.focus();
+      press.current?.scrollIntoView({ block: "nearest" });
+    };
+    const blurred = () => {
+      left = true;
+    };
+    window.addEventListener("blur", blurred);
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      window.removeEventListener("blur", blurred);
+      window.removeEventListener("focus", back);
+      document.removeEventListener("visibilitychange", back);
+    };
+  }, []);
+  return (
+    <Alert aria-labelledby="chatgpt-code-refused" role="group">
+      <IconInfoCircle aria-hidden="true" />
+      <AlertTitle id="chatgpt-code-refused">
+        Did ChatGPT ask you, or your workspace admin, to turn on device code
+        sign-in?
+      </AlertTitle>
+      <AlertDescription className="flex flex-col items-start gap-3">
+        <p className="mb-0!">
+          Turn it on in{" "}
+          <ChatGptSettingsLink>ChatGPT's security settings</ChatGptSettingsLink>
+          , then get a new code here. You don't need the command its page
+          mentions.
+        </p>
+        <p className="mb-0!">
+          {OUTSIDE_STEPS.chatgptDeviceCodeWorkspace.says}{" "}
+          {USE_AN_API_KEY_INSTEAD}
+        </p>
+        <Button onClick={onNewCode} ref={press} size="sm" type="button">
+          Get a new code
+        </Button>
+      </AlertDescription>
+    </Alert>
   );
 }
 

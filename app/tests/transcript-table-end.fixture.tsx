@@ -1,10 +1,11 @@
 import type { Message } from "@ag-ui/core";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { frameFiring } from "@openbot/shared/routine-firing";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { WatchedQueryClient } from "./watched-query-client";
 
 /**
  * A routine's conversation as it is opened again, for transcript-table-end.test.tsx to bundle and
@@ -92,7 +93,7 @@ const MESSAGES: Message[] = [
   ...call("command", "computer_run_command", { command: "ls reports" }),
 ];
 
-const queryClient = new QueryClient({
+const queryClient = new WatchedQueryClient({
   defaultOptions: { queries: { retry: false } },
 });
 

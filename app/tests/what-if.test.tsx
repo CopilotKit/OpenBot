@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import type { WhatIfAction } from "@openbot/shared/what-if";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -15,7 +16,12 @@ import userEvent from "@testing-library/user-event";
 import { AuditPage } from "@/components/manage/audit-page";
 import { agentKeys } from "@/lib/agents/queries";
 import { parseSearchText } from "@/lib/search-text";
-import { HANDOVER_KEY, handoverDeps } from "@/lib/what-if/handover";
+import {
+  HANDOVER_KEY,
+  HANDOVERS_KEPT,
+  handOver,
+  handoverDeps,
+} from "@/lib/what-if/handover";
 import { Route as WhatIfRoute } from "@/routes/_authed/admin/what-if";
 import { AUDIT_PATH, auditPageBody } from "./audit-api";
 import { settleReactWork } from "./settle-react-work";
@@ -374,6 +380,61 @@ test("an all-digit handle still hands the action to the what-if page, bare in th
   } finally {
     handoverDeps.random = random;
   }
+});
+
+/*
+ * The tab keeps the latest hand-overs, each under its handle (HANDOVERS_KEPT). A row's Why? opened
+ * again after more rows than that were opened hands its action over again, so its Try a change
+ * still starts from it. Reported on 1.2.12, with two rows: the second row's took the first's place.
+ */
+test("Try a change names its own row's action, however many other rows' Why? opened since", async () => {
+  serve({
+    [AUDIT_PATH]: auditPageBody([answers.event]),
+    [`/api/v2/organizations/default/what-if/explanations/${answers.event.id}`]:
+      answers.explained,
+  });
+  const audit = createRouter({
+    routeTree: createRootRoute({ component: () => <AuditPage ask /> }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  const view = render(
+    <QueryClientProvider client={client()}>
+      <RouterProvider router={audit} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup({ document });
+  await user.click(await view.findByRole("button", { name: "Why?" }));
+  await within(await view.findByRole("dialog")).findByText("Try a change");
+  await user.click(
+    within(view.getByRole("dialog")).getByRole("button", { name: "Done" }),
+  );
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+
+  // Other rows' Why?, each handing its own action over.
+  for (let other = 0; other <= HANDOVERS_KEPT; other++)
+    handOver({
+      ...answers.checked.action,
+      bot: `whatif-other-${other}`,
+    } as WhatIfAction);
+
+  await user.click(view.getByRole("button", { name: "Why?" }));
+  const dialog = await view.findByRole("dialog");
+  await within(dialog).findByText("Try a change");
+  const href =
+    dialog.querySelector('a[href^="/admin/what-if"]')?.getAttribute("href") ??
+    "";
+  cleanup();
+
+  const checked = serve({
+    "/api/v2/organizations/default/what-if/vocabulary": answers.vocabulary,
+    "/api/v2/organizations/default/what-if/check": answers.checked,
+  });
+  const page = renderWhatIf(href);
+  await user.click(await page.findByRole("button", { name: "Check" }));
+  await page.findByText("What happens");
+  expect(checked.find((call) => call.path.endsWith("/check"))?.body).toEqual({
+    action: answers.explained.action,
+  });
 });
 
 test("a what-if link from before the hand-over, with the action in the address, still starts from it", async () => {

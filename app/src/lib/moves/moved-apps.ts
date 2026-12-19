@@ -212,9 +212,16 @@ export function underConnections(pathname: string): boolean {
   return pathname === "/reconnect" || pathname.startsWith("/reconnect/");
 }
 
-/** How many moved apps still need connecting, as a person reads it. */
-export function stillToReconnect(count: number): string {
+/**
+ * How many listed apps still need connecting, as a person reads it: "from your move" where a move
+ * listed them all, and no more than the count where an import listed any.
+ */
+export function stillToReconnect(
+  count: number,
+  apps: readonly Pick<ReconnectApp, "importedFrom">[] = [],
+): string {
+  const from = apps.some((app) => app.importedFrom) ? "" : " from your move";
   return count === 1
-    ? "1 app from your move still needs reconnecting"
-    : `${count} apps from your move still need reconnecting`;
+    ? `1 app${from} still needs reconnecting`
+    : `${count} apps${from} still need reconnecting`;
 }

@@ -61,6 +61,7 @@ delete_stack() {
     out=$(cli local delete --stack "$stack" --confirm-delete "$stack" --json 2>&1) && return 0
     grep -q local_command_busy <<<"$out" && ((attempt < 4)) || return 1
     echo "    CLI busy, retrying in 30s"
+    # exact-wait: the CLI's own lock on this Mac.
     sleep 30
   done
   return 1
@@ -94,6 +95,7 @@ if pgrep -f "$APP_PROCESS" >/dev/null; then
   for _ in $(seq 1 60); do
     ((dry)) && break
     pgrep -f "$APP_PROCESS" >/dev/null || break
+    # exact-wait: waits for this Mac's own app to quit.
     sleep 1
   done
   pgrep -f "$APP_PROCESS" >/dev/null && run pkill -f "$APP_PROCESS"

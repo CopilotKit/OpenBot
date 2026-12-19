@@ -7,14 +7,22 @@
  * sign-in's code. No keys, tokens or messages are in reach of it.
  */
 
-declare const __OPENBOT_APP_VERSION__: string | undefined;
+/** The page's mark that names the release serving it. */
+export const RELEASE_META = "openbot:release";
 
-/** The release this build was made for, from the image's OPENBOT_BUILD_VERSION, when it was given one. */
+/**
+ * The release the server serving this page runs as, when it names one. The build carries no
+ * release version: one build serves as any release, and the server says which in the page it
+ * serves (`<meta name="openbot:release">`), from the OPENBOT_BUILD_VERSION it runs with. A page
+ * served by anything else (Vite in development, a test build) names none.
+ */
 export function appVersion(): string | undefined {
   const version =
-    typeof __OPENBOT_APP_VERSION__ === "string"
-      ? __OPENBOT_APP_VERSION__
-      : undefined;
+    typeof document === "undefined"
+      ? undefined
+      : (document
+          .querySelector<HTMLMetaElement>(`meta[name="${RELEASE_META}"]`)
+          ?.getAttribute("content") ?? undefined);
   return version &&
     /^v?\d+(?:\.\d+){1,3}(?:-[a-z]+(?:\.\d{1,9})?)?$/.test(version)
     ? version

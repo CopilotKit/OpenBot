@@ -10,14 +10,24 @@ import type {
   ComputerActionPage,
   Deployment,
   InactiveComputersStopped,
+  McpAllowlist,
+  McpAllowlistChange,
+  ModelAllowlist,
+  ModelAllowlistChange,
   ModelUsage,
+  OpenBotUpdate,
+  OrganizationInstructions,
   OrganizationSettings,
   SetupChecklist,
+  SharedConversationsSetting,
   UpdateAppsSettingRequest,
   UpdateArtifactCollaborationSettingRequest,
   UpdateOrganizationSettingsRequest,
+  UpdateSharedConversationsSettingRequest,
   UpdateWindowsAllowlistRequest,
+  UpdateWindowsComputerSettingsRequest,
   WindowsAllowlist,
+  WindowsComputerSettings,
 } from "../model";
 
 export const getGetDeploymentResponseMock = (): Deployment => ({
@@ -27,8 +37,10 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   selfHostBanner: false,
   transcription: true,
   voice: false,
+  bugReports: true,
   durableHistory: true,
   authProviders: ["google", "microsoft"],
+  learning: true,
   ssoConfigured: true,
   ssoRequired: false,
   builtInBots: true,
@@ -38,7 +50,9 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   runPartsByReference: true,
   runStateByReference: true,
   runHistoryByReference: true,
+  firstRunInCreate: true,
   managedWindowsComputers: false,
+  windowsComputerSelfService: false,
   attachmentLimits: {
     imageBytes: 104857600,
     documentBytes: 104857600,
@@ -46,11 +60,14 @@ export const getGetDeploymentResponseMock = (): Deployment => ({
   },
   attachmentUploadsInParts: true,
   attachmentsReadWhole: true,
+  attachmentsSentWithMessage: true,
   api: ["v2"],
   minimumClients: { desktop: "1.2.0" },
   launcherApi: 1,
   extensionApi: 1,
   desktopSignIns: [],
+  artifactsUrl: "https://artifacts.example.com",
+  notSetUp: { features: ["sms", "email"], setUpBy: "admin" },
 });
 
 export const getGetOrganizationSettingsResponseMock =
@@ -137,6 +154,28 @@ export const getUpdateAppsSettingResponseMock = (): AppsSetting => ({
   lockedDown: true,
 });
 
+export const getGetOrganizationInstructionsResponseMock =
+  (): OrganizationInstructions => ({
+    instructions:
+      "We are Acme Ltd. Write in British English, and never share a customer's name outside the organization.",
+  });
+
+export const getUpdateOrganizationInstructionsResponseMock =
+  (): OrganizationInstructions => ({
+    instructions:
+      "We are Acme Ltd. Write in British English, and never share a customer's name outside the organization.",
+  });
+
+export const getUpdateModelAllowlistResponseMock = (): ModelAllowlist => ({
+  enabled: true,
+  models: ["openai/gpt-5.6-terra", "anthropic/claude-sonnet-5"],
+});
+
+export const getUpdateMcpAllowlistResponseMock = (): McpAllowlist => ({
+  enabled: true,
+  servers: ["linear", "https://mcp.example.com/mcp"],
+});
+
 export const getGetWindowsAllowlistResponseMock = (): WindowsAllowlist => ({
   enabled: false,
   apps: [],
@@ -148,6 +187,26 @@ export const getUpdateWindowsAllowlistResponseMock = (): WindowsAllowlist => ({
   apps: ["notepad.exe"],
   available: true,
 });
+
+export const getGetWindowsComputerSettingsResponseMock =
+  (): WindowsComputerSettings => ({
+    selfService: false,
+    selfServiceDefault: false,
+    available: true,
+  });
+
+export const getUpdateWindowsComputerSettingsResponseMock =
+  (): WindowsComputerSettings => ({
+    selfService: true,
+    selfServiceDefault: false,
+    available: true,
+  });
+
+export const getGetSharedConversationsSettingResponseMock =
+  (): SharedConversationsSetting => ({ enabled: true });
+
+export const getUpdateSharedConversationsSettingResponseMock =
+  (): SharedConversationsSetting => ({ enabled: false });
 
 export const getGetModelUsageResponseMock = (): ModelUsage => ({
   days: 30,
@@ -239,6 +298,15 @@ export const getCheckSetupResponseMock = (): SetupChecklist => ({
       fix: { kind: "page", label: "Apps", path: "/admin/plugins" },
     },
   ],
+});
+
+export const getGetOpenBotUpdateResponseMock = (): OpenBotUpdate => ({
+  current: "1.2.10",
+  latest: "1.2.18",
+  updateAvailable: true,
+  security: false,
+  releaseNotesUrl: "https://open.bot/changelog",
+  checkedAt: "2026-12-11T09:00:00Z",
 });
 
 export const getGetArtifactCollaborationSettingResponseMock =
@@ -426,6 +494,128 @@ export const getUpdateAppsSettingMockHandler = (
   );
 };
 
+export const getGetOrganizationInstructionsMockHandler = (
+  overrideResponse?:
+    | OrganizationInstructions
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<OrganizationInstructions> | OrganizationInstructions),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/instructions",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetOrganizationInstructionsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateOrganizationInstructionsMockHandler = (
+  overrideResponse?:
+    | OrganizationInstructions
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string },
+            OrganizationInstructions
+          >
+        >[0],
+      ) => Promise<OrganizationInstructions> | OrganizationInstructions),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ organizationId: string }, OrganizationInstructions>(
+    "*/api/v2/organizations/:organizationId/instructions",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string },
+          OrganizationInstructions
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateOrganizationInstructionsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateModelAllowlistMockHandler = (
+  overrideResponse?:
+    | ModelAllowlist
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, ModelAllowlistChange>
+        >[0],
+      ) => Promise<ModelAllowlist> | ModelAllowlist),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ organizationId: string }, ModelAllowlistChange>(
+    "*/api/v2/organizations/:organizationId/settings/model-allowlist",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, ModelAllowlistChange>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateModelAllowlistResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateMcpAllowlistMockHandler = (
+  overrideResponse?:
+    | McpAllowlist
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ organizationId: string }, McpAllowlistChange>
+        >[0],
+      ) => Promise<McpAllowlist> | McpAllowlist),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ organizationId: string }, McpAllowlistChange>(
+    "*/api/v2/organizations/:organizationId/settings/mcp-allowlist",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ organizationId: string }, McpAllowlistChange>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateMcpAllowlistResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetWindowsAllowlistMockHandler = (
   overrideResponse?:
     | WindowsAllowlist
@@ -481,6 +671,136 @@ export const getUpdateWindowsAllowlistMockHandler = (
             ? await overrideResponse(info)
             : overrideResponse
           : getUpdateWindowsAllowlistResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGetWindowsComputerSettingsMockHandler = (
+  overrideResponse?:
+    | WindowsComputerSettings
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<WindowsComputerSettings> | WindowsComputerSettings),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/settings/windows-computers",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetWindowsComputerSettingsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateWindowsComputerSettingsMockHandler = (
+  overrideResponse?:
+    | WindowsComputerSettings
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string },
+            UpdateWindowsComputerSettingsRequest
+          >
+        >[0],
+      ) => Promise<WindowsComputerSettings> | WindowsComputerSettings),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string },
+    UpdateWindowsComputerSettingsRequest
+  >(
+    "*/api/v2/organizations/:organizationId/settings/windows-computers",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string },
+          UpdateWindowsComputerSettingsRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateWindowsComputerSettingsResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGetSharedConversationsSettingMockHandler = (
+  overrideResponse?:
+    | SharedConversationsSetting
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<SharedConversationsSetting> | SharedConversationsSetting),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/settings/shared-conversations",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetSharedConversationsSettingResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getUpdateSharedConversationsSettingMockHandler = (
+  overrideResponse?:
+    | SharedConversationsSetting
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { organizationId: string },
+            UpdateSharedConversationsSettingRequest
+          >
+        >[0],
+      ) => Promise<SharedConversationsSetting> | SharedConversationsSetting),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<
+    { organizationId: string },
+    UpdateSharedConversationsSettingRequest
+  >(
+    "*/api/v2/organizations/:organizationId/settings/shared-conversations",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string },
+          UpdateSharedConversationsSettingRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getUpdateSharedConversationsSettingResponseMock(),
         { status: 200 },
       );
     },
@@ -592,6 +912,32 @@ export const getCheckSetupMockHandler = (
   );
 };
 
+export const getGetOpenBotUpdateMockHandler = (
+  overrideResponse?:
+    | OpenBotUpdate
+    | ((
+        info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+      ) => Promise<OpenBotUpdate> | OpenBotUpdate),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ organizationId: string }>(
+    "*/api/v2/organizations/:organizationId/openbot-update",
+    async (
+      info: Parameters<HttpResponseResolver<{ organizationId: string }>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGetOpenBotUpdateResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGetArtifactCollaborationSettingMockHandler = (
   overrideResponse?:
     | ArtifactCollaborationSetting
@@ -667,12 +1013,21 @@ export const getOrganizationSettingsMock = () => [
   getStopInactiveComputersMockHandler(),
   getGetAppsSettingMockHandler(),
   getUpdateAppsSettingMockHandler(),
+  getGetOrganizationInstructionsMockHandler(),
+  getUpdateOrganizationInstructionsMockHandler(),
+  getUpdateModelAllowlistMockHandler(),
+  getUpdateMcpAllowlistMockHandler(),
   getGetWindowsAllowlistMockHandler(),
   getUpdateWindowsAllowlistMockHandler(),
+  getGetWindowsComputerSettingsMockHandler(),
+  getUpdateWindowsComputerSettingsMockHandler(),
+  getGetSharedConversationsSettingMockHandler(),
+  getUpdateSharedConversationsSettingMockHandler(),
   getGetModelUsageMockHandler(),
   getListComputerActionsMockHandler(),
   getGetSetupChecklistMockHandler(),
   getCheckSetupMockHandler(),
+  getGetOpenBotUpdateMockHandler(),
   getGetArtifactCollaborationSettingMockHandler(),
   getUpdateArtifactCollaborationSettingMockHandler(),
 ];

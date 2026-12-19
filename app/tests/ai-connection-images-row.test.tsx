@@ -13,6 +13,7 @@ import {
   beforeEach,
   expect,
   mock,
+  setDefaultTimeout,
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -41,6 +42,9 @@ import { queryClient } from "@/query-client";
 import { MODEL_CATALOGUE_PATH } from "./models-api";
 import { settleReactWork } from "./settle-react-work";
 import { vendoredMarkFor } from "./vendored-marks";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 mock.module("@/lib/marks", () => ({ markFor: vendoredMarkFor }));
 const { ProviderPage } = await import("@/components/settings/provider-pages");
@@ -94,7 +98,11 @@ const CAN_MAKE_PICTURES: ModelCatalogue = {
   default: "gpt-5.5",
   models: [
     { id: "gpt-5.5", label: "GPT-5.5", vendor: "openai" },
-    { id: "gemini-3.1-pro", label: "Gemini 3.1 Pro", vendor: "google" },
+    {
+      id: "gemini-3.1-pro-preview",
+      label: "Gemini 3.1 Pro Preview",
+      vendor: "google",
+    },
     {
       id: "claude-sonnet-5-5",
       label: "Claude Sonnet 5.5",

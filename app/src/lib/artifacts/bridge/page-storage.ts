@@ -18,6 +18,8 @@
  * Only where the browser refuses: a page served somewhere its storage works keeps the real thing.
  */
 
+import { memoryStorage } from "@openbot/shared/browser-storage";
+
 /** The browser's storage under `name`, or null when reading it throws (the sandbox refuses it). */
 function refused(read: () => unknown): boolean {
   try {
@@ -26,61 +28,6 @@ function refused(read: () => unknown): boolean {
   } catch {
     return true;
   }
-}
-
-/** A `Storage` held in memory: the methods, `length`, and items read and written as properties. */
-export function memoryStorage(): Storage {
-  const items = new Map<string, string>();
-  const methods: Record<string, unknown> = {
-    getItem: (key: unknown) => items.get(String(key)) ?? null,
-    setItem: (key: unknown, value: unknown) => {
-      items.set(String(key), String(value));
-    },
-    removeItem: (key: unknown) => {
-      items.delete(String(key));
-    },
-    clear: () => items.clear(),
-    key: (index: unknown) => [...items.keys()][Number(index)] ?? null,
-  };
-  const base: object =
-    typeof Storage === "function" ? Object.create(Storage.prototype) : {};
-  return new Proxy(base, {
-    get(target, property) {
-      if (typeof property === "symbol") return Reflect.get(target, property);
-      if (property === "length") return items.size;
-      if (Object.hasOwn(methods, property)) return methods[property];
-      if (items.has(property)) return items.get(property);
-      return Reflect.get(target, property);
-    },
-    set(_target, property, value) {
-      if (typeof property === "symbol") return false;
-      items.set(property, String(value));
-      return true;
-    },
-    deleteProperty(_target, property) {
-      if (typeof property === "string") items.delete(property);
-      return true;
-    },
-    has(target, property) {
-      return (
-        (typeof property === "string" && items.has(property)) ||
-        Reflect.has(target, property)
-      );
-    },
-    ownKeys() {
-      return [...items.keys()];
-    },
-    getOwnPropertyDescriptor(_target, property) {
-      if (typeof property !== "string" || !items.has(property))
-        return undefined;
-      return {
-        value: items.get(property),
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      };
-    },
-  }) as Storage;
 }
 
 /**

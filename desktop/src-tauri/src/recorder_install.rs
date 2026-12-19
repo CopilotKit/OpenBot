@@ -511,6 +511,7 @@ where
         if rounds.is_some_and(|rounds| done >= rounds) {
             return;
         }
+        // exact-wait: rechecks this machine's own browser manifest files.
         std::thread::sleep(every);
     }
 }

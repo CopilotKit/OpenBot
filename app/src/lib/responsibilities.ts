@@ -336,7 +336,12 @@ export function updateResponsibilityMutationOptions(queryClient: QueryClient) {
       patch,
     }: {
       id: string;
-      patch: { title: string; instruction: string; successCriteria: string };
+      /** Only the fields the person changed (use-draft.ts), so a stale page writes nothing else. */
+      patch: Partial<{
+        title: string;
+        instruction: string;
+        successCriteria: string;
+      }>;
     }) => updateResponsibility(id, patch),
     onSuccess: (answer) => {
       if (answer?.goal) putGoal(queryClient, answer.goal);

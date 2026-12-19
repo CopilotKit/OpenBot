@@ -43,6 +43,10 @@ export const getDeploymentResponseSecurityMinimumClientsMobileRegExp =
 export const getDeploymentResponseSecurityMinimumClientsRecorderRegExp =
   new RegExp("^\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}(-[0-9A-Za-z.-]{1,64})?$");
 
+export const getDeploymentResponseArtifactsUrlMax = 2048;
+
+export const getDeploymentResponseAppUrlMax = 2048;
+
 export const GetDeploymentResponse = zod
   .object({
     edition: zod
@@ -65,11 +69,95 @@ export const GetDeploymentResponse = zod
       .boolean()
       .describe("Whether a person can dictate a message."),
     voice: zod.boolean().describe("Whether a person can talk to a Bot."),
+    bugReports: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a person can report a bug from an app (createBugReport). A report goes to OpenBot by CopilotKit, the people who make OpenBot, and nowhere else. False where whoever runs this OpenBot has switched bug reporting off: an app then offers no way to report a bug, and createBugReport answers 404 with BUG_REPORTS_OFF. Absent from a server older than it, where a person can report a bug.",
+      ),
     runStop: zod
       .boolean()
       .optional()
       .describe(
         "Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it.",
+      ),
+    conversationBotChange: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId.",
+      ),
+    listEntryChanges: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a list can be changed an entry at a time, every entry not named kept as it is stored: updateTeamModels, updateAppTeamGrants, updateSkillTeamGrants, updateModelAllowlist, updateMcpAllowlist, and routingChanges on updateNotificationSettings. Absent from a server older than it, where an app sends the whole list as it last read it.",
+      ),
+    partialBotChanges: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them.",
+      ),
+    partialSkillChanges: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether updateSkill is served, which changes only the fields it is sent and a skill's tools one at a time, so an app sends just what the person changed. Absent from a server older than it, which answers 405 to it: an app there saves the whole skill with replaceSkill, as before.",
+      ),
+    partialAppChanges: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether replaceApp takes only the fields that change on a server already at the id, keeping its title and url when they are absent, so an app sends just what the person changed. Absent from a server older than it, which needs title and url on every replaceApp: an app there sends them as it last read them.",
+      ),
+    partialNetworkPolicyChanges: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether updateNetworkPolicy is served, changing only the parts of a network policy that are sent, so an app sends just what the person changed. Absent from a server older than it, where an app sets the whole policy with replaceNetworkPolicy, as it last read it.",
+      ),
+    partialWindowsAllowlistChanges: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether updateWindowsAllowlist takes only what changes: enabled alone, apps alone, or addApps and removeApps for single programs. Absent from a server older than it, which needs enabled and apps on every change: an app there sends both as it last read them.",
+      ),
+    partialComponentDraftChanges: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether updateComponentDraft is served, changing only the parts of a component's draft that are sent, so an app sends just what the person changed. Absent from a server older than it, where an app saves the whole draft with replaceComponentDraft, as it last read it.",
+      ),
+    conversationSearchWords: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether listConversations takes match=words, finding a conversation by its own words and not by its Bots' names. An app's Bots search lists the conversations that match beside the Bots only where it is true. Absent from a server older than it, where that search finds Bots alone.",
+      ),
+    midTurnMessages: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then.",
+      ),
+    eventWakeUps: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an event from an app can wake a Bot's check-in (createEventWakeUp and the rest of the Event wake-ups tag). Absent from a server older than it, where a check-in only looks on its schedule and an app offers no event wake-ups.",
+      ),
+    auditSearch: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether listAuditEvents and exportAuditEvents take search, so text typed to search the audit trail is matched over the whole trail and the export holds the same events as the list. Absent from a server older than it, which ignores search: an app there searches only the events it has loaded, and its export is not searched.",
+      ),
+    auditFacets: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether listAuditEvents and exportAuditEvents take outcome, startedBy and noBot, so the audit trail can be narrowed by how an event came out, what started it, and events about no Bot, over the whole trail, with the export holding the same events as the list. Absent from a server older than them, which ignores them: an app there narrows only the events it has loaded by these, and its export is not narrowed by them.",
       ),
     mobileConnections: zod
       .boolean()
@@ -83,6 +171,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether an app's sign-in page can send the person back to a page that closes the window it ran in (returnTo window on connectApp, connectSharedApp and authorizeAction), so OpenBot embedded in another app's page can open the sign-in in a window of its own and stay where it is. Absent from a server older than it.",
       ),
+    hostTokenApps: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an administrator can mark a server added by its address to be reached as the signed-in person through the app OpenBot is part of (hostToken on replaceApp): embedded sign-in is set up and the deployment has the key it signs its assertions with (OPENBOT_EMBED_HOST_TOKEN_KEY). A client offers the token endpoint only where it is true. An organization that requires single sign-on still refuses it. Absent from a server older than it.",
+      ),
     durableHistory: zod
       .boolean()
       .describe("Whether conversations are kept between restarts."),
@@ -94,6 +188,12 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "Whether this OpenBot keeps how many tokens its model calls used, and answers getTokenUsage and exportTokenUsage. Absent or false, it keeps no token counts.",
+      ),
+    learning: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this organization has Learning: automatic learning, its review, skill sharing and recording a task for it, and the Bots' Learning tools. False, an app shows none of Learning's screens, rows or links. Skills learned before keep reaching Bots either way. Absent from a server older than it, where Learning is offered.",
       ),
     hostedSignIn: zod
       .boolean()
@@ -126,6 +226,30 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether this OpenBot has computers for Bots at all. False, a Bot has no computer, browser or sign-in to a website, and the computers answer 503 to every call. Not isolatedBots: an OpenBot whose Bots share one computer has computers (true) and cannot give a Bot one of its own (isolatedBots false).",
       ),
+    botBrowserSignIns: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of one (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a server older than it, where neither is offered.",
+      ),
+    botBrowserLogs: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this OpenBot keeps the console and network log of a Bot's browser and answers listBotBrowserConsoleMessages, listBotBrowserNetworkRequests and getBotBrowserNetworkRequest. Absent from a server older than it, where none is offered.",
+      ),
+    signInBackToForm: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a person who took over a Bot's browser to sign in can go back to the private sign-in form (backToSignInForm). Absent from a server older than it, where the take-over is answered only by signing in by hand or cancelling.",
+      ),
+    goalEventSources: zod
+      .array(zod.string())
+      .optional()
+      .describe(
+        'The event sources whose events this OpenBot matches to a goal\'s subscriptions: what a screen may offer under "When something happens". Events from any other source reach a goal only through a trigger registered on it (createGoalTrigger), or not at all, so a subscription to one never wakes the goal. Absent from a server older than it, where only github is matched.',
+      ),
     computerStepsByReference: zod
       .boolean()
       .optional()
@@ -150,11 +274,35 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether, where `runPartsByReference` is true, a run may leave out the older part of its conversation, so a client that holds only the newest messages of a long conversation (the newest page of the thread's messages, and the older pages the person scrolled back to) need not read and send the rest. The run then sends `openbotRunParts.history`, `{ \"before\": \"<id>\" }`, where the id is its first message's, and that message is one the conversation's stored history holds. The server puts every stored message before it back in front of the run's messages before the run goes anywhere, so the conversation each Bot is sent is the one the client would have sent whole. A message the stored history doesn't hold is refused like a part the server doesn't hold, 409 RUN_PARTS_NEEDED, and nothing runs: read the whole history and send the run again with every message. Absent or false, send every message, as an OpenBot from before this refuses a run that names its history (400).",
       ),
+    firstRunInCreate: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether createConversation takes `run`: the conversation's first run, started on the server in the same request that makes the conversation, so the Bot starts answering without a second round trip (as ChatGPT and the AI SDK's chat template start a new chat's answer with the request that creates it). Absent or false, an OpenBot from before this refuses `run` (400): create the conversation, then post its first run to the chat runtime.",
+      ),
     managedWindowsComputers: zod
       .boolean()
       .optional()
       .describe(
         "Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can't make one right now, which the list's creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn't ask.",
+      ),
+    windowsComputerSelfService: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an organization here may let people make their own Windows computer: getWindowsComputerSettings, updateWindowsComputerSettings and createMyWindowsComputer, and canCreate on getWindowsComputer. Absent or false, those operations answer 404, so an app shows no such switch or button and doesn't ask.",
+      ),
+    sharedConversations: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether shared conversations are offered to the caller: several people and one or more Bots that work for the conversation. It is answered for the signed-in caller, so two people in one organization may read different values: the server offers it to the people its configuration names, in an organization whose administrators haven't switched it off (getSharedConversationsSetting). Read without signing in, it is absent. Absent or false, an app shows nothing of shared conversations, the operations that serve only them answer 403 with the code SHARED_CONVERSATIONS_OFF, and the events socket sends this person none of their frames. Read it again after signing in as someone else.",
+      ),
+    botAdmin: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether Bot Admin is offered to the caller: the place to create, share, configure and govern Bots, with roles on each Bot (owner, Bot admin, User). It is answered for the signed-in caller, in the organization the request names: the server offers it to the organizations its configuration names, and to nobody else. Read without signing in, it is absent. Absent or false, an app shows nothing of Bot Admin and keeps every Bot screen as it was, and the operations that serve only Bot Admin answer 403 with the code BOT_ADMIN_OFF. An app shows it only when this is exactly true. Read it again after signing in as someone else or switching organization.",
       ),
     attachmentLimits: zod
       .object({
@@ -185,6 +333,24 @@ export const GetDeploymentResponse = zod
       .optional()
       .describe(
         "Whether a Bot can read the whole of an attached text file or document, page by page, past the first 120000 characters it is shown with the message. Absent or false, as from an older OpenBot, a Bot reads only those first 120000 characters.",
+      ),
+    attachmentsSentWithMessage: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the files a person holds for their next message in a conversation (uploaded with uploadConversationAttachment, or in parts, with no uploadGroup) go to the Bots with the message sendConversationMessage sends there. Absent or false, as from an older OpenBot, sendConversationMessage sends the text alone and the files stay where they are, so an app that sends messages with it doesn't offer attaching files.",
+      ),
+    conversationFiles: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether listConversationFiles answers: one list of a conversation's files (what people attached and what Bots sent), the artifacts made in it, the links said in it and the websites its Bots read. Absent or false, as from an older OpenBot, an app doesn't offer the conversation's Files and links panel.",
+      ),
+    organizationInstructions: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the organization has instructions every Bot in it gets (getOrganizationInstructions, updateOrganizationInstructions): an administrator writes them, and every member can read them. Absent or false, as from an older OpenBot, those operations answer 404 and an app shows no such screen.",
       ),
     api: zod
       .array(zod.string().regex(getDeploymentResponseApiItemRegExp))
@@ -267,11 +433,54 @@ export const GetDeploymentResponse = zod
       .describe(
         "The model providers whose sign-in OpenBot Desktop runs on the person's computer and this OpenBot then serves model calls on (replaceAiConnection with the login oauth). OpenBot Desktop offers a provider's sign-in only where it is named here, so a Desktop newer than the OpenBot it started never signs a person in to a provider whose calls would then be refused. Empty where this OpenBot is not run by OpenBot Desktop. Absent from a release before it was published, which serves xai alone: a client then offers xai's sign-in as it did, and no other.",
       ),
+    artifactsUrl: zod
+      .url()
+      .max(getDeploymentResponseArtifactsUrlMax)
+      .optional()
+      .describe(
+        "The artifacts host's address, where an artifact's link opens (https://artifacts.open.bot on OpenBot Cloud, http://127.0.0.1:3011 in OpenBot Desktop): an origin, with no path. A client opens a link to an artifact on it in its own window, as the person who is signed in there, rather than sending it to a browser that may not know them. Absent where this OpenBot has no artifacts host, where an artifact's link is the app's own address, and from a server older than it.",
+      ),
+    appUrl: zod
+      .url()
+      .max(getDeploymentResponseAppUrlMax)
+      .optional()
+      .describe(
+        "Where people open this OpenBot's web app (https://my.open.bot on OpenBot Cloud): an origin, with no path. An app writes every link it hands to somebody else (a Bot's Copy link, an invitation, a link a Bot sends) on this address, never on the address its own window is served from. A loopback address (127.0.0.1, localhost) means only this computer can open its links. Absent where this OpenBot does not know it, and from a server older than it.",
+      ),
     dataChanged: zod
       .array(zod.string())
       .optional()
       .describe(
         "The kinds of change this OpenBot sends as a hint on the conversation events socket (dataChanged in api/asyncapi.yaml), to a socket opened with the capability data-changed. A client may stop polling a list whose kind is named here and read it again on the hint instead; a list whose kind is missing is polled as before, slowly. Absent from a release before it was published: a client then takes none as sent.",
+      ),
+    openbotUpdates: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this OpenBot looks for newer releases of itself and tells its administrators when one is out (getOpenBotUpdate). Only an OpenBot a company runs itself does: never OpenBot Cloud, which is kept up to date for its people, nor the OpenBot that OpenBot Desktop runs, which updates with the app. False where whoever runs it turned the check off (OPENBOT_UPDATE_CHECK=off), as an installation with no way out to the internet does. Absent from a server older than it: a client then asks nothing and shows nothing.",
+      ),
+    usagePixel: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an app counts its loads with OpenBot by CopilotKit's usage pixel (Scarf): one image request per load of the app, carrying no person, organization or conversation, and only where the person's consent, region and usage-data choice allow it. True only on OpenBot Cloud and on the personal edition that OpenBot Desktop starts on the person's own computer. False on every OpenBot a company runs itself, and on the personal edition run from source or from a container, where an app loads nothing and sends nothing to Scarf. No setting turns it on. Absent from a server older than it: false.",
+      ),
+    notSetUp: zod
+      .object({
+        features: zod
+          .array(zod.string())
+          .describe(
+            "The features that aren't set up, by id: slack and teams, a person's Slack and Microsoft Teams (the OpenTag pairing); sms, text messages (Twilio); email, the address a routine's email trigger receives mail at; computers, a computer and a browser for Bots (botComputers); appDirectory, connecting apps from a directory beyond the ones an admin adds; artifacts, somewhere to keep artifacts and their exports. An id an app doesn't know is a feature it doesn't offer.",
+          ),
+        setUpBy: zod
+          .string()
+          .describe(
+            "Who can set up what is missing. admin, whoever runs this OpenBot: a company's own OpenBot, whose admins set it up where it runs (an app may show them how, in Setup), or OpenBot Desktop's one person. openbot, OpenBot by CopilotKit, which runs this OpenBot for its organizations (OpenBot Cloud): nobody here can add a feature it lacks, so an app shows nobody a way to.",
+          ),
+      })
+      .optional()
+      .describe(
+        "The features this OpenBot doesn't have, because the service or the configuration each needs isn't set up where OpenBot runs, and who can set them up. A feature here is unavailable to everybody, admins included: no permission switch (listCapabilities) or setting turns it on, so an app says it isn't available on this OpenBot and never sends anybody to an admin for it. A feature that is set up here but turned off for a person by an admin is not here: the person's permission switches say that (getPersonCapabilities). Absent from a server older than it: an app then reads each feature where it read it before (the notification transports, botComputers and the rest).",
       ),
   })
   .describe("What this OpenBot offers and how people sign in to it.");
@@ -422,7 +631,9 @@ export const GetOrganizationSettingsResponse = zod
       .int()
       .min(1)
       .max(getOrganizationSettingsResponseOneProactiveDailyRunsMax)
-      .describe("How many check-ins each Bot may run for one person in a day."),
+      .describe(
+        "Looks per person per day: how many times, over any 24 hours, each person's Chief of Staff, and each Bot on its own schedule, may look for them. A Chief of Staff's round counts once, with every Bot that looks on its schedule. Run now has as many again, so it never uses a scheduled look.",
+      ),
     modelSelection: zod
       .boolean()
       .describe(
@@ -602,7 +813,9 @@ export const UpdateOrganizationSettingsBody = zod
       .min(1)
       .max(updateOrganizationSettingsBodyOneProactiveDailyRunsMax)
       .optional()
-      .describe("How many check-ins each Bot may run for one person in a day."),
+      .describe(
+        "Looks per person per day: how many times, over any 24 hours, each person's Chief of Staff, and each Bot on its own schedule, may look for them. A Chief of Staff's round counts once, with every Bot that looks on its schedule. Run now has as many again, so it never uses a scheduled look.",
+      ),
     modelSelection: zod
       .boolean()
       .optional()
@@ -751,7 +964,9 @@ export const UpdateOrganizationSettingsResponse = zod
       .int()
       .min(1)
       .max(updateOrganizationSettingsResponseOneProactiveDailyRunsMax)
-      .describe("How many check-ins each Bot may run for one person in a day."),
+      .describe(
+        "Looks per person per day: how many times, over any 24 hours, each person's Chief of Staff, and each Bot on its own schedule, may look for them. A Chief of Staff's round counts once, with every Bot that looks on its schedule. Run now has as many again, so it never uses a scheduled look.",
+      ),
     modelSelection: zod
       .boolean()
       .describe(
@@ -861,7 +1076,7 @@ export const UpdateAppsSettingBody = zod.object({
     .boolean()
     .optional()
     .describe(
-      "Sent with lockedDown true: also take back what OpenBot gave Bots by itself while the organization was open, which is a person's connected apps on their own Bots and the apps that need no sign-in on every Bot. What an administrator or a Bot's owner gave by hand stays. Recorded on the audit trail. Ignored with lockedDown false: open apps would give it all again.",
+      "Sent with lockedDown true: also take back what OpenBot gave Bots by itself while the organization was open, which is a person's connected apps on their own Bots and the apps that need no sign-in on every Bot. What an administrator or a Bot's owner gave by hand stays, and so does every action left on a Bot whose actions on an app they changed by hand, such as through batchUpdateBotGrants. Recorded on the audit trail. Ignored with lockedDown false: open apps would give it all again.",
     ),
 });
 
@@ -875,6 +1090,277 @@ export const UpdateAppsSettingResponse = zod
   })
   .describe(
     "Whether the organization's apps are open or locked down. It is kept apart from the organization's other settings so every member can read it.",
+  );
+
+/**
+ * Return what the organization's administrators tell every Bot in the organization, in every conversation (OrganizationInstructions). Empty means they wrote none. Every member may read them, so a person can see what every Bot they talk to is already told. Where organizationInstructions in getDeployment is absent or false, this answers 404, as from an older OpenBot.
+ * @summary Read the instructions every Bot in the organization gets
+ */
+
+export const GetOrganizationInstructionsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const getOrganizationInstructionsResponseInstructionsMax = 3000;
+
+export const getOrganizationInstructionsResponseInstructionsRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
+
+export const GetOrganizationInstructionsResponse = zod
+  .object({
+    instructions: zod
+      .string()
+      .max(getOrganizationInstructionsResponseInstructionsMax)
+      .regex(getOrganizationInstructionsResponseInstructionsRegExp)
+      .describe("At most 3,000 characters, kept trimmed."),
+  })
+  .describe(
+    "What the organization's administrators tell every Bot in the organization, in every conversation, in their own words. They come before a Bot's role and a person's own instructions, and win where those conflict. Empty means they wrote none.",
+  );
+
+/**
+ * Replace the organization's instructions with the text sent, trimmed. Empty text clears them. Every Bot in the organization, built in or connected by its address, gets them from its next message on, and where they conflict with a Bot's role or a person's own instructions, the organization's win. They never widen what a Bot may do. Only an administrator of the organization may change them. The audit trail records that they changed and how long they now are, never what they say.
+ * @summary Change the instructions every Bot in the organization gets
+ */
+
+export const UpdateOrganizationInstructionsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const updateOrganizationInstructionsHeaderIdempotencyKeyMax = 128;
+
+export const UpdateOrganizationInstructionsHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateOrganizationInstructionsHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const updateOrganizationInstructionsBodyInstructionsMax = 3000;
+
+export const updateOrganizationInstructionsBodyInstructionsRegExp = new RegExp(
+  "^[^\\x00]*$",
+);
+
+export const UpdateOrganizationInstructionsBody = zod
+  .object({
+    instructions: zod
+      .string()
+      .max(updateOrganizationInstructionsBodyInstructionsMax)
+      .regex(updateOrganizationInstructionsBodyInstructionsRegExp)
+      .describe("At most 3,000 characters, kept trimmed."),
+  })
+  .describe(
+    "What the organization's administrators tell every Bot in the organization, in every conversation, in their own words. They come before a Bot's role and a person's own instructions, and win where those conflict. Empty means they wrote none.",
+  );
+
+export const updateOrganizationInstructionsResponseInstructionsMax = 3000;
+
+export const updateOrganizationInstructionsResponseInstructionsRegExp =
+  new RegExp("^[^\\x00]*$");
+
+export const UpdateOrganizationInstructionsResponse = zod
+  .object({
+    instructions: zod
+      .string()
+      .max(updateOrganizationInstructionsResponseInstructionsMax)
+      .regex(updateOrganizationInstructionsResponseInstructionsRegExp)
+      .describe("At most 3,000 characters, kept trimmed."),
+  })
+  .describe(
+    "What the organization's administrators tell every Bot in the organization, in every conversation, in their own words. They come before a Bot's role and a person's own instructions, and win where those conflict. Empty means they wrote none.",
+  );
+
+/**
+ * Turn the organization's model allowlist (modelAllowlist in OrganizationSettings) on or off, and put models on it or take them off, worked out from the list as it is stored now: every model not named keeps its place, so turning the list on never writes back a list read before another admin's save, and allowing one model never takes off one allowed elsewhere. A model added that is on the list already, or one taken off that isn't, changes nothing. Recorded on the audit trail with what it was before, as updateOrganizationSettings records it. Only an administrator of the organization may change it. getDeployment says listEntryChanges where this is served.
+ * @summary Change the allowed models an entry at a time
+ */
+
+export const UpdateModelAllowlistParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const updateModelAllowlistHeaderIdempotencyKeyMax = 128;
+
+export const UpdateModelAllowlistHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateModelAllowlistHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const updateModelAllowlistBodyAddModelsItemMax = 200;
+
+export const updateModelAllowlistBodyAddModelsItemRegExp = new RegExp(
+  "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
+);
+export const updateModelAllowlistBodyAddModelsMax = 500;
+
+export const updateModelAllowlistBodyRemoveModelsItemMax = 200;
+
+export const updateModelAllowlistBodyRemoveModelsItemRegExp = new RegExp(
+  "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
+);
+export const updateModelAllowlistBodyRemoveModelsMax = 500;
+
+export const UpdateModelAllowlistBody = zod
+  .object({
+    enabled: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the list limits anything. Off, every model is allowed.",
+      ),
+    addModels: zod
+      .array(
+        zod
+          .string()
+          .min(1)
+          .max(updateModelAllowlistBodyAddModelsItemMax)
+          .regex(updateModelAllowlistBodyAddModelsItemRegExp),
+      )
+      .max(updateModelAllowlistBodyAddModelsMax)
+      .optional()
+      .describe("Models to allow, as provider/model, after the ones listed."),
+    removeModels: zod
+      .array(
+        zod
+          .string()
+          .min(1)
+          .max(updateModelAllowlistBodyRemoveModelsItemMax)
+          .regex(updateModelAllowlistBodyRemoveModelsItemRegExp),
+      )
+      .max(updateModelAllowlistBodyRemoveModelsMax)
+      .optional()
+      .describe("Models to take off the list, as provider/model."),
+  })
+  .describe(
+    "What changes about the model allowlist: only the parts sent. Every model not named keeps its place.",
+  );
+
+export const UpdateModelAllowlistResponse = zod
+  .object({
+    enabled: zod
+      .boolean()
+      .describe(
+        "Whether the list limits anything. Off, every model is allowed.",
+      ),
+    models: zod
+      .array(zod.string())
+      .describe("The models Bots may run on, as provider/model."),
+  })
+  .describe("The model allowlist (modelAllowlist in OrganizationSettings).");
+
+/**
+ * Turn the organization's list of approved apps (mcpAllowlist in OrganizationSettings) on or off, and approve apps or take them off, worked out from the list as it is stored now: every entry not named keeps its place, so turning the list on never writes back a list read before another admin's save, and approving one app never takes off one approved elsewhere. Turning it on approves every app already added, as updateOrganizationSettings does. An entry taken off that is an address also takes off every entry at the same address. Recorded on the audit trail with what it was before. Only an administrator of the organization may change it. getDeployment says listEntryChanges where this is served.
+ * @summary Change the approved connectors an entry at a time
+ */
+
+export const UpdateMcpAllowlistParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const updateMcpAllowlistHeaderIdempotencyKeyMax = 128;
+
+export const UpdateMcpAllowlistHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateMcpAllowlistHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const updateMcpAllowlistBodyAddServersItemMax = 200;
+
+export const updateMcpAllowlistBodyAddServersItemRegExp = new RegExp(
+  "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
+);
+export const updateMcpAllowlistBodyAddServersMax = 500;
+
+export const updateMcpAllowlistBodyRemoveServersItemMax = 200;
+
+export const updateMcpAllowlistBodyRemoveServersItemRegExp = new RegExp(
+  "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
+);
+export const updateMcpAllowlistBodyRemoveServersMax = 500;
+
+export const UpdateMcpAllowlistBody = zod
+  .object({
+    enabled: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether the list limits anything. Off, every app is allowed. On, every app already added is approved too.",
+      ),
+    addServers: zod
+      .array(
+        zod
+          .string()
+          .min(1)
+          .max(updateMcpAllowlistBodyAddServersItemMax)
+          .regex(updateMcpAllowlistBodyAddServersItemRegExp),
+      )
+      .max(updateMcpAllowlistBodyAddServersMax)
+      .optional()
+      .describe("Apps to approve, by id or by address, after the ones listed."),
+    removeServers: zod
+      .array(
+        zod
+          .string()
+          .min(1)
+          .max(updateMcpAllowlistBodyRemoveServersItemMax)
+          .regex(updateMcpAllowlistBodyRemoveServersItemRegExp),
+      )
+      .max(updateMcpAllowlistBodyRemoveServersMax)
+      .optional()
+      .describe(
+        "Apps to take off the list, by id or by address. An address takes off every entry at the same address.",
+      ),
+  })
+  .describe(
+    "What changes about the list of approved apps: only the parts sent. Every entry not named keeps its place.",
+  );
+
+export const UpdateMcpAllowlistResponse = zod
+  .object({
+    enabled: zod
+      .boolean()
+      .describe("Whether the list limits anything. Off, every app is allowed."),
+    servers: zod
+      .array(zod.string())
+      .describe("The apps Bots may use, by id or by address."),
+  })
+  .describe(
+    "The list of approved apps (mcpAllowlist in OrganizationSettings).",
   );
 
 /**
@@ -916,7 +1402,7 @@ export const GetWindowsAllowlistResponse = zod
   );
 
 /**
- * Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on it (WindowsAllowlist). On, it replaces every Windows computer's own list, even when empty, and reaches each computer at once and whenever its link opens. Off, each computer goes back to the list it was installed with. Each name is sent lower case, as the computer compares it, and is saved trimmed and once. The change is recorded on the audit trail. Only an administrator of the organization may change it, and the personal edition keeps it off.
+ * Turn OpenBot's list of the programs Bots may use on Windows computers on or off, and set what is on it (WindowsAllowlist), changing only what is sent (UpdateWindowsAllowlistRequest). On, it replaces every Windows computer's own list, even when empty, and reaches each computer at once and whenever its link opens. Off, each computer goes back to the list it was installed with. Each name is sent lower case, as the computer compares it, and is saved trimmed and once. The change is recorded on the audit trail. Only an administrator of the organization may change it, and the personal edition keeps it off.
  * @summary Choose the programs Bots may use on Windows computers
  */
 
@@ -946,19 +1432,57 @@ export const updateWindowsAllowlistBodyAppsItemRegExp = new RegExp(
 );
 export const updateWindowsAllowlistBodyAppsMax = 200;
 
-export const UpdateWindowsAllowlistBody = zod.object({
-  enabled: zod
-    .boolean()
-    .describe(
-      "True uses OpenBot's list, false hands each computer back its own.",
-    ),
-  apps: zod
-    .array(zod.string().regex(updateWindowsAllowlistBodyAppsItemRegExp))
-    .max(updateWindowsAllowlistBodyAppsMax)
-    .describe(
-      "The programs, by executable file name, lower case, such as notepad.exe: a file name Windows allows, with no folder. Name the executable that owns the window, not a launcher.",
-    ),
-});
+export const updateWindowsAllowlistBodyAddAppsOneItemRegExp = new RegExp(
+  '^[^\\\\/:*?"<>|\\x00-\\x1fA-Z]{1,250}\\.exe$',
+);
+export const updateWindowsAllowlistBodyAddAppsOneMax = 200;
+
+export const updateWindowsAllowlistBodyRemoveAppsOneItemRegExp = new RegExp(
+  '^[^\\\\/:*?"<>|\\x00-\\x1fA-Z]{1,250}\\.exe$',
+);
+export const updateWindowsAllowlistBodyRemoveAppsOneMax = 200;
+
+export const UpdateWindowsAllowlistBody = zod
+  .object({
+    enabled: zod
+      .boolean()
+      .optional()
+      .describe(
+        "True uses OpenBot's list, false hands each computer back its own.",
+      ),
+    apps: zod
+      .array(zod.string().regex(updateWindowsAllowlistBodyAppsItemRegExp))
+      .max(updateWindowsAllowlistBodyAppsMax)
+      .optional()
+      .describe(
+        "The programs, by executable file name, lower case, such as notepad.exe: a file name Windows allows, with no folder. Name the executable that owns the window, not a launcher.",
+      ),
+    addApps: zod
+      .array(zod.string().regex(updateWindowsAllowlistBodyAddAppsOneItemRegExp))
+      .max(updateWindowsAllowlistBodyAddAppsOneMax)
+      .describe(
+        "The programs, by executable file name, lower case, such as notepad.exe: a file name Windows allows, with no folder. Name the executable that owns the window, not a launcher.",
+      )
+      .optional()
+      .describe(
+        "Programs to put on the list, each kept once, after the ones on it. One already on it changes nothing.",
+      ),
+    removeApps: zod
+      .array(
+        zod.string().regex(updateWindowsAllowlistBodyRemoveAppsOneItemRegExp),
+      )
+      .max(updateWindowsAllowlistBodyRemoveAppsOneMax)
+      .describe(
+        "The programs, by executable file name, lower case, such as notepad.exe: a file name Windows allows, with no folder. Name the executable that owns the window, not a launcher.",
+      )
+      .optional()
+      .describe(
+        "Programs to take off the list. One not on it changes nothing.",
+      ),
+  })
+  .describe(
+    "What changes: only the parts sent. A part left out keeps the value it has, so turning the list on never writes back a list another admin changed since, and adding one program never takes off one added elsewhere. A body with enabled and apps, as apps sent before, sets both. apps replaces the whole list; addApps and removeApps change only the programs they name, in apps when it is sent too: those taken off first, then those added. A server older than this needs enabled and apps every time; getDeployment says partialWindowsAllowlistChanges where they may be left out.",
+  );
 
 export const updateWindowsAllowlistResponseAppsItemRegExp = new RegExp(
   '^[^\\\\/:*?"<>|\\x00-\\x1fA-Z]{1,250}\\.exe$',
@@ -983,6 +1507,160 @@ export const UpdateWindowsAllowlistResponse = zod
   .describe(
     "The programs Bots may use on Windows computers. Off, the default, each Windows computer keeps the list it was installed with. On, this list replaces every computer's own, even when empty.",
   );
+
+/**
+ * Say whether people may have OpenBot make their own Windows computer (WindowsComputerSettings), the deployment's default for it, and whether this OpenBot can make Windows computers at all. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may read it.
+ * @summary Read who may create Windows computers
+ */
+
+export const GetWindowsComputerSettingsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const GetWindowsComputerSettingsResponse = zod
+  .object({
+    selfService: zod
+      .boolean()
+      .describe(
+        "Whether people may create their own: the organization's saved choice, or the deployment's default when none was saved.",
+      ),
+    selfServiceDefault: zod
+      .boolean()
+      .describe(
+        "What this OpenBot's deployment sets it to before an administrator chooses.",
+      ),
+    available: zod
+      .boolean()
+      .describe(
+        "Whether this OpenBot can make Windows computers now. False, the choice is kept but nobody can create one until it can.",
+      ),
+  })
+  .describe(
+    "Who may have OpenBot make a Windows computer. Off, only administrators create them (createPersonWindowsComputer). On, a person may also create their own (createMyWindowsComputer), or ask a Bot to and approve it.",
+  );
+
+/**
+ * Let people have OpenBot make their own Windows computer, or keep creating them to administrators (UpdateWindowsComputerSettingsRequest). On, a person creates theirs on their Windows computer page (createMyWindowsComputer), or asks a Bot to, and approves it. Off, only administrators create them; Windows computers already made stay. Saved, it wins over the deployment's default. The change is recorded on the audit trail. Only where getDeployment says windowsComputerSelfService (elsewhere 404), and only an administrator of the organization may change it.
+ * @summary Choose who may create Windows computers
+ */
+
+export const UpdateWindowsComputerSettingsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const updateWindowsComputerSettingsHeaderIdempotencyKeyMax = 128;
+
+export const UpdateWindowsComputerSettingsHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateWindowsComputerSettingsHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const UpdateWindowsComputerSettingsBody = zod
+  .object({
+    selfService: zod
+      .boolean()
+      .describe(
+        "True lets people create their own; false keeps it to administrators.",
+      ),
+  })
+  .describe("The choice to save.");
+
+export const UpdateWindowsComputerSettingsResponse = zod
+  .object({
+    selfService: zod
+      .boolean()
+      .describe(
+        "Whether people may create their own: the organization's saved choice, or the deployment's default when none was saved.",
+      ),
+    selfServiceDefault: zod
+      .boolean()
+      .describe(
+        "What this OpenBot's deployment sets it to before an administrator chooses.",
+      ),
+    available: zod
+      .boolean()
+      .describe(
+        "Whether this OpenBot can make Windows computers now. False, the choice is kept but nobody can create one until it can.",
+      ),
+  })
+  .describe(
+    "Who may have OpenBot make a Windows computer. Off, only administrators create them (createPersonWindowsComputer). On, a person may also create their own (createMyWindowsComputer), or ask a Bot to and approve it.",
+  );
+
+/**
+ * Return whether the organization's members may use shared conversations, where this OpenBot offers them. On by default. Every member may read it. Whether shared conversations are offered to the caller is getDeployment's sharedConversations, which also holds this OpenBot's configuration; this is the organization's own switch. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields.
+ * @summary Read whether the organization allows shared conversations
+ */
+
+export const GetSharedConversationsSettingParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const GetSharedConversationsSettingResponse = zod.object({
+  enabled: zod
+    .boolean()
+    .describe(
+      "Whether the organization's members may use shared conversations, where this OpenBot offers them. On by default; it never offers them to anyone this OpenBot's configuration doesn't name. Off, getDeployment answers sharedConversations false to every member, nobody can start or join a shared conversation, and the operations that serve only them answer 403 with the code SHARED_CONVERSATIONS_OFF.",
+    ),
+});
+
+/**
+ * Turn shared conversations on or off for the organization's members. Off, getDeployment answers sharedConversations false to every member and the operations that serve only shared conversations answer 403 SHARED_CONVERSATIONS_OFF. On, they are offered again to the people this OpenBot's configuration names. The change is recorded on the audit trail with what it was before. Only an administrator of the organization may change it.
+ * @summary Turn shared conversations on or off for the organization
+ */
+
+export const UpdateSharedConversationsSettingParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const updateSharedConversationsSettingHeaderIdempotencyKeyMax = 128;
+
+export const UpdateSharedConversationsSettingHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateSharedConversationsSettingHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const UpdateSharedConversationsSettingBody = zod.object({
+  enabled: zod.boolean().optional().describe("On or off."),
+});
+
+export const UpdateSharedConversationsSettingResponse = zod.object({
+  enabled: zod
+    .boolean()
+    .describe(
+      "Whether the organization's members may use shared conversations, where this OpenBot offers them. On by default; it never offers them to anyone this OpenBot's configuration doesn't name. Off, getDeployment answers sharedConversations false to every member, nobody can start or join a shared conversation, and the operations that serve only them answer 403 with the code SHARED_CONVERSATIONS_OFF.",
+    ),
+});
 
 /**
  * Return which models the organization's Bots ran on over the last days, with how many runs, refusals and people each had, and the newest 50 runs. Only an administrator of the organization may read it.
@@ -1221,6 +1899,71 @@ export const CheckSetupResponse = zod.object({
     }),
   ),
 });
+
+/**
+ * Return the release this OpenBot runs beside the newest one published, and whether this release has a security problem, so its administrators know to update it. An OpenBot a company runs itself can't update itself, so it tells them. It looks once a day, from the server and never from a browser, and sends nothing about itself: it reads the newest release from the repository it was built from, and the signed security floor of OpenBot by CopilotKit. The answer is kept between looks, so asking costs nothing. An OpenBot is updated as a whole, so this is answered only in the organization `default`, and only to its administrators. Where it doesn't look (OpenBot Cloud, the OpenBot that OpenBot Desktop runs, a build that isn't a release, an installation whose check was turned off with OPENBOT_UPDATE_CHECK=off, and any organization but `default`) it answers 404 with the code UPDATE_CHECK_UNAVAILABLE, which a client reads as nothing to show. getDeployment's openbotUpdates says beforehand whether it looks.
+ * @summary Read whether a newer OpenBot is out
+ */
+
+export const GetOpenBotUpdateParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+});
+
+export const getOpenBotUpdateResponseCurrentRegExp = new RegExp(
+  "^\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}(-[0-9A-Za-z.-]{1,64})?$",
+);
+export const getOpenBotUpdateResponseLatestOneRegExp = new RegExp(
+  "^\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}(-[0-9A-Za-z.-]{1,64})?$",
+);
+export const getOpenBotUpdateResponseReleaseNotesUrlMax = 2048;
+
+export const GetOpenBotUpdateResponse = zod
+  .object({
+    current: zod
+      .string()
+      .regex(getOpenBotUpdateResponseCurrentRegExp)
+      .describe("The release this OpenBot runs, such as 1.2.10."),
+    latest: zod
+      .union([
+        zod
+          .string()
+          .regex(getOpenBotUpdateResponseLatestOneRegExp)
+          .describe("An OpenBot release, such as 1.1.0."),
+        zod.null(),
+      ])
+      .describe(
+        "The newest stable release published, such as 1.2.18. Null while it isn't known: before the first look, or when every look so far failed, as it does where this OpenBot can't reach the internet.",
+      ),
+    updateAvailable: zod
+      .boolean()
+      .describe("True when latest is newer than current."),
+    security: zod
+      .boolean()
+      .describe(
+        "True when OpenBot by CopilotKit has said this release has a security problem (the signed security floor names a lowest safe release above current), so updating fixes it. False when it hasn't, or when that isn't known.",
+      ),
+    releaseNotesUrl: zod
+      .url()
+      .max(getOpenBotUpdateResponseReleaseNotesUrlMax)
+      .optional()
+      .describe(
+        "Where the newest release's notes are. Absent while latest is null.",
+      ),
+    checkedAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe(
+        "When this OpenBot last read the newest release successfully. Null when it never has.",
+      ),
+  })
+  .describe(
+    "This OpenBot's release beside the newest one published, for the administrators who update it.",
+  );
 
 /**
  * Return whether people see who else has an artifact open (presence), and whether pages in artifacts may use the viewer's connected apps (appsInPages). Both are on by default. Every member may read them, so the viewer knows what to offer. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields.

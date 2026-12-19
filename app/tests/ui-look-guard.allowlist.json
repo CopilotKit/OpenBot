@@ -21,7 +21,7 @@
   },
   "components/audit/audit-table.tsx": {
     "corner": 1,
-    "cornerStep": 2
+    "cornerStep": 1
   },
   "components/bot-profile/attention.tsx": {
     "text": 2
@@ -132,14 +132,6 @@
   "components/onboarding/illustration-frame.tsx": {
     "cornerStep": 1
   },
-  "components/onboarding/onboarding-frame.tsx": {
-    "shadow": 1,
-    "darkColor": 2
-  },
-  "components/onboarding/organization-flow.tsx": {
-    "darkColor": 4,
-    "card": 2
-  },
   "components/plugins/consent-handoff.tsx": {
     "shadowStep": 1,
     "card": 1
@@ -196,9 +188,6 @@
   },
   "lib/copilot/a2ui-breakdown.tsx": {
     "corner": 2,
-    "shadowStep": 1
-  },
-  "lib/copilot/generative-ui.ts": {
     "shadowStep": 1
   },
   "routes/_authed/admin/components/$name.tsx": {

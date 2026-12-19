@@ -198,7 +198,7 @@ test("where Bots are orbs, an unread conversation's orb wears the arcs and its r
   }
 });
 
-test("where there is no lone orb to wear the arcs, an unread row keeps its dot, but under its Bot the arcs are at its title's corner", () => {
+test("where there is no lone orb to bold, an unread row keeps its dot, but under its Bot its bold title alone says it", () => {
   const group = compactRow(
     { unread: true, participantIds: ["bot-1", "bot-2"] },
     "orb",
@@ -210,26 +210,22 @@ test("where there is no lone orb to wear the arcs, an unread row keeps its dot, 
     expect((each as HTMLElement).dataset.state).toBe("idle");
   group.unmount();
 
-  // Under its Bot: no dot, nor a place kept for one; the arcs hang from just before the title, at its
-  // first letter's upper-left corner, unseen by a screen reader as the dot was.
+  // Under its Bot: no dot, nor a place kept for one, and nothing before the title; the title is bold.
   const underItsBot = compactRow({ unread: true, avatar: false }, "orb");
   expect(
     underItsBot.container.querySelector("[data-slot=unread-dot]"),
   ).toBeNull();
-  const arcs = underItsBot.container.querySelector(
-    "[data-slot=unread-arcs]",
-  ) as HTMLElement;
-  expect(arcs.getAttribute("aria-hidden")).toBe("true");
-  expect(arcs.nextElementSibling?.textContent).toBe("Trip budget for Lisbon");
-  expect(arcs.querySelector(".waiting-arcs-left")).not.toBeNull();
   expect(
     underItsBot.container.querySelector("[aria-hidden=true].size-2"),
   ).toBeNull();
+  const title = underItsBot.getByText("Trip budget for Lisbon");
+  expect(title.className).toContain("font-semibold");
+  expect(title.previousElementSibling).toBeNull();
   underItsBot.unmount();
   const readUnderItsBot = compactRow({ unread: false, avatar: false }, "orb");
   expect(
-    readUnderItsBot.container.querySelector("[data-slot=unread-arcs]"),
-  ).toBeNull();
+    readUnderItsBot.getByText("Trip budget for Lisbon").className,
+  ).not.toContain("font-semibold");
   readUnderItsBot.unmount();
 
   const face = compactRow({ unread: true }, "face");

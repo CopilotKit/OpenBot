@@ -137,11 +137,24 @@ const server = {
   routines: [] as RoutineRecord[] | "fails",
 };
 
+/** The change hints the server sends, as its deployment answer says them. */
+let kindsSent: string[] = [];
+function sends(kinds: string[]) {
+  kindsSent = kinds;
+  noteKindsSent(kinds);
+}
+
 function serving() {
   global.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = String(input);
       if ((init?.method ?? "GET") !== "GET") return Response.json({});
+      // A goal's page reads which event sources start a goal; the answer says the hints too.
+      if (pathOf(url).endsWith("/deployment"))
+        return Response.json({
+          dataChanged: kindsSent,
+          goalEventSources: ["github"],
+        });
       if (pathOf(url) === ROUTINES_PATH && server.routines === "fails")
         return new Response(null, { status: 500 });
       const schedules = answerScheduleLists(url, init, {
@@ -184,7 +197,7 @@ function draw(page: () => ReactNode) {
 }
 
 test("from a server that sends no hint, the Routines list reads routines again at the goals' slow interval, so a goal's row follows the server", async () => {
-  noteKindsSent([]);
+  sends([]);
   server.goals = [goal()];
   server.routines = [];
   serving();
@@ -202,7 +215,7 @@ test("from a server that sends no hint, the Routines list reads routines again a
 });
 
 test("a goal's page follows its schedules while it is open, on the server's hints and nothing else", async () => {
-  noteKindsSent(["routines", "activity"]);
+  sends(["routines", "activity"]);
   server.goals = [goal()];
   server.routines = [];
   serving();
@@ -236,5 +249,5 @@ test("a goal's page follows its schedules while it is open, on the server's hint
   );
   expect(view.queryByText("Starts it on a schedule · UTC")).toBeNull();
   expect(view.queryByRole("switch")).toBeNull();
-  noteKindsSent([]);
+  sends([]);
 });

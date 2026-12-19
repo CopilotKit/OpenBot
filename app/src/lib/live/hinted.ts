@@ -78,17 +78,34 @@ export function hintedInterval(
   return hintsSent(kinds) ? false : HINT_FALLBACK_MS;
 }
 
+/** Where a hint-fed read keeps the kinds it is fed by: its query's `meta`. */
+const FED_BY = "hintKinds";
+
 /**
  * The options that make a read hint-fed: kept for {@link HINTED_STALE_MS}, read again on a hint of
- * one of `kinds` (by `apply-hints.ts`, through its key), and polled slowly only while the server sends
- * none of them. Spread into a `queryOptions` factory; a factory that polls faster while something is
- * moving passes its own `refetchInterval` and falls back to {@link hintedInterval}.
+ * one of `kinds`, and polled slowly only while the server sends none of them. Spread into a
+ * `queryOptions` factory; a factory that polls faster while something is moving passes its own
+ * `refetchInterval` and falls back to {@link hintedInterval}.
+ *
+ * THE READ SAYS WHAT FEEDS IT, AND THAT IS WHAT READS IT AGAIN. The kinds go on the query's `meta`,
+ * and a hint of one of them marks the read stale whatever `readsFor` in `apply-hints.ts` lists. Before,
+ * only `readsFor`'s list was read again, and a read left off it was taken as fresh for five minutes
+ * after every change: the Chief of Staff's Activity and looks used, a Bot's recent looks, what wakes
+ * it (FOUND 2026-12-11, beside the status line that read "Not looked yet" after a look had ended).
  */
 export function hinted(kinds: HintKind | readonly HintKind[]) {
+  const all: readonly HintKind[] = typeof kinds === "string" ? [kinds] : kinds;
   return {
     staleTime: HINTED_STALE_MS,
     refetchInterval: (): number | false => hintedInterval(kinds),
+    meta: { [FED_BY]: all },
   };
+}
+
+/** The kinds a read said it is fed by ({@link hinted}), from its query's `meta`; none for any other. */
+export function fedBy(meta: Record<string, unknown> | undefined): HintKind[] {
+  const kinds = meta?.[FED_BY];
+  return Array.isArray(kinds) ? kinds.filter(isHintKind) : [];
 }
 
 /** One hint, as the socket carried it. */

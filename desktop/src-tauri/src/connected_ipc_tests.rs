@@ -5,7 +5,7 @@
 // browser, the window stand-in (`window_ipc_tests.rs`).
 mod connected_ipc {
     use super::*;
-    use openbot_desktop_lib::connected::{choice, credentials};
+    use openbot_desktop_lib::connected::{address, choice, credentials};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
@@ -358,13 +358,25 @@ mod connected_ipc {
     /// Connect pressed on the first screen's address, through `connect_to_openbot` from the setup
     /// window, as the window asks it: when `named`, after its own `started` and with the screen and
     /// its wait (`ConnectToOpenBot.tsx`, which always names the screen today); otherwise with the
-    /// address alone, the defensive case. What it adds to usage data: `started` and the shell's
-    /// `completed`, from the press, when named; nothing otherwise.
+    /// address alone, the defensive case. What it adds to usage data: `started`, the shell's
+    /// `completed`, from the press, and `setup_finished` for a company's OpenBot, `first_time` as
+    /// given, when named; nothing otherwise.
     fn connect_from_the_first_screen(
         shell: &Connected,
         address: &str,
         named: bool,
     ) -> Vec<openbot_desktop_lib::telemetry::EventData> {
+        connect_from_the_first_screen_again(shell, address, named, true)
+    }
+
+    /// `connect_from_the_first_screen`, saying whether setup finishes for the first time.
+    fn connect_from_the_first_screen_again(
+        shell: &Connected,
+        address: &str,
+        named: bool,
+        first_time: bool,
+    ) -> Vec<openbot_desktop_lib::telemetry::EventData> {
+        use openbot_desktop_lib::setup_finished::SetupHow;
         use openbot_desktop_lib::telemetry::{ConnectOutcome, ConnectScreen, EventData};
         let mut asked = serde_json::json!({ "address": address });
         if named {
@@ -384,7 +396,7 @@ mod connected_ipc {
             return Vec::new();
         }
         // From the press: the window's 400 ms, then the sign-in's own time.
-        let took = queued(shell).last().and_then(|event| match event {
+        let took = queued(shell).iter().rev().nth(1).and_then(|event| match event {
             EventData::OpenbotConnect {
                 outcome: ConnectOutcome::Completed,
                 duration_ms,
@@ -398,11 +410,17 @@ mod connected_ipc {
                 screen: ConnectScreen::ConnectOpenbot,
                 outcome: ConnectOutcome::Started,
                 duration_ms: None,
+                reason: None,
             },
             EventData::OpenbotConnect {
                 screen: ConnectScreen::ConnectOpenbot,
                 outcome: ConnectOutcome::Completed,
                 duration_ms: took,
+                reason: None,
+            },
+            EventData::SetupFinished {
+                how: SetupHow::Company,
+                first_time,
             },
         ]
     }
@@ -437,6 +455,7 @@ mod connected_ipc {
             screen: ConnectScreen::ConnectOpenbot,
             outcome,
             duration_ms,
+            reason: None,
         };
         struct Case {
             connected: bool,
@@ -754,6 +773,165 @@ mod connected_ipc {
         }
     }
 
+    /// The window's `failed` carries why from the closed list, and nothing else: a reason not on the
+    /// list, or an address, host or sentence beside it, is refused whole, and a reason on any other
+    /// outcome is dropped.
+    #[test]
+    fn a_failed_connection_says_why_from_the_list_and_nothing_else() {
+        use openbot_desktop_lib::setup_finished::ConnectFailure;
+        use openbot_desktop_lib::telemetry::{ConnectOutcome, ConnectScreen, EventData};
+        let data = temp_root("openbot-connect-failed-reason");
+        let shell = launched_with_usage_data(false, &data);
+        let before = queued(&shell).len();
+        let say = |event: serde_json::Value| {
+            shell
+                .ask_with(SETUP, "record_setup_event", serde_json::json!({ "event": event }))
+                .unwrap();
+        };
+        let connect = |outcome: &str, extra: serde_json::Value| {
+            let mut event = serde_json::json!({
+                "kind": "openbot_connect", "screen": "cloud", "outcome": outcome,
+                "duration_ms": 1200
+            });
+            for (key, value) in extra.as_object().unwrap() {
+                event[key] = value.clone();
+            }
+            event
+        };
+        for reason in ConnectFailure::ALL {
+            say(connect(
+                "failed",
+                serde_json::json!({ "reason": reason.as_str() }),
+            ));
+        }
+        say(connect("cancelled", serde_json::json!({ "reason": "unreachable" })));
+        // Refused whole: never kept, never sent.
+        say(connect(
+            "failed",
+            serde_json::json!({ "reason": "openbot.example.com" }),
+        ));
+        say(connect(
+            "failed",
+            serde_json::json!({ "reason": "unreachable", "address": "https://openbot.example.com" }),
+        ));
+        say(connect(
+            "failed",
+            serde_json::json!({ "reason": "unreachable", "error": "OpenBot couldn't reach it" }),
+        ));
+        say(connect("completed", serde_json::json!({})));
+
+        let event = |outcome, reason| EventData::OpenbotConnect {
+            screen: ConnectScreen::Cloud,
+            outcome,
+            duration_ms: Some(1200),
+            reason,
+        };
+        let mut expected: Vec<EventData> = ConnectFailure::ALL
+            .into_iter()
+            .map(|reason| event(ConnectOutcome::Failed, Some(reason)))
+            .collect();
+        expected.push(event(ConnectOutcome::Cancelled, None));
+        assert_eq!(queued(&shell)[before..], expected);
+        // What leaves the app: the reason's name and nothing of the address.
+        let sent = serde_json::to_string(&queued(&shell)).unwrap();
+        assert!(!sent.contains("example.com"), "{sent}");
+        drop(shell);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// Setup finished through the relay, then Sign in again from the same first screen: the second
+    /// is `completed` and `setup_finished` again, and not the first time, also after a relaunch on
+    /// the same usage data (`setup_finished` kept in its state).
+    #[test]
+    fn a_second_connection_finishes_setup_but_not_for_the_first_time() {
+        use openbot_desktop_lib::telemetry::{EventData, Step};
+        let data = temp_root("openbot-relay-second-connect");
+        let address = window_stand_in(WindowStand::new(false));
+        let shell = launched_with_usage_data(false, &data);
+        let (_browser, _opened) = approving_browser();
+        let screen = serde_json::json!({ "kind": "step_viewed", "step": "connect_openbot" });
+        window_says(&shell, &screen);
+        let mut shown = vec![
+            EventData::StepViewed {
+                step: Step::Welcome,
+            },
+            EventData::StepViewed {
+                step: Step::ConnectOpenbot,
+            },
+        ];
+        shown.extend(connect_from_the_first_screen(&shell, &address, true));
+        window_says(&shell, &screen);
+        shown.push(EventData::StepViewed {
+            step: Step::ConnectOpenbot,
+        });
+        shown.extend(connect_from_the_first_screen_again(
+            &shell, &address, true, false,
+        ));
+        assert_eq!(queued(&shell), shown, "signed in again");
+
+        desktop_telemetry::shutdown(shell.handle());
+        desktop_connected::stop_relay(shell.handle());
+        let next = relaunched(&shell, &data);
+        window_says(&next, &screen);
+        shown.push(EventData::StepViewed {
+            step: Step::Welcome,
+        });
+        shown.push(EventData::StepViewed {
+            step: Step::ConnectOpenbot,
+        });
+        shown.extend(connect_from_the_first_screen_again(
+            &next, &address, true, false,
+        ));
+        assert_eq!(queued(&next), shown, "after a relaunch");
+        drop(next);
+        drop(shell);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /**
+    Signed in through the relay, quit, and opened again (an update relaunches the same way): the
+    window is back on the relay at the same origin, trusted as OpenBot's, so the webview still has
+    what the app kept there. A sign-in again while it shows keeps it too. Before, every launch, and
+    every relay started again, listened at a new port: a new origin, with nothing the app had kept
+    (the model picker back on its first mode after an update, 1.2.12).
+    */
+    #[test]
+    fn the_relay_keeps_its_origin_through_a_sign_in_again_and_a_quit_and_relaunch() {
+        let address = window_stand_in(WindowStand::new(false));
+        let shell = Connected::new();
+        let (_browser, _opened) = approving_browser();
+        let connect = |shell: &Connected| {
+            shell
+                .ask_with(
+                    SETUP,
+                    "connect_to_openbot",
+                    serde_json::json!({ "address": address }),
+                )
+                .expect("connected")
+        };
+        let showing = |shell: &Connected| {
+            let origin = desktop_connected::relay_origin(shell.handle()).expect("the relay");
+            let at = shell.window.url().unwrap();
+            assert_eq!(at.origin().ascii_serialization(), origin);
+            assert_eq!(window_page(shell.handle(), &at), WindowPage::OwnedApp);
+            origin
+        };
+        connect(&shell);
+        let origin = showing(&shell);
+
+        connect(&shell);
+        assert_eq!(showing(&shell), origin, "signed in again");
+
+        // Quit, and the next launch on the same files and the same sign-in.
+        desktop_connected::stop_relay(shell.handle());
+        let next = Connected::new();
+        desktop_connected::use_for_test(next.handle(), shell.config.clone(), shell.store.clone());
+        next.ask(SETUP, "show_connected").expect("shown");
+        assert_eq!(showing(&next), origin, "opened again");
+        assert_eq!(shell.config_files(), ["connection.json", "relay.json"]);
+        desktop_connected::stop_relay(next.handle());
+    }
+
     /// What put the first screen up again, the choice on record still connected.
     #[derive(Clone, Copy, Debug)]
     enum ShownAgainBy {
@@ -947,6 +1125,7 @@ mod connected_ipc {
             "set_organization",
             "sign_in_with_browser",
             "window_sign_in_failed",
+            "window_signed_in",
             "open_in_browser",
         ] {
             assert!(build.contains(&format!("\"{command}\",")), "{command}");
@@ -1133,6 +1312,68 @@ mod connected_ipc {
         assert!(new_window.contains("tauri::webview::NewWindowResponse::Deny"));
     }
 
+    /**
+    Connected to OpenBot Cloud, a page artifact (Mark's "Omakase dinner for eight") opened in the
+    person's browser with its ticket and the viewer stayed empty: macOS asks the window's guard
+    about the artifact's frame as if the window were leaving, and the artifacts host was a site
+    outside. Every page artifact did it; documents and dashboards draw in the app's own page.
+
+    The artifacts host the OpenBot names in its deployment answer (here Cloud's own answer, read
+    on 2026-12-09) frames its pages in place. Its other addresses, and every other site, still go
+    to the browser; one an OpenBot never named stays outside.
+    */
+    #[test]
+    fn an_artifacts_page_loads_in_its_frame_and_never_opens_in_the_browser() {
+        let shell = Connected::new();
+        shell.choose(choice::Mode::Connected, ADDRESS, None);
+        desktop_connected::showing_for_test(shell.handle(), RELAY);
+        let to = |address: &str| {
+            desktop_connected::leaves_for_browser(shell.handle(), &address.parse().unwrap())
+        };
+        let page = "https://artifacts.open.bot/4fHtux1f3L-XNym-34Yd9Q/v/1/content?ticket=t.1";
+        let latest = "https://artifacts.open.bot/4fHtux1f3L-XNym-34Yd9Q/content";
+
+        // Before the OpenBot has said where its artifacts are: outside, as any other site.
+        address::remember_artifacts_origin(ADDRESS, &serde_json::Map::new());
+        assert_eq!(to(page), Some(true));
+
+        let serde_json::Value::Object(cloud) = serde_json::json!({
+            "edition": "team",
+            "localEvaluation": false,
+            "api": ["v2"],
+            "minimumClients": { "desktop": "1.1.0" },
+            "windowConnections": true,
+            "artifactsUrl": "https://artifacts.open.bot",
+        }) else {
+            unreachable!()
+        };
+        address::remember_artifacts_origin(ADDRESS, &cloud);
+        assert_eq!(
+            address::artifacts_origin(ADDRESS).as_deref(),
+            Some("https://artifacts.open.bot")
+        );
+        assert_eq!(to(page), Some(false), "the viewer's frame");
+        assert_eq!(to(latest), Some(false), "the latest version's frame");
+        for outside in [
+            // The artifact's own link, the host's sign-in, and a path that only looks like a page.
+            "https://artifacts.open.bot/4fHtux1f3L-XNym-34Yd9Q",
+            "https://artifacts.open.bot/api/auth/artifacts-host/invite?artifact=a",
+            "https://artifacts.open.bot/4fHtux1f3L-XNym-34Yd9Q/v/1/content/more",
+            "https://artifacts.open.bot/short/content",
+            "https://artifacts.open.bot/4fHtux1f3L-XNym-34Yd9Q/v/one/content",
+            // The same page on another host, or the host over plain http.
+            "https://artifacts.example.com/4fHtux1f3L-XNym-34Yd9Q/v/1/content",
+            "http://artifacts.open.bot/4fHtux1f3L-XNym-34Yd9Q/v/1/content",
+            "https://example.com/",
+        ] {
+            assert_eq!(to(outside), Some(true), "{outside}");
+        }
+        // Another OpenBot on record knows nothing of this one's host.
+        shell.choose(choice::Mode::Connected, "https://other.example.com", None);
+        assert_eq!(to(page), Some(true));
+        address::remember_artifacts_origin(ADDRESS, &serde_json::Map::new());
+    }
+
     /// With the choice on record saying connected, nothing of an installation on this computer is
     /// asked, read or made: not by the page's status, Restart or Stop, not by Show, not by Quit.
     /// The installation's folder is a path that does not exist and must still not exist after,
@@ -1164,6 +1405,32 @@ mod connected_ipc {
         );
         assert!(asked_the_engine(), "a local status asks the engine");
         std::fs::remove_file(&record).unwrap();
+        // The licence banner on this computer: nothing before a status read the licence, then what
+        // it read, for the page to count the days itself.
+        assert_eq!(
+            tauri::async_runtime::block_on(desktop_page::licence(local.handle().clone())),
+            Ok(None)
+        );
+        licence_seen::saw(&local_eval::Report {
+            outcome: local_eval::Outcome::Completed,
+            licence: local_eval::Licence::Valid,
+            licence_expires_at: Some("2026-12-23T00:00:00.000Z".into()),
+            licence_organization: Some("Globex".into()),
+            ..local_eval::Report::engine_not_answering()
+        });
+        // The licence's organization by name, for the banner to say which one renewing needs.
+        assert_eq!(
+            serde_json::to_value(
+                tauri::async_runtime::block_on(desktop_page::licence(local.handle().clone()))
+                    .unwrap()
+            )
+            .unwrap(),
+            serde_json::json!({
+                "licence": "valid",
+                "expiresAt": "2026-12-23T00:00:00.000Z",
+                "organizationName": "Globex"
+            })
+        );
         drop(local);
 
         let shell = Connected::new();
@@ -1200,6 +1467,26 @@ mod connected_ipc {
         assert_eq!(
             tauri::async_runtime::block_on(desktop_page::stop(shell.handle().clone())),
             Err(refused.to_owned())
+        );
+        // The licence banner's commands too: this computer's licence is not that OpenBot's, and
+        // nothing is renewed, read or signed in to for it.
+        let handle = || shell.handle().clone();
+        assert_eq!(
+            tauri::async_runtime::block_on(desktop_page::licence(handle())),
+            Err(local_eval::Failure::Unavailable)
+        );
+        assert_eq!(
+            tauri::async_runtime::block_on(desktop_page::renew_licence(handle(), None))
+                .map(|_| ()),
+            Err(local_eval::Failure::Unavailable)
+        );
+        assert_eq!(
+            tauri::async_runtime::block_on(desktop_page::licence_terms(handle())).map(|_| ()),
+            Err(local_eval::Failure::Unavailable)
+        );
+        assert_eq!(
+            tauri::async_runtime::block_on(desktop_page::licence_sign_in(handle(), None)),
+            Err(local_eval::Failure::Unavailable)
         );
         let shown = tauri::async_runtime::block_on(show_openbot(shell.handle().clone()))
             .expect_err("there is no OpenBot here to show");

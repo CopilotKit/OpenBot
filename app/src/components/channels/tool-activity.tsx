@@ -19,6 +19,11 @@ import {
   type SubagentResult,
 } from "@openbot/shared/subagent";
 import {
+  type SubtaskEnding,
+  type SubtaskEndingKind,
+  subtaskEnding,
+} from "@openbot/shared/subtask-ending";
+import {
   answersTheModel,
   connectorName,
   ownToolAttempt,
@@ -27,6 +32,7 @@ import {
   readToolName,
 } from "@openbot/shared/tool-name";
 import { SEARCH_TOOLS, toolsFound } from "@openbot/shared/tool-search";
+import { WEB_FETCH_TOOL } from "@openbot/shared/web-fetch";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import {
   createContext,
@@ -39,6 +45,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { PendingApprovals } from "@/components/approvals/inline-approval";
+import { BrowserWaitFor } from "@/components/computer/help-request-card";
 import {
   commandCall,
   commandStepWords,
@@ -83,6 +90,7 @@ import { readOutcome } from "@/lib/computers/activity";
 import { useActiveBotHolder, useDeclaredBotId } from "@/lib/copilot/active-bot";
 import { codingLook, foreignCodingCall } from "@/lib/copilot/coding-calls";
 import { reportComputerActivity } from "@/lib/copilot/computer-activity";
+import { readBackWhenCut } from "@/lib/copilot/live-window";
 import {
   type FolderNames,
   FolderNamesContext,
@@ -94,6 +102,7 @@ import {
   markdownComponents,
   markdownPlugins,
 } from "@/lib/markdown";
+import { ownStepBody } from "@/lib/plugins/own-step-words";
 import {
   RESEARCH_RESULTS_LABELS,
   type ResearchSource,
@@ -103,7 +112,10 @@ import {
   asText,
   CUT_OFF_SENTENCE,
   cutOffStep,
+  desktopStepEnding,
   forDisplay,
+  HELD_FOR_CHECK_SENTENCE,
+  heldForCheck,
   REFUSAL_MARKER,
   refusalOf,
   toolResultFailed,
@@ -328,7 +340,7 @@ export function useDrawnTool(): (name: string) => boolean {
   );
   return useMemo(() => {
     const names = new Set(renderers.map((renderer) => renderer.name));
-    return names.has("*") ? () => true : (name) => names.has(name);
+    return names.has("*") ? () => true : (name: string) => names.has(name);
   }, [renderers]);
 }
 
@@ -462,6 +474,12 @@ export type StepDetails = {
    * completed, as a step with no answer reads once its turn is over. Only a command says so.
    */
   stopped?: boolean;
+  /**
+   * It didn't happen, and it is not one of the line's issues: held for the check against what the
+   * Bot read, waiting for its computer to start, or a subtask OpenBot didn't start or that was
+   * stopped. Its row says which. The line's count leaves it out (`countedSteps`).
+   */
+  undone?: boolean;
   reason?: string;
   /** Pages a browser step opened, or a fetch read; zero for anything else. */
   pages: number;
@@ -495,7 +513,17 @@ export type StepDetails = {
   subtask?: {
     toolCallId: string;
     task?: string;
-    /** Null while it works, after a turn that stopped before it answered, or when it was refused. */
+    /**
+     * How it ended, once its call has an answer (`subtaskEnding`): its row's word. Unset while it
+     * works, and after a turn that stopped with no answer for it at all.
+     */
+    ending?: SubtaskEndingKind;
+    /**
+     * Why OpenBot didn't start it, where its server said in a code this app knows
+     * (`SubtaskEnding.notStarted`). Its row names the reason. Unset otherwise.
+     */
+    notStarted?: SubtaskEnding["notStarted"];
+    /** The subagent's own result: null while it works, and for any other answer. */
     result: SubagentResult | null;
     /** Another of the person's Bots it was given to, by name, as the call named it. */
     bot?: string;
@@ -564,8 +592,11 @@ function readableInputs(
 }
 
 export function stepDetails(step: ToolItem): StepDetails {
-  return detailsOf(step, new Map());
+  return detailsOf(step, NO_FOLDERS);
 }
+
+/** No folder names: one value, so a step read with none is read once (`detailsOf`). */
+export const NO_FOLDERS: FolderNames = new Map();
 
 /** An app's name from its key: as it was added here (`useAppName`), or its key in words. */
 export type AppName = (appId: string) => string;
@@ -593,13 +624,89 @@ function appDetail(detail: string, appId: string, appName: AppName): string {
     : detail;
 }
 
+/**
+ * EACH STEP READ ONCE FOR AS LONG AS IT STAYS THE SAME. Every draw of a turn's line reads every step
+ * of it (`WorkLine`), and a turn of 1,700 steps was read again in full at every event, its results
+ * decoded and its tools named each time (the nightly soak's sampling profile). A step is read again
+ * only when its call, its result, or what it is read with changes. Kept by call id for each way of
+ * reading it (the folder names, the app names, whether its turn is going), so the line and the rows
+ * that read the same step differently never put each other's out. The oldest let go first past
+ * {@link DETAILS_KEPT}.
+ */
+type KeptDetails = {
+  name: string;
+  args: string;
+  result: string | undefined;
+  details: StepDetails;
+};
+const detailsKept = new WeakMap<
+  FolderNames,
+  WeakMap<AppName, Map<string, KeptDetails>>
+>();
+const DETAILS_KEPT = 8_192;
+
+/** The steps read with these folder and app names, by whether their turn is going and their call. */
+function keptFor(
+  folders: FolderNames,
+  appName: AppName,
+): Map<string, KeptDetails> {
+  let byApps = detailsKept.get(folders);
+  if (!byApps) {
+    byApps = new WeakMap();
+    detailsKept.set(folders, byApps);
+  }
+  let kept = byApps.get(appName);
+  if (!kept) {
+    kept = new Map();
+    byApps.set(appName, kept);
+  }
+  return kept;
+}
+
 function detailsOf(
   step: ToolItem,
   folders: FolderNames,
   live = true,
   appName: AppName = connectorName,
 ): StepDetails {
-  if (cutOffStep(step.result)) {
+  const kept = keptFor(folders, appName);
+  const key = `${live ? "live" : "over"}\u0000${step.id}`;
+  const known = kept.get(key);
+  const { name, arguments: args } = step.toolCall.function;
+  if (
+    known &&
+    known.name === name &&
+    known.args === args &&
+    known.result === step.result
+  )
+    return known.details;
+  const details = readDetails(step, folders, live, appName);
+  kept.delete(key);
+  if (kept.size >= DETAILS_KEPT) {
+    const oldest = kept.keys().next().value;
+    if (oldest !== undefined) kept.delete(oldest);
+  }
+  kept.set(key, { name, args, result: step.result, details });
+  return details;
+}
+
+function readDetails(
+  step: ToolItem,
+  folders: FolderNames,
+  live = true,
+  appName: AppName = connectorName,
+): StepDetails {
+  /*
+   * A subtask cut off keeps its own row: it ran, in a thread of its own, and its row still opens to
+   * the steps it took there. It says it was interrupted (`subtaskDetails`).
+   */
+  if (
+    (cutOffStep(step.result) ||
+      // A Windows step whose link closed after it may have been delivered: nobody knows either.
+      desktopStepEnding(step.toolCall.function.name, step.result) ===
+        "unknown") &&
+    step.toolCall.function.name !== SUBAGENT_TOOL
+  ) {
     // Read as the step it was while under way, then marked: what the Bot was told is not shown.
     const { result: _told, ...underWay } = step;
     // Nor what a command printed: it has no answer, and its terminal would say it is still running.
@@ -607,7 +714,7 @@ function detailsOf(
       subtask: _subtask,
       terminal: _terminal,
       ...details
-    } = detailsOf(underWay, folders, true, appName);
+    } = readDetails(underWay, folders, true, appName);
     return {
       ...details,
       // A subtask's own row reads its result; a cut-off one has none, so it is an ordinary step.
@@ -616,6 +723,23 @@ function detailsOf(
       interrupted: true,
       pages: 0,
       output: CUT_OFF_SENTENCE,
+    };
+  }
+  /*
+   * A step held for the check against what the Bot read: named as it was about to be ("Draft an
+   * email"), neither failed nor refused, since nothing went wrong and the Bot carried on. What the
+   * Bot was told (which items, and why) is for the Bot.
+   */
+  if (heldForCheck(step.result)) {
+    const { result: _told, ...underWay } = step;
+    const details = readDetails(underWay, folders, true, appName);
+    return {
+      ...details,
+      pending: false,
+      undone: true,
+      pages: 0,
+      inputs: [],
+      output: HELD_FOR_CHECK_SENTENCE,
     };
   }
   const args = objectOf(step.toolCall.function.arguments);
@@ -669,38 +793,50 @@ function detailsOf(
   // A long answer's part is the app's own text, without OpenBot's note to the Bot after it.
   const part = answer === undefined ? undefined : withoutPartNote(answer);
   const body = refused ? outcomeForPerson(reason) : part?.text;
+  /*
+   * MORE OF A LONG ANSWER, BY ITS HANDLE. A result too long to show at once is kept whole, and the
+   * Bot reads on in it through `recall_earlier_results` with the handle its note gives. That is the
+   * app's own answer read on, the same step as `read_result_part`: "Read the next part of an
+   * answer", under the app's logo. Never "Reread an earlier result", which it had not read before.
+   */
+  const readsOn =
+    name === READ_RESULT_PART ||
+    (name === RECALL_EARLIER_RESULTS && typeof args.handle === "string");
   // A tool whose answer is for the model, not the person; see `ServerToolLine`.
-  const own = answersTheModel(name);
+  const own = answersTheModel(readsOn ? READ_RESULT_PART : name);
   // A tool the Bot was never offered: the runtime's answer lists every tool it has, for the model.
   const unoffered = unofferedTool(step.result);
+  // A Windows step that didn't happen, or waits for its computer to start (`desktopStepEnding`).
+  const desktop = desktopStepEnding(name, step.result);
+  // What it answered as the person reads it: a folder step's or OpenBot's own never as JSON.
+  const shownBody =
+    body && !own ? ownStepBody(name, folderStepBody(name, body)) : undefined;
   const outcome = {
     id: step.id,
     pending: step.result === undefined,
-    failed: !refused && (unoffered || toolResultFailed(step.result)),
+    failed:
+      !refused &&
+      (unoffered || toolResultFailed(step.result) || desktop === "failed"),
     refused,
     // Neither what it was given nor what it said: both were for the model (a tool search's query
     // and limit), so the line says what it did and does not open.
     inputs: own ? [] : inputs,
-    ...(body && !own && folderStepBody(name, body)
-      ? {
-          output: unoffered
-            ? UNOFFERED_TOOL_SENTENCE
-            : (folderStepBody(name, body) ?? ""),
-        }
+    ...(shownBody
+      ? { output: unoffered ? UNOFFERED_TOOL_SENTENCE : shownBody }
       : {}),
   };
   // A folder step names its file and folder ("todo.txt in share"), never a grant id.
   const folderSubject = folderStepSubject(name, args, folders);
   // Not a connector: one of this deployment's own tools, or one an external agent runs itself.
   // Named in words, never as an identifier.
-  if (name === READ_RESULT_PART) {
+  if (readsOn) {
     // The app's own answer, read on: its step is the app's, as the app's read is ("Used Fireflies").
     const app = appOfRead(args);
     // Its app is its logo (`AppMark`), as on every app step: "List events, part 2 of 3".
     const detail = partRead(args, part, appName, false);
     return {
       ...outcome,
-      label: readToolName(name, outcome.pending).label,
+      label: readToolName(READ_RESULT_PART, outcome.pending).label,
       ...(detail ? { detail } : {}),
       // What it was given is for the model: the read's tool name and arguments, and a number.
       inputs: [],
@@ -726,6 +862,28 @@ function detailsOf(
       pages: 0,
     };
   }
+  if (name === WEB_FETCH_TOOL) {
+    /*
+     * OpenBot's own page read, drawn as a research app's is: the site it read beside the words, and
+     * opened, the page as a source card (its title, its site, a few lines of it), never the Markdown
+     * the Bot was handed. Failed or refused, it says what was tried.
+     */
+    const [url] = urlsOf(args);
+    const href = url && /^https?:\/\//.test(url) ? url : undefined;
+    const sources =
+      !outcome.failed && !refused && body ? readResearchSources(body) : null;
+    return {
+      ...outcome,
+      kind: "fetch",
+      label:
+        (refused || outcome.failed ? ownToolAttempt(name) : null) ??
+        readToolName(name, outcome.pending).label,
+      ...(url ? { detail: hostOf(url) } : {}),
+      ...(href ? { href } : {}),
+      ...(sources ? { sources } : {}),
+      pages: 1,
+    };
+  }
   if (!name.startsWith("mcp__")) {
     // A tool search opens to the tools it found, in words, as its line of its own does.
     const found =
@@ -737,10 +895,17 @@ function detailsOf(
       // Beside "Blocked", what was tried: "Save a file", not "Saved a file", which did not happen.
       // So too beside "Didn't work", for a step that then did not happen: "Draw an interface".
       label:
-        (refused || (outcome.failed && ownToolFailedLabel(name))
-          ? ownToolAttempt(name)
-          : null) ?? readToolName(name, outcome.pending).label,
-      ...(folderSubject ? { detail: folderSubject } : {}),
+        desktop === "starting" && ownToolAttempt(name)
+          ? `${ownToolAttempt(name)}, not done yet`
+          : ((refused || (outcome.failed && ownToolFailedLabel(name))
+              ? ownToolAttempt(name)
+              : null) ?? readToolName(name, outcome.pending).label),
+      ...(folderSubject
+        ? { detail: folderSubject }
+        : desktop === "starting"
+          ? { detail: STILL_STARTING_DETAIL }
+          : {}),
+      ...(desktop === "starting" ? { undone: true } : {}),
       ...(name === RECALL_EARLIER_RESULTS ? { rereads: 1 } : {}),
       pages: 0,
     };
@@ -908,33 +1073,58 @@ function subtaskDetails(
       ? args.task.trim()
       : undefined;
   const answer = step.result === undefined ? undefined : asText(step.result);
-  const refused = answer?.startsWith(REFUSAL_MARKER) ?? false;
+  /*
+   * HOW IT ENDED, FROM ONE READING OF EVERY ANSWER A CALL CAN GET (`subtaskEnding`). It used to know
+   * only the subagent's own results and a refusal, and drew anything else "Didn't finish": a person's
+   * Stop, answered by the runtime for every call still open, read as eight failures.
+   */
+  const ending = answer === undefined ? undefined : subtaskEnding(answer);
+  const refused = ending?.kind === "refused";
+  /*
+   * NOT STARTED IS NOT A BLOCK (EBNX14): OpenBot's own limit or rule, said in the muted colour and
+   * never counted among the line's issues. Its row says why in the person's words where the server
+   * gave a code; from a server before the codes, the server's own words are all there is.
+   */
+  const notStarted = ending?.kind === "not-started";
   const result =
-    answer === undefined || refused ? null : readSubagentResult(answer);
+    answer === undefined || refused || notStarted
+      ? null
+      : readSubagentResult(answer);
   const output = refused
-    ? answer?.slice(REFUSAL_MARKER.length).trim()
-    : result && "answer" in result
-      ? result.answer
-      : result && "error" in result
-        ? result.error
-        : undefined;
+    ? (ending?.reason ?? answer?.slice(REFUSAL_MARKER.length).trim())
+    : notStarted
+      ? ending?.notStarted
+        ? undefined
+        : ending?.reason
+      : result && "answer" in result
+        ? result.answer
+        : result && "error" in result
+          ? result.error
+          : ending?.kind === "failed"
+            ? ending.reason
+            : ending?.kind === "unrecognised"
+              ? // An answer of a shape it doesn't know is still OpenBot's: in words, never JSON.
+                ownStepBody(step.toolCall.function.name, answer)
+              : undefined;
   return {
     id: step.id,
     kind: "subtask",
     label: "Subtask",
     ...(task ? { detail: task } : {}),
     pending: answer === undefined,
-    failed:
-      !refused &&
-      answer !== undefined &&
-      (result === null || "error" in result),
+    failed: ending?.kind === "failed",
     refused,
+    // Cut off with the server: counted beside what the run did, as every interrupted step is.
+    ...(ending?.kind === "cut-off" ? { interrupted: true } : {}),
+    ...(notStarted || ending?.kind === "stopped" ? { undone: true } : {}),
     pages: 0,
     inputs: [],
     ...(output ? { output } : {}),
     subtask: {
       toolCallId: step.toolCall.id,
       ...(task ? { task } : {}),
+      ...(ending ? { ending: ending.kind } : {}),
+      ...(ending?.notStarted ? { notStarted: ending.notStarted } : {}),
       result,
       ...(typeof args.bot === "string" && args.bot.trim()
         ? { bot: args.bot.trim() }
@@ -967,6 +1157,7 @@ function computerStepDetails(
       pending,
       // "Not completed" beside it, as a step with no answer reads once its turn is over.
       ...(terminal.status.state === "stopped" ? { stopped: true } : {}),
+      ...(terminal.status.state === "starting" ? { undone: true } : {}),
       pages: 0,
       inputs: [],
       terminal,
@@ -1021,6 +1212,7 @@ function computerStepDetails(
     pending,
     failed,
     refused,
+    ...(starting ? { undone: true } : {}),
     pages: 0,
     inputs: [],
   };
@@ -1174,19 +1366,80 @@ export function foldRereads(steps: readonly StepDetails[]): StepDetails[] {
 }
 
 /**
+ * The steps a line's words count: never one that didn't happen unless the line says so beside them.
+ *
+ * FOUND ON STAGING (16 Dec). A Bot read a file that wasn't there, made it and read it again, and
+ * its line said "Read 2 files and saved a file": the miss was counted as a read, and, as a miss its
+ * finished turn got past (`recoveredSteps`), it was not named beside the count either. Claude Code
+ * (2.1.348, measured on its own screen) counts every read it tried and always says beside the count
+ * how many didn't work: "Read 3 files · 1 failed", "Read 2 files · 2 failed". So a step that
+ * didn't work is counted only while the line names it as one of its issues. One cut off under way
+ * is said beside the count instead ("1 interrupted"). One that didn't happen and is not an issue
+ * (`undone`, or a command stopped under way) is not counted at all. A send is: its words are what
+ * was tried ("tried to send a file").
+ */
+export function countedSteps(
+  steps: readonly StepDetails[],
+  recovered?: ReadonlySet<string>,
+): StepDetails[] {
+  return steps.filter(
+    (step) =>
+      !step.interrupted &&
+      !step.undone &&
+      !step.stopped &&
+      (step.kind === "send" ||
+        !((step.failed || step.refused) && recovered?.has(step.id))),
+  );
+}
+
+/**
  * What a group of steps did, as one phrase: "Searched the web and read 2 pages".
  *
  * Counted by kind rather than listed, because the list is what the line opens to. Research is
  * never attributed to a provider; a connector is named, because which system was reached is the
- * person's own fact.
+ * person's own fact. Only the steps `countedSteps` keeps are counted.
  */
-export function summarise(all: readonly StepDetails[]): string {
-  // A step cut off under way is not something the run did. The line counts it beside this.
-  const steps = all.filter((step) => !step.interrupted);
-  if (steps.length === 0 && all.length > 0)
+export function summarise(
+  all: readonly StepDetails[],
+  /** The steps that didn't work and that their finished turn got past (`recoveredSteps`). */
+  recovered?: ReadonlySet<string>,
+): string {
+  const steps = countedSteps(all, recovered);
+  if (steps.length > 0 || all.length === 0) return sentenceOf(phrasesOf(steps));
+  const tried = all.filter((step) => !step.interrupted);
+  if (tried.length === 0)
     return all.length === 1
       ? "1 step interrupted"
       : `${all.length} steps interrupted`;
+  // None of it happened: said as what was tried, as a send that sent nothing is ("Tried to list 2
+  // directories"). Opened, the line lists each, with how it ended.
+  return sentenceOf([
+    `tried to ${joinPhrases(onceEachVerb(phrasesOf(tried)).map(triedPhrase))}`,
+  ]);
+}
+
+/** A phrase of `phrasesOf` as what was tried: "listed 2 directories" is "list 2 directories". */
+function triedPhrase(phrase: string): string {
+  if (phrase.startsWith("tried to ")) return phrase.slice("tried to ".length);
+  const [verb = "", ...rest] = phrase.split(" ");
+  const base: Record<string, string> = {
+    browsed: "browse",
+    listed: "list",
+    ran: "run",
+    saved: "save",
+    searched: "search",
+    used: "use",
+  };
+  return [base[verb] ?? verb, ...rest].join(" ");
+}
+
+function sentenceOf(phrases: string[]): string {
+  const sentence = joinPhrases(onceEachVerb(phrases));
+  return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+}
+
+/** What steps did, one phrase a kind: "searched the web", "read 2 pages". See `summarise`. */
+function phrasesOf(steps: readonly StepDetails[]): string[] {
   const of = (kind: StepKind) => steps.filter((step) => step.kind === kind);
   const phrases: string[] = [];
   // Claude Code's own words for a run of reads and searches.
@@ -1246,8 +1499,22 @@ export function summarise(all: readonly StepDetails[]): string {
   const tools = of("tool").filter((step) => !step.rereads).length;
   if (tools) phrases.push(`used ${plural(tools, "tool", "tools")}`);
   if (rereads) phrases.push(rereadsPhrase(rereads, false));
-  const sentence = joinPhrases(phrases);
-  return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+  return phrases;
+}
+
+/**
+ * Two phrases in a row with the same verb say it once, as a person would: "Used 2 apps and 1 tool",
+ * not "Used 2 apps and used 1 tool" (found on a Chief of Staff's first look). Only "used", the one
+ * verb two neighbouring phrases share.
+ */
+export function onceEachVerb(phrases: string[]): string[] {
+  return phrases.map((phrase, index) =>
+    index > 0 &&
+    phrase.startsWith("used ") &&
+    phrases[index - 1]?.startsWith("used ")
+      ? phrase.slice("used ".length)
+      : phrase,
+  );
 }
 
 const KIND_ICONS = {
@@ -1414,6 +1681,8 @@ export function appOfCall(name: string): string | undefined {
 function serverStepKind(name: string): StepKind {
   // A part of an attached file read: a file, as the folded row draws it.
   if (name === READ_ATTACHMENT_TOOL) return "file";
+  // OpenBot's own page read: a page read, as a research app's is.
+  if (name === WEB_FETCH_TOOL) return "fetch";
   if (!name.startsWith("mcp__")) return "tool";
   const [, server = "", ...rest] = name.split("__");
   return researchRoleOfTool(server, rest.join("__")) ?? "connector";
@@ -1681,7 +1950,11 @@ export function StepRow({
             </dl>
           ) : null}
           {step.output && !step.sources ? (
-            <StepOutput output={step.output} verbatim={step.verbatim} />
+            <StepOutput
+              output={step.output}
+              stepId={step.id}
+              verbatim={step.verbatim}
+            />
           ) : null}
         </div>
       </StepFold>
@@ -1734,10 +2007,19 @@ function CommandBlock(props: NonNullable<StepDetails["terminal"]>) {
 export function StepOutput({
   output,
   verbatim,
+  stepId,
 }: {
   output: string;
   verbatim?: boolean;
+  /**
+   * The step's call. Opened, a result this page cut short is read back whole and drawn in its
+   * place (`live-window.ts`); until then its opening is drawn.
+   */
+  stepId?: string;
 }) {
+  useEffect(() => {
+    if (stepId) readBackWhenCut(stepId);
+  }, [stepId]);
   const [open, setOpen] = useState(false);
   const { ref, long } = useOverflows<HTMLDivElement>();
   return (
@@ -1912,12 +2194,17 @@ export function SubtaskRows({
       <PendingApprovals
         toolCallIds={group.steps.map((step) => step.toolCall.id)}
       />
+      <BrowserWaitFor steps={group.steps} />
     </>
   );
 }
 
-/** What a line whose steps are all answered says while the Bot works out its next move. */
-export type Waiting = "thinking" | "reconnecting";
+/**
+ * What a line whose steps are all answered says while the Bot works out its next move: "Thinking",
+ * or, while it waits to ask its model again, the retry countdown ("Retrying in 8s · attempt 2/10",
+ * `retryingLine`). The words themselves, so a row redraws only when they change.
+ */
+export type Waiting = string;
 
 /** The same, for a lone call's own line (`ServerToolLine`), which its row draws through a card's path. */
 export const LineWaiting = createContext<Waiting | undefined>(undefined);
@@ -1937,7 +2224,7 @@ export function ToolActivity({
   recovered?: ReadonlySet<string>;
   /**
    * Every step has its answer and the Bot is working out its next move: the line says "Thinking"
-   * (or "Reconnecting…"), shimmering, its icons kept, in place of a line of its own under it.
+   * (or counts down a retry), shimmering, its icons kept, in place of a line of its own under it.
    */
   thinking?: Waiting;
 }) {
@@ -2016,10 +2303,15 @@ export function ToolActivity({
       ))}
     </ol>
   );
+  // What waits on the person here stays out of the line: an approval's card, and the Bot's computer asking them to
+  // take over on one of these steps (`BrowserWaitFor`).
   const approvals = (
-    <PendingApprovals
-      toolCallIds={group.steps.map((step) => step.toolCall.id)}
-    />
+    <>
+      <PendingApprovals
+        toolCallIds={group.steps.map((step) => step.toolCall.id)}
+      />
+      <BrowserWaitFor steps={group.steps} />
+    </>
   );
   if (expanded) {
     return (
@@ -2042,19 +2334,17 @@ export function ToolActivity({
           live.length && !appsOnly ? <WorkingNow steps={live} /> : undefined
         }
         label={
-          thinking === "reconnecting"
-            ? "Reconnecting…"
-            : thinking
-              ? "Thinking"
-              : running && working
-                ? working === 1
-                  ? "Working on a subtask…"
-                  : `Working on ${working} subtasks…`
-                : running && appsOnly
-                  ? using
-                  : running && current
-                    ? `${current.label}…`
-                    : summarise(steps)
+          thinking
+            ? thinking
+            : running && working
+              ? working === 1
+                ? "Working on a subtask…"
+                : `Working on ${working} subtasks…`
+              : running && appsOnly
+                ? using
+                : running && current
+                  ? `${current.label}…`
+                  : summarise(steps, recovered)
         }
         detail={asides.length ? asides.join(" · ") : undefined}
         running={running || thinking !== undefined}

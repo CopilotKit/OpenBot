@@ -5,6 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { PromotionJournal } from "../../shared/kubernetes-promotion";
+import { waitUntil } from "../../tests/support/wait-until";
 import type { Kube } from "../src/kube";
 import { EMPTY_STATE, StateStore, type AgentState } from "../src/state";
 
@@ -70,14 +71,6 @@ class FakeKube {
   }
 }
 
-async function until(check: () => boolean, timeoutMs = 2000) {
-  const deadline = Date.now() + timeoutMs;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error("timed out waiting for a save");
-    await Bun.sleep(5);
-  }
-}
-
 function store(kube: FakeKube) {
   return new StateStore(kube as unknown as Kube, NAMESPACE, NAME);
 }
@@ -93,7 +86,9 @@ describe("state ConfigMap writes", () => {
     const stateStore = store(kube);
 
     const savingJournal = stateStore.saveJournal(accepted);
-    await until(() => kube.applies === 1);
+    await waitUntil(() => kube.applies === 1, "the journal's save to apply", {
+      every: 5,
+    });
     const savingState = stateStore.saveState(nextState);
     await Bun.sleep(20);
     const getsWhileJournalWritePending = kube.gets;

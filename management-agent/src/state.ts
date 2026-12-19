@@ -8,6 +8,12 @@
  *   journal.json  the last promotion, in the promotion tool's journal format
  *   desired.json  the last signed desired state accepted: its install, counter and signature, so a
  *                 replayed older one is refused after a restart too (readDesiredState)
+ *   commands.json every command handled, by id, kept until that command expires, so none is run
+ *                 twice however many come after it; and whether commands must name this install
+ *                 (`boundCommands`). A key of its own, so an agent from before it, which reads
+ *                 state.json strictly, still reads state.json.
+ *   command-keys.json  the command keys the service staged, and the ids it revoked
+ *                 (command-keys.ts). Removing it trusts only the chart's keys again.
  *
  * A journal in any phase other than `accepted` or `failed` means a promotion stopped after it may
  * have changed the database. Nothing more is upgraded until a person has recovered and removed
@@ -18,8 +24,62 @@
  */
 import { z } from "zod";
 import type { PromotionJournal } from "../../shared/kubernetes-promotion";
-import type { AcceptedDesiredState } from "../../shared/management-contract";
+import {
+  type AcceptedDesiredState,
+  COMMAND_CLOCK_SKEW_SECONDS,
+} from "../../shared/management-contract";
+import { CommandKeyState, EMPTY_KEY_STATE } from "./command-keys";
 import { CONFIG_MAP, type Kube } from "./kube";
+
+/**
+ * The most command ids kept at once. Each is kept until its command expires (at most
+ * COMMAND_MAX_TTL_SECONDS after it was issued), so this is far more than a service sends one install
+ * in that time; when it is full of ids still in force, a new command is refused rather than an id
+ * forgotten. About 200 bytes each, well inside a ConfigMap's 1 MiB.
+ */
+export const HANDLED_COMMANDS_MAX = 2048;
+
+const HandledCommand = z.strictObject({
+  id: z.string().min(1).max(128),
+  expiresAt: z.iso.datetime({ offset: true }),
+});
+const CommandLedgerSchema = z.strictObject({
+  /** Commands must name this install: set for good once a signed desired state said so. */
+  boundCommands: z.boolean(),
+  handled: z.array(HandledCommand).max(HANDLED_COMMANDS_MAX),
+});
+export type CommandLedger = z.infer<typeof CommandLedgerSchema>;
+export const EMPTY_LEDGER: CommandLedger = {
+  boundCommands: false,
+  handled: [],
+};
+
+function parseKeyState(value: string | undefined): CommandKeyState {
+  return value
+    ? CommandKeyState.parse(JSON.parse(value))
+    : structuredClone(EMPTY_KEY_STATE);
+}
+
+function parseLedger(value: string | undefined): CommandLedger {
+  return value
+    ? CommandLedgerSchema.parse(JSON.parse(value))
+    : structuredClone(EMPTY_LEDGER);
+}
+
+/** The ledger without the ids whose commands have expired, with the clock skew a command's issue
+ * time is allowed to spare: an expired command is refused by its expiry, so its id needs no keeping. */
+export function withoutExpired(
+  ledger: CommandLedger,
+  now: Date,
+): CommandLedger {
+  const keepAfter = now.getTime() - COMMAND_CLOCK_SKEW_SECONDS * 1000;
+  return {
+    ...ledger,
+    handled: ledger.handled.filter(
+      (entry) => Date.parse(entry.expiresAt) > keepAfter,
+    ),
+  };
+}
 
 const AcceptedDesired = z.strictObject({
   installId: z.uuid(),
@@ -114,6 +174,8 @@ export class StateStore {
     state: AgentState;
     journal: PromotionJournal | null;
     desired: () => AcceptedDesiredState | null;
+    /** Throws, when used, on a command-keys.json that does not parse: nothing is trusted then. */
+    commandKeys: () => CommandKeyState;
   }> {
     const data = await this.data();
     return {
@@ -124,7 +186,61 @@ export class StateStore {
         ? (JSON.parse(data["journal.json"]) as PromotionJournal)
         : null,
       desired: () => parseDesired(data["desired.json"]),
+      commandKeys: () => parseKeyState(data["command-keys.json"]),
     };
+  }
+
+  /** The command ledger (commands.json). Throws when it cannot be read: commands are then refused,
+   * never run without it. */
+  async readLedger(): Promise<CommandLedger> {
+    return parseLedger((await this.data())["commands.json"]);
+  }
+
+  /**
+   * Read-modify-write of the command ledger, one at a time, dropping ids whose commands expired. A
+   * merge patch of this one key, as `saveDesired`.
+   */
+  updateLedger(change: (ledger: CommandLedger) => void, now: Date) {
+    return this.serialized(async () => {
+      const map = await this.kube.get<{ data?: Record<string, string> }>(
+        this.namespace,
+        CONFIG_MAP,
+        this.name,
+      );
+      const ledger = withoutExpired(
+        parseLedger(map?.data?.["commands.json"]),
+        now,
+      );
+      change(ledger);
+      const value = `${JSON.stringify(CommandLedgerSchema.parse(ledger), null, 2)}\n`;
+      if (map)
+        await this.kube.patch(this.namespace, CONFIG_MAP, this.name, {
+          data: { "commands.json": value },
+        });
+      else await this.write({ "commands.json": value });
+      return ledger;
+    });
+  }
+
+  /** Read-modify-write of command-keys.json, one at a time; a merge patch of this one key. */
+  updateCommandKeys(change: (state: CommandKeyState) => CommandKeyState) {
+    return this.serialized(async () => {
+      const map = await this.kube.get<{ data?: Record<string, string> }>(
+        this.namespace,
+        CONFIG_MAP,
+        this.name,
+      );
+      const next = CommandKeyState.parse(
+        change(parseKeyState(map?.data?.["command-keys.json"])),
+      );
+      const value = `${JSON.stringify(next, null, 2)}\n`;
+      if (map)
+        await this.kube.patch(this.namespace, CONFIG_MAP, this.name, {
+          data: { "command-keys.json": value },
+        });
+      else await this.write({ "command-keys.json": value });
+      return next;
+    });
   }
 
   private write(data: Record<string, string>) {

@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The cards OpenBot settings' read tools draw in a conversation, in a real browser: the person's
@@ -35,7 +37,7 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "settings-tool-cards-core.fixture.tsx"),
     ],
@@ -108,7 +110,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -123,12 +125,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/cards.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
@@ -223,6 +225,23 @@ describe.skipIf(!asked)("the settings read cards", () => {
                 ),
                 fullPage: true,
               });
+              // The guide's cards on their own, the by-hand line beside the robot line it matches.
+              // And a Bots search's card, the Bots then the conversations, for the narrow column.
+              // And the OpenBot version cards, newer and with a security problem.
+              for (const part of [
+                "guide-done",
+                "guide-with-later-note",
+                "guide-by-hand",
+                "bots-search",
+                "update-newer",
+                "update-security",
+              ])
+                await page.locator(`[data-part="${part}"]`).screenshot({
+                  path: join(
+                    shots,
+                    `${part}-${engine}-${theme}-${window.width}.png`,
+                  ),
+                });
             }
             expect(
               await page.evaluate(
@@ -230,7 +249,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               ),
             ).toBe(false);
             const cards = await read(page);
-            expect(Object.keys(cards)).toHaveLength(11);
+            expect(Object.keys(cards)).toHaveLength(19);
             for (const card of Object.values(cards)) {
               expect(card.inside).toBe(true);
               expect(card.valuesInside).toBe(true);
@@ -254,11 +273,14 @@ describe.skipIf(!asked)("the settings read cards", () => {
               Role: "Admin",
               "Standing instructions":
                 "Reply in British English. Lead with the decision, then the detail.",
-              "Check-ins from all your Bots": "On",
+              "Proactivity from all your Bots": "On",
               Progress: "Every way you can be reached",
               Decisions: "Push, Slack",
               "Something needs you": "Only in OpenBot",
-              "Extra vigilant": "On",
+              // As the Notifications screen names them, never the server's keys.
+              "Requests for apps": "Email, Slack",
+              // Settings → Approvals' own row and choice (shared/approval-settings-words.ts).
+              "Ask before": "Every change",
               "Auto-review": "Off",
               "Commands on your computer": "Ask every time",
             });
@@ -286,13 +308,42 @@ describe.skipIf(!asked)("the settings read cards", () => {
             const [scout, inbox, ledger] = bots?.links ?? [];
             for (const words of [
               "Scout",
-              "Public",
+              "Everyone in the organization",
               "Research lead",
               "Claude Sonnet 4.5 · High",
             ])
               expect(scout?.text).toContain(words);
             expect(inbox?.text).toContain("Private");
             expect(ledger?.text).toContain("View only");
+            // Without a search, no sections: the Bots alone, as before.
+            expect(bots?.sections).toEqual([]);
+
+            // A search: the Bots that match, then the conversations, each opening the conversation,
+            // drawn from the output alone so a reload draws it the same.
+            const found = cards["bots-search"];
+            expect(found).toMatchObject({
+              state: "done",
+              title: "Your Bots",
+              caption: "1 Bot and more than 2 conversations match “invoice”.",
+              sections: ["Bots", "Conversations"],
+            });
+            expect(found?.links.map((link) => link.href)).toEqual([
+              "/bots/bot-ledger/setup",
+              "/channel/conv-q3",
+              "/group/conv-vendors",
+              "/bots",
+            ]);
+            const [, q3, vendors] = found?.links ?? [];
+            for (const words of [
+              "Q3 hardware refresh",
+              "Ledger",
+              "Acme invoice",
+            ])
+              expect(q3?.text).toContain(words);
+            expect(vendors?.text).toContain("Ledger, Scout");
+            expect(found?.text).toContain(
+              "More conversations match. Search on the Bots page to see them all.",
+            );
 
             const organization = cards["organization-done"];
             expect(organization).toMatchObject({
@@ -307,10 +358,10 @@ describe.skipIf(!asked)("the settings read cards", () => {
               "Require SSO": "Off",
               "Action recording": "On",
               "Skill sharing": "On",
-              "Check-ins daily limit": "Up to 48 a day per Bot for each person",
+              "Proactivity daily limit": "Up to 48 looks a day for each person",
               "Stop inactive computers": "After 7 days without use",
               "Only allowed models":
-                "On: anthropic/claude-sonnet-4-5, openai/gpt-5.5, google/gemini-3-pro",
+                "On: anthropic/claude-sonnet-4-5, openai/gpt-5.5, google/gemini-3.1-pro-preview",
               "Only approved connectors": "Off",
               "Use Bots": "On",
               "Browse the web": "On, 1 override",
@@ -319,6 +370,50 @@ describe.skipIf(!asked)("the settings read cards", () => {
               "Let members set personal rules": "On",
               "Paying and buying": "Members do it themselves",
             });
+
+            // Whether a newer OpenBot is out, as Admin's notice says it: the release this one runs,
+            // the newest, the steps and the notes, opening Admin.
+            const updateSteps =
+              "https://github.com/CopilotKit/OpenBot/blob/main/docs/deployment.md#updating-openbot";
+            for (const part of ["update-newer", "update-security"]) {
+              expect(cards[part]).toMatchObject({
+                state: "done",
+                rows: {
+                  "This OpenBot runs": "1.2.10",
+                  "Newest release": "1.2.18",
+                },
+              });
+              expect(cards[part]?.links.map((link) => link.href)).toEqual([
+                updateSteps,
+                "https://open.bot/changelog",
+                "/admin",
+              ]);
+            }
+            // A security problem is said in the warning tone; a newer release alone isn't.
+            const warning = (part: string) =>
+              page
+                .locator(
+                  `[data-part="${part}"] [data-openbot-update="security"][data-variant="warning"]`,
+                )
+                .count();
+            expect(await warning("update-security")).toBe(1);
+            expect(await warning("update-newer")).toBe(0);
+            // Current: the two releases, and nothing to do.
+            expect(cards["update-current"]).toMatchObject({
+              state: "done",
+              rows: {
+                "This OpenBot runs": "1.2.18",
+                "Newest release": "1.2.18",
+              },
+              links: [{ text: "Open Admin", href: "/admin" }],
+            });
+            // Where it doesn't look, the server's sentence, and nothing else.
+            expect(cards["update-refused"]).toMatchObject({
+              state: "refused",
+              sections: [],
+              links: [],
+            });
+            expect(cards["update-refused"]?.text).toContain("OpenBot Cloud");
 
             const refused = cards["organization-refused"];
             expect(refused).toMatchObject({
@@ -410,6 +505,53 @@ describe.skipIf(!asked)("the settings read cards", () => {
             );
             expect(member?.text).not.toContain("*");
 
+            // DAVID'S RULE: a job with no tool on purpose says so, and why, where the robot line
+            // would be, with the same type, colour and icon size as the lines beside it.
+            const byHand = cards["guide-by-hand"];
+            expect(byHand).toMatchObject({
+              state: "done",
+              title: "Connect your own AI, with a plan sign-in or an API key",
+              links: [
+                { text: "Open AI connection", href: "/settings/providers" },
+              ],
+            });
+            expect(byHand?.text).toContain(
+              "Your Bot can't do this, on purpose: it's finished by you signing in to your AI provider or pasting a key, and neither goes through a conversation.",
+            );
+            expect(byHand?.text).not.toContain("Or ask your Bot");
+            const lines = await page.evaluate(() => {
+              const look = (selector: string) => {
+                const line = document.querySelector(selector);
+                const icon = line?.querySelector("svg");
+                if (!line || !icon) return null;
+                const style = getComputedStyle(line);
+                const box = icon.getBoundingClientRect();
+                return {
+                  size: style.fontSize,
+                  color: style.color,
+                  icon: [box.width, box.height],
+                  // Between the last step and the screen's link.
+                  afterSteps:
+                    line.previousElementSibling?.hasAttribute("data-steps") ??
+                    false,
+                };
+              };
+              return {
+                byHand: look('[data-part="guide-by-hand"] [data-by-hand]'),
+                botCan: look('[data-part="guide-done"] [data-bot-can]'),
+              };
+            });
+            expect(lines.byHand).not.toBeNull();
+            expect(lines.byHand).toEqual(lines.botCan);
+            expect(lines.byHand?.afterSteps).toBe(true);
+
+            // A tool only a Bot with a skill is given names which Bot can.
+            const skillTool = cards["guide-skill-tool"];
+            expect(skillTool?.text).toContain(
+              'A Bot with the "Make a Bot" skill can do it for you.',
+            );
+            expect(skillTool?.text).not.toContain("Or ask your Bot");
+
             expect(cards["guide-running"]).toMatchObject({
               state: "running",
               title: "Give Scout permission to send email",
@@ -432,16 +574,28 @@ describe.skipIf(!asked)("the settings read cards", () => {
             expect(cards["guide-failed"]?.text).toContain(
               "This didn't work. Ask your Bot to try again.",
             );
+            // A note a newer server writes after the answer: the same card as the answer alone.
+            expect(cards["guide-with-later-note"]).toEqual(cards["guide-done"]);
 
             // Every card opens its screen with the same link as the change cards: primary, a chevron.
             const links = await screenLinkLooks(page);
             expect(links.map((link) => link.text)).toEqual([
               "Open Settings",
               "Open Bots",
+              "Open Bots",
+              "Open Admin",
+              // The three answered OpenBot version cards.
+              "Open Admin",
+              "Open Admin",
               "Open Admin",
               "Open Scout's Apps",
               "Open Scout's Approvals",
+              // The same answer with a later server's note after it.
+              "Open Scout's Apps",
+              "Open Scout's Approvals",
               "Open Connections",
+              "Open AI connection",
+              "Open Bots",
             ]);
             for (const link of links)
               expect(link).toMatchObject({
@@ -456,7 +610,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               await page.evaluate(() =>
                 [
                   ...document.querySelectorAll(
-                    "[data-bot] > a, [data-screen] > a",
+                    "[data-bot] > a, [data-conversation] > a, [data-screen] > a",
                   ),
                 ].map(
                   (row) =>
@@ -465,7 +619,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
                     ) ?? false,
                 ),
               ),
-            ).toEqual([true, true, true, true, true]);
+            ).toEqual([true, true, true, true, true, true, true, true]);
           } finally {
             await page.close();
           }

@@ -3,8 +3,11 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A CONVERSATION ENDS AT ITS NEWEST TURN, HOWEVER LONG THE TABLES ABOVE IT.
@@ -56,7 +59,7 @@ const SIZES = [
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "transcript-table-end.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -158,7 +161,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The conversation opened again, at its end, styled from the first frame. */
 async function open(
@@ -253,12 +256,12 @@ describe.skipIf(!asked)("a conversation's end, under a long table", () => {
             });
             expect(box.scrolls).toBe(true);
             expect(box.height).toBeLessThanOrEqual(301);
-            await expect(
+            await expectSettled(() =>
               table.getByRole("link", { name: /, Slides$/ }).count(),
-            ).resolves.toBe(MEETINGS);
-            await expect(
+            ).toBe(MEETINGS);
+            await expectSettled(() =>
               table.getByRole("link", { name: /, Doc$/ }).count(),
-            ).resolves.toBe(MEETINGS);
+            ).toBe(MEETINGS);
           } finally {
             await page.close();
           }

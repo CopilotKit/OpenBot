@@ -213,6 +213,7 @@ pub fn release_port(port: u16) {
         // A wait in progress holds the listener itself, and lets go within a poll.
         let began = Instant::now();
         while began.elapsed() < Duration::from_secs(2) && !free_on_both_loopbacks(port) {
+            // exact-wait: waits for this machine's loopback port to free.
             std::thread::sleep(Duration::from_millis(20));
         }
     }

@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { CopilotKitProvider } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { GENERATE_IMAGE_TOOL } from "@openbot/shared/generate-image";
+import { formatDate, formatTime } from "@openbot/shared/time-text";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -17,6 +18,7 @@ import { resetsWhen } from "@/components/channels/generated-image-card";
 import { attachmentAddress } from "@/lib/channels/attachments";
 import { GenerateImageTool } from "@/lib/copilot/generate-image-tool";
 import { readableTurns } from "@/lib/copilot/thread-messages";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -55,7 +57,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 const made = (extra: object = {}) => ({
   ok: true,
@@ -146,10 +148,12 @@ test("while the picture is being made, the card is there at its shape, with the 
   expect(card.getAttribute("aria-busy")).toBe("true");
   expect(within(card).getByRole("status").textContent).toBe("Making the image");
   expect(within(card).getByText(PROMPT)).toBeTruthy();
-  // Portrait: two wide by three high, and narrowed so it never stands taller than 28rem.
+  // Portrait: two wide by three high, and narrowed so it never stands taller than 28rem (448px),
+  // in a window tall enough that 28rem fits what the chat shows (cards-fit-the-chat.test.tsx holds
+  // it to a shorter chat in a real browser).
   const box = card.querySelector('[style*="aspect-ratio"]') as HTMLElement;
   expect(box.style.aspectRatio).toBe("2 / 3");
-  expect(card.style.maxWidth).toBe("min(24rem, 18.667rem)");
+  expect(card.style.maxWidth).toBe("min(24rem, max(18rem, 298.7px))");
   // Nothing to download yet, and no picture.
   expect(within(card).queryByRole("button", { name: /Download/ })).toBeNull();
   expect(card.querySelector("img")).toBeNull();
@@ -309,17 +313,14 @@ test("when a limit resets reads as today, tomorrow or the day, and never as a ti
   const at = (days: number, hour: number) =>
     new Date(2026, 10, 30 + days, hour, 30).toISOString();
   const clock = (iso: string) =>
-    new Intl.DateTimeFormat(undefined, {
-      hour: "numeric",
-      minute: "2-digit",
-    }).format(new Date(iso));
+    formatTime(iso, { hour: "numeric", minute: "2-digit" });
   expect(resetsWhen(at(0, 16), now)).toBe(`today at ${clock(at(0, 16))}`);
   expect(resetsWhen(at(1, 1), now)).toBe(`tomorrow at ${clock(at(1, 1))}`);
-  const later = new Intl.DateTimeFormat(undefined, {
+  const later = formatDate(at(3, 9), {
     weekday: "long",
     month: "long",
     day: "numeric",
-  }).format(new Date(at(3, 9)));
+  });
   expect(resetsWhen(at(3, 9), now)).toBe(`on ${later} at ${clock(at(3, 9))}`);
   expect(resetsWhen(at(0, 9), now)).toBeNull();
   expect(resetsWhen("not a time", now)).toBeNull();

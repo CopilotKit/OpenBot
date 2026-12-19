@@ -1,10 +1,14 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
 import { approvalInboxResponse } from "./approvals-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * An approval card says what the action does and where it goes, and only a click or a key picks an
@@ -37,7 +41,7 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     // The transcript the app draws, from the conversation the test serves.
     entrypoints: [
       join(import.meta.dir, "approval-answered-layout.fixture.tsx"),
@@ -117,6 +121,15 @@ const EMAIL = {
 };
 const UPDATE_PREVIEW =
   "Pipeline update – week 49 (C)\n75 open deals at Stage 1 or later · $4,895,132";
+/*
+ * A command on the Bot's own computer, as OpenBot Cloud asked one (dogfooding, 8 Dec 2026). The card
+ * read "Run a command on workspace" over a reason about the home folder, and the person took it for
+ * a folder on their own computer, which no Bot there can reach.
+ */
+const COMMAND = "cd ~/ccswitch && git worktree list; ls ~ /tmp; ls ~/.ssh";
+// Auto-review's reason as the server words it for the card; its own reasoning stays on the trail.
+const COMMAND_REASON =
+  "OpenBot checked this against your request and your rules, and wants you to confirm it first.";
 
 const MESSAGES = [
   {
@@ -131,6 +144,7 @@ const MESSAGES = [
     channel: "C0CPQKJ2HTN",
     ts: "1796406644.485489",
   }),
+  call("command-1", "computer_run_command", { command: COMMAND }),
 ];
 
 const pending = (
@@ -139,6 +153,8 @@ const pending = (
   toolRef: string,
   args: object,
   reason: string,
+  // A computer's command is asked about on its `workspace` (`approvalScopeOf` on the server).
+  scope = toolRef.split("/")[0],
 ) => ({
   id,
   status: "pending",
@@ -147,7 +163,7 @@ const pending = (
     botId: "parity-test",
     toolRef,
     effect: toolRef.startsWith("openbot/") ? "share_private" : "write",
-    scope: toolRef.split("/")[0],
+    scope,
     threadId: "thread-1",
     toolCallId,
     args,
@@ -183,6 +199,14 @@ const REQUESTS = [
     },
     "",
   ),
+  pending(
+    "approval-command",
+    "command-1",
+    "computer_run_command",
+    { command: COMMAND },
+    COMMAND_REASON,
+    "workspace",
+  ),
 ];
 
 const browsers = new Map<string, Browser>();
@@ -203,7 +227,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -218,7 +242,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route: Route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -229,7 +253,7 @@ async function open(
         contentType: "application/json",
         body: JSON.stringify(MESSAGES),
       });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
@@ -304,19 +328,20 @@ describe.skipIf(!asked)("an approval card", () => {
         test(`says what and where, and holds its answer under the pointer, in ${engine}, ${theme}, ${window.width}px`, async () => {
           const page = await open(engine, theme, window);
           try {
-            await cards(page).nth(2).waitFor({ timeout: 15_000 });
+            await cards(page).nth(3).waitFor({ timeout: 15_000 });
             await styled(page);
             await shoot(page, `card-what-where-${name}`);
 
             const post = (await cards(page).nth(0).textContent()) ?? "";
             const email = (await cards(page).nth(1).textContent()) ?? "";
             const update = (await cards(page).nth(2).textContent()) ?? "";
+            const command = (await cards(page).nth(3).textContent()) ?? "";
 
             // The pointer passes over every answer of the first card, and rests on the second.
             const first = cards(page).nth(0);
             for (const answer of [
               "Deny",
-              "Always allow here",
+              APPROVAL_CHOICES.allow_always.label,
               "Allow for this conversation",
             ])
               await first.locator("label", { hasText: answer }).hover();
@@ -333,24 +358,34 @@ describe.skipIf(!asked)("an approval card", () => {
             expect(update).toContain("C0CPQKJ2HTN");
             expect(update).toContain("on Slack");
             expect(update).not.toContain("other people");
+            // A command on the Bot's own computer says whose, never "on workspace" and never a bare
+            // "its", which the heading has no subject for (dogfooding, 16 Dec 2026).
+            expect(command).toContain("Run a command on the Bot's computer");
+            expect(command).not.toContain("on workspace");
+            expect(command).not.toContain("its computer");
+            // And what will happen: the command itself, whole, on the card that asks about it.
+            await expectSettled(() =>
+              cards(page)
+                .nth(3)
+                .getByLabel("Command", { exact: true })
+                .textContent(),
+            ).toBe(COMMAND);
             for (const text of [post, email, update]) {
               expect(text).not.toContain('{"');
               expect(text).not.toContain('":');
             }
 
             // Nothing was picked by it: the first answer is still the one, and the button says so.
-            expect(
-              await first
-                .getByRole("radio", { name: "Allow once" })
-                .isChecked(),
+            await expectSettled(() =>
+              first.getByRole("radio", { name: "Allow once" }).isChecked(),
             ).toBe(true);
-            expect(
-              await first
+            await expectSettled(() =>
+              first
                 .getByRole("radio", { name: "Allow for this conversation" })
                 .isChecked(),
             ).toBe(false);
-            expect(
-              await first.getByRole("button", { name: "Allow once" }).count(),
+            await expectSettled(() =>
+              first.getByRole("button", { name: "Allow once" }).count(),
             ).toBe(1);
             // And nothing looks picked by it: the row under the pointer is painted as the rows
             // nobody has picked, and only the picked row stands out.
@@ -359,7 +394,11 @@ describe.skipIf(!asked)("an approval card", () => {
               0,
               "Allow for this conversation",
             );
-            const unpicked = await background(page, 0, "Always allow here");
+            const unpicked = await background(
+              page,
+              0,
+              APPROVAL_CHOICES.allow_always.label,
+            );
             const picked = await background(page, 0, "Allow once");
             expect(hovered).toBe(unpicked);
             expect(picked).not.toBe(unpicked);
@@ -368,8 +407,8 @@ describe.skipIf(!asked)("an approval card", () => {
             await first
               .locator("label", { hasText: "Allow for this conversation" })
               .click();
-            expect(
-              await first
+            await expectSettled(() =>
+              first
                 .getByRole("button", { name: "Allow for this conversation" })
                 .count(),
             ).toBe(1);
@@ -377,9 +416,11 @@ describe.skipIf(!asked)("an approval card", () => {
               .getByRole("radio", { name: "Allow for this conversation" })
               .focus();
             await page.keyboard.press("ArrowDown");
-            expect(
-              await first
-                .getByRole("radio", { name: "Always allow here" })
+            await expectSettled(() =>
+              first
+                .getByRole("radio", {
+                  name: APPROVAL_CHOICES.allow_always.label,
+                })
                 .isChecked(),
             ).toBe(true);
 

@@ -8,8 +8,11 @@ import type {
   Page,
 } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { GUSTO_REFUSAL } from "./home-screen-connect-refusal";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Connecting an app from a Bot's card in OpenBot opened from an iPhone's Home Screen, in a real
@@ -52,7 +55,7 @@ const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "home-screen-connect.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -140,7 +143,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page, so a screenshot is the app as it looks. */
 async function style(page: Page) {
@@ -152,16 +155,15 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
   // The transcript fades in once it is styled: wait for it, but not for a shimmer that never ends.
-  await page.evaluate(() =>
-    Promise.race([
-      Promise.all(
-        document
-          .getAnimations()
-          .map((motion) => motion.finished.catch(() => undefined)),
-      ),
-      new Promise((done) => setTimeout(done, 1_500)),
-    ]),
-  );
+  await page.evaluate(() => {
+    // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
+    // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
+    for (const motion of document.getAnimations()) {
+      if (Number.isFinite(Number(motion.effect?.getComputedTiming().endTime)))
+        motion.finish();
+      else motion.cancel();
+    }
+  });
 }
 
 async function shoot(page: Page, step: string, engine: string) {
@@ -221,12 +223,12 @@ async function openContext(
   await context.exposeBinding("__turnedOn", () => {
     server.on = true;
   });
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await context.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/home-screen.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) return route.fulfill({ status: 404 });
@@ -298,8 +300,8 @@ describe.skipIf(!asked)("Connect from the Home Screen", () => {
           .locator('[data-app-access][data-state="ready"]')
           .waitFor({ timeout: 15_000 });
         await shoot(page, "slack-back", engine);
-        expect(
-          await page.locator("[data-app-access]").getByRole("button").count(),
+        await expectSettled(() =>
+          page.locator("[data-app-access]").getByRole("button").count(),
         ).toBe(0);
         expect(opened).toEqual([]);
       } finally {

@@ -370,6 +370,56 @@ impl Mirror {
     }
 
     /**
+    The same mirrors for the engine on OpenBot's own Podman machine, as a `registries.conf` drop-in
+    (containers-registries.conf(5)): each registry with its copy as a mirror, asked first, and the
+    registry itself after it when the copy cannot give the image.
+
+    WHY. The CLI's engine check runs the k3s image by its Docker Hub digest through the machine's
+    engine, and k3d pulls its node and tools the same way. Where Docker Hub can't be reached, that
+    pull waited about 87 s and failed, and setup stopped at `engine-storage-check` (exit 125, issue
+    #2461). The engine's own mirror setting is the documented way (Docker's `registry-mirrors`,
+    Podman's `[[registry.mirror]]`), and the image is still stored under its Docker Hub name and
+    digest, so k3d's check of the node's image is unchanged. Pre-pulling and tagging is what broke
+    that check before (`local_eval`, `a_first_setup_leaves_the_k3s_and_k3d_images_for_k3d_to_pull_by_digest`).
+
+    `digest-only`: a mirror is asked only for a pull by digest, which the engine checks byte for
+    byte, so a tag always comes from the registry itself.
+
+    The mirror's address is its endpoint without the scheme or the `/v2` API root: Podman puts
+    `/v2/` after the host and the rest of the location in front of the repository, so
+    `downloads.copilotkit.ai/docker.io` asks
+    `https://downloads.copilotkit.ai/v2/docker.io/rancher/k3s/manifests/<digest>`.
+    */
+    pub fn registries_conf(&self) -> String {
+        let mut conf =
+            String::from("# Written by OpenBot Desktop. OpenBot's copies are asked first.\n");
+        for (registry, endpoint) in &self.registries {
+            let address = endpoint
+                .split_once("://")
+                .map_or(endpoint.as_str(), |(_, rest)| rest)
+                .trim_end_matches('/');
+            let address = match address.split_once('/') {
+                Some((host, path)) => {
+                    let path = path
+                        .strip_prefix("v2")
+                        .unwrap_or(path)
+                        .trim_start_matches('/');
+                    if path.is_empty() {
+                        host.to_string()
+                    } else {
+                        format!("{host}/{path}")
+                    }
+                }
+                None => address.to_string(),
+            };
+            conf.push_str(&format!(
+                "\n[[registry]]\nprefix = {registry:?}\nlocation = {registry:?}\n\n[[registry.mirror]]\nlocation = {address:?}\npull-from-mirror = \"digest-only\"\n"
+            ));
+        }
+        conf
+    }
+
+    /**
     The `hosts.toml` k3s v1.31 writes for `registry` from `registries_yaml`, byte for byte, so the
     file written here and the one k3s writes when the node next starts are the same file. Its first
     line marks it as k3s's own, and k3s replaces it from the registries file at every start. The
@@ -546,6 +596,7 @@ done"#;
             if self.image_names(limits).is_some() {
                 return true;
             }
+            // exact-wait: polls this machine's own node's containerd.
             std::thread::sleep(Duration::from_secs(1));
         }
         false
@@ -767,6 +818,7 @@ impl Pull {
         let _ = node.exec(&["kill", "-TERM", &pid], limits.call, 4096);
         let until = Instant::now() + Duration::from_secs(5);
         while Instant::now() < until && self.finished().is_none() {
+            // exact-wait: polls its own ctr pull child exiting.
             std::thread::sleep(Duration::from_millis(50));
         }
         if self.finished().is_none() {
@@ -1225,6 +1277,7 @@ pub fn follow_new_stack(
     let wait = |for_how_long: Duration| {
         let until = Instant::now() + for_how_long;
         while Instant::now() < until && !cancelled() {
+            // exact-wait: follows this machine's own new k3d node.
             std::thread::sleep(Duration::from_millis(50));
         }
     };
@@ -1404,12 +1457,17 @@ fn pull_one(
                 }
                 return Err(stop);
             }
+            // exact-wait: polls its own ctr pull child and containerd.
             std::thread::sleep(Duration::from_millis(50).min(limits.poll));
         }
         // The pull failed: the connection dropped, or the registry did not answer. Wait a little
-        // and pull again from what it fetched, until the stall rule says the line has gone.
+        // and pull again from what it fetched, until the stall rule says the line has gone. The
+        // wait is drawn from the upper half of its doubling step, so the computers a registry
+        // dropped together do not all ask it again at the same moment.
         failures += 1;
-        let pause = Duration::from_secs(1u64 << failures.min(5)).min(limits.stall);
+        let pause = crate::backoff::jittered(
+            Duration::from_secs(1u64 << failures.min(5)).min(limits.stall),
+        );
         let until = Instant::now() + pause;
         while Instant::now() < until {
             if cancelled() {

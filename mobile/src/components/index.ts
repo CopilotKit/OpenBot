@@ -3,6 +3,7 @@
  * A screen uses these first, then HeroUI Native's, and builds its own only when neither fits
  * (docs/app-guidelines.md).
  */
+export { AccessLost } from "./access-lost";
 export { AppLogo } from "./app-logo";
 export { type AppState, AppStateIcon } from "./app-state";
 export { BotIntro } from "./bot-intro";
@@ -18,6 +19,7 @@ export {
   type ComposerModels,
   type ComposerStop,
 } from "./composer";
+export { ConversationGone } from "./conversation-gone";
 export { ConversationRow, type ConversationRowBot } from "./conversation-row";
 export { EmptyState } from "./empty-state";
 export { Icon } from "./icon";
@@ -35,11 +37,13 @@ export {
   Message,
   MessageDay,
   MessageEvent,
+  MessageItemOrigin,
   MessageWorking,
 } from "./message";
 export { Notice } from "./notice";
 export { PersonAvatar } from "./person-avatar";
 export { PrimaryButton } from "./primary-button";
+export { RecipientChip } from "./recipient-chip";
 export { CardRow, Row, Rows } from "./rows";
 export {
   Refresh,
@@ -54,7 +58,16 @@ export { SearchField } from "./search-field";
 export { Section, SectionHeading } from "./section";
 export { Segmented } from "./segmented";
 export { SheetTitle } from "./sheet-title";
+export { type CardSwipe, SwipeCard } from "./swipe-card";
 export { type SwipeAction, SwipeRow } from "./swipe-row";
 export { Text, type TextVariant } from "./text";
 export { Toggle } from "./toggle";
-export { DecisionCard, RefusalNotice, StepsLine } from "./transcript";
+export {
+  ComputerWaitCard,
+  ComputerWaitEnded,
+  DecisionCard,
+  RefusalNotice,
+  RunGuardNotice,
+  StepsLine,
+} from "./transcript";
+export { UndoBar } from "./undo-bar";

@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Admin's Activity with a change that failed and one whose end nobody could confirm, in a real browser, in light and
@@ -38,7 +40,7 @@ const WINDOWS = [
 ];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "audit-change-outcome-layout.fixture.tsx"),
     ],
@@ -123,7 +125,7 @@ const browsers: Browser[] = [];
 
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   name: "chromium" | "webkit",

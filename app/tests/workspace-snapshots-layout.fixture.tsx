@@ -7,11 +7,13 @@ import {
 } from "@tanstack/react-router";
 import { createRoot } from "react-dom/client";
 import { BotSubpage } from "@/components/bot-profile/bot-subpage";
+import { BotComputerState } from "@/components/bot-profile/computer-state";
 import { ComputersPage } from "@/components/manage/computers-page";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import type {
   ComputerRestore,
+  ComputerRetention,
   WorkspaceSnapshots,
 } from "@/lib/api/generated/model";
 import { setCurrentOrganization } from "@/lib/organizations/current";
@@ -25,9 +27,14 @@ import { queryClient } from "@/query-client";
  * `?scene=list|running|failed|admin`, `?theme=dark`. `list` is the person's own computer after a
  * restore that went well; `admin` is an admin, who also sees the other people's computers this Bot
  * runs on.
+ *
+ * `?retention=warning|removed` also answers when the computer is removed for going unused: removed
+ * in 5 days, or removed 3 days ago. The computer is then off, as it is while the clock runs. Absent,
+ * the server says this OpenBot never removes unused computers.
  */
 const query = new URLSearchParams(location.search);
 const scene = query.get("scene") ?? "list";
+const retentionScene = query.get("retention");
 if (query.get("theme") === "dark")
   document.documentElement.classList.add("dark");
 const admin = scene === "admin";
@@ -118,6 +125,35 @@ const dana: WorkspaceSnapshots = {
   restore: null,
 };
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const daysFromNow = (days: number) =>
+  new Date(Date.now() + days * DAY_MS).toISOString();
+
+const retention: ComputerRetention =
+  retentionScene === "warning"
+    ? {
+        computer: "person:ana",
+        removeUnusedAfterDays: 30,
+        unusedSince: daysFromNow(-25),
+        removesAt: daysFromNow(5),
+        removedAt: null,
+      }
+    : retentionScene === "removed"
+      ? {
+          computer: "person:ana",
+          removeUnusedAfterDays: 30,
+          unusedSince: null,
+          removesAt: null,
+          removedAt: daysFromNow(-3),
+        }
+      : {
+          computer: "person:ana",
+          removeUnusedAfterDays: null,
+          unusedSince: null,
+          removesAt: null,
+          removedAt: null,
+        };
+
 const seat = (id: string, name: string, email: string) => ({
   computer: `person:${id}`,
   kind: "person",
@@ -188,6 +224,11 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
       isolation: "per-person",
       nextCursor: null,
     });
+  if (path === `${ORGANIZATION}/computers/${BOT}/retention`)
+    return json(retention);
+  // Off while the clock runs; with no retention scene, unanswered as before.
+  if (path === `${ORGANIZATION}/computers/${BOT}` && retentionScene)
+    return json({ botId: BOT, state: "absent" });
   if (path === `${ORGANIZATION}/computers/${BOT}/workspace-snapshots`)
     return json(url.searchParams.get("computer") ? dana : mine);
   if (path === `${ORGANIZATION}/computers/${BOT}/restore`)
@@ -211,7 +252,12 @@ const rootRoute = createRootRoute({
         description="Choose the folders this Bot can read on this computer, and manage its browser."
         title="Computer"
       >
-        {(agent) => <ComputersPage agentId={agent.id} />}
+        {(agent) => (
+          <>
+            <BotComputerState agentId={agent.id} />
+            <ComputersPage agentId={agent.id} />
+          </>
+        )}
       </BotSubpage>
     </div>
   ),

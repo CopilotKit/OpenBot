@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
+import type { Page } from "playwright-core";
 import {
   asked,
   deferred,
@@ -13,10 +14,12 @@ import {
   shoot,
   shutDown,
   sleep,
+  style,
   THEMES,
   WIDE,
 } from "./answers-at-once-vault-computers";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Deleting a saved login in Settings → Vault, in a real browser, with the server's answer held.
@@ -59,6 +62,32 @@ const SECOND = LOGINS[1]?.origin as string;
 beforeAll(launch, 120_000);
 afterAll(shutDown);
 
+/**
+ * A saved login's Delete asks first: the row's press opens the confirm and sends nothing, and the
+ * confirm's own Delete deletes it. With `close`, the confirm is closed while the delete is out, so
+ * the rows behind it can be read; the delete goes on.
+ */
+async function confirmDelete(
+  page: Page,
+  state: Server,
+  origin: string,
+  { close = false } = {},
+) {
+  const before = state.writes.length;
+  await page.getByRole("button", { name: deleteFor(origin) }).click();
+  const asked = page.getByRole("dialog");
+  await asked.getByRole("button", { name: "Delete" }).waitFor();
+  // Styled for the confirm's classes too, which weren't on the page when it was first styled.
+  await style(page);
+  expect(state.writes.slice(before)).toEqual([]);
+  await asked.getByRole("button", { name: "Delete" }).click();
+  if (close) {
+    await asked.getByRole("button", { name: "Deleting…" }).waitFor();
+    await asked.getByRole("button", { name: "Cancel" }).click();
+    await asked.waitFor({ state: "detached" });
+  }
+}
+
 async function vault(state: Server, engine: string) {
   return open(state, {
     engine,
@@ -75,24 +104,22 @@ describe.skipIf(!asked)("deleting a saved login answers at once", () => {
       try {
         const write = deferred();
         state.write = () => write.promise;
-        await page.getByRole("button", { name: deleteFor(FIRST) }).click();
+        await confirmDelete(page, state, FIRST, { close: true });
         // Waiting on the server: the pressed row's delete is off, and every other row's is not.
         await page
           .locator(`[aria-label="${deleteFor(FIRST)}"]:disabled`)
-          .waitFor({ timeout: 3_000 });
-        expect(
-          await page
-            .getByRole("button", { name: deleteFor(SECOND) })
-            .isDisabled(),
+          .waitFor();
+        await expectSettled(() =>
+          page.getByRole("button", { name: deleteFor(SECOND) }).isDisabled(),
         ).toBe(false);
         // The server deletes it, and the list's read again is held: the row leaves on the answer.
         const read = deferred();
         state.read = () => read.promise;
         write.release();
-        await page
-          .getByText(FIRST)
-          .waitFor({ state: "detached", timeout: 3_000 });
-        expect(await page.getByText(SECOND).isVisible()).toBe(true);
+        await page.getByText(FIRST).waitFor({ state: "detached" });
+        await expectSettled(() => page.getByText(SECOND).isVisible()).toBe(
+          true,
+        );
         read.release();
         expect(state.writes).toEqual([
           "DELETE /api/v2/organizations/default/people/me/saved-logins/login-1",
@@ -111,16 +138,18 @@ describe.skipIf(!asked)("deleting a saved login answers at once", () => {
           status: 409,
           detail: "That login is in use by a sign-in right now.",
         };
-        await page.getByRole("button", { name: deleteFor(FIRST) }).click();
-        await page
+        await confirmDelete(page, state, FIRST);
+        // Said in the confirm, which stays open; closed, the row is still there.
+        const asked = page.getByRole("dialog");
+        await asked
           .getByRole("alert")
           .filter({ hasText: "That login is in use by a sign-in right now." })
           .waitFor();
-        expect(await page.getByText(FIRST).isVisible()).toBe(true);
-        expect(
-          await page
-            .getByRole("button", { name: deleteFor(FIRST) })
-            .isDisabled(),
+        await asked.getByRole("button", { name: "Cancel" }).click();
+        await asked.waitFor({ state: "detached" });
+        await expectSettled(() => page.getByText(FIRST).isVisible()).toBe(true);
+        await expectSettled(() =>
+          page.getByRole("button", { name: deleteFor(FIRST) }).isDisabled(),
         ).toBe(false);
       } finally {
         await page.close();
@@ -134,9 +163,15 @@ describe.skipIf(!asked)("deleting a saved login answers at once", () => {
         // As every slice times a press: the write and the read again each take a second and a half.
         state.write = () => sleep(1_500);
         state.read = () => sleep(1_500);
+        // Timed from the confirm's own Delete: the row's only asks.
+        await page.getByRole("button", { name: deleteFor(FIRST) }).click();
+        await page
+          .getByRole("dialog")
+          .getByRole("button", { name: "Delete" })
+          .evaluate((button) => button.setAttribute("data-press", "delete"));
         const ms = await pressToVisible(
           page,
-          `[aria-label="${deleteFor(FIRST)}"]`,
+          "[data-press=delete]",
           `!document.body.innerText.includes(${JSON.stringify(FIRST)})`,
         );
         console.log(`vault delete: ${Math.round(ms)} ms press to row gone`);
@@ -161,7 +196,7 @@ describe.skipIf(!asked)("deleting a saved login answers at once", () => {
             await shoot(page, `vault-${engine}-${theme}-${window.width}`);
             const write = deferred();
             state.write = () => write.promise;
-            await page.getByRole("button", { name: deleteFor(FIRST) }).click();
+            await confirmDelete(page, state, FIRST, { close: true });
             await shoot(
               page,
               `vault-pending-${engine}-${theme}-${window.width}`,

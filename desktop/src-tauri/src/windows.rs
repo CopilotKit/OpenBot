@@ -947,6 +947,7 @@ pub(crate) fn powershell_exit_for_test(script: &str, envs: &[(&str, &str)]) -> O
             let _ = child.kill();
             panic!("the script ran past two minutes: a prompt nobody answered?");
         }
+        // exact-wait: a test polls its own PowerShell child exiting.
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }

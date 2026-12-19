@@ -1,9 +1,14 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      // One AG-UI for the types: CopilotKit's core and react-core each hold a copy of @ag-ui/client
+      // (it takes zod as a peer, and core is on zod 3), and TypeScript holds their AbstractAgent
+      // classes apart. Every import of AG-UI, CopilotKit's declarations' included, is the app's own
+      // copy, as Vite's `dedupe` makes it in the page (vite.config.ts).
+      "@ag-ui/client": ["./node_modules/@ag-ui/client"],
+      "@ag-ui/core": ["./node_modules/@ag-ui/core"]
     },
     "jsx": "react-jsx",
     "lib": ["ES2024", "DOM", "DOM.Iterable"]

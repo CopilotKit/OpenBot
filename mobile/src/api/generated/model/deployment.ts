@@ -4,6 +4,7 @@
 import type { AttachmentLimits } from "./attachmentLimits";
 import type { DeploymentAuthProvidersItem } from "./deploymentAuthProvidersItem";
 import type { DeploymentEdition } from "./deploymentEdition";
+import type { FeaturesNotSetUp } from "./featuresNotSetUp";
 import type { MinimumClients } from "./minimumClients";
 
 /**
@@ -22,18 +23,50 @@ export interface Deployment {
   transcription: boolean;
   /** Whether a person can talk to a Bot. */
   voice: boolean;
+  /** Whether a person can report a bug from an app (createBugReport). A report goes to OpenBot by CopilotKit, the people who make OpenBot, and nowhere else. False where whoever runs this OpenBot has switched bug reporting off: an app then offers no way to report a bug, and createBugReport answers 404 with BUG_REPORTS_OFF. Absent from a server older than it, where a person can report a bug. */
+  bugReports?: boolean;
   /** Whether a person can stop a Bot's run from an app with stopConversationRun. Absent from a server older than it. */
   runStop?: boolean;
+  /** Whether the person who started a conversation with one Bot can change which Bot carries it on (botId on updateConversation), the whole conversation so far going to the new Bot. Absent from a server older than it, which refuses botId. */
+  conversationBotChange?: boolean;
+  /** Whether a list can be changed an entry at a time, every entry not named kept as it is stored: updateTeamModels, updateAppTeamGrants, updateSkillTeamGrants, updateModelAllowlist, updateMcpAllowlist, and routingChanges on updateNotificationSettings. Absent from a server older than it, where an app sends the whole list as it last read it. */
+  listEntryChanges?: boolean;
+  /** Whether updateBot takes only the fields that change, leaving every absent one as it is, so an app sends just what the person changed. Absent from a server older than it, which needs name, title, roleDescription and visibility on every change: an app there sends those four as it last read them. */
+  partialBotChanges?: boolean;
+  /** Whether updateSkill is served, which changes only the fields it is sent and a skill's tools one at a time, so an app sends just what the person changed. Absent from a server older than it, which answers 405 to it: an app there saves the whole skill with replaceSkill, as before. */
+  partialSkillChanges?: boolean;
+  /** Whether replaceApp takes only the fields that change on a server already at the id, keeping its title and url when they are absent, so an app sends just what the person changed. Absent from a server older than it, which needs title and url on every replaceApp: an app there sends them as it last read them. */
+  partialAppChanges?: boolean;
+  /** Whether updateNetworkPolicy is served, changing only the parts of a network policy that are sent, so an app sends just what the person changed. Absent from a server older than it, where an app sets the whole policy with replaceNetworkPolicy, as it last read it. */
+  partialNetworkPolicyChanges?: boolean;
+  /** Whether updateWindowsAllowlist takes only what changes: enabled alone, apps alone, or addApps and removeApps for single programs. Absent from a server older than it, which needs enabled and apps on every change: an app there sends both as it last read them. */
+  partialWindowsAllowlistChanges?: boolean;
+  /** Whether updateComponentDraft is served, changing only the parts of a component's draft that are sent, so an app sends just what the person changed. Absent from a server older than it, where an app saves the whole draft with replaceComponentDraft, as it last read it. */
+  partialComponentDraftChanges?: boolean;
+  /** Whether listConversations takes match=words, finding a conversation by its own words and not by its Bots' names. An app's Bots search lists the conversations that match beside the Bots only where it is true. Absent from a server older than it, where that search finds Bots alone. */
+  conversationSearchWords?: boolean;
+  /** Whether a message typed while a Bot works reaches it at its next step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a server older than it, where an app holds such a message until the turn ends and sends it then. */
+  midTurnMessages?: boolean;
+  /** Whether an event from an app can wake a Bot's check-in (createEventWakeUp and the rest of the Event wake-ups tag). Absent from a server older than it, where a check-in only looks on its schedule and an app offers no event wake-ups. */
+  eventWakeUps?: boolean;
+  /** Whether listAuditEvents and exportAuditEvents take search, so text typed to search the audit trail is matched over the whole trail and the export holds the same events as the list. Absent from a server older than it, which ignores search: an app there searches only the events it has loaded, and its export is not searched. */
+  auditSearch?: boolean;
+  /** Whether listAuditEvents and exportAuditEvents take outcome, startedBy and noBot, so the audit trail can be narrowed by how an event came out, what started it, and events about no Bot, over the whole trail, with the export holding the same events as the list. Absent from a server older than them, which ignores them: an app there narrows only the events it has loaded by these, and its export is not narrowed by them. */
+  auditFacets?: boolean;
   /** Whether an app's sign-in page can send the person back to OpenBot Mobile (returnTo mobile on connectApp), so the phone can connect their apps. Absent from a server older than it. */
   mobileConnections?: boolean;
   /** Whether an app's sign-in page can send the person back to a page that closes the window it ran in (returnTo window on connectApp, connectSharedApp and authorizeAction), so OpenBot embedded in another app's page can open the sign-in in a window of its own and stay where it is. Absent from a server older than it. */
   windowConnections?: boolean;
+  /** Whether an administrator can mark a server added by its address to be reached as the signed-in person through the app OpenBot is part of (hostToken on replaceApp): embedded sign-in is set up and the deployment has the key it signs its assertions with (OPENBOT_EMBED_HOST_TOKEN_KEY). A client offers the token endpoint only where it is true. An organization that requires single sign-on still refuses it. Absent from a server older than it. */
+  hostTokenApps?: boolean;
   /** Whether conversations are kept between restarts. */
   durableHistory: boolean;
   /** The social sign-ins offered, by id. */
   authProviders: DeploymentAuthProvidersItem[];
   /** Whether this OpenBot keeps how many tokens its model calls used, and answers getTokenUsage and exportTokenUsage. Absent or false, it keeps no token counts. */
   tokenUsage?: boolean;
+  /** Whether this organization has Learning: automatic learning, its review, skill sharing and recording a task for it, and the Bots' Learning tools. False, an app shows none of Learning's screens, rows or links. Skills learned before keep reaching Bots either way. Absent from a server older than it, where Learning is offered. */
+  learning?: boolean;
   /** Whether people sign in through OpenBot by CopilotKit's own sign-in, with their account there. The sign-in starts at /api/auth/hosted/sign-in. Absent or false, people sign in only the ways authProviders and ssoConfigured say. */
   hostedSignIn?: boolean;
   /** Whether a company's own identity provider is registered, so an email address can be sent to it. Never which. Always false where hostedSignIn is true. */
@@ -46,6 +79,14 @@ export interface Deployment {
   isolatedBots: boolean;
   /** Whether this OpenBot has computers for Bots at all. False, a Bot has no computer, browser or sign-in to a website, and the computers answer 503 to every call. Not isolatedBots: an OpenBot whose Bots share one computer has computers (true) and cannot give a Bot one of its own (isolatedBots false). */
   botComputers: boolean;
+  /** Whether this OpenBot lists the sites a person signed a Bot's browser in to, and signs it out of one (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a server older than it, where neither is offered. */
+  botBrowserSignIns?: boolean;
+  /** Whether this OpenBot keeps the console and network log of a Bot's browser and answers listBotBrowserConsoleMessages, listBotBrowserNetworkRequests and getBotBrowserNetworkRequest. Absent from a server older than it, where none is offered. */
+  botBrowserLogs?: boolean;
+  /** Whether a person who took over a Bot's browser to sign in can go back to the private sign-in form (backToSignInForm). Absent from a server older than it, where the take-over is answered only by signing in by hand or cancelling. */
+  signInBackToForm?: boolean;
+  /** The event sources whose events this OpenBot matches to a goal's subscriptions: what a screen may offer under "When something happens". Events from any other source reach a goal only through a trigger registered on it (createGoalTrigger), or not at all, so a subscription to one never wakes the goal. Absent from a server older than it, where only github is matched. */
+  goalEventSources?: string[];
   /** Whether a computer step (runComputerStep) may be sent by reference: its run, its call and the call's arguments, without the conversation, which the server reads from what it kept of the run. Absent or false, send the whole conversation, as an OpenBot from before this answers any other body with VALIDATION_ERROR. */
   computerStepsByReference?: boolean;
   /** Whether a run sent to the chat runtime (`/api/copilotkit/agent/{botId}/run`), or a join of a conversation (`/api/copilotkit/agent/{botId}/connect`), may carry its large parts by reference: its tools, its context and its generative UI catalog (`forwardedProps.copilotkit.ui["1.0"].inlineCatalogs`), each named by the SHA-256, in hex, of its JSON. In that form `tools` is empty, the catalog is left out, and `context` is an object, not a list: `{ "openbotRunParts": { "tools": { "hash", "value"? }, "context": {...}, "catalog": {...} } }`, with each part's `value` while the server may not hold it yet. The server puts every part back before the run goes anywhere, so the run, and what each Bot is sent, is the run as it would have been sent whole. A request naming a part the server doesn't hold is answered 409 with the problem code RUN_PARTS_NEEDED (type https://open.bot/errors/run-parts-needed) and nothing runs: send it again with every part's value. Absent or false, send every run whole, as an OpenBot from before this refuses a run whose context is not a list (400). */
@@ -54,13 +95,27 @@ export interface Deployment {
   runStateByReference?: boolean;
   /** Whether, where `runPartsByReference` is true, a run may leave out the older part of its conversation, so a client that holds only the newest messages of a long conversation (the newest page of the thread's messages, and the older pages the person scrolled back to) need not read and send the rest. The run then sends `openbotRunParts.history`, `{ "before": "<id>" }`, where the id is its first message's, and that message is one the conversation's stored history holds. The server puts every stored message before it back in front of the run's messages before the run goes anywhere, so the conversation each Bot is sent is the one the client would have sent whole. A message the stored history doesn't hold is refused like a part the server doesn't hold, 409 RUN_PARTS_NEEDED, and nothing runs: read the whole history and send the run again with every message. Absent or false, send every message, as an OpenBot from before this refuses a run that names its history (400). */
   runHistoryByReference?: boolean;
+  /** Whether createConversation takes `run`: the conversation's first run, started on the server in the same request that makes the conversation, so the Bot starts answering without a second round trip (as ChatGPT and the AI SDK's chat template start a new chat's answer with the request that creates it). Absent or false, an OpenBot from before this refuses `run` (400): create the conversation, then post its first run to the chat runtime. */
+  firstRunInCreate?: boolean;
   /** Whether this OpenBot keeps the Windows computers it makes for people (listWindowsComputers and the operations beside it): true even while it can't make one right now, which the list's creation says. Absent or false, those operations answer 404, so an app shows nothing about them and doesn't ask. */
   managedWindowsComputers?: boolean;
+  /** Whether an organization here may let people make their own Windows computer: getWindowsComputerSettings, updateWindowsComputerSettings and createMyWindowsComputer, and canCreate on getWindowsComputer. Absent or false, those operations answer 404, so an app shows no such switch or button and doesn't ask. */
+  windowsComputerSelfService?: boolean;
+  /** Whether shared conversations are offered to the caller: several people and one or more Bots that work for the conversation. It is answered for the signed-in caller, so two people in one organization may read different values: the server offers it to the people its configuration names, in an organization whose administrators haven't switched it off (getSharedConversationsSetting). Read without signing in, it is absent. Absent or false, an app shows nothing of shared conversations, the operations that serve only them answer 403 with the code SHARED_CONVERSATIONS_OFF, and the events socket sends this person none of their frames. Read it again after signing in as someone else. */
+  sharedConversations?: boolean;
+  /** Whether Bot Admin is offered to the caller: the place to create, share, configure and govern Bots, with roles on each Bot (owner, Bot admin, User). It is answered for the signed-in caller, in the organization the request names: the server offers it to the organizations its configuration names, and to nobody else. Read without signing in, it is absent. Absent or false, an app shows nothing of Bot Admin and keeps every Bot screen as it was, and the operations that serve only Bot Admin answer 403 with the code BOT_ADMIN_OFF. An app shows it only when this is exactly true. Read it again after signing in as someone else or switching organization. */
+  botAdmin?: boolean;
   attachmentLimits?: AttachmentLimits;
   /** Whether a file can be uploaded in parts (createAttachmentUpload, uploadAttachmentPart and completeAttachmentUpload), so that no one request has to carry the whole file over a slow connection. Absent or false, as from an older OpenBot, send each file in one request with uploadConversationAttachment. */
   attachmentUploadsInParts?: boolean;
   /** Whether a Bot can read the whole of an attached text file or document, page by page, past the first 120000 characters it is shown with the message. Absent or false, as from an older OpenBot, a Bot reads only those first 120000 characters. */
   attachmentsReadWhole?: boolean;
+  /** Whether the files a person holds for their next message in a conversation (uploaded with uploadConversationAttachment, or in parts, with no uploadGroup) go to the Bots with the message sendConversationMessage sends there. Absent or false, as from an older OpenBot, sendConversationMessage sends the text alone and the files stay where they are, so an app that sends messages with it doesn't offer attaching files. */
+  attachmentsSentWithMessage?: boolean;
+  /** Whether listConversationFiles answers: one list of a conversation's files (what people attached and what Bots sent), the artifacts made in it, the links said in it and the websites its Bots read. Absent or false, as from an older OpenBot, an app doesn't offer the conversation's Files and links panel. */
+  conversationFiles?: boolean;
+  /** Whether the organization has instructions every Bot in it gets (getOrganizationInstructions, updateOrganizationInstructions): an administrator writes them, and every member can read them. Absent or false, as from an older OpenBot, those operations answer 404 and an app shows no such screen. */
+  organizationInstructions?: boolean;
   /**
    * The API versions this OpenBot serves, by major, such as v2. An app that speaks none of them can't use it: when they are all newer than the app's, the app needs an update; when they are all older, this OpenBot does. Absent from a release before it was published, which serves v2.
    * @minItems 1
@@ -82,6 +137,21 @@ export interface Deployment {
   extensionApi?: number;
   /** The model providers whose sign-in OpenBot Desktop runs on the person's computer and this OpenBot then serves model calls on (replaceAiConnection with the login oauth). OpenBot Desktop offers a provider's sign-in only where it is named here, so a Desktop newer than the OpenBot it started never signs a person in to a provider whose calls would then be refused. Empty where this OpenBot is not run by OpenBot Desktop. Absent from a release before it was published, which serves xai alone: a client then offers xai's sign-in as it did, and no other. */
   desktopSignIns?: string[];
+  /**
+   * The artifacts host's address, where an artifact's link opens (https://artifacts.open.bot on OpenBot Cloud, http://127.0.0.1:3011 in OpenBot Desktop): an origin, with no path. A client opens a link to an artifact on it in its own window, as the person who is signed in there, rather than sending it to a browser that may not know them. Absent where this OpenBot has no artifacts host, where an artifact's link is the app's own address, and from a server older than it.
+   * @maxLength 2048
+   */
+  artifactsUrl?: string;
+  /**
+   * Where people open this OpenBot's web app (https://my.open.bot on OpenBot Cloud): an origin, with no path. An app writes every link it hands to somebody else (a Bot's Copy link, an invitation, a link a Bot sends) on this address, never on the address its own window is served from. A loopback address (127.0.0.1, localhost) means only this computer can open its links. Absent where this OpenBot does not know it, and from a server older than it.
+   * @maxLength 2048
+   */
+  appUrl?: string;
   /** The kinds of change this OpenBot sends as a hint on the conversation events socket (dataChanged in api/asyncapi.yaml), to a socket opened with the capability data-changed. A client may stop polling a list whose kind is named here and read it again on the hint instead; a list whose kind is missing is polled as before, slowly. Absent from a release before it was published: a client then takes none as sent. */
   dataChanged?: string[];
+  /** Whether this OpenBot looks for newer releases of itself and tells its administrators when one is out (getOpenBotUpdate). Only an OpenBot a company runs itself does: never OpenBot Cloud, which is kept up to date for its people, nor the OpenBot that OpenBot Desktop runs, which updates with the app. False where whoever runs it turned the check off (OPENBOT_UPDATE_CHECK=off), as an installation with no way out to the internet does. Absent from a server older than it: a client then asks nothing and shows nothing. */
+  openbotUpdates?: boolean;
+  /** Whether an app counts its loads with OpenBot by CopilotKit's usage pixel (Scarf): one image request per load of the app, carrying no person, organization or conversation, and only where the person's consent, region and usage-data choice allow it. True only on OpenBot Cloud and on the personal edition that OpenBot Desktop starts on the person's own computer. False on every OpenBot a company runs itself, and on the personal edition run from source or from a container, where an app loads nothing and sends nothing to Scarf. No setting turns it on. Absent from a server older than it: false. */
+  usagePixel?: boolean;
+  notSetUp?: FeaturesNotSetUp;
 }

@@ -1200,7 +1200,7 @@ test("counts keep the kinds there are words for, in order, and skip zeros; space
       { kind: "something-new", count: 7 },
       { kind: "memories", count: 0 },
     ]).map((line) => line.said),
-  ).toEqual(["1 Bot", "1 goal", "2 check-ins", "1 file"]);
+  ).toEqual(["1 Bot", "1 goal", "2 proactive checks", "1 file"]);
   expect(formatSpace(18_449_999_999)).toBe("18.4 GB");
   expect(formatSpace(999_000_000)).toBe("999 MB");
   expect(formatSpace(1_000)).toBe("1 MB");

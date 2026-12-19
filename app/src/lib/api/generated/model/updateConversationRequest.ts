@@ -11,4 +11,11 @@ export interface UpdateConversationRequest {
   title?: string | null;
   /** Whether the caller has it pinned. */
   pinned?: boolean;
+  /**
+   * The Bot that carries the conversation on from here, for a conversation with one Bot. The whole conversation so far becomes that Bot's own history, so every Bot, a Bot connected over AG-UI included, is sent everything said before as the messages of its next run. Naming the Bot it already has changes nothing.
+   * @minLength 1
+   * @maxLength 200
+   * @pattern \S
+   */
+  botId?: string;
 }

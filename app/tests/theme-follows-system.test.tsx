@@ -1,8 +1,16 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
+import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * OpenBot follows the system's light or dark until a person chooses one of their own.
@@ -33,7 +41,7 @@ let html: string;
 
 beforeAll(async () => {
   if (!asked) return;
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "theme-follows-system.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -71,7 +79,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The app opened on a system set to `system`, with `stored` already saved in this browser under `key`. */
 async function open(
@@ -107,7 +115,7 @@ async function open(
   await (menu
     ? page.getByRole("combobox", { name: "Theme" })
     : page.locator("[data-setting-shows]")
-  ).waitFor({ timeout: 8000 });
+  ).waitFor();
   return page;
 }
 
@@ -144,12 +152,11 @@ test.skipIf(!asked).each([
           () =>
             (document.querySelector('[role="listbox"]')?.scrollTop ?? 0) > 0,
           null,
-          { timeout: 3000 },
         );
       }
       await list.getByRole("option", { name: "Dark" }).click();
-      expect(
-        await trigger.locator('[data-slot="select-value"]').textContent(),
+      await expectSettled(() =>
+        trigger.locator('[data-slot="select-value"]').textContent(),
       ).toBe("Dark");
     } finally {
       await page.context().close();
@@ -172,13 +179,13 @@ test.skipIf(!asked)(
       await trigger.click();
       const list = page.getByRole("listbox");
       await list.waitFor();
-      const box = await trigger.boundingBox();
-      const popup = await page
-        .locator('[data-slot="select-content"]')
-        .boundingBox();
+      const box = await steadyBox(trigger);
+      const popup = await steadyBox(
+        page.locator('[data-slot="select-content"]'),
+      );
       if (!box || !popup) throw new Error("the Theme menu didn't open");
       expect(popup.y + popup.height).toBeLessThanOrEqual(box.y + 0.5);
-      expect(await list.getByRole("option").count()).toBe(3);
+      await expectSettled(() => list.getByRole("option").count()).toBe(3);
     } finally {
       await page.context().close();
     }
@@ -318,7 +325,7 @@ describe.skipIf(!asked)("the app follows the system's light or dark", () => {
       () => !document.documentElement.classList.contains("dark"),
     );
     await page.reload();
-    await page.locator("[data-setting-shows]").waitFor({ timeout: 8000 });
+    await page.locator("[data-setting-shows]").waitFor();
     expect(await shown(page)).toMatchObject({
       firstPaint: "light",
       now: "light",
@@ -343,7 +350,7 @@ describe.skipIf(!asked)("the app follows the system's light or dark", () => {
     });
 
     await page.reload();
-    await page.locator("[data-setting-shows]").waitFor({ timeout: 8000 });
+    await page.locator("[data-setting-shows]").waitFor();
     expect(await shown(page)).toMatchObject({
       firstPaint: "light",
       now: "light",
@@ -361,7 +368,7 @@ describe.skipIf(!asked)("the app follows the system's light or dark", () => {
     });
 
     await page.reload();
-    await page.locator("[data-setting-shows]").waitFor({ timeout: 8000 });
+    await page.locator("[data-setting-shows]").waitFor();
     expect(await shown(page)).toMatchObject({
       firstPaint: "dark",
       now: "dark",

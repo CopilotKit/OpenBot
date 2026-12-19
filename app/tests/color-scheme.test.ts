@@ -1,6 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /*
  * Every OpenBot app draws with one color scheme, the tokens in theme.css, and with few colors
@@ -41,7 +44,6 @@ for (const file of sourceFiles()) {
 const NOT_YET_ON_THE_SCHEME = new Set([
   "components/component-preview.tsx",
   "components/computer/computer-view.tsx",
-  "components/onboarding/organization-flow.tsx",
 ]);
 
 describe("one color scheme", () => {

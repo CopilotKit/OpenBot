@@ -128,6 +128,7 @@ pub fn probe(address: &str) -> Result<Metadata, Problem> {
             format!("GET {DEPLOYMENT} answered {status}, not as an OpenBot does"),
         ));
     };
+    remember_artifacts_origin(address, deployment);
     let on_its_own_computer = deployment
         .get("localEvaluation")
         .and_then(serde_json::Value::as_bool)
@@ -171,6 +172,52 @@ pub fn probe(address: &str) -> Result<Metadata, Problem> {
         ));
     };
     metadata_from(address, &document).map_err(|why| Kind::TooOld.problem(&host, why))
+}
+
+/**
+Where each OpenBot serves its artifacts' pages, as it last said: the origin of its deployment's
+`artifactsUrl`, by the address the app keeps for it. Asked when the person connects and on every
+launch (`probe`), the same answer that says whether this app is new enough for it.
+
+The window shows a page artifact in a frame from that host. On macOS the window's guard is asked
+about every frame's navigation as if it were the window's own, so without knowing the host it took
+the frame for the window leaving: the page opened in the person's browser and the frame stayed
+empty (`outside_links::an_artifacts_page`).
+*/
+static ARTIFACTS_ORIGINS: std::sync::Mutex<std::collections::BTreeMap<String, String>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// The origin `address`'s OpenBot serves its artifacts' pages from, as it last said. None when it
+/// has not been asked this run, or names none.
+pub fn artifacts_origin(address: &str) -> Option<String> {
+    ARTIFACTS_ORIGINS.lock().unwrap().get(address).cloned()
+}
+
+/// The origin of a deployment's `artifactsUrl`: over https, or http on this computer's own loopback
+/// (an OpenBot a developer runs). Nothing for anything else.
+pub fn artifacts_origin_of(
+    deployment: &serde_json::Map<String, serde_json::Value>,
+) -> Option<String> {
+    let named = deployment.get("artifactsUrl")?.as_str()?;
+    let url = reqwest::Url::parse(named).ok()?;
+    let loopback = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+    let usable = url.username().is_empty()
+        && url.password().is_none()
+        && url.host_str().is_some_and(|host| !host.is_empty())
+        && (url.scheme() == "https" || (url.scheme() == "http" && loopback));
+    usable.then(|| url.origin().ascii_serialization())
+}
+
+/// Keep what `address`'s deployment answer says of its artifacts host, or that it names none.
+pub fn remember_artifacts_origin(
+    address: &str,
+    deployment: &serde_json::Map<String, serde_json::Value>,
+) {
+    let mut origins = ARTIFACTS_ORIGINS.lock().unwrap();
+    match artifacts_origin_of(deployment) {
+        Some(origin) => origins.insert(address.to_owned(), origin),
+        None => origins.remove(address),
+    };
 }
 
 fn json_object(
@@ -322,6 +369,49 @@ mod tests {
             ("my.open.bot:8443", "https://my.open.bot:8443"),
         ] {
             assert_eq!(normalise(typed).as_deref(), Ok(kept), "{typed}");
+        }
+    }
+
+    /// The check, at connect and every launch, keeps where that OpenBot serves its artifacts' pages,
+    /// which the window's guard lets load in their frames (`outside_links::an_artifacts_page`).
+    #[test]
+    fn the_check_keeps_where_the_openbot_serves_its_artifacts_pages() {
+        let openbot = FakeOpenBot::start(Shape::Current);
+        assert_eq!(artifacts_origin(&openbot.address()), None);
+        check(&openbot.address()).unwrap();
+        assert_eq!(
+            artifacts_origin(&openbot.address()).as_deref(),
+            Some("https://artifacts.openbot.example")
+        );
+        let origin = |named: serde_json::Value| {
+            let serde_json::Value::Object(deployment) =
+                serde_json::json!({ "artifactsUrl": named })
+            else {
+                unreachable!()
+            };
+            artifacts_origin_of(&deployment)
+        };
+        assert_eq!(
+            origin("https://artifacts.open.bot".into()).as_deref(),
+            Some("https://artifacts.open.bot")
+        );
+        assert_eq!(
+            origin("https://artifacts.example.com:8443/x".into()).as_deref(),
+            Some("https://artifacts.example.com:8443")
+        );
+        assert_eq!(
+            origin("http://127.0.0.1:3011".into()).as_deref(),
+            Some("http://127.0.0.1:3011")
+        );
+        for refused in [
+            serde_json::json!("http://artifacts.example.com"),
+            serde_json::json!("https://user:pass@artifacts.example.com"),
+            serde_json::json!("javascript:alert(1)"),
+            serde_json::json!("artifacts.example.com"),
+            serde_json::json!(7),
+            serde_json::Value::Null,
+        ] {
+            assert_eq!(origin(refused.clone()), None, "{refused}");
         }
     }
 

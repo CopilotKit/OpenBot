@@ -5,12 +5,24 @@
  * the certificate then carries a heartbeat over mutual TLS to the fake management service. The
  * Secret is an in-memory store here; enroll-kind.test.ts runs the same flow on a real cluster.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportJWK, generateKeyPair, type JSONWebKeySet, SignJWT } from "jose";
-import { ENROLLMENT_TOKEN_AUDIENCE } from "../../shared/management-contract";
+import {
+  AGENT_ENROLLMENT_TOKEN_PATH,
+  ENROLLMENT_TOKEN_AUDIENCE,
+} from "../../shared/management-contract";
 import { ManagementClient } from "../src/client";
 import type { EnrollmentConfig } from "../src/config";
 import { Enrollment, type SecretStore } from "../src/enroll";
@@ -21,6 +33,9 @@ import {
   makePki,
   type TestPki,
 } from "./fake-management-service";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (83 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const installId = "3d8e2a51-6b0f-4c7e-9a12-5f4b3c2d1e0a";
 const ISSUER = "https://kubernetes.default.svc.cluster.local";
@@ -108,13 +123,17 @@ beforeAll(async () => {
   jwks = {
     keys: [{ ...(await exportJWK(pair.publicKey)), kid: "test", alg: "RS256" }],
   };
+});
+// Each test its own OpenBot, with no enrollment token until the test gives it one: whether a token
+// waits, or was handed out already, is never what another test left.
+beforeEach(() => {
   openbot = new FakeOpenBotInternal({ jwks, issuer: ISSUER });
   serverUrl = `http://127.0.0.1:${openbot.start()}`;
 });
+afterEach(() => openbot.stop());
 afterAll(() => {
   fleet.stop();
   enroll.stop();
-  openbot.stop();
   rmSync(pki.directory, { recursive: true, force: true });
   rmSync(directory, { recursive: true, force: true });
 });
@@ -257,7 +276,20 @@ describe("self-serve enrollment", () => {
       fields: { status: 409 },
     });
     expect(secret.data).toEqual({});
-    // The first test's token is long handed out: OpenBot answers 410.
+    // OpenBot's own token was handed out long ago, to an earlier start: it answers 410.
+    openbot.token = enroll.grant(installId);
+    const collected = await fetch(
+      `${serverUrl}${AGENT_ENROLLMENT_TOKEN_PATH}`,
+      {
+        headers: {
+          authorization: `Bearer ${await serviceAccountToken(
+            "system:serviceaccount:openbot-system:openbot-agent",
+            ENROLLMENT_TOKEN_AUDIENCE,
+          )}`,
+        },
+      },
+    );
+    expect(collected.status).toBe(200);
     const next = await enrollment(await tokenFile(), secret, logs).step();
     expect(next).toMatchObject({ kind: "wait", fields: { status: 410 } });
   });

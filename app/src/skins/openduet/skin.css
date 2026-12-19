@@ -226,9 +226,30 @@
   [data-openduet-column]
   > header {
   padding-inline: max(16px, calc(88px - (100vw - 100%) / 2));
+  /*
+   * The discs on the buttons' row, as a Mac toolbar keeps its items on the window buttons' row:
+   * 10px down, their 46px middle at 33px, on the buttons' 32.5px. At their usual 12px (a page) and
+   * 20px (a tab, whose discs drop 8px more) they sat 2.5px and 10.5px below it.
+   */
+  padding-top: calc(var(--spacing) * 2.5);
+}
+:root[data-skin="openduet"][data-desktop-titlebar="overlay"]
+  [data-openduet-column]
+  > header
+  > button,
+:root[data-skin="openduet"][data-desktop-titlebar="overlay"]
+  [data-openduet-column]
+  > header
+  > a {
+  margin-top: 0;
 }
 :root[data-skin="openduet"][data-desktop-titlebar="overlay"]
   [data-openduet-frame]
   > aside {
   padding-left: 88px;
+  /*
+   * Its row on the buttons' row (their middle 32.5px down) and its edge well below them, where its
+   * 6px top padding put the row's middle at 20px and its line 3px under the buttons.
+   */
+  padding-top: calc(var(--spacing) * 4.5);
 }

@@ -7,8 +7,8 @@ import {
   spyOn,
   test,
 } from "bun:test";
-import { Tooltip } from "@base-ui/react/tooltip";
 import type { Message } from "@ag-ui/core";
+import { Tooltip } from "@base-ui/react/tooltip";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { ChatTranscript } from "@/components/channels/chat-transcript";
@@ -70,12 +70,19 @@ test("choosing a mark jumps to its turn", () => {
   expect(onJump).toHaveBeenCalledWith(TURNS[0]);
 });
 
-test("a conversation of one turn has no rail", () => {
-  const view = render(
-    <TranscriptRail active="u1" onJump={() => {}} turns={TURNS.slice(0, 1)} />,
-  );
-
-  expect(view.container.querySelector("nav")).toBeNull();
+test("a conversation of one turn, or of two, has no rail", () => {
+  for (const count of [1, 2]) {
+    const view = render(
+      <TranscriptRail
+        active="u1"
+        onJump={() => {}}
+        turns={TURNS.slice(0, count)}
+      />,
+    );
+    // Two marks read as one stray dash in the margin: see `RAIL_FROM_TURNS`.
+    expect(view.container.querySelector("nav")).toBeNull();
+    view.unmount();
+  }
 });
 
 function conversation(turns: number): Message[] {

@@ -11,6 +11,11 @@ import {
   readMessage,
   watchEvents,
 } from "../src/conversation-events";
+import {
+  onShownConversation,
+  showConversation,
+  shownConversation,
+} from "../src/on-screen";
 import { createOrganizationChoice } from "../src/organization";
 
 describe("reading a message", () => {
@@ -124,7 +129,13 @@ class FakeSocket implements EventsSocket {
   close() {
     this.closed = true;
   }
-  send(message: object) {
+  /** What the app told the server on it. */
+  sent: string[] = [];
+  send(data: string) {
+    this.sent.push(data);
+  }
+  /** The server says `message` on it. */
+  hear(message: object) {
     this.onmessage?.({ data: JSON.stringify(message) });
   }
 }
@@ -136,6 +147,9 @@ function harness(
   options: {
     organizationId?: string;
     address?: () => Promise<{ path: string; organizationId: string } | null>;
+    onScreen?: EventsDeps["onScreen"];
+    /** Each wait's draw: 1 by default, the whole of its ceiling. */
+    random?: () => number;
   } = {},
 ) {
   const sockets: FakeSocket[] = [];
@@ -151,6 +165,8 @@ function harness(
     onActivity: (activity) => heard.push(`activity:${activity.channelId}`),
     onDataChanged: ({ changed, botId }) =>
       heard.push(`changed:${changed.join(",")}${botId ? `@${botId}` : ""}`),
+    onShared: (frame) =>
+      heard.push(`shared:${frame.kind}:${frame.conversationId}`),
   };
   const deps: EventsDeps = {
     address:
@@ -181,6 +197,8 @@ function harness(
         wait.cancelled = true;
       };
     },
+    random: options.random ?? (() => 1),
+    ...(options.onScreen ? { onScreen: options.onScreen } : {}),
   };
   const watch = watchEvents(handlers, deps);
   return {
@@ -204,13 +222,13 @@ function harness(
 }
 
 describe("the socket", () => {
-  test("opens at the organization's address, asking for dataChanged, signed in with the access token on the upgrade", async () => {
+  test("opens at the organization's address, asking for dataChanged and shared conversations, signed in with the access token on the upgrade", async () => {
     const h = harness();
     await settle();
     expect(h.sockets).toHaveLength(1);
-    // Without the capability, the server sends no dataChanged (api/asyncapi.yaml).
+    // Without the capabilities, the server sends no dataChanged and nothing of shared conversations (api/asyncapi.yaml).
     expect(h.sockets[0]?.url).toBe(
-      "wss://api.open.bot/api/v2/organizations/org-a/conversation-events?capabilities=data-changed",
+      "wss://api.open.bot/api/v2/organizations/org-a/conversation-events?capabilities=data-changed%20shared-conversations",
     );
     expect(h.sockets[0]?.headers).toEqual({
       "OpenBot-Client": "mobile/1.2.0",
@@ -219,15 +237,39 @@ describe("the socket", () => {
     h.watch.stop();
   });
 
+  test("passes on a shared conversation's frames in its own organization only", async () => {
+    const h = harness();
+    await settle();
+    const socket = h.sockets[0] as FakeSocket;
+    socket.onopen?.();
+    socket.hear({
+      conversationId: "c1",
+      organizationId: "org-a",
+      turn: { messageId: "m1", botId: "b1", status: "queued" },
+    });
+    socket.hear({
+      conversationId: "c1",
+      organizationId: "org-b",
+      typing: { personId: "p1", name: "Ada" },
+    });
+    socket.hear({
+      conversationId: "c1",
+      organizationId: "org-a",
+      typing: { personId: "p1", name: "Ada" },
+    });
+    expect(h.heard).toEqual(["opened", "shared:turn:c1", "shared:typing:c1"]);
+    h.watch.stop();
+  });
+
   test("says to read again when it opens, then passes on what it hears", async () => {
     const h = harness();
     await settle();
     const socket = h.sockets[0] as FakeSocket;
     socket.onopen?.();
-    socket.send({ channelId: "c1", memberIds: ["ada"] });
-    socket.send({ changed: ["approvals"], organizationId: "org-a" });
-    socket.send({ changed: ["bots"], botId: "ada" });
-    socket.send({ resync: true });
+    socket.hear({ channelId: "c1", memberIds: ["ada"] });
+    socket.hear({ changed: ["approvals"], organizationId: "org-a" });
+    socket.hear({ changed: ["bots"], botId: "ada" });
+    socket.hear({ resync: true });
     expect(h.heard).toEqual([
       "opened",
       "activity:c1",
@@ -242,8 +284,8 @@ describe("the socket", () => {
     const h = harness();
     await settle();
     const socket = h.sockets[0] as FakeSocket;
-    socket.send({ channelId: "c1", organizationId: "org-b" });
-    socket.send({ changed: ["needsYou"], organizationId: "org-b" });
+    socket.hear({ channelId: "c1", organizationId: "org-b" });
+    socket.hear({ changed: ["needsYou"], organizationId: "org-b" });
     expect(h.heard).toEqual([]);
     h.watch.stop();
   });
@@ -275,6 +317,17 @@ describe("the socket", () => {
       await h.runWait();
     }
     expect(Math.max(...h.waits.map((wait) => wait.ms))).toBe(RETRY_MS.at(-1));
+    h.watch.stop();
+  });
+
+  test("waits a random time under each wait, so phones a deploy cut off don't all open again at once", async () => {
+    const h = harness({ random: () => 0.25 });
+    await settle();
+    (h.sockets[0] as FakeSocket).onerror?.();
+    expect(h.waits.at(-1)?.ms).toBe((RETRY_MS[0] ?? 0) / 4);
+    await h.runWait();
+    (h.sockets[1] as FakeSocket).onclose?.();
+    expect(h.waits.at(-1)?.ms).toBe((RETRY_MS[1] ?? 0) / 4);
     h.watch.stop();
   });
 
@@ -391,5 +444,62 @@ describe("working in another organization", () => {
     expect(await choice.gone("org-a", "token-1")).toBe(true);
     expect(await choice.current("token-1")).toBe("org-b");
     expect(moves).toEqual(["org-b"]);
+  });
+});
+
+describe("what is on screen, told to the server", () => {
+  /** The phone's own record of the conversation on screen (src/on-screen.ts), as live-updates.ts hands it. */
+  const onScreen: EventsDeps["onScreen"] = {
+    conversations: () => {
+      const shown = shownConversation();
+      return shown ? [shown] : [];
+    },
+    onChange: onShownConversation,
+  };
+  const views = (socket: FakeSocket) =>
+    socket.sent.map((data) => JSON.parse(data));
+
+  test("as the socket opens, and each time the conversation on screen changes, never the same twice", async () => {
+    const leaveFirst = showConversation("c1");
+    const h = harness({ onScreen });
+    await settle();
+    const socket = h.sockets[0] as FakeSocket;
+    // Nothing before it opens: there is nobody to tell.
+    expect(socket.sent).toEqual([]);
+    socket.onopen?.();
+    expect(views(socket)).toEqual([
+      { type: "conversationView", conversationIds: ["c1"], visible: true },
+    ]);
+    // Back to the list, then into another conversation.
+    leaveFirst();
+    const leaveSecond = showConversation("c2");
+    showConversation("c2");
+    expect(views(socket).slice(1)).toEqual([
+      { type: "conversationView", conversationIds: [], visible: true },
+      { type: "conversationView", conversationIds: ["c2"], visible: true },
+    ]);
+    leaveSecond();
+    h.watch.stop();
+    // Stopped: no longer told.
+    showConversation("c3")();
+    expect(socket.sent).toHaveLength(4);
+  });
+
+  test("the app in the background closes the socket; back in front, the new socket is told again", async () => {
+    const leave = showConversation("c1");
+    const h = harness({ onScreen });
+    await settle();
+    (h.sockets[0] as FakeSocket).onopen?.();
+    h.setFront(false);
+    expect((h.sockets[0] as FakeSocket).closed).toBe(true);
+    h.setFront(true);
+    await settle();
+    const again = h.sockets[1] as FakeSocket;
+    again.onopen?.();
+    expect(views(again)).toEqual([
+      { type: "conversationView", conversationIds: ["c1"], visible: true },
+    ]);
+    leave();
+    h.watch.stop();
   });
 });

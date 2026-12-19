@@ -179,6 +179,8 @@ export function answerBotsList(
             : "shared";
     listed = listed.filter((bot) => groupOf(bot) === group);
   }
+  // `visible` and `hidden` are in the server's own order, oldest first; newest is that backwards.
+  if (query.get("orderBy") === "newest") listed = [...listed].reverse();
   if (query.get("orderBy") === "name")
     listed = [...listed].sort((a, b) => {
       const one = (a.name ?? "").toLowerCase();

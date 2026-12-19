@@ -11,6 +11,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { statusInk } from "@/components/ui/status-tint";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { loadFailure } from "@/lib/load-failure";
@@ -186,13 +187,11 @@ function pillFor(row: SetupRow) {
   if (row.status === "not_checked")
     return {
       label: "Not checked",
-      tone: "bg-warning/10 text-warning",
+      tone: statusInk.warning,
     };
   return {
     label: "Needs setup",
-    tone: row.required
-      ? "bg-destructive/10 text-destructive"
-      : "bg-warning/10 text-warning",
+    tone: row.required ? statusInk.destructive : statusInk.warning,
   };
 }
 

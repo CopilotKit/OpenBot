@@ -11,7 +11,9 @@ passed on without either.
 
 What keeps it to that:
 
-- It listens on `127.0.0.1` only, at a port the system picks. Never `0.0.0.0`, never `[::1]`.
+- It listens on `127.0.0.1` only. Never `0.0.0.0`, never `[::1]`. The port is the one the relay
+  listened on last time (`PORT_FILE`, beside `connection.json`), or one the system picks when there
+  is none or somebody else has it, which is then remembered in its place (`Relay::start_remembering`).
 - A request whose `Host` is not exactly its own `127.0.0.1:<port>` is refused (421): a name that
   resolves here (DNS rebinding) is not this relay.
 - A request from another site is refused (403): an `Origin` other than its own, or
@@ -31,14 +33,26 @@ What keeps it to that:
   until the window enters again or a page load passes (`Relay::refused_page`), and every refusal is
   written to the log with why, never with the secret. The window can come back without the cookie
   (WebKit let it go, or the load began on another site), and the refusal is a page with no script:
-  the shell sends the window back through the entry at that page (`desktop_connected`). A request of
-  the window's page that comes without it (`Sec-Fetch-Site: same-origin`, which no other site's page
-  can send) tells the shell the same (`Ended::WindowLostItsCookie`). Before, a window that met the
-  refusal stayed on it until the app quit (1.2.0-rc.5, connected to OpenBot Cloud).
+  the shell sends the window back through the entry at that page, query and all (`desktop_connected`).
+  A request of the window's page that comes without it (`Sec-Fetch-Site: same-origin`, which no other
+  site's page can send) tells the shell (`Ended::WindowLostItsCookie`), which first has the window
+  show the cookie at `WINDOW_CHECK_PATH`: a page can leave its cookies off one request on purpose,
+  and a window that still holds the cookie is left where it is, in the middle of whatever it shows.
+  Before, a window that met the refusal stayed on it until the app quit (1.2.0-rc.5, connected to
+  OpenBot Cloud).
 - It forwards to the typed address and nowhere else: only origin-form request targets (no absolute
   URL, no CONNECT), and a redirect is handed back to the page, never followed.
 - On the way out it drops `Origin`, `Cookie`, `Referer`, `Forwarded` and `X-Forwarded-*`, and any
   `Authorization` the page sent. On the way back it drops `Set-Cookie`.
+
+WHY the port is remembered. The window's origin is `http://127.0.0.1:<port>`, and what the webview
+keeps for the app (`localStorage`, IndexedDB, cookies) is kept by origin, port included. A port the
+system picked afresh at every launch was a new origin at every launch, and every update relaunches
+the app: the app's own settings (the model picker's mode, for one) were gone each time, as if wiped
+(OpenBot Desktop 1.2.12, connected to OpenBot Cloud). Listening where the last relay listened keeps
+the origin, so the webview keeps the app's storage, as it does for an OpenBot on this computer at
+its fixed `APP_PORT` (`openbot_env::Ports::for_start`). The port is still the system's pick the
+first time, never a well-known one, and is never taken from a program that already answers on it.
 
 It adds this app to the `OpenBot-Client` header the page sent, or sends this app's alone, so the
 OpenBot knows which apps a request came through (`client_version`).
@@ -71,6 +85,7 @@ use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -79,8 +94,89 @@ use std::time::{Duration, Instant};
 /// forwarded.
 pub const ENTER_PATH: &str = "/.openbot-relay/enter";
 const OWN_PREFIX: &str = "/.openbot-relay/";
+/**
+Where the shell has the window's page prove it still holds the run's cookie, before it sends the
+window back through the entry (`Relay::window_proved_since`). Answered 204 to a request that carries
+the cookie, and refused like any other request without it. Never forwarded.
+
+WHY. A request of the page without the cookie is not always a cookie WebKit let go: a page can leave
+its cookies off on purpose (`fetch` with `credentials: "omit"`), and the window still holds the
+cookie. Taken for a lost one, the shell loaded the window again, in the middle of whatever the
+person was doing (OpenBot Desktop 1.2.22 on OpenBot Cloud: a Bot's task, dropped mid-run while Cloud
+was being updated). So the window is asked first, and goes back through the entry only when it
+can't show the cookie.
+*/
+pub const WINDOW_CHECK_PATH: &str = "/.openbot-relay/window";
 /// The cookie that carries the run's secret from the window.
 pub const COOKIE: &str = "openbot-relay";
+
+/// The file, in the app's configuration folder beside `connection.json`, that keeps the port the
+/// relay last listened on: `{ "port": 49731 }`. Never a secret.
+pub const PORT_FILE: &str = "relay.json";
+
+/// How long a relay waits for the port the last one listened on while it is still held, before it
+/// takes another. Within a run, the relay before lets the port go a moment after it is stopped (its
+/// threads end on their own); an app that relaunches for an update can start before the one before
+/// it has quit. Somebody else's program on the port costs this wait once: the new port is
+/// remembered in its place.
+const REMEMBERED_PORT_PATIENCE: Duration = Duration::from_secs(2);
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Remembered {
+    port: u16,
+}
+
+/// The port the relay last listened on, as `PORT_FILE` in `config_dir` keeps it. None when there is
+/// no file, or it holds no port a relay could have had (one below 1024 is never the system's pick).
+pub fn remembered_port(config_dir: &Path) -> Option<u16> {
+    std::fs::read(config_dir.join(PORT_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Remembered>(&bytes).ok())
+        .map(|remembered| remembered.port)
+        .filter(|port| *port >= 1024)
+}
+
+/// Keep `port` as the one the relay listens on next time, replacing the file whole.
+pub fn remember_port(config_dir: &Path, port: u16) -> std::io::Result<()> {
+    std::fs::create_dir_all(config_dir)?;
+    let partial = config_dir.join(format!("{PORT_FILE}.partial"));
+    std::fs::write(&partial, serde_json::to_vec(&Remembered { port })?)?;
+    std::fs::rename(&partial, config_dir.join(PORT_FILE))
+}
+
+/**
+Listen on `127.0.0.1`, at `preferred` when there is one and it can be had within `patience`, else at
+a port the system picks. Never at a port something already answers on: on the Mac a bind to
+`127.0.0.1` succeeds beside another program's listener on every address (`SO_REUSEADDR`, which the
+standard library sets), and Windows lets it too, so that program's own connections would come here.
+*/
+fn listen(preferred: Option<u16>, patience: Duration) -> std::io::Result<std::net::TcpListener> {
+    if let Some(port) = preferred.filter(|port| *port != 0) {
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let deadline = Instant::now() + patience;
+        loop {
+            let answering =
+                std::net::TcpStream::connect_timeout(&address, Duration::from_millis(250)).is_ok();
+            let bound = if answering {
+                Err(std::io::ErrorKind::AddrInUse.into())
+            } else {
+                std::net::TcpListener::bind(address)
+            };
+            match bound {
+                Ok(listener) => return Ok(listener),
+                Err(error) if Instant::now() >= deadline => {
+                    log::info!(
+                        "[relay] the port it listened on last, {port}, is taken ({error}); listening on another"
+                    );
+                    break;
+                }
+                // exact-wait: retries binding a port on this machine's loopback.
+                Err(_) => std::thread::sleep(Duration::from_millis(100)),
+            }
+        }
+    }
+    std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+}
 
 /// What the entry answers, with the cookie: a page that sends the window on to the app at once,
 /// from the relay's own origin, so the next request carries the `SameSite=Strict` cookie. A
@@ -93,23 +189,73 @@ const ENTRY_PAGE: &str = concat!(
     "<title>OpenBot</title></head><body></body></html>"
 );
 
-/// The entry page, sending the window on to `to`, which `app_page` has passed.
+/// The entry page, sending the window on to `to`, which `app_page` has passed. `&` is the only
+/// character `app_page` lets through that means something in an attribute, so it is written as one.
 fn entry_page(to: &str) -> String {
-    ENTRY_PAGE.replace("url=/\"", &format!("url={to}\""))
+    ENTRY_PAGE.replace("url=/\"", &format!("url={}\"", to.replace('&', "&amp;")))
 }
 
+/// The longest page `app_page` takes, query included.
+const APP_PAGE_AT_MOST: usize = 2048;
+
 /**
-Whether `to` is plainly a page of the app on the relay's own origin: a path from the root, of
-lowercase letters, digits, `-`, `_` and single `/`, at most 100 characters. Never `//` (another
-host), never a scheme, a query, a quote or an escape: it goes into the entry page's refresh.
+Whether `to` is plainly a page of the app on the relay's own origin, with its query when it has one
+(`/channel/channel_1ed78a89?watch=browser`): a path from the root, of letters, digits and
+`- _ . ~ / ? & = % + , :`, at most `APP_PAGE_AT_MOST` characters. Never `//` (another host), never
+`/\`, never a scheme, a fragment, a space, a quote, `<`, `>` or a control character: it goes into
+the entry page's refresh.
+
+WITH ITS QUERY, AND IN ANY CASE. The window sent back through the entry went to the app's home for
+any page that had a query or a capital letter, and to the path alone otherwise: a conversation's
+open pane (the Bot's browser, a canvas, an artifact) closed, and the person was dropped out of what
+they were watching (OpenBot Desktop 1.2.22 on OpenBot Cloud).
 */
 pub fn app_page(to: &str) -> bool {
-    to.len() <= 100
+    to.len() <= APP_PAGE_AT_MOST
         && to.starts_with('/')
-        && !to.contains("//")
-        && to
-            .bytes()
-            .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'/'))
+        && !to.starts_with("//")
+        && !to.starts_with("/\\")
+        && !to.split('?').next().unwrap_or_default().contains("//")
+        && to.bytes().all(|byte| {
+            matches!(
+                byte,
+                b'a'..=b'z'
+                    | b'A'..=b'Z'
+                    | b'0'..=b'9'
+                    | b'-'
+                    | b'_'
+                    | b'.'
+                    | b'~'
+                    | b'/'
+                    | b'?'
+                    | b'&'
+                    | b'='
+                    | b'%'
+                    | b'+'
+                    | b','
+                    | b':'
+            )
+        })
+}
+
+/// The page a window shows at an address of `path` and `query`, as the entry takes it: its path,
+/// and its query when it has one.
+pub fn page_of(path: &str, query: Option<&str>) -> String {
+    match query {
+        Some(query) if !query.is_empty() => format!("{path}?{query}"),
+        _ => path.to_owned(),
+    }
+}
+
+/// The value of `name` in the query of `uri`, decoded (`%2F` is `/`, `+` a space), as the entry's
+/// own address carries it (`Relay::entry_to`).
+fn query_value(uri: &hyper::Uri, name: &str) -> Option<String> {
+    let query = uri.query()?;
+    reqwest::Url::parse(&format!("http://relay.invalid/?{query}"))
+        .ok()?
+        .query_pairs()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.into_owned())
 }
 
 /// The request header that names the organisation the person is working in. A token carries no
@@ -131,8 +277,9 @@ pub enum Ended {
     /// The OpenBot did not answer. The relay keeps going; said at most once in a while.
     Unreachable,
     /// A request of the window's own page came without the run's cookie: it says it is the page's
-    /// own (`Sec-Fetch-Site: same-origin`), and WebKit no longer sends the cookie. The relay keeps
-    /// going; the shell sends the window back through the entry.
+    /// own (`Sec-Fetch-Site: same-origin`). WebKit may have let the cookie go, or the page left it
+    /// off on purpose. The relay keeps going; the shell asks the window to show the cookie at
+    /// `WINDOW_CHECK_PATH`, and sends it back through the entry only when it can't.
     WindowLostItsCookie,
 }
 
@@ -222,6 +369,8 @@ struct Shared {
     refusal_said: Mutex<Option<Instant>>,
     /// When the shell was last told `Ended::WindowLostItsCookie`.
     lost_cookie_told: Mutex<Option<Instant>>,
+    /// When the window last showed the cookie at `WINDOW_CHECK_PATH`.
+    window_proved: Arc<Mutex<Option<Instant>>>,
     stop: tokio::sync::watch::Sender<bool>,
 }
 
@@ -231,21 +380,55 @@ pub struct Relay {
     secret: String,
     organization: Arc<Mutex<Option<HeaderValue>>>,
     refused_page: Arc<Mutex<Option<String>>>,
+    window_proved: Arc<Mutex<Option<Instant>>>,
     stop: tokio::sync::watch::Sender<bool>,
     runtime: Option<tokio::runtime::Runtime>,
 }
 
 impl Relay {
     /// Start a relay for `session`, on `127.0.0.1` at a port the system picks, naming
-    /// `organization` on every request when there is one.
+    /// `organization` on every request when there is one. Nothing is remembered: what the app runs
+    /// is `start_remembering`.
     pub fn start(
+        session: Arc<Session>,
+        organization: Option<&str>,
+        on_ended: impl Fn(Ended) + Send + Sync + 'static,
+    ) -> Result<Self, String> {
+        Self::start_on(None, session, organization, on_ended)
+    }
+
+    /**
+    `start`, at the port the relay listened on last (`PORT_FILE` in `config_dir`), so the window's
+    origin, and what the webview keeps for it, is the same as at the last launch. When that port is
+    taken, or none is remembered, at one the system picks, which is remembered from then on. With no
+    `config_dir`, as `start`. A port that can't be remembered is said in the log, and the relay runs.
+    */
+    pub fn start_remembering(
+        config_dir: Option<&Path>,
+        session: Arc<Session>,
+        organization: Option<&str>,
+        on_ended: impl Fn(Ended) + Send + Sync + 'static,
+    ) -> Result<Self, String> {
+        let remembered = config_dir.and_then(remembered_port);
+        let relay = Self::start_on(remembered, session, organization, on_ended)?;
+        let port = relay.address.port();
+        if let (Some(dir), false) = (config_dir, remembered == Some(port)) {
+            if let Err(error) = remember_port(dir, port) {
+                log::warn!("[relay] could not remember the port it listens on: {error}");
+            }
+        }
+        Ok(relay)
+    }
+
+    fn start_on(
+        preferred: Option<u16>,
         session: Arc<Session>,
         organization: Option<&str>,
         on_ended: impl Fn(Ended) + Send + Sync + 'static,
     ) -> Result<Self, String> {
         let organization = Arc::new(Mutex::new(organization_header(organization)));
         let upstream = reqwest::Url::parse(session.address()).map_err(|error| error.to_string())?;
-        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        let listener = listen(preferred, REMEMBERED_PORT_PATIENCE)
             .and_then(|listener| listener.set_nonblocking(true).map(|()| listener))
             .map_err(|error| format!("could not listen on 127.0.0.1: {error}"))?;
         let address = listener.local_addr().map_err(|error| error.to_string())?;
@@ -273,6 +456,7 @@ impl Relay {
         let (stop, stopped) = tokio::sync::watch::channel(false);
         let secret = crate::provider_oauth::random();
         let refused_page = Arc::new(Mutex::new(None));
+        let window_proved = Arc::new(Mutex::new(None));
         let shared = Arc::new(Shared {
             session,
             host: address.to_string(),
@@ -288,6 +472,7 @@ impl Relay {
             refused_page: refused_page.clone(),
             refusal_said: Mutex::new(None),
             lost_cookie_told: Mutex::new(None),
+            window_proved: window_proved.clone(),
             stop: stop.clone(),
         });
         runtime.spawn(serve(listener, shared, stopped));
@@ -297,6 +482,7 @@ impl Relay {
             secret,
             organization,
             refused_page,
+            window_proved,
             stop,
             runtime: Some(runtime),
         })
@@ -323,13 +509,29 @@ impl Relay {
         format!("{}{ENTER_PATH}?key={}", self.origin(), self.secret)
     }
 
-    /// The entry, sending the window on to the app's page `to` (such as `/connections`) in place
-    /// of its home. A `to` that isn't plainly one of the app's own pages (`app_page`) is home.
+    /// The entry, sending the window on to the app's page `to` (such as `/connections`, or
+    /// `/channel/channel_1ed78a89?watch=browser`) in place of its home. A `to` that isn't plainly
+    /// one of the app's own pages (`app_page`) is home. `to` is carried encoded, so its own `?`,
+    /// `&` and `=` stay its own.
     pub fn entry_to(&self, to: &str) -> String {
         if to == "/" || !app_page(to) {
             return self.entry();
         }
-        format!("{}&to={to}", self.entry())
+        let encoded: String = reqwest::Url::parse("http://relay.invalid/")
+            .map(|mut url| {
+                url.query_pairs_mut().append_pair("to", to);
+                url.query().unwrap_or_default().to_owned()
+            })
+            .unwrap_or_default();
+        format!("{}&{encoded}", self.entry())
+    }
+
+    /// Whether the window has shown the run's cookie at `WINDOW_CHECK_PATH` since `since`.
+    pub fn window_proved_since(&self, since: Instant) -> bool {
+        self.window_proved
+            .lock()
+            .unwrap()
+            .is_some_and(|proved| proved >= since)
     }
 
     /// The page load the relay refused last as not the window's (a path from the root, such as
@@ -461,7 +663,10 @@ fn say_refused(
         .headers()
         .get("sec-fetch-site")
         .is_some_and(|site| site == "same-origin");
-    if why == Refused::NoCookie && the_pages_own && !loading_a_page {
+    // The shell's own check that the window still holds the cookie, refused: the shell is waiting
+    // on it already, and sends the window back through the entry itself.
+    let the_shells_check = path.starts_with(OWN_PREFIX);
+    if why == Refused::NoCookie && the_pages_own && !loading_a_page && !the_shells_check {
         let due = {
             let mut told = shared.lost_cookie_told.lock().unwrap();
             let due = told.is_none_or(|at| now.duration_since(at) >= LOST_COOKIE_TOLD_EVERY);
@@ -557,12 +762,9 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
             );
         }
         // Where the app opens: `to`, when it names one of the app's own pages, else its home.
-        let to = request
-            .uri()
-            .query()
-            .and_then(|query| query.split('&').find_map(|pair| pair.strip_prefix("to=")))
+        let to = query_value(request.uri(), "to")
             .filter(|to| app_page(to))
-            .unwrap_or("/");
+            .unwrap_or_else(|| "/".to_owned());
         // The window is entering again: whatever page it was refused before, it is let in now.
         *shared.refused_page.lock().unwrap() = None;
         // A page, not a redirect: see the module's documentation.
@@ -584,7 +786,7 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
                 "default-src 'none'; frame-ancestors 'none'",
             )
             .body(
-                Full::new(Bytes::from(entry_page(to)))
+                Full::new(Bytes::from(entry_page(&to)))
                     .map_err(|never| match never {})
                     .boxed(),
             )
@@ -621,6 +823,15 @@ async fn answer(mut request: Request<Incoming>, shared: Arc<Shared>) -> Response
     if loading_a_page {
         // The window's page loads with the cookie: it sits on no refusal.
         *shared.refused_page.lock().unwrap() = None;
+    }
+    if request.uri().path() == WINDOW_CHECK_PATH {
+        // The window still holds the cookie: the shell leaves it where it is.
+        *shared.window_proved.lock().unwrap() = Some(Instant::now());
+        return Response::builder()
+            .status(StatusCode::NO_CONTENT)
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(Empty::new().map_err(|never| match never {}).boxed())
+            .expect("the window check's answer");
     }
     if request.uri().path().starts_with(OWN_PREFIX) {
         return plain(StatusCode::NOT_FOUND, "Not found.");
@@ -1238,6 +1449,138 @@ mod tests {
         }
         assert_ne!(rig.relay.address().port(), second.address().port());
         assert_ne!(rig.relay.entry(), second.entry());
+    }
+
+    /// A relay as a launch of the app starts it (`start_remembering`), with `config` as the app's
+    /// configuration folder.
+    fn launch(rig: &Rig, config: &Path) -> Relay {
+        Relay::start_remembering(Some(config), rig.session.clone(), None, |_| {}).unwrap()
+    }
+
+    /**
+    Quit and open again, or an update's relaunch: the relay listens where the last one did, so the
+    window is on the same origin and the webview still has what the app kept there. Before, each
+    launch listened at a port the system picked afresh, a new origin every time, and the app's
+    settings were gone after every update (1.2.12, connected to OpenBot Cloud).
+
+    The secret is still the run's own. The cookie the window kept from the run before is refused
+    and never reaches OpenBot; the entry gives the window this run's in its place, and it gets in.
+    */
+    #[test]
+    fn a_relay_started_again_listens_where_the_last_one_did_so_the_window_keeps_its_origin() {
+        let rig = rig();
+        let config = crate::test_support::temp_root("relay-port-kept");
+
+        let first = launch(&rig, &config);
+        assert_eq!(remembered_port(&config), Some(first.address().port()));
+        let before = enter(&first);
+        before.echo(before.get(ECHO));
+        let (origin, entry) = (first.origin(), first.entry());
+        drop(first);
+
+        // The next launch, at once, as an update relaunches.
+        let second = launch(&rig, &config);
+        assert_eq!(second.origin(), origin);
+        assert_eq!(
+            second.address().ip(),
+            std::net::IpAddr::V4(Ipv4Addr::LOCALHOST)
+        );
+        assert_ne!(second.entry(), entry, "a new run has a new secret");
+        assert_eq!(remembered_port(&config), Some(second.address().port()));
+
+        // The window comes back with the cookie it kept from the run before: refused, and not
+        // passed on, until it goes through this run's entry.
+        let echoes = rig.echoes();
+        let stale = before.get(ECHO).send().unwrap();
+        assert_eq!(stale.status(), 403);
+        assert_eq!(rig.echoes(), echoes);
+        let after = enter(&second);
+        assert_ne!(after.cookie, before.cookie);
+        assert_eq!(
+            after.cookie.split_once('=').unwrap().0,
+            before.cookie.split_once('=').unwrap().0,
+            "the same cookie, so the entry's replaces the one kept"
+        );
+        after.echo(after.get(ECHO));
+        // A webview that still sends both is let in on this run's.
+        after.echo(
+            after
+                .get(ECHO)
+                .header("cookie", format!("{}; {}", before.cookie, after.cookie)),
+        );
+        drop(second);
+
+        // A third launch, the same again.
+        let third = launch(&rig, &config);
+        assert_eq!(third.origin(), origin);
+        drop(third);
+        let _ = std::fs::remove_dir_all(config);
+    }
+
+    /// A remembered port that somebody else's program has by the next launch is left to it, on
+    /// `127.0.0.1` or on every address: the relay listens at a port the system picks, and remembers
+    /// that one for the launch after.
+    #[test]
+    fn a_remembered_port_somebody_else_has_is_left_to_them_and_the_new_one_remembered() {
+        let rig = rig();
+        for stranger_at in [Ipv4Addr::LOCALHOST, Ipv4Addr::UNSPECIFIED] {
+            let config = crate::test_support::temp_root("relay-port-taken");
+            let stranger = std::net::TcpListener::bind((stranger_at, 0)).unwrap();
+            let taken = stranger.local_addr().unwrap().port();
+            remember_port(&config, taken).unwrap();
+
+            let relay = launch(&rig, &config);
+            let moved = relay.address().port();
+            assert_ne!(moved, taken, "{stranger_at}");
+            assert_eq!(
+                relay.address().ip(),
+                std::net::IpAddr::V4(Ipv4Addr::LOCALHOST)
+            );
+            assert_eq!(remembered_port(&config), Some(moved), "{stranger_at}");
+            // The stranger still has its own connections, and the relay its own.
+            // (Past the relay's own looks, which connected and closed at once.)
+            let reaches = std::net::TcpStream::connect((Ipv4Addr::LOCALHOST, taken)).unwrap();
+            let mine = reaches.local_addr().unwrap();
+            assert!(
+                (0..100).any(|_| stranger.accept().unwrap().1 == mine),
+                "{stranger_at}"
+            );
+            let window = enter(&relay);
+            window.echo(window.get(ECHO));
+            drop(relay);
+
+            // The next launch is at the new one.
+            let again = launch(&rig, &config);
+            assert_eq!(again.address().port(), moved, "{stranger_at}");
+            let _ = std::fs::remove_dir_all(config);
+        }
+    }
+
+    /// No file, a file that holds no port, or one no relay could have had: the system picks one,
+    /// and it is remembered.
+    #[test]
+    fn a_missing_or_unusable_remembered_port_is_a_new_one_remembered() {
+        let rig = rig();
+        for kept in [
+            None,
+            Some("not json"),
+            Some(r#"{"port":0}"#),
+            Some(r#"{"port":80}"#),
+        ] {
+            let config = crate::test_support::temp_root("relay-port-none");
+            if let Some(kept) = kept {
+                std::fs::create_dir_all(&config).unwrap();
+                std::fs::write(config.join(PORT_FILE), kept).unwrap();
+            }
+            assert_eq!(remembered_port(&config), None, "{kept:?}");
+            let relay = launch(&rig, &config);
+            assert!(relay.address().port() >= 1024);
+            assert_eq!(remembered_port(&config), Some(relay.address().port()));
+            let file: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(config.join(PORT_FILE)).unwrap()).unwrap();
+            assert_eq!(file, serde_json::json!({ "port": relay.address().port() }));
+            let _ = std::fs::remove_dir_all(config);
+        }
     }
 
     /// A name that resolves to this computer is not this relay: only its own `127.0.0.1:<port>`.
@@ -2250,12 +2593,13 @@ mod tests {
         a.scheme() == b.scheme() && a.host_str() == b.host_str()
     }
 
-    /// The address a page's `<meta http-equiv="refresh">` sends the window on to, if it has one.
+    /// The address a page's `<meta http-equiv="refresh">` sends the window on to, if it has one,
+    /// with its attribute's `&amp;` read as `&`, as a browser reads it.
     fn refreshes_to(body: &str) -> Option<String> {
         let at = body.find("http-equiv=\"refresh\"")?;
         let content = &body[at..];
         let url = content.split("url=").nth(1)?;
-        Some(url.split('"').next()?.to_owned())
+        Some(url.split('"').next()?.replace("&amp;", "&"))
     }
 
     impl WebKitWindow {
@@ -2406,11 +2750,13 @@ mod tests {
         assert_eq!(rig.openbot.seen_at("/landing").len(), 1);
         for to in [
             "//evil.example/x",
+            "/\\evil.example/x",
             "https://evil.example/",
             "/a\"><script>",
-            "/a?b=c",
+            "/a'b",
+            "/a b",
+            "/a<b>",
             "connections",
-            "/A",
         ] {
             assert!(!app_page(to), "{to}");
             assert_eq!(rig.relay.entry_to(to), rig.relay.entry(), "{to}");
@@ -2422,8 +2768,118 @@ mod tests {
                 .unwrap();
             assert_eq!(refreshes_to(&page).as_deref(), Some("/"), "{to}");
         }
+        // A fragment is the page's own, and never goes in the refresh.
+        assert!(!app_page("/a#top"));
         assert!(app_page("/connections"));
         assert!(app_page("/settings/computer"));
+    }
+
+    /**
+    The window sent back through the entry lands on the very page it was on, query and all: the
+    conversations, Bots and artifacts the web app addresses, each with the pane it had open. Before,
+    a page with a query or a capital letter went to the app's home, and any other lost its query, so
+    a conversation's open pane closed and the person was dropped out of what they were watching
+    (OpenBot Desktop 1.2.22 on OpenBot Cloud, a Bot's task mid-run).
+    */
+    #[test]
+    fn the_entry_takes_the_window_back_to_the_very_page_it_was_on() {
+        let rig = rig();
+        for page in [
+            "/channel/channel_1ed78a89?watch=browser",
+            "/channel/channel_1ed78a89?artifact=art_Q7JvXh2c&artifactVersion=3",
+            "/bots/agent_Kd8fJ2pQ/routines",
+            "/artifacts/q7JvXh2cR0aW9mBkTn4sLe",
+            "/?ask=Draft%20the%20launch%20note&bot=agent_1",
+            "/settings/providers/new?from=%2Fchannel%2Fnew",
+        ] {
+            assert!(app_page(page), "{page}");
+            let mut window = WebKitWindow::new();
+            let arrived = window.navigate(SETUP_PAGE, &rig.relay.entry_to(page));
+            // Let in and passed on to OpenBot, which answers its own pages as it does.
+            assert_ne!(arrived.status, 403, "{page}");
+            assert_eq!(
+                page_of(arrived.url.path(), arrived.url.query()),
+                page,
+                "{page}"
+            );
+            // The secret stays first, where the log's redaction looks for it.
+            assert!(rig
+                .relay
+                .entry_to(page)
+                .starts_with(&format!("{}&to=", rig.relay.entry())));
+        }
+    }
+
+    /**
+    A request of the window's page that left its cookies off on purpose is not the window losing
+    the cookie: asked, the window shows it at `WINDOW_CHECK_PATH`, and the relay says so
+    (`window_proved_since`), so the shell leaves the window where it is. A window that really lost
+    it can't, and the relay's refusal of the check never tells the shell a second time.
+    */
+    #[test]
+    fn the_window_can_show_it_still_holds_the_cookie_and_one_without_it_cannot() {
+        let rig = rig();
+        let origin = rig.relay.origin();
+        let mut window = WebKitWindow::new();
+        let arrived = window.navigate(SETUP_PAGE, &rig.relay.entry());
+        assert_eq!(arrived.status, 200);
+        let cookie = window
+            .jar
+            .iter()
+            .map(|(name, value, _)| format!("{name}={value}"))
+            .collect::<Vec<_>>()
+            .join("; ");
+        let told = || {
+            rig.ended
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|why| **why == Ended::WindowLostItsCookie)
+                .count()
+        };
+
+        // The page leaves its cookies off one read, as `fetch` with `credentials: "omit"` does.
+        let before = Instant::now();
+        let omitted = http()
+            .get(format!("{origin}/api/v2/organizations/default/deployment"))
+            .header("sec-fetch-site", "same-origin")
+            .header("sec-fetch-dest", "empty")
+            .send()
+            .unwrap();
+        assert_eq!(omitted.status(), 403);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while told() == 0 {
+            assert!(Instant::now() < deadline, "the shell was never told");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!rig.relay.window_proved_since(before));
+
+        // Asked, the window shows the cookie: proved, and nothing is forwarded.
+        let shown = http()
+            .get(format!("{origin}{WINDOW_CHECK_PATH}"))
+            .header("cookie", &cookie)
+            .header("sec-fetch-site", "same-origin")
+            .header("sec-fetch-dest", "empty")
+            .send()
+            .unwrap();
+        assert_eq!(shown.status(), 204);
+        assert_eq!(shown.headers()["cache-control"], "no-store");
+        assert!(rig.relay.window_proved_since(before));
+        assert_eq!(rig.openbot.seen_at(WINDOW_CHECK_PATH).len(), 0);
+
+        // A window that lost the cookie can't show it, and its refused check tells nobody again.
+        let after = Instant::now();
+        std::thread::sleep(LOST_COOKIE_TOLD_EVERY + Duration::from_millis(100));
+        let lost = http()
+            .get(format!("{origin}{WINDOW_CHECK_PATH}"))
+            .header("sec-fetch-site", "same-origin")
+            .header("sec-fetch-dest", "empty")
+            .send()
+            .unwrap();
+        assert_eq!(lost.status(), 403);
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!rig.relay.window_proved_since(after));
+        assert_eq!(told(), 1);
     }
 
     /**

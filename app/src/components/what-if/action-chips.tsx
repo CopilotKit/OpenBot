@@ -1,4 +1,3 @@
-import { humanise } from "@openbot/shared/tool-name";
 import {
   WHAT_IF_INITIATOR_WORDS,
   WHAT_IF_INITIATORS,
@@ -12,8 +11,10 @@ import {
   whatIfTeamGroup,
   whatIfTeamOf,
 } from "@openbot/shared/what-if";
-import { IconChevronDown } from "@/components/icons";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { botChoice, personChoice } from "@/components/filters/choices";
+import { PagedPicker } from "@/components/filters/paged-picker";
+import { IconCheck, IconChevronDown, IconSearch } from "@/components/icons";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -26,16 +27,17 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { InputGroupAddon } from "@/components/ui/input-group";
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { SearchInput } from "@/components/ui/search-input";
 import { organizationMemberPagesQueryOptions } from "@/lib/organizations/queries";
+import { byToolMatch, toolMatches, toolName } from "@/lib/plugins/tool-words";
 import { cn } from "@/lib/utils";
 import { whatIfVocabularyBotPagesQueryOptions } from "@/lib/what-if/queries";
-import { botChoice, personChoice } from "@/components/filters/choices";
-import { PagedPicker } from "@/components/filters/paged-picker";
 
 /**
  * One action as chips: who, what started it, and what it does. A question read by the model arrives
@@ -69,6 +71,7 @@ export function ActionChips({
 }) {
   const set = (patch: Partial<WhatIfAction>) =>
     onChange({ ...action, ...patch });
+  const [toolOpen, setToolOpen] = useState(false);
   const paged = pickers?.kind === "paged";
   const bot = vocabulary?.bots.find((entry) => entry.id === action.bot);
   const person = vocabulary?.people.find((entry) => entry.id === action.person);
@@ -277,34 +280,35 @@ export function ActionChips({
               ))}
             </DropdownMenuRadioGroup>
           </MenuChip>
-          <MenuChip
+          {/*
+           * A search over the app's tools, each in words with what it changes: an app can offer
+           * hundreds, and a menu listed every one by its stored name ("Gmail send email").
+           */}
+          <PopoverChip
             chip="tool"
             empty={!tool}
+            label="Choose a tool"
+            onOpenChange={setToolOpen}
+            open={toolOpen}
             title="Tool"
-            value={tool ? humanise(tool.name) : "Choose"}
+            value={tool && app ? toolName(app.id, tool.name) : "Choose"}
           >
             {app?.tools.length ? (
-              <DropdownMenuRadioGroup
-                onValueChange={(value) => set({ tool: value })}
-                value={action.tool}
-              >
-                {app.tools.map((entry) => (
-                  <DropdownMenuRadioItem key={entry.name} value={entry.name}>
-                    <span className="truncate">{humanise(entry.name)}</span>
-                    <span className="ml-auto ps-3 text-muted-foreground text-xs">
-                      {entry.effect === "write" ? "Changes" : "Reads"}
-                    </span>
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
+              <ToolPicker
+                app={app.id}
+                chosen={action.tool}
+                onChoose={(name) => {
+                  set({ tool: name });
+                  setToolOpen(false);
+                }}
+                tools={app.tools}
+              />
             ) : (
-              <DropdownMenuGroup>
-                <DropdownMenuLabel className="font-normal">
-                  {app ? "This app lists no tools." : "Choose an app first."}
-                </DropdownMenuLabel>
-              </DropdownMenuGroup>
+              <p className="px-1.5 py-1 text-muted-foreground text-sm">
+                {app ? "This app lists no tools." : "Choose an app first."}
+              </p>
             )}
-          </MenuChip>
+          </PopoverChip>
           {tool ? (
             <StaticChip
               title="Effect"
@@ -519,6 +523,147 @@ function PickerChips({
         />
       </PopoverChip>
     </>
+  );
+}
+
+/**
+ * One of an app's tools, from a search over them: each in the words every list of tools uses
+ * (`toolName`), with whether it changes something. Narrowed by `toolMatches`, so the words shown and
+ * the stored name both find it. A listbox the box's arrow keys move through, as `PagedPicker` is.
+ */
+function ToolPicker({
+  app,
+  tools,
+  chosen,
+  onChoose,
+}: {
+  app: string;
+  tools: WhatIfVocabulary["apps"][number]["tools"];
+  chosen: string;
+  onChoose: (name: string) => void;
+}) {
+  const id = useId();
+  const list = useRef<HTMLDivElement>(null);
+  const [typed, setTyped] = useState("");
+  // By name, and while searching, those found by name first (`byToolMatch`).
+  const shown = byToolMatch(
+    app,
+    tools
+      .filter((tool) =>
+        toolMatches(app, { name: tool.name, description: "" }, typed),
+      )
+      .map((tool) => ({
+        ...tool,
+        description: "",
+        label: toolName(app, tool.name),
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label)),
+    typed,
+  );
+  // It opens on the tool chosen now, in view.
+  const [active, setActive] = useState(() =>
+    Math.max(
+      0,
+      shown.findIndex((tool) => tool.name === chosen),
+    ),
+  );
+  const current = Math.min(active, shown.length - 1);
+  useEffect(() => {
+    // After the popup has its size and place, or there is nothing to scroll yet.
+    const frame = requestAnimationFrame(() =>
+      list.current
+        ?.querySelector(`[data-index="${current}"]`)
+        ?.scrollIntoView?.({ block: "nearest" }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [current]);
+  return (
+    <div className="flex flex-col gap-2">
+      <SearchInput
+        aria-activedescendant={
+          current >= 0 ? `${id}-option-${current}` : undefined
+        }
+        aria-autocomplete="list"
+        aria-controls={`${id}-list`}
+        aria-expanded
+        aria-label="Search tools"
+        className="h-8"
+        onChange={(event) => {
+          setTyped(event.target.value);
+          setActive(0);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            if (shown.length === 0) return;
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            setActive((current + step + shown.length) % shown.length);
+          } else if (event.key === "Enter") {
+            event.preventDefault();
+            const tool = shown[current];
+            if (tool) onChoose(tool.name);
+          }
+        }}
+        placeholder="Search tools"
+        role="combobox"
+        value={typed}
+      >
+        <InputGroupAddon>
+          <IconSearch />
+        </InputGroupAddon>
+      </SearchInput>
+      <div
+        aria-label="Tools"
+        className="max-h-64 overflow-y-auto"
+        id={`${id}-list`}
+        ref={list}
+        role="listbox"
+      >
+        {shown.length === 0 ? (
+          <p className="px-1.5 py-1 text-muted-foreground text-sm">
+            {`No tool matches “${typed.trim()}”.`}
+          </p>
+        ) : (
+          shown.map((tool, index) => (
+            // Focus stays in the box (aria-activedescendant); its keys choose, and so does a press.
+            // biome-ignore lint/a11y/useKeyWithClickEvents: chosen with the box's keys, which keep focus.
+            <div
+              aria-selected={tool.name === chosen}
+              className={cn(
+                "flex min-w-0 cursor-default select-none items-center gap-3 rounded-md px-1.5 py-1 text-sm",
+                index === current && "bg-accent text-accent-foreground",
+              )}
+              data-index={index}
+              id={`${id}-option-${index}`}
+              key={tool.name}
+              onClick={() => onChoose(tool.name)}
+              onMouseDown={(event) => event.preventDefault()}
+              onMouseMove={() => {
+                if (index !== current) setActive(index);
+              }}
+              role="option"
+              tabIndex={-1}
+            >
+              {/* Whole, onto a second line: two actions can differ only in their last word. */}
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                {tool.label}
+              </span>
+              <span className="shrink-0 text-muted-foreground text-xs">
+                {tool.effect === "write" ? "Changes" : "Reads"}
+              </span>
+              {/* The one chosen now, ticked as the Bot and Runs as pickers tick theirs. */}
+              <IconCheck
+                aria-hidden
+                className={cn(
+                  "size-4 shrink-0",
+                  tool.name === chosen ? "opacity-100" : "opacity-0",
+                )}
+              />
+            </div>
+          ))
+        )}
+      </div>
+    </div>
   );
 }
 

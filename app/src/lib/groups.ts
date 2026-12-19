@@ -4,17 +4,28 @@ import {
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import {
+  addConversationBot,
   addConversationMember,
   createConversation,
+  createConversationJoinToken,
+  decideConversationApproval,
   listConversationMembers,
   listConversationMessages,
+  listConversationWaits,
+  removeConversationBot,
   removeConversationMember,
+  respondToConversationQuestion,
   sendConversationMessage,
+  sharePrivateAnswer,
+  stopConversationTurn,
 } from "@/lib/api/generated/conversations/conversations";
 import type {
+  Approval,
   ConversationMember,
   ConversationMessage,
+  Question,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
 import { type AuthenticatedUser, authKeys } from "@/lib/auth/queries";
@@ -23,8 +34,17 @@ import {
   channelKeys,
   channelOf,
 } from "@/lib/channels/queries";
+import { ClientError } from "@/lib/client";
 import type { SentFile } from "@/lib/computers/sent-file";
+import { drawnCardsHeaders } from "@/lib/copilot/drawn-cards";
+import { deploymentKeys } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
+import { failureSaid } from "@/lib/load-failure";
+import {
+  type MembershipEvent,
+  membershipEventOf,
+  mentionsBody,
+} from "@/lib/shared-conversations/wire";
 
 /** A key for one write, so a retry of it is recognised as the same write. */
 const once = () => ({ "Idempotency-Key": idempotencyKey() });
@@ -55,6 +75,11 @@ async function everyMember(channelId: string): Promise<ConversationMember[]> {
   return members;
 }
 
+/** A membership line's event, for the spread above: nothing on an ordinary line. */
+function withEvent(event: MembershipEvent | null): { event?: MembershipEvent } {
+  return event ? { event } : {};
+}
+
 /** A line as the API answers it, in the names the transcript draws. */
 function groupMessageOf(
   channelId: string,
@@ -70,10 +95,41 @@ function groupMessageOf(
     createdAt: message.createdAt ?? "",
     ...(message.reason === undefined ? {} : { reason: message.reason }),
     ...(message.declined ? { declined: true } : {}),
+    ...(message.stoppedBy ? { stoppedBy: message.stoppedBy } : {}),
+    ...(message.askedBy ? { askedBy: message.askedBy } : {}),
+    ...withEvent(membershipEventOf(message)),
     ...(message.answeredBy === undefined
       ? {}
       : { answeredBy: message.answeredBy }),
     ...(message.consent === undefined ? {} : { consent: message.consent }),
+    ...(message.runId ? { runId: message.runId } : {}),
+    ...(message.private
+      ? {
+          private: {
+            personId: message.private.personId,
+            state: message.private.state,
+            ...(message.private.apps?.length
+              ? { apps: [...message.private.apps] }
+              : {}),
+            ...(message.private.connectApp
+              ? { connectApp: { ...message.private.connectApp } }
+              : {}),
+          },
+        }
+      : {}),
+    ...(message.steps?.length
+      ? {
+          steps: message.steps.map((step) => ({
+            name: step.name,
+            ...(step.id ? { id: step.id } : {}),
+            ...(step.arguments === undefined
+              ? {}
+              : { arguments: step.arguments }),
+            ...(step.result === undefined ? {} : { result: step.result }),
+            ...(step.cut ? { cut: true as const } : {}),
+          })),
+        }
+      : {}),
     ...(message.files?.length
       ? {
           files: message.files.map((file) => ({
@@ -87,6 +143,16 @@ function groupMessageOf(
       : {}),
   };
 }
+
+/** One tool call a Bot's line made, as the API answers it (`ConversationStep`). */
+export type GroupStep = {
+  name: string;
+  id?: string;
+  arguments?: string;
+  result?: string;
+  /** Its arguments or answer were too long to keep whole: drawn as its plain line, never its card. */
+  cut?: true;
+};
 
 /** One line of a group conversation: a person's message (`agentId` null) or one Bot's reply. */
 export type GroupMessage = {
@@ -106,6 +172,15 @@ export type GroupMessage = {
   reason?: string;
   /** A failed reply its person chose not to share: a choice, drawn as a notice and not an error. */
   declined?: true;
+  /** On a stopped reply in a shared conversation: who stopped it. */
+  stoppedBy?: string;
+  /**
+   * On a Bot's reply in a shared conversation: the person who asked it, the only one who may stop
+   * it or answer what it waits on. Absent from an older server, where whose run it was stands in.
+   */
+  askedBy?: string;
+  /** A line the server wrote about who joined, was added, was taken out or left. */
+  event?: MembershipEvent;
   /** For an answer relayed from another Bot through `message_bot`: which Bot answered. */
   answeredBy?: string;
   /** A Team Bot asking the person whose turn it was to use their own account. */
@@ -114,6 +189,27 @@ export type GroupMessage = {
   files?: SentFile[];
   /** Written here as it was sent, and not read back from the server yet. */
   sending?: true;
+  /** A shared conversation's Bot line once it has started: the run it is, to follow it live. */
+  runId?: string;
+  /**
+   * The tools a Bot's line used, in order, with each call's id, arguments and answer, drawn as a
+   * conversation of one draws them (`BotTurnSteps`). An older server sends the names alone.
+   */
+  steps?: GroupStep[];
+  /**
+   * A Bot's reply from one person's own apps (their own inbox, say), in a shared conversation: theirs
+   * alone until they share it. For anyone else the server sends no words, only whose it is and
+   * whether it was kept or shared.
+   */
+  private?: {
+    personId: string;
+    /** `held`, `kept` or `shared`; the list can grow, and an unknown state is drawn as held. */
+    state: string;
+    /** The apps it used, by name, as everyone may see them. */
+    apps?: string[];
+    /** The app the person still has to connect, sent to them alone. */
+    connectApp?: { appId: string; title: string };
+  };
 };
 export type GroupPerson = {
   userId: string;
@@ -121,6 +217,11 @@ export type GroupPerson = {
   name: string | null;
   /** Made the group; the one who may take others out of it. */
   creator: boolean;
+  /**
+   * Bot Admin: what they may do in a shared conversation they came into through a Bot's audience,
+   * `read` (read only) or `read_reply`. Absent for everyone else, who may post as always.
+   */
+  access?: string;
 };
 export type GroupBot = { id: string; name: string };
 export type GroupConversation = {
@@ -136,6 +237,7 @@ export type GroupConversation = {
 
 export const groupKeys = {
   detail: (channelId: string) => ["groups", channelId] as const,
+  waits: (channelId: string) => ["groups", channelId, "waits"] as const,
 };
 
 /**
@@ -195,6 +297,7 @@ function membersOf(members: ConversationMember[]) {
         email: member.email ?? "",
         name: member.name,
         creator: member.creator ?? false,
+        ...(member.access ? { access: member.access } : {}),
       })),
     membersReadAt: Date.now(),
   };
@@ -238,72 +341,112 @@ async function readLines(
  * again at once after somebody is added or taken out. Where more is new than one page holds, the
  * newest page is read again from the start, so nothing in between is left out unsaid.
  */
-export function groupQueryOptions(channelId: string) {
+export function groupQueryOptions(
+  channelId: string,
+  {
+    shared = false,
+    streamed,
+  }: {
+    shared?: boolean;
+    /** The running lines followed live right now (useSharedTurnStreams): no refresh for those. */
+    streamed?: () => ReadonlySet<string>;
+  } = {},
+) {
   const key = groupKeys.detail(channelId);
   return queryOptions({
     queryKey: key,
-    queryFn: async ({ client, signal }): Promise<GroupConversation> => {
-      const held = client.getQueryData<GroupConversation>(key);
-      const anchor = held ? settledAnchor(held.messages) : undefined;
-      /*
-       * Read with every read but the ones a streaming reply makes every second and a half, and with
-       * those too once a minute, or as soon as a line comes from somebody the members don't name.
-       */
-      const membersStale =
-        !held ||
-        !streamingReply(held) ||
-        Date.now() - held.membersReadAt > MEMBERS_FRESH_MS;
-      const [members, newer] = await Promise.all([
-        membersStale ? everyMember(channelId) : undefined,
-        anchor
-          ? readLines(
-              channelId,
-              { limit: GROUP_PAGE, after: anchor.id },
-              signal,
-            ).catch(() => undefined)
-          : undefined,
-      ]);
-      // Older pages may have come in while this was read: what is new goes onto what is held now.
-      const now = client.getQueryData<GroupConversation>(key) ?? held;
-      const people = members
-        ? membersOf(members)
-        : {
-            bots: now?.bots ?? [],
-            people: now?.people ?? [],
-            membersReadAt: now?.membersReadAt ?? 0,
-          };
-      if (now && anchor && newer && newer.nextCursor === null) {
-        const messages = withNewLines(now.messages, anchor.id, newer.messages);
-        if (messages) {
-          const named = new Set(people.people.map((person) => person.userId));
-          const stranger = newer.messages.some(
-            (line) =>
-              line.agentId === null &&
-              line.ownerUserId !== "" &&
-              !named.has(line.ownerUserId),
-          );
-          if (!members && stranger) {
-            const everyone = await everyMember(channelId);
-            return {
-              ...membersOf(everyone),
-              messages,
-              olderCursor: now.olderCursor,
-            };
-          }
-          return { ...people, messages, olderCursor: now.olderCursor };
-        }
-      }
-      // The newest page, from the start: the first read, or one whose new lines don't meet what is held.
-      const newest = await readLines(channelId, { limit: GROUP_PAGE }, signal);
-      return {
-        ...people,
-        messages: newest.messages,
-        olderCursor: newest.nextCursor,
-      };
+    /*
+     * THE READ THAT SEES A REPLY END READS THE MEMBERS TOO. Reads stop once nothing is streaming, and
+     * the ones made while a reply streamed skip the members; but a Bot's turn can change who is in
+     * the group (any Bot, connected over AG-UI included, adds or takes out someone by asking OpenBot's
+     * settings tools). Found in the settings MCP v4 end-to-end run: a Bot took someone out and the
+     * header still said "2 people" until the page was opened again.
+     */
+    queryFn: async (context): Promise<GroupConversation> => {
+      const held = context.client.getQueryData<GroupConversation>(key);
+      const read = await readGroup(context);
+      if (
+        held &&
+        streamingReply(held) &&
+        !streamingReply(read) &&
+        read.membersReadAt === held.membersReadAt
+      )
+        return { ...read, ...membersOf(await everyMember(channelId)) };
+      return read;
     },
+    // Gone for the person (taken out, or deleted): the reply it held is no longer theirs to follow.
     refetchInterval: (query) =>
-      streamingReply(query.state.data) ? 1_500 : false,
+      !goneFor(query.state.error) &&
+      streamingReply(query.state.data, Date.now(), shared, streamed?.())
+        ? 1_500
+        : false,
   });
+
+  async function readGroup({
+    client,
+    signal,
+  }: {
+    client: QueryClient;
+    signal: AbortSignal;
+  }): Promise<GroupConversation> {
+    const held = client.getQueryData<GroupConversation>(key);
+    const anchor = held ? settledAnchor(held.messages) : undefined;
+    /*
+     * Read with every read but the ones a streaming reply makes every second and a half, and with
+     * those too once a minute, or as soon as a line comes from somebody the members don't name.
+     */
+    const membersStale =
+      !held ||
+      !streamingReply(held) ||
+      Date.now() - held.membersReadAt > MEMBERS_FRESH_MS;
+    const [members, newer] = await Promise.all([
+      membersStale ? everyMember(channelId) : undefined,
+      anchor
+        ? readLines(
+            channelId,
+            { limit: GROUP_PAGE, after: anchor.id },
+            signal,
+          ).catch(() => undefined)
+        : undefined,
+    ]);
+    // Older pages may have come in while this was read: what is new goes onto what is held now.
+    const now = client.getQueryData<GroupConversation>(key) ?? held;
+    const people = members
+      ? membersOf(members)
+      : {
+          bots: now?.bots ?? [],
+          people: now?.people ?? [],
+          membersReadAt: now?.membersReadAt ?? 0,
+        };
+    if (now && anchor && newer && newer.nextCursor === null) {
+      const messages = withNewLines(now.messages, anchor.id, newer.messages);
+      if (messages) {
+        const named = new Set(people.people.map((person) => person.userId));
+        const stranger = newer.messages.some(
+          (line) =>
+            line.agentId === null &&
+            line.ownerUserId !== "" &&
+            !named.has(line.ownerUserId),
+        );
+        if (!members && stranger) {
+          const everyone = await everyMember(channelId);
+          return {
+            ...membersOf(everyone),
+            messages,
+            olderCursor: now.olderCursor,
+          };
+        }
+        return { ...people, messages, olderCursor: now.olderCursor };
+      }
+    }
+    // The newest page, from the start: the first read, or one whose new lines don't meet what is held.
+    const newest = await readLines(channelId, { limit: GROUP_PAGE }, signal);
+    return {
+      ...people,
+      messages: newest.messages,
+      olderCursor: newest.nextCursor,
+    };
+  }
 }
 
 /**
@@ -350,19 +493,25 @@ export const GROUP_STREAM_MS = 10 * 60_000;
  * reply queued or running, begun within {@link GROUP_STREAM_MS}, or the person's last line not yet
  * answered (`awaitingFirstReply`, bounded the same way). A reply that says it is running past the
  * deadline is one the server gave up on; it used to be read for as long as it said so, for good.
+ *
+ * A running line in `streamed` is not one: its words reach the page as they come, from its run on the
+ * gateway (useSharedTurnStreams), and its turn frame reads the transcript again when it ends.
  */
 export function streamingReply(
   data: GroupConversation | undefined,
   now = Date.now(),
+  shared = false,
+  streamed: ReadonlySet<string> = new Set(),
 ): boolean {
   return (
     (data?.messages.some(
       (message) =>
-        (message.status === "running" || message.status === "queued") &&
+        ((message.status === "running" && !streamed.has(message.id)) ||
+          message.status === "queued") &&
         now - Date.parse(message.createdAt) < GROUP_STREAM_MS,
     ) ??
       false) ||
-    awaitingFirstReply(data, now)
+    awaitingFirstReply(data, now, shared)
   );
 }
 
@@ -370,13 +519,18 @@ export function streamingReply(
  * The last line is still a person's: the server has queued it but no Bot has started yet. Bounded,
  * so a turn the server gave up on before any Bot started does not poll for ever. The transcript
  * draws "Thinking" under that line for as long as this holds (`group-chat.tsx`).
+ *
+ * Never in a shared conversation: a Bot answers there only when named, and its line is queued with
+ * the message, so a person's line that is still the last one is one nobody was asked to answer.
  */
 export function awaitingFirstReply(
   data: GroupConversation | undefined,
   now = Date.now(),
+  shared = false,
 ) {
   const last = data?.messages.at(-1);
   return (
+    !shared &&
     last !== undefined &&
     last.agentId === null &&
     now - Date.parse(last.createdAt) < GROUP_STREAM_MS
@@ -392,13 +546,33 @@ export function sendGroupMessageMutationOptions(
       id: string;
       text: string;
       agentId: string | null;
+      /** In a shared conversation, every Bot the person named; sent in place of one botId. */
+      agentIds?: string[];
+      /** In a shared conversation, the people the message @-mentions, whom the server notifies. */
+      personIds?: string[];
     }) => {
       await sendConversationMessage(
         organizationId(),
         channelId,
-        { id: input.id, text: input.text, botId: input.agentId },
+        input.agentIds && input.agentIds.length > 0
+          ? {
+              id: input.id,
+              text: input.text,
+              botIds: input.agentIds,
+              ...mentionsBody(input.personIds),
+            }
+          : {
+              id: input.id,
+              text: input.text,
+              botId: input.agentId,
+              ...mentionsBody(input.personIds),
+            },
         once(),
-        { fallback: "Your message could not be sent to the group." },
+        {
+          fallback: "Your message could not be sent to the group.",
+          // The cards this app draws, for the turns the server starts (lib/copilot/drawn-cards.ts).
+          headers: drawnCardsHeaders(queryClient),
+        },
       );
     },
     /*
@@ -437,7 +611,7 @@ export function sendGroupMessageMutationOptions(
      * Not sent: taken off again, and only it, so a read that landed meanwhile keeps what it brought.
      * Its words go back in the box, with why above it.
      */
-    onError: (_error, input) => {
+    onError: (error, input) => {
       queryClient.setQueryData<GroupConversation>(
         groupKeys.detail(channelId),
         (now) =>
@@ -446,6 +620,7 @@ export function sendGroupMessageMutationOptions(
             messages: now.messages.filter((line) => line.id !== input.id),
           },
       );
+      noteSharedRefusal(queryClient, error);
     },
     // Read again behind the screen, which already shows the message (`in-background.ts`).
     onSettled: () => {
@@ -545,7 +720,7 @@ export function addGroupMemberMutationOptions(
               }),
       );
     },
-    onError: (_error, person) => {
+    onError: (error, person) => {
       queryClient.setQueryData<GroupConversation>(
         key,
         (now) =>
@@ -554,6 +729,7 @@ export function addGroupMemberMutationOptions(
             people: now.people.filter((one) => one.userId !== person.userId),
           },
       );
+      noteSharedRefusal(queryClient, error);
     },
     // Read again once the last add in flight is settled, so a read can't take a later one's row away.
     onSettled: () => {
@@ -612,4 +788,390 @@ export function removeGroupMemberMutationOptions(
       );
     },
   });
+}
+
+/**
+ * A shared conversation started with its Bots and its people, as the person's To: holds them.
+ * `startedFrom` names the group or conversation it was started from, which stays as it was: the new
+ * one copies none of what was said there.
+ */
+export function createSharedConversationMutationOptions(
+  queryClient: QueryClient,
+) {
+  return mutationOptions({
+    mutationFn: async (input: {
+      agentIds: string[];
+      people: string[];
+      startedFrom?: string;
+    }): Promise<AgentChannel> => {
+      const made = await createConversation(
+        organizationId(),
+        {
+          botIds: input.agentIds,
+          shared: true,
+          people: input.people,
+          ...(input.startedFrom ? { startedFrom: input.startedFrom } : {}),
+        },
+        once(),
+        { fallback: "The shared conversation could not be started." },
+      );
+      return channelOf(made.conversation);
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+    // Refused as not offered: the person's offer is read again, so the screens stop offering it.
+    onError: (error) => noteSharedRefusal(queryClient, error),
+  });
+}
+
+/** The server refuses a shared conversation's operation to a person it isn't offered to. */
+export const SHARED_CONVERSATIONS_OFF = "SHARED_CONVERSATIONS_OFF";
+/** The server refuses to start with, or add, a person it doesn't offer shared conversations to. */
+export const SHARED_CONVERSATION_PERSON_UNAVAILABLE =
+  "SHARED_CONVERSATION_PERSON_UNAVAILABLE";
+/** Only the person who asked a Bot may stop that turn, answer its question or approve its action. */
+export const CONVERSATION_ONLY_ASKER = "CONVERSATION_ONLY_ASKER";
+/**
+ * Bot Admin: someone who may only read a shared conversation (its Bot's sharing gives them Read)
+ * asked to post, reply, add someone or answer a Bot in it.
+ */
+export const CONVERSATION_READ_ONLY = "CONVERSATION_READ_ONLY";
+
+/** Whether a member's access lets them only read: anything but `read_reply` that is set. */
+export function readOnlyMember(
+  person: Pick<GroupPerson, "access"> | undefined,
+): boolean {
+  return person?.access !== undefined && person.access !== "read_reply";
+}
+
+/**
+ * A shared conversation's failure in the person's words, by the server's code, never its bare
+ * refusal: the refusals that mean "not offered" are a state the person can act on, not an error.
+ */
+export function sharedFailureSaid(
+  error: { readonly message: string } | null | undefined,
+): ReactNode {
+  if (error instanceof ClientError) {
+    if (error.code === SHARED_CONVERSATION_PERSON_UNAVAILABLE)
+      return "Shared conversations aren't available to that person yet.";
+    if (error.code === SHARED_CONVERSATIONS_OFF)
+      return "Shared conversations aren't available to you right now.";
+    if (error.code === CONVERSATION_ONLY_ASKER)
+      return "Only the person who asked that Bot can do this.";
+    if (error.code === CONVERSATION_READ_ONLY)
+      return "You can read this conversation, but not post in it.";
+  }
+  return failureSaid(error);
+}
+
+/** A conversation's request answered not found: the person was taken out of it, or it went away. */
+function goneFor(error: unknown): boolean {
+  return error instanceof ClientError && error.status === 404;
+}
+
+/*
+ * TAKEN OUT WHILE IT WAS OPEN. A request the open conversation makes in the background (saying
+ * the person has it open, saying they are typing) answered "not found": they were taken out of it,
+ * or it was deleted. Its transcript is read again, which answers the same, and the screen says they
+ * no longer have access, as Slack and Teams do at once, rather than going on showing what was read
+ * before. Found in the shared conversations end-to-end run: Ines was taken out with the
+ * conversation open, and her page kept showing it.
+ */
+export function readAgainIfGone(
+  queryClient: QueryClient,
+  channelId: string,
+  error: unknown,
+): void {
+  if (goneFor(error))
+    inBackground(
+      queryClient.invalidateQueries({
+        queryKey: groupKeys.detail(channelId),
+        exact: true,
+      }),
+    );
+}
+
+/**
+ * After a refusal as not offered, read the person's offer again so nothing offers it any more.
+ *
+ * After a refusal as read only, read the conversation's members again (and the conversation): the
+ * person's level was lowered while it was open, so the box gives way to the read-only line at
+ * once, for every write that can be refused so (a message, an answer, a Stop, adding someone),
+ * rather than each refusal being a fresh error under a box that keeps offering to send.
+ */
+export function noteSharedRefusal(queryClient: QueryClient, error: unknown) {
+  if (!(error instanceof ClientError)) return;
+  if (error.code === SHARED_CONVERSATIONS_OFF)
+    inBackground(
+      queryClient.invalidateQueries({
+        queryKey: [...deploymentKeys.all, "shared-conversations"],
+      }),
+    );
+  if (error.code === CONVERSATION_READ_ONLY) {
+    queryClient.setQueriesData<GroupConversation>(
+      { queryKey: ["groups"] },
+      (now) =>
+        now && typeof now === "object" && "membersReadAt" in now
+          ? { ...now, membersReadAt: 0 }
+          : now,
+    );
+    inBackground(
+      queryClient.invalidateQueries({ queryKey: ["groups"] }),
+      queryClient.invalidateQueries({ queryKey: channelKeys.all }),
+    );
+  }
+}
+
+/** What a member needs to follow one Bot's running turn in a shared conversation on the gateway. */
+export type SharedTurnJoin = {
+  joinToken: string;
+  clientUrl: string;
+  topic: string;
+};
+
+/**
+ * A join token for one Bot's thread in a shared conversation (createConversationJoinToken with
+ * `botId`). Asked for afresh for every connection: a token opens one socket.
+ */
+export function joinSharedTurnMutationOptions(channelId: string) {
+  return mutationOptions({
+    mutationFn: async (botId: string): Promise<SharedTurnJoin> => {
+      const joined = await createConversationJoinToken(
+        organizationId(),
+        channelId,
+        once(),
+        { botId },
+        { fallback: "Couldn't follow this reply live." },
+      );
+      return {
+        joinToken: joined.joinToken,
+        clientUrl: joined.realtime.clientUrl,
+        topic: joined.realtime.topic,
+      };
+    },
+  });
+}
+
+/** Everything a write to a shared conversation changes: its transcript and what it waits for. */
+const settleShared = (queryClient: QueryClient, channelId: string) =>
+  Promise.all([
+    queryClient.invalidateQueries({ queryKey: groupKeys.detail(channelId) }),
+    queryClient.invalidateQueries({ queryKey: groupKeys.waits(channelId) }),
+  ]);
+
+/**
+ * Stop a Bot's turn, or cancel one still waiting for its Bot. A turn that has just ended is not an
+ * error: the next read shows it finished.
+ */
+export function stopTurnMutationOptions(
+  queryClient: QueryClient,
+  channelId: string,
+) {
+  return mutationOptions({
+    mutationFn: async (messageId: string): Promise<void> => {
+      try {
+        await stopConversationTurn(
+          organizationId(),
+          channelId,
+          messageId,
+          once(),
+          { fallback: "That reply could not be stopped." },
+        );
+      } catch (error) {
+        if (
+          error instanceof ClientError &&
+          error.code === "CONVERSATION_TURN_OVER"
+        )
+          return;
+        throw error;
+      }
+    },
+    onSettled: () => settleShared(queryClient, channelId),
+    onError: (error) => noteSharedRefusal(queryClient, error),
+  });
+}
+
+/**
+ * Share with the chat, or Keep to me, on an answer from the person's own apps: theirs to decide,
+ * and only theirs (the server refuses anyone else, CONVERSATION_ONLY_ASKER). The line the server
+ * answers is written into the transcript at once, so the buttons go as the press lands.
+ */
+export function sharePrivateAnswerMutationOptions(
+  queryClient: QueryClient,
+  channelId: string,
+) {
+  return mutationOptions({
+    mutationFn: async (variables: {
+      messageId: string;
+      decision: "share" | "keep";
+    }): Promise<GroupMessage> =>
+      groupMessageOf(
+        channelId,
+        await sharePrivateAnswer(
+          organizationId(),
+          channelId,
+          variables.messageId,
+          { decision: variables.decision },
+          once(),
+          { fallback: "That answer could not be shared." },
+        ),
+      ),
+    onSuccess: (line) => {
+      queryClient.setQueryData<GroupConversation>(
+        groupKeys.detail(channelId),
+        (held) =>
+          held && {
+            ...held,
+            messages: held.messages.map((message) =>
+              message.id === line.id ? line : message,
+            ),
+          },
+      );
+      inBackground(settleShared(queryClient, channelId));
+    },
+    onError: (error) => noteSharedRefusal(queryClient, error),
+  });
+}
+
+/** Add a Bot the person may use. Everyone in the conversation can ask it from then on. */
+export function addGroupBotMutationOptions(
+  queryClient: QueryClient,
+  channelId: string,
+) {
+  return mutationOptions({
+    mutationFn: async (botId: string) => {
+      await addConversationBot(organizationId(), channelId, { botId }, once(), {
+        fallback: "That Bot could not be added.",
+      });
+    },
+    onError: (error) => noteSharedRefusal(queryClient, error),
+    onSettled: () =>
+      Promise.all([
+        settleShared(queryClient, channelId),
+        queryClient.invalidateQueries({
+          queryKey: channelKeys.detail(channelId),
+        }),
+      ]),
+  });
+}
+
+/** Take a Bot out: the person who started the conversation, or the Bot's owner. */
+export function removeGroupBotMutationOptions(
+  queryClient: QueryClient,
+  channelId: string,
+) {
+  return mutationOptions({
+    mutationFn: async (botId: string) => {
+      await removeConversationBot(organizationId(), channelId, botId, once(), {
+        fallback: "That Bot could not be taken out.",
+      });
+    },
+    onError: (error) => noteSharedRefusal(queryClient, error),
+    onSettled: () =>
+      Promise.all([
+        settleShared(queryClient, channelId),
+        queryClient.invalidateQueries({
+          queryKey: channelKeys.detail(channelId),
+        }),
+      ]),
+  });
+}
+
+/**
+ * A question or an approval a shared conversation's Bot waits on, as anyone in it reads it.
+ * `askedFor` is the person who asked the Bot: only they can answer or decide it.
+ */
+export type SharedWait = {
+  kind: string;
+  messageId: string | null;
+  botId: string;
+  askedFor: string;
+  question?: Question;
+  approval?: Approval;
+};
+
+/** What a shared conversation's Bots wait for, read again while its transcript is `live`. */
+export function sharedWaitsQueryOptions(channelId: string, live = false) {
+  return queryOptions({
+    queryKey: groupKeys.waits(channelId),
+    queryFn: async (): Promise<SharedWait[]> => {
+      const page = await listConversationWaits(
+        organizationId(),
+        channelId,
+        { limit: 100 },
+        { fallback: "What this conversation waits for could not be loaded." },
+      );
+      return page.waits as SharedWait[];
+    },
+    refetchInterval: live ? 1_500 : false,
+  });
+}
+
+/**
+ * Answer a Bot's question in a shared conversation, as the person who asked that Bot. Answered
+ * already (another tab of theirs got there first) is not an error: the next read shows it answered.
+ */
+export function respondSharedQuestionMutationOptions(
+  queryClient: QueryClient,
+  channelId: string,
+) {
+  return mutationOptions({
+    mutationFn: async (input: { questionId: string; response: string }) => {
+      await alreadyAnsweredIsDone(
+        respondToConversationQuestion(
+          organizationId(),
+          channelId,
+          input.questionId,
+          { response: input.response },
+          once(),
+          { fallback: "Your answer could not be sent." },
+        ),
+      );
+    },
+    onSettled: () => settleShared(queryClient, channelId),
+    onError: (error) => noteSharedRefusal(queryClient, error),
+  });
+}
+
+/**
+ * Allow once, or refuse, what a Bot holds for approval in a shared conversation, as the person who
+ * asked that Bot. Decided already is not an error, as for an answer.
+ */
+export function decideSharedApprovalMutationOptions(
+  queryClient: QueryClient,
+  channelId: string,
+) {
+  return mutationOptions({
+    mutationFn: async (input: {
+      approvalId: string;
+      decision: "allow" | "deny";
+    }) => {
+      await alreadyAnsweredIsDone(
+        decideConversationApproval(
+          organizationId(),
+          channelId,
+          input.approvalId,
+          { decision: input.decision },
+          once(),
+          { fallback: "Your answer could not be sent." },
+        ),
+      );
+    },
+    onSettled: () => settleShared(queryClient, channelId),
+    onError: (error) => noteSharedRefusal(queryClient, error),
+  });
+}
+
+/** A wait someone already answered or decided reads as done: the next read shows it so. */
+async function alreadyAnsweredIsDone(write: Promise<unknown>): Promise<void> {
+  try {
+    await write;
+  } catch (error) {
+    if (
+      error instanceof ClientError &&
+      error.code === "CONVERSATION_WAIT_ANSWERED"
+    )
+      return;
+    throw error;
+  }
 }

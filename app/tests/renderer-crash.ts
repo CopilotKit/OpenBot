@@ -1,5 +1,14 @@
-import { test as bunTest } from "bun:test";
 import type { Browser, BrowserContext, Page } from "playwright-core";
+import {
+  closeGo,
+  currentGo,
+  type Go,
+  harnessTest,
+  newGo,
+  runGo,
+} from "../../tests/support/browser-test";
+
+export { setDefaultTimeout } from "../../tests/support/browser-test";
 
 /*
  * A REAL-BROWSER TEST THAT THE BROWSER ITSELF CRASHED RUNS AGAIN, UP TO TWICE, AND SO DOES ONE WHERE
@@ -33,8 +42,19 @@ let renderersCrashed = 0;
 /** Who is waiting for the next crash: each is told the moment Playwright reports one. */
 const waitingForCrash = new Set<() => void>();
 
+/*
+ * WHAT ONE GO OF A TEST OPENED IS CLOSED WHEN THAT GO IS OVER, AND NOTHING IT LEFT RUNNING CAN FAIL
+ * ANOTHER TEST. tests/support/browser-test.ts runs every test on its own clock and closes what a test
+ * that ran out of time had open. A go this harness gives up on after a crash leaves the same behind:
+ * its other pages, and whatever was still waiting on them. So every browser context opened in a go
+ * is counted to it (`watchContext`), and when the go is run again after a crash those contexts are
+ * closed first.
+ */
+export type { Go };
+
 /** Count every crash of a page made in `context`, and tell whoever is waiting for one. */
-function watchContext(context: BrowserContext) {
+function watchContext(context: BrowserContext, go: Go | undefined) {
+  go?.contexts.add(context);
   context.on("page", (page: Page) => {
     page.on("crash", () => {
       renderersCrashed += 1;
@@ -44,12 +64,85 @@ function watchContext(context: BrowserContext) {
   return context;
 }
 
+/**
+ * What every context is given before a test can use it, whoever asked for it and however it got its
+ * browser (launch, connect, connectOverCDP, launchPersistentContext): browser-bundle.ts's route for
+ * split bundles' chunks. Here because this module already patches Playwright for every context
+ * (`watchBrowser`); a second patch of the same methods would wrap this one's.
+ */
+const preparing = new Set<(context: BrowserContext) => Promise<unknown>>();
+
+/** Give every browser context made from now on `prepare`, before the test gets it. */
+export function onEveryContext(
+  prepare: (context: BrowserContext) => Promise<unknown>,
+) {
+  preparing.add(prepare);
+}
+
 /** Watch every context `browser` makes, and so every page, `newPage`'s own included. */
 function watchBrowser(browser: Browser) {
   const newContext = browser.newContext.bind(browser);
-  browser.newContext = async (...args: Parameters<Browser["newContext"]>) =>
-    watchContext(await newContext(...args));
+  browser.newContext = async (...args: Parameters<Browser["newContext"]>) => {
+    const go = currentGo();
+    const context = await newContext(...args);
+    for (const prepare of preparing) await prepare(context);
+    return watchContext(context, go);
+  };
   return browser;
+}
+
+/*
+ * A BROWSER A TEST LEFT CLOSED IS LAUNCHED AGAIN FOR THE NEXT TEST, NOT HANDED ON CLOSED.
+ *
+ * A file launches its browser once and every test opens its pages in it. When one test's browser
+ * went away (the browser process crashed, a test or its timeout closed it), every test after it in
+ * the file failed with "Target page, context or browser has been closed", for nothing it checks:
+ * on CI (12 Dec 2026) artifact-page-present-browser's "a deck that asks for full screen itself",
+ * already set aside as flaky, took Chromium down, and "any other press leaves full screen alone",
+ * set aside by no one, failed after it, twice running. Playwright's own runner does the same thing
+ * a different way: after a failure it throws the worker away, browser and all, and starts a new one
+ * for the next test (https://playwright.dev/docs/test-retries, "workers are always shutdown after
+ * a test failure to guarantee pristine environment for following tests",
+ * https://playwright.dev/docs/test-parallel).
+ *
+ * So a browser launched here is handed back as one that launches itself again, with the same
+ * options, the next time a page or context is asked of it while it is closed. A test still fails
+ * when its own browser goes away under it; only the tests after it get a browser that works.
+ */
+let browsersRelaunched = 0;
+
+/** How many browsers a test had left closed were launched again: for this module's own test. */
+export function relaunches(): number {
+  return browsersRelaunched;
+}
+
+function relaunching(first: Browser, launch: () => Promise<Browser>): Browser {
+  let current = first;
+  let launching: Promise<Browser> | undefined;
+  const live = async () => {
+    if (current.isConnected()) return current;
+    launching ??= launch().then((browser) => {
+      current = browser;
+      browsersRelaunched += 1;
+      launching = undefined;
+      console.warn(
+        "The browser was closed by an earlier test, so it was launched again for this one.",
+      );
+      return browser;
+    });
+    return launching;
+  };
+  return new Proxy(first, {
+    get(_target, key) {
+      if (key === "newPage" || key === "newContext")
+        return async (...args: unknown[]) => {
+          const browser = await live();
+          return (browser[key] as (...a: unknown[]) => unknown)(...args);
+        };
+      const value: unknown = Reflect.get(current, key, current);
+      return typeof value === "function" ? value.bind(current) : value;
+    },
+  });
 }
 
 /** Patch Playwright's browser types once per process, when a test file asks for a real browser. */
@@ -60,8 +153,32 @@ if (process.env.OPENBOT_APP_BROWSER === "1") {
     if (marked.rendererCrashWatched) continue;
     marked.rendererCrashWatched = true;
     const launch = type.launch.bind(type);
-    type.launch = async (...args: Parameters<typeof type.launch>) =>
-      watchBrowser(await launch(...args));
+    type.launch = async (...args: Parameters<typeof type.launch>) => {
+      const again = async () => watchBrowser(await launch(...args));
+      return relaunching(await again(), again);
+    };
+    // Every other way a test gets a browser or a context gets the same: a browser reached through
+    // launchServer and connect (live-turn-memory, long-turn-reopen, renderer-memory) is not one
+    // `launch` made. Not relaunched: the server it was connected to is the test's own.
+    // Both are overloaded; the arguments pass through untouched, whichever overload they are.
+    type Connecting = (...args: unknown[]) => Promise<Browser>;
+    const connect = type.connect.bind(type) as Connecting;
+    type.connect = (async (...args: unknown[]) =>
+      watchBrowser(await connect(...args))) as typeof type.connect;
+    const connectOverCDP = type.connectOverCDP.bind(type) as Connecting;
+    type.connectOverCDP = (async (...args: unknown[]) =>
+      watchBrowser(
+        await connectOverCDP(...args),
+      )) as typeof type.connectOverCDP;
+    const persistent = type.launchPersistentContext.bind(type);
+    type.launchPersistentContext = async (
+      ...args: Parameters<typeof type.launchPersistentContext>
+    ) => {
+      const go = currentGo();
+      const context = await persistent(...args);
+      for (const prepare of preparing) await prepare(context);
+      return watchContext(context, go);
+    };
   }
 }
 
@@ -125,83 +242,47 @@ async function crashedSince(before: number, error: unknown): Promise<boolean> {
 
 /**
  * Run `body`, and run it again if a page's renderer crashed while it ran, up to `CRASH_RETRIES`
- * times. Any other failure, and a crash on the last go, is the test's.
+ * times. Any other failure, and a crash on the last go, is the test's. A go given up on has the
+ * contexts it opened closed before the next go starts. `started` is told of each go, so whoever ends
+ * the test early can close what the go opened; `over` says the test has ended, and then no go starts.
  */
 export async function survivingRendererCrash(
   body: () => unknown | Promise<unknown>,
+  started: (go: Go) => void = () => {},
+  over: () => boolean = () => false,
 ): Promise<void> {
-  for (let go = 0; ; go += 1) {
+  for (let tries = 0; ; tries += 1) {
     const before = renderersCrashed;
+    const go = newGo();
+    started(go);
     try {
-      await body();
+      await runGo(go, body);
       return;
     } catch (error) {
       const crashed = await crashedSince(before, error);
       const failedInside = !crashed && webKitFailedInside(error);
-      if ((!crashed && !failedInside) || go === CRASH_RETRIES) throw error;
+      if ((!crashed && !failedInside) || tries === CRASH_RETRIES || over())
+        throw error;
       console.warn(
         crashed
-          ? `The browser's renderer crashed during this test, so it runs again (${go + 1} of ${CRASH_RETRIES}). The failure it caused: ${error}`
-          : `WebKit failed a navigation inside itself during this test, so it runs again (${go + 1} of ${CRASH_RETRIES}). The failure it caused: ${error}`,
+          ? `The browser's renderer crashed during this test, so it runs again (${tries + 1} of ${CRASH_RETRIES}). The failure it caused: ${error}`
+          : `WebKit failed a navigation inside itself during this test, so it runs again (${tries + 1} of ${CRASH_RETRIES}). The failure it caused: ${error}`,
       );
+      // What the go given up on opened is closed first, so nothing it left waiting fails later.
+      await closeGo(go);
     }
   }
 }
 
-type Body = Parameters<typeof bunTest>[1];
-
-/** A test body that survives one renderer crash. One that takes bun's `done` is left as it is. */
-function surviving(body: Body): Body {
-  if (typeof body !== "function" || body.length > 0) return body;
-  return () => survivingRendererCrash(body as () => unknown);
-}
-
-type Options = Parameters<typeof bunTest>[2];
-
 /**
- * A `test.each` body that survives a renderer crash. It is handed each row's values, so it keeps
- * the body's own `length`, which is what bun reads to tell whether it takes `done`.
+ * bun's `test`, where a test the browser's renderer crashed in runs again (`survivingRendererCrash`),
+ * on the harness's own clock, so nothing a test left running outlives it
+ * (tests/support/browser-test.ts): called directly, or through `test.skipIf`, `test.if`,
+ * `test.each`, `test.serial` and `test.concurrent`. Everything else on it is bun's own.
+ *
+ * A long file whose tests each open their own page, context or server runs them side by side by
+ * marking its groups `describe.concurrent` (bun's, as Vitest's `describe.concurrent` and
+ * Playwright's `describe.configure({ mode: 'parallel' })`); CI caps them at four at a time
+ * (`--max-concurrency`). A test in such a group that must run alone says so with `test.serial`.
  */
-function survivingEach(body: (...row: unknown[]) => unknown) {
-  if (typeof body !== "function") return body;
-  const wrapped = (...row: unknown[]) =>
-    survivingRendererCrash(() => body(...row));
-  Object.defineProperty(wrapped, "length", { value: body.length });
-  return wrapped;
-}
-
-/**
- * bun's `test`, where a test the browser's renderer crashed in runs again: called directly, or
- * through `test.skipIf`, `test.if` and `test.each`. Everything else on it is bun's own.
- */
-export const test: typeof bunTest = new Proxy(bunTest, {
-  apply: (target, _this, [name, body, options]: [string, Body, Options]) =>
-    target(name, surviving(body), options),
-  get: (target, key) =>
-    key === "skipIf" || key === "if"
-      ? (condition: boolean) => (name: string, body: Body, options?: Options) =>
-          target[key](condition)(name, surviving(body), options)
-      : key === "each"
-        ? (table: unknown[]) =>
-            (
-              name: string,
-              body: (...row: unknown[]) => unknown,
-              options?: Options,
-            ) =>
-              (target.each as (rows: unknown[]) => typeof target)(table)(
-                name,
-                survivingEach(body) as Body,
-                options,
-              )
-        : bunsOwn(target, key),
-});
-
-/*
- * The rest of bun's `test` (`test.skip`, `test.todo`, `test.only`) called on bun's own `test`:
- * called on this Proxy instead, bun refuses it ("Expected this to be instanceof ScopeFunctions"),
- * and the whole file fails to load.
- */
-function bunsOwn(target: typeof bunTest, key: string | symbol): unknown {
-  const value: unknown = Reflect.get(target, key, target);
-  return typeof value === "function" ? value.bind(target) : value;
-}
+export const test = harnessTest(survivingRendererCrash);

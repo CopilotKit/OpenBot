@@ -4,7 +4,7 @@
  *
  * One shape for both ends. The server reads an admin's question into a {@link WhatIfAction} with the
  * deployment's model, checks it against what this OpenBot has, and runs the real deciders on it in the
- * order the product applies them (`server/src/what-if-check.ts`). The Admin page draws the action as
+ * order the product applies them (the server). The Admin page draws the action as
  * chips the admin can change, and the answer as one row per control.
  */
 

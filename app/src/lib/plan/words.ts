@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import type { HeadsUp } from "./heads-up";
 import { type PlanStatus, trialUsedUp } from "./queries";
 
@@ -47,7 +48,7 @@ export function headsUpWords(
 
 /** The date in the person's own words: "20 Dec 2026". */
 function onDate(at: string): string {
-  return new Date(at).toLocaleDateString(undefined, {
+  return formatDate(at, {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -118,9 +119,10 @@ export function cardAction(plan: PlanStatus): string {
  */
 export function blockedNotice(plan: PlanStatus): string {
   const admin = plan.addCardUrl !== null;
+  // An admin's bar has Update card beside it, which says what to do: the sentence says what happened.
   if (plan.status === "past_due")
     return admin
-      ? "Your last payment didn't go through, so Bots can't run. Update your card to carry on."
+      ? "Your last payment didn't go through, so Bots can't run."
       : "Bots can't run until an admin updates this organization's card.";
   /*
    * As the server begins its refusal of a run, so the bar, the refused turn and the dialog say the

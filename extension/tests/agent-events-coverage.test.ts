@@ -3,7 +3,7 @@
 // each tool result once with the call it answers, the state's patch operations in their order, and every other field of
 // every event (a run's input, its outcome and usage, reasoning's bounds) somewhere in what is emitted. Intelligence's
 // routing and bookkeeping fields, and an event's own clock, are not the agent's and are left out.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { CapturedEvent } from "@openbot/shared/recorder-masking";
 import {
   fixtureNames,
@@ -11,6 +11,9 @@ import {
   observationsOf,
   record,
 } from "./agent-traffic";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 type Event = Record<string, unknown> & { type: string };
 

@@ -1,7 +1,4 @@
-import {
-  OpenGenerativeUIActivityRenderer,
-  useFrontendTool,
-} from "@copilotkit/react-core/v2";
+import { useFrontendTool } from "@copilotkit/react-core/v2";
 import { NOT_SHOWN, NOT_SHOWN_TAIL } from "@openbot/shared/component-markers";
 import {
   answeredTooEarly,
@@ -24,6 +21,7 @@ import {
   useDeclaredBotId,
 } from "@/lib/copilot/active-bot";
 import { heldComponent, useOfferedTo } from "@/lib/copilot/bot-offer";
+import { SandboxedFrame } from "@/lib/copilot/sandboxed-frame";
 import {
   cardState,
   createGrantStore,
@@ -171,6 +169,7 @@ export function makeSandboxedRender(
   component: PublishedPlayground,
   store: GrantStore,
 ) {
+  // biome-ignore lint/correctness/noComponentHookFactories: made once per published component and handed to the SDK as the card's type.
   return function SandboxedRender(props: {
     args?: Record<string, unknown>;
     result?: string;
@@ -219,9 +218,7 @@ export function makeSandboxedRender(
 
     return (
       <div className="my-2" data-component={component.name}>
-        <OpenGenerativeUIActivityRenderer
-          activityType="open-generative-ui"
-          agent={null}
+        <SandboxedFrame
           content={{
             css: component.css,
             cssComplete: true,
@@ -232,7 +229,6 @@ export function makeSandboxedRender(
             generating: false,
           }}
           key={JSON.stringify(props.args ?? {})}
-          message={null}
         />
       </div>
     );

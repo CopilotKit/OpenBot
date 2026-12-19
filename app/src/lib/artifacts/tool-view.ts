@@ -2,8 +2,13 @@ import { declinedByPerson } from "@openbot/shared/approval-outcomes";
 import {
   ARTIFACT_EXPORT_TOOL,
   ARTIFACT_LIST_TOOL,
+  ARTIFACT_MANAGE_TOOL,
   ARTIFACT_SHARE_TOOL,
+  type ArtifactAccessAsked,
+  type ArtifactAccessRequestEntry,
   type ArtifactBuildWarning,
+  type ArtifactCopiedFrom,
+  type ArtifactDeleted,
   type ArtifactExportedFile,
   type ArtifactRef,
   type ArtifactRefusal,
@@ -54,6 +59,8 @@ export type ArtifactToolView =
     }
   /** An artifact renamed: the name it had and the one it has now, at the version it was already at. */
   | { view: "rename"; artifact: ArtifactRef; from: string }
+  /** An artifact pinned or unpinned for the person: on their Pinned list on Artifacts, or off it. */
+  | { view: "pin"; artifact: ArtifactRef; pinned: boolean }
   | { view: "list"; artifacts: ArtifactRef[]; search?: string }
   | {
       view: "versions";
@@ -65,6 +72,24 @@ export type ArtifactToolView =
       view: "share";
       artifact: ArtifactRef;
       shared: { visibility: string; people: ArtifactShareEntry[] };
+    }
+  /** An artifact deleted for everyone: what it was, with nothing left to open. */
+  | { view: "deleted"; deleted: ArtifactDeleted }
+  /** A private copy made: the copy, a way into it, and what it was copied from. */
+  | { view: "duplicate"; artifact: ArtifactRef; from: ArtifactCopiedFrom }
+  /** Access asked for: the role, and the artifact and its owner where the person can see them. */
+  | { view: "access-asked"; requested: ArtifactAccessAsked }
+  /** Who asked for access to an artifact the person can share, each with what they asked for. */
+  | {
+      view: "requests";
+      artifact: ArtifactRef;
+      requests: ArtifactAccessRequestEntry[];
+    }
+  /** A request for access turned down, without telling the person who asked. */
+  | {
+      view: "request-declined";
+      artifact: ArtifactRef;
+      request: ArtifactAccessRequestEntry;
     }
   /**
    * Nothing changed, said in one sentence a person understands. `reread` and `declined` are
@@ -114,9 +139,29 @@ function runningDetail(name: string, given: Given): string | undefined {
  * not apply did not work. A share the person declined is theirs; one OpenBot's rules stopped is
  * blocked. Anything else did not work, and its reason, written for the Bot, stays in the fold.
  */
+/** What `openbot_artifact_manage` didn't do, by its action: "Didn't delete “Q4 launch plan”." */
+function manageNotDone(
+  given: Given,
+  artifact: ArtifactRef | undefined,
+): string {
+  switch (text(given, "action")) {
+    case "delete":
+      return `Didn't delete ${named(artifact)}.`;
+    case "duplicate":
+      return `Didn't copy ${named(artifact)}.`;
+    case "request_access":
+      return "Didn't ask for access.";
+    case "decline_request":
+      return "Didn't turn down the request.";
+    default:
+      return `${ownToolFailedLabel(ARTIFACT_MANAGE_TOOL) ?? "Didn't do it"}.`;
+  }
+}
+
 function refusalView(
   name: string,
   refusal: ArtifactRefusal,
+  given?: Given,
 ): ArtifactToolView | null {
   const artifact = refusal.artifact;
   if (refusal.conflict)
@@ -150,11 +195,19 @@ function refusalView(
     const what =
       name === ARTIFACT_SHARE_TOOL
         ? `Didn't share ${named(artifact)}.`
-        : `${ownToolFailedLabel(name) ?? "Didn't do it"}.`;
+        : name === ARTIFACT_MANAGE_TOOL
+          ? manageNotDone(given, artifact)
+          : `${ownToolFailedLabel(name) ?? "Didn't do it"}.`;
     return {
       view: "notice",
       tone: declined ? "declined" : "blocked",
-      sentence: `${what} ${declined ? "You declined it." : "It isn't allowed here."}`,
+      sentence: `${what} ${
+        declined
+          ? "You declined it."
+          : refusal.unattended
+            ? "That only happens when you ask for it in a conversation."
+            : "It isn't allowed here."
+      }`,
     };
   }
   return null;
@@ -212,7 +265,7 @@ export function artifactToolView({
     const refused =
       reason === undefined
         ? null
-        : refusalView(name, { ok: false, reason, refused: true });
+        : refusalView(name, { ok: false, reason, refused: true }, given);
     return (
       refused ?? { view: "failed", label: done, failedLabel, why: answerText }
     );
@@ -220,7 +273,7 @@ export function artifactToolView({
 
   if (!answer.ok)
     return (
-      refusalView(name, answer) ?? {
+      refusalView(name, answer, given) ?? {
         view: "failed",
         label: done,
         failedLabel,
@@ -244,12 +297,39 @@ export function artifactToolView({
     return { view: "export", artifact: answer.artifact, file: answer.file };
   if ("shared" in answer)
     return { view: "share", artifact: answer.artifact, shared: answer.shared };
+  if ("pinned" in answer)
+    return { view: "pin", artifact: answer.artifact, pinned: answer.pinned };
   if ("renamed" in answer)
     return {
       view: "rename",
       artifact: answer.artifact,
       from: answer.renamed.from,
     };
+  if ("deleted" in answer) return { view: "deleted", deleted: answer.deleted };
+  if ("requested" in answer)
+    return { view: "access-asked", requested: answer.requested };
+  if ("duplicatedFrom" in answer)
+    return {
+      view: "duplicate",
+      artifact: answer.artifact,
+      from: answer.duplicatedFrom,
+    };
+  if ("requests" in answer)
+    return {
+      view: "requests",
+      artifact: answer.artifact,
+      requests: answer.requests,
+    };
+  if ("declined" in answer)
+    return {
+      view: "request-declined",
+      artifact: answer.artifact,
+      request: answer.declined,
+    };
+  // An answer that names no artifact the person can open (a delete, a request for access) has no
+  // card to pin to a version: one this view doesn't draw says what happened in the fold.
+  if (!("artifact" in answer))
+    return { view: "failed", label: done, failedLabel, why: answerText };
 
   // The card is pinned to the version the answer names, read through the contract like every other
   // answer. What changed is the answer's note when it gives one, else the note the Bot wrote.

@@ -13,6 +13,7 @@ import {
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { BotAdminBotPage } from "@/components/bot-admin/bot-page";
 import { BotSubpage } from "@/components/bot-profile/bot-subpage";
 import { BotProfileRoutePage } from "@/components/bot-profile/page";
 import type { AgentProfile as Bot } from "@/lib/agents/queries";
@@ -27,6 +28,7 @@ import {
   lifecycleOf,
   lifecycleResponse,
 } from "./bots-api";
+import { followHistory, useOpensFromHere } from "@/lib/history-trail";
 import { pathOf } from "./schedules-api";
 import { settleReactWork } from "./settle-react-work";
 
@@ -34,9 +36,11 @@ import { settleReactWork } from "./settle-react-work";
 
 const originalFetch = globalThis.fetch;
 const clients: QueryClient[] = [];
+const stops: (() => void)[] = [];
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
 afterEach(() => {
+  for (const stop of stops.splice(0)) stop();
   cleanup();
   for (const client of clients) client.clear();
   clients.length = 0;
@@ -92,7 +96,7 @@ function serve() {
   }) as unknown as typeof fetch;
 }
 
-function drawAt(path: string) {
+function drawAt(path: string, { follow = false } = {}) {
   serve();
   const root = createRootRoute({
     component: () => (
@@ -106,12 +110,30 @@ function drawAt(path: string) {
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: [path] }),
     routeTree: root.addChildren([
-      page("/channel/$channelId", () => (
-        <Link params={{ agentId: EXPENSES.id }} to="/bots/$agentId">
-          Open Expenses
-        </Link>
-      )),
+      page("/channel/$channelId", function Conversation() {
+        // As a conversation's pane does: a press in it marks the page it opens as opened from it.
+        const opens = useOpensFromHere();
+        return (
+          <div onClickCapture={opens}>
+            <Link params={{ agentId: EXPENSES.id }} to="/bots/$agentId">
+              Open Expenses
+            </Link>
+            <Link params={{ botId: EXPENSES.id }} to="/bot-admin/$botId">
+              Open Expenses in Bot admin
+            </Link>
+          </div>
+        );
+      }),
       page("/bots", () => <h1>Bots</h1>),
+      page("/bot-admin", () => <h1>Bot admin</h1>),
+      page("/bot-admin/$botId", function BotAdmin() {
+        const { botId } = useParams({ strict: false }) as { botId: string };
+        return (
+          <BotAdminBotPage botId={botId} tab="overview">
+            {() => null}
+          </BotAdminBotPage>
+        );
+      }),
       page("/bots/$agentId", function Bot() {
         const { agentId } = useParams({ strict: false }) as {
           agentId: string;
@@ -126,6 +148,8 @@ function drawAt(path: string) {
           <BotSubpage
             agentId={agentId}
             description="What it is doing."
+            // As the app's Activity: it belongs to the Bot's Overview tab.
+            tab="overview"
             title="Activity"
           >
             {() => null}
@@ -134,6 +158,8 @@ function drawAt(path: string) {
       }),
     ]),
   });
+  // As the app's router does: the steps are written down, so a page knows what opened it.
+  if (follow) stops.push(followHistory(router as never));
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -169,6 +195,28 @@ test("a Bot's page opened from a conversation has no Back to Bots, nor any other
     expect(router.state.location.pathname).toBe("/bots/expenses"),
   );
   expect(await aboveTitle(view, "Expenses")).toEqual([]);
+});
+
+// Regression, 17 Dec 2026: a Bot's page in Bot admin, opened from a conversation, showed
+// "‹ Conversation" above it as well as its X. The prototype draws the X alone: one way out.
+test("a Bot's page in Bot admin opened from a conversation has its close and no Back", async () => {
+  const { view, user, router } = drawAt("/channel/c-1", { follow: true });
+  await user.click(
+    await view.findByRole("link", { name: "Open Expenses in Bot admin" }),
+  );
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/bot-admin/expenses"),
+  );
+  expect(await aboveTitle(view, "Expenses")).toEqual([]);
+  const main = view.container.querySelector("main") as HTMLElement;
+  await user.click(
+    within(main).getByRole("button", {
+      name: "Close this Bot and go back to Bot admin",
+    }),
+  );
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/bot-admin"),
+  );
 });
 
 test("a Bot's page opened from a pasted link or a new tab has no Back", async () => {

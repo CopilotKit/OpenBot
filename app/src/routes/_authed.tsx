@@ -1,7 +1,11 @@
+import { LINK_ORGANIZATION_PARAM } from "@openbot/shared/bot-link";
+import { equalJitter } from "@openbot/shared/retry-wait";
 import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { BotLookProvider } from "../components/agents/bot-look";
+import { AppOpenedReport } from "../components/auth/app-opened";
+import { UsagePixel } from "../components/auth/usage-pixel";
 import { BeingDeletedGate } from "../components/auth/being-deleted-page";
 import { HeldOutGate } from "../components/auth/company-sign-in-page";
 import { SignedOutWatch } from "../components/auth/signed-out-watch";
@@ -10,9 +14,11 @@ import { OpenFromApp } from "../components/desktop/open-from-app";
 import { TeamFeaturesDialog } from "../components/edition/team-features-dialog";
 import { AppFrameSkeleton } from "../components/layout/app-frame-skeleton";
 import { ConnectionBanner } from "../components/layout/connection-banner";
+import { SupportSessionLayer } from "../components/layout/support-session-banner";
 import { CommandMenu } from "../components/navigation/command-menu";
 import { NewOrganizationDialog } from "../components/organizations/new-organization-dialog";
 import { OrganizationBoundary } from "../components/organizations/organization-boundary";
+import { OtherOrganizationGate } from "../components/organizations/other-organization-page";
 import { CardNeededDialog } from "../components/plan/card-needed-dialog";
 import { FreeRunsHeadsUpDialog } from "../components/plan/free-runs-heads-up-dialog";
 import { AccessRequestWatch } from "../components/plugins/access-request-watch";
@@ -49,14 +55,27 @@ import {
 import { ReportedErrorComponent } from "../lib/error-reporting";
 import { AppHotkeys } from "../lib/hotkeys/app-hotkeys";
 import { standingInWhileLoadingAgain } from "../lib/load-again";
+import { PickerModeAccountSync } from "../lib/models/picker-mode-account-sync";
 import { onboardingDestination } from "../lib/onboarding/destination";
 import {
   invitationIn,
   rememberInvitationLink,
 } from "../lib/organizations/invitation-link";
+import {
+  followLinkedOrganization,
+  linkedOrganizationOf,
+} from "../lib/organizations/link-organization";
 import { organizationKeys } from "../lib/organizations/queries";
+import { restorePersistedReads } from "../lib/persisted-reads";
+import { heldConnectReturn } from "../lib/plugins/connect-return";
 import { learnShortenedToolNames } from "../lib/plugins/tool-names";
 import { serviceTermsRequired } from "../lib/service-terms/queries";
+import {
+  forgetSupportSession,
+  isSupportEntry,
+  noteSupportEntry,
+  supportSessionMemory,
+} from "../lib/support-access/session-memory";
 import { SkinAccountSync } from "../skins/account-sync";
 import { useActiveSkin } from "../skins/registry";
 
@@ -80,7 +99,12 @@ function refused(refusal: EmbedRefusal, href: string) {
 
 type GuardArgs = {
   context: { queryClient: QueryClient };
-  location: { pathname: string; href: string };
+  location: {
+    pathname: string;
+    href: string;
+    /** The router always hands it; a test that calls the gate by itself may not. */
+    search?: Record<string, unknown>;
+  };
   preload: boolean;
 };
 
@@ -117,18 +141,24 @@ export const Route = createFileRoute("/_authed")({
     refusedForNotBeingItsApp(props.error) ? (
       <OpenFromApp />
     ) : (
-      <ReportedErrorComponent {...props} />
+      // A support session's bar over the error page too: a refusal is where staff most need Exit.
+      <SupportSessionLayer>
+        <ReportedErrorComponent {...props} />
+      </SupportSessionLayer>
     ),
   // Mounted INSIDE the authed boundary, not at the root: the runtime endpoint requires a session, so
   // a provider above the sign-in gate would open a run for a visitor who has not signed in yet.
   component: () => (
-    // The being-deleted page in place of all of it, from the moment the account is found to be being deleted.
-    <BeingDeletedGate>
-      {/* The held page in place of all of it, the moment the organization holds the person out while it is open. */}
-      <HeldOutGate>
-        <AuthedApp />
-      </HeldOutGate>
-    </BeingDeletedGate>
+    // A support session's bar on every page under here, from this one place.
+    <SupportSessionLayer>
+      {/* The being-deleted page in place of all of it, from the moment the account is found to be being deleted. */}
+      <BeingDeletedGate>
+        {/* The held page in place of all of it, the moment the organization holds the person out while it is open. */}
+        <HeldOutGate>
+          <AuthedApp />
+        </HeldOutGate>
+      </BeingDeletedGate>
+    </SupportSessionLayer>
   ),
 });
 
@@ -140,6 +170,8 @@ async function guard({ context, location, preload }: GuardArgs) {
    */
   if (embedConfig() && embeddedSignedOut())
     throw refused(SIGNED_OUT, location.href);
+  // Support's entry lands with `?support=entered`: this tab asks for its support session from now on.
+  if (!preload && isSupportEntry(location.search)) noteSupportEntry();
   /*
    * Nobody signed in only when OpenBot says so, in its own words (lib/auth/signed-out.ts): a network
    * that dropped waits for OpenBot under the connection line ({@link whoIsSignedIn}). Embedded, it is
@@ -171,8 +203,18 @@ async function guard({ context, location, preload }: GuardArgs) {
     if (!user) throw refused(EMBED_NO_SESSION, location.href);
   }
   if (!user) {
+    /*
+     * A support session ends with its cookie: turned off, run out, or left. A tab that was in one is
+     * shown that it ended, never OpenBot's sign-in screen, which isn't the support staff member's.
+     * Every way it ends comes here (`SignedOutWatch` finds the session gone and loads the page again).
+     */
+    if (!preload && supportSessionMemory() === "live") {
+      forgetSupportSession();
+      throw redirect({ to: "/support-ended" });
+    }
     // A hover on a link must not leave the invitation behind; only the visit does.
     if (!preload) {
+      forgetSupportSession();
       // Nobody is signed in any more, so the next visit must not draw the app's frame before the sign-in screen.
       forgetSignedIn();
       // An invitation's link is kept while they sign in, and home hands them on to it.
@@ -192,6 +234,35 @@ async function guard({ context, location, preload }: GuardArgs) {
           preload ? location.href : fittedReturnPath(location.href),
         );
     throw redirect({ to: "/sign", search: next ? { next } : {} });
+  }
+  /*
+   * The last model list, Bots and apps this browser saw for this person, back in the cache before
+   * any screen asks for them, so the composer and its model picker draw at once and refresh quietly
+   * (lib/persisted-reads.ts). Read from this browser's own storage: it never waits on the server.
+   * A hover changes nothing: the visit puts them back.
+   */
+  if (!preload) await restorePersistedReads(context.queryClient, user.id);
+  /*
+   * A link that names its organization opens there (lib/organizations/link-organization.ts): the
+   * app works in it first when it is one of the person's, and the address drops it, landing on the
+   * address itself, never home: every notification and link the server writes names its organization.
+   * One that isn't theirs stays in the address, and the page says so (`OtherOrganizationGate`). A
+   * hover changes nothing, and nor does an
+   * embedded OpenBot, which works in the one organization its host named. A switch that fails leaves
+   * the person where they were, and the page says what it finds there.
+   */
+  const linked = linkedOrganizationOf(location.search ?? {});
+  if (
+    !preload &&
+    !embedConfig() &&
+    linked !== undefined &&
+    (await followLinkedOrganization(context.queryClient, linked).catch(
+      () => "none" as const,
+    )) === "here"
+  ) {
+    const { [LINK_ORGANIZATION_PARAM]: _named, ...search } =
+      location.search ?? {};
+    throw redirect({ to: location.pathname, search, replace: true } as never);
   }
   /*
    * The questions the gates below decide on go out together, so the wait is the slowest one and
@@ -247,7 +318,11 @@ async function guard({ context, location, preload }: GuardArgs) {
    * (lib/onboarding/destination.ts).
    */
   const next = onboardingDestination(location.href);
-  if (needsOnboarding(user) && location.pathname !== "/onboarding") {
+  if (
+    needsOnboarding(user) &&
+    location.pathname !== "/onboarding" &&
+    !onboardingLetsThrough(location, heldConnectReturn())
+  ) {
     if (!preload) forgetSignedIn();
     throw redirect({ to: "/onboarding", search: next ? { next } : {} });
   }
@@ -274,6 +349,7 @@ async function guard({ context, location, preload }: GuardArgs) {
    */
   if (
     !preload &&
+    !needsOnboarding(user) &&
     location.pathname !== "/onboarding" &&
     location.pathname !== "/terms"
   )
@@ -322,9 +398,12 @@ async function whoIsSignedIn(
       noteUnreachable();
       await whenConnectionBack();
     } else {
-      const wait = Math.min(
-        stillSignedIn === 0 ? 0 : 1000 * 2 ** (stillSignedIn - 1),
-        LONGEST_ASK_AGAIN_MS,
+      // At once, then half a doubling wait and the rest at random, so windows don't ask together.
+      const wait = equalJitter(
+        Math.min(
+          stillSignedIn === 0 ? 0 : 1000 * 2 ** (stillSignedIn - 1),
+          LONGEST_ASK_AGAIN_MS,
+        ),
       );
       stillSignedIn += 1;
       if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
@@ -346,12 +425,18 @@ function AuthedApp() {
           <AppHotkeys />
           {/* Nobody signed in any more, found out by a socket or a read refused: the gate again, so the tab signs in. */}
           <SignedOutWatch />
+          {/* That the person opened the signed-in app, once per load, session new or kept. */}
+          <AppOpenedReport />
+          {/* The same load, counted with the usage pixel: OpenBot Cloud and OpenBot Desktop only, as the server says. */}
+          <UsagePixel />
           {/* This browser's push subscription, saved again in each organization OpenBot starts in. */}
           <WebPushKeeper />
           {/* For an admin: requests for apps kept counted, and a notice for a new one while OpenBot is out of sight. */}
           <AccessRequestWatch />
           {/* The skin saved on the account, drawn over the browser's cached one once it loads. */}
           <SkinAccountSync />
+          {/* How the model picker offers models, kept on the account and drawn over this browser's copy. */}
+          <PickerModeAccountSync />
           {/* Opened by the "OpenBot for Business" entry (personal edition and OpenBot Cloud), from whichever skin draws it. */}
           <TeamFeaturesDialog />
           {/*
@@ -370,7 +455,10 @@ function AuthedApp() {
           <CommandMenu />
           {/* Back from signing in again to delete the account: General settings, where the dialog opens again. */}
           <ResumeAccountDeletion />
-          <Outlet />
+          {/* A link into an organization the person isn't in says so, with the way home, wherever it opens. */}
+          <OtherOrganizationGate>
+            <Outlet />
+          </OtherOrganizationGate>
         </SkinBotLook>
       </CopilotProvider>
     </OrganizationBoundary>
@@ -384,4 +472,26 @@ function SkinBotLook({ children }: { children: ReactNode }) {
       {children}
     </BotLookProvider>
   );
+}
+
+/**
+ * The one page the onboarding gate lets through while onboarding is open: where an app's sign-in,
+ * opened in a new tab from Your apps, comes back to.
+ *
+ * A finished sign-in comes back to the app's own page (`/connections/<app>`, nothing in the query),
+ * so that page is let through only in the tab the sign-in was opened in: the tab that holds the
+ * note `useConnectInNewTab` wrote for that app (`held`, lib/plugins/connect-return.ts). A failed
+ * one comes back to the list with `?connected=failed`, and the per-action verifier with
+ * `?authorized=`. Nothing else: the list without a report, another app's page, Settings.
+ */
+export function onboardingLetsThrough(
+  location: { pathname: string; search?: Record<string, unknown> },
+  held: string | null,
+): boolean {
+  if (location.pathname === "/connections") {
+    const search = location.search ?? {};
+    return search.connected !== undefined || search.authorized !== undefined;
+  }
+  const app = /^\/connections\/([^/]+)$/.exec(location.pathname)?.[1];
+  return app !== undefined && held !== null && decodeURIComponent(app) === held;
 }

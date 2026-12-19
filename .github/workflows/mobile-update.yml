@@ -39,16 +39,40 @@ concurrency:
   group: mobile-update-${{ inputs.channel }}
   cancel-in-progress: false
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   update:
     name: Publish the update on Expo
     if: github.repository == 'CopilotKit/OpenBot'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: depot-ubuntu-24.04-4
+    # main-green waits up to 90 minutes for CI at the commit (below): main's browser jobs run in
+    # batches, up to 20 minutes after a push, then up to 15 for a handoff, then their own time
+    # (scripts/ci-settle.ts). Then 20 minutes for the work.
+    timeout-minutes: 110
     environment: ${{ inputs.channel == 'production' && 'mobile-release' || 'mobile-preview' }}
     permissions:
       contents: read
+      # To read CI's runs at this commit (.github/actions/main-green).
+      actions: read
     steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: EXPO_TOKEN
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
+      # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
+      - uses: $/.github/actions/main-green
+        if: inputs.channel == 'production'
+        # A batch's longest path (scripts/main-green.test.ts holds it to ci.yml's limits).
+        with:
+          wait-minutes: "90"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

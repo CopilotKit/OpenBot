@@ -39,15 +39,17 @@ const PREFIX = [...FIRING_FRAME, "", ""].join("\n");
  * in the routine runner's signature: the row keeps what the person asked for, and this is how it is
  * put to the model.
  *
- * ONLY THE NEW MESSAGE IS FRAMED, and that matters twice. The framed text is what
- * `persistedInputMessages` writes to the transcript — correctly, since the transcript should show
- * what the turn was actually asked — so it comes back as HISTORY on the next firing. History is
- * converted and seeded exactly as the platform handed it over and nothing re-frames it; a test holds
- * that, because the alternative is a message that grows a fresh paragraph of frame every night.
+ * ONLY THE NEW MESSAGE IS FRAMED. A firing's framed message is the Bot's instruction for that run and
+ * is never stored now (David, 2026-12-08: nothing in a person's name they didn't type); the
+ * conversation shows the app's own "Routine ran" line (`turn-origin.ts`) and what the Bot says.
+ * Conversations from before kept the framed text as a user message, so it comes back as HISTORY on a
+ * later firing. History is converted and seeded exactly as the platform handed it over and nothing
+ * re-frames it; a test holds that, because the alternative is a message that grows a fresh paragraph
+ * of frame every night.
  *
- * Because the frame reaches the transcript, {@link readFiring} exists to take it off again for the
- * readers it was never addressed to: the transcript a person reads, and the titler that names the
- * channel from what was asked.
+ * Because those older conversations hold the frame, {@link readFiring} exists to take it off again
+ * for the readers it was never addressed to: the transcript a person reads, and the titler that names
+ * the channel from what was asked.
  */
 export function frameFiring(instruction: string): string {
   return [...FIRING_FRAME, "", instruction].join("\n");

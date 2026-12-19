@@ -162,6 +162,122 @@ export function installAppUpdateMutationOptions(queryClient: QueryClient) {
   });
 }
 
+/** Where a renewal got to: done, or waiting on the person for the agreement or a sign-in. */
+export type LicenceRenewal =
+  | { step: "renewed" }
+  /** CopilotKit asks for its license agreement to be accepted again: this one. */
+  | { step: "agreement"; url: string; version: string }
+  /** The desktop app's CopilotKit sign-in has ended, and renewing needs it. */
+  | { step: "sign-in" }
+  /**
+   * The license belongs to another organization than the one the sign-in is in now: renewing needs
+   * the sign-in to that one. By name, as the desktop app reads them.
+   */
+  | {
+      step: "other-organization";
+      licenceOrganization: string;
+      signedInOrganization: string;
+      /** The person just signed in again to switch, and it is still the other organization. */
+      again: boolean;
+    }
+  /** The license service won't renew this license, and nothing here can change that: get help. */
+  | { step: "get-help" };
+
+/**
+ * Renew the free license of the backend on this computer, as the license banner asks.
+ *
+ * First with nothing accepted, which renews only where CopilotKit asks for no agreement; when it
+ * does ask, the answer names the agreement for the person to read and accept, and they renew again
+ * with its version (`accepted`). Their click is the acceptance, never this code. When the CopilotKit
+ * sign-in has ended, `signIn` runs the desktop app's sign-in first (the browser opens for it), then
+ * renews. `switchAccount` (another organization's license) signs the CLI out first, so the browser
+ * opens for the organization the person switched to, as the setup window's sign-in does. Rejects
+ * when it didn't renew for any other reason, for the banner to say so.
+ */
+export function renewLicenceMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: async ({
+      accepted,
+      signIn,
+      switchAccount,
+    }: {
+      accepted?: string;
+      signIn?: boolean;
+      /** With `signIn`: sign the CLI out of the organization it is in first. */
+      switchAccount?: boolean;
+    } = {}): Promise<LicenceRenewal> => {
+      const signInNow = async () => {
+        const account = await invokeDesktop<{
+          signedIn: boolean;
+          alreadySignedIn?: boolean;
+        }>("licence_sign_in", switchAccount ? { switchAccount: true } : {});
+        if (!account.signedIn) throw new Error("not signed in");
+        // Asked to switch, and the CLI kept the sign-in it had: renewing would be refused again.
+        if (switchAccount && account.alreadySignedIn)
+          throw new Error("not signed out");
+      };
+      const renew = () =>
+        invokeDesktop<{
+          outcome: string;
+          reason?: string | null;
+          licenceOrganization?: string;
+          signedInOrganization?: string;
+        }>("renew_licence", accepted ? { acceptedEulaVersion: accepted } : {});
+      if (signIn) await signInNow();
+      let report = await renew();
+      // Every call here is the person's own press (Renew, Accept and renew), so a sign-in that has
+      // ended is signed in again at once and the renewal carries on, acceptance and all: one press,
+      // as a signed-in app re-authenticates and carries on. The CopilotKit sign-in made at setup
+      // lasts 30 days, as the licence does, so this is the usual case on the day it ends.
+      if (report.reason === "authentication-required" && !signIn) {
+        await signInNow();
+        report = await renew();
+      }
+      if (report.outcome === "completed") return { step: "renewed" };
+      if (report.reason === "authentication-required")
+        return { step: "sign-in" };
+      // The desktop app sends no renewal for another organization's license (`other-organization`),
+      // and reads a refused one as its own reason (`licence-unverified`, a Mac on 1.2.23). Renew
+      // again would be refused again: the step is the sign-in to the license's organization where
+      // the two names differ, and getting help where they don't.
+      if (
+        report.reason === "other-organization" ||
+        report.reason === "licence-unverified"
+      ) {
+        const { licenceOrganization, signedInOrganization } = report;
+        return licenceOrganization &&
+          signedInOrganization &&
+          licenceOrganization !== signedInOrganization
+          ? {
+              step: "other-organization",
+              licenceOrganization,
+              signedInOrganization,
+              again: Boolean(signIn && switchAccount),
+            }
+          : { step: "get-help" };
+      }
+      if (report.reason === "eula-acceptance-required") {
+        const terms = await invokeDesktop<{
+          status: string;
+          url?: string;
+          version?: string;
+        }>("licence_terms");
+        if (terms.status === "required" && terms.url && terms.version)
+          return { step: "agreement", url: terms.url, version: terms.version };
+        // Signed out between the two questions: the sign-in comes first.
+        if (terms.status === "signed-out") return { step: "sign-in" };
+      }
+      throw new Error(report.reason ?? report.outcome);
+    },
+    onSuccess: (renewal) => {
+      if (renewal.step !== "renewed") return;
+      // The desktop app forgets the old license once renewed, and reads the new one at its next
+      // status: until then there is nothing to warn of.
+      queryClient.setQueryData(desktopKeys.licence, null);
+    },
+  });
+}
+
 /**
  * Open the desktop app's log folder in the system's file manager. The desktop app opens its own
  * folder; the page never names a path. Rejects with the app's reason as a plain string.

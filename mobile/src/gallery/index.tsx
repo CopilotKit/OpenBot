@@ -25,16 +25,24 @@ import {
   ProgressChartCard,
 } from "./charts";
 import { DrawnContext } from "./context";
-import { ApprovalCard, type Asked, ChoiceCard, FormCard } from "./decisions";
+import {
+  ApprovalCard,
+  type Asked,
+  ChoiceCard,
+  FormCard,
+  RunPausedCard,
+} from "./decisions";
 import { drawable } from "./drawn";
 import { DataTable } from "./table";
 
 export { DrawnContext, type DrawnSetting, type ReportRead } from "./context";
+export type { Asked } from "./decisions";
 export { type Answer, answersIn, drawable } from "./drawn";
+export { readReportAs } from "./read-report";
 export { GALLERY_SAMPLES } from "./samples";
 
 /** Where a message's questions stand, from where the message does. */
-function askedIn(message: Pick<ConversationMessage, "status">): Asked {
+export function askedIn(message: Pick<ConversationMessage, "status">): Asked {
   if (
     message.status === "queued" ||
     message.status === "running" ||
@@ -95,13 +103,16 @@ export const DrawnCard = memo(function DrawnCard({
       );
     case "askApproval":
     case "askChoice":
-    case "askForm": {
+    case "askForm":
+    case "openbot_run_paused": {
       const Card =
         component.name === "askApproval"
           ? ApprovalCard
           : component.name === "askChoice"
             ? ChoiceCard
-            : FormCard;
+            : component.name === "askForm"
+              ? FormCard
+              : RunPausedCard;
       return (
         <Card
           {...props}
@@ -115,13 +126,19 @@ export const DrawnCard = memo(function DrawnCard({
   }
 });
 
-/** The cards a message holds, in the order the Bot drew them, under what it said. */
-export const DrawnCards = memo(function DrawnCards({
-  message,
+/**
+ * Components in the order the Bot drew them, stacked under what it said: a message's own (DrawnCards), or a shared
+ * line's, read back or live (../shared-conversation/line-draws.ts).
+ */
+export const DrawnList = memo(function DrawnList({
+  components,
+  botId,
+  asked,
 }: {
-  message: ConversationMessage;
+  components: readonly DrawnComponent[];
+  botId: string | null;
+  asked: Asked;
 }) {
-  const components = drawable(message);
   if (components.length === 0) return null;
   return (
     <View className="gap-3 self-stretch">
@@ -129,10 +146,25 @@ export const DrawnCards = memo(function DrawnCards({
         <DrawnCard
           key={component.toolCallId}
           component={component}
-          botId={message.botId}
-          asked={askedIn(message)}
+          botId={botId}
+          asked={asked}
         />
       ))}
     </View>
+  );
+});
+
+/** The cards a message holds, in the order the Bot drew them, under what it said. */
+export const DrawnCards = memo(function DrawnCards({
+  message,
+}: {
+  message: ConversationMessage;
+}) {
+  return (
+    <DrawnList
+      components={drawable(message)}
+      botId={message.botId}
+      asked={askedIn(message)}
+    />
   );
 });

@@ -1,0 +1,64 @@
+{
+  "$comment": "OpenBot's one retry policy for a model call, read by every engine: shared/model-retry.ts (the built-in Bot on the server, the LangGraph TypeScript engine, the model gateway) and shared/model_retry.py (the LangGraph Python engine). The numbers are Claude Code's (code.claude.com/docs/en/errors, 'Automatic retries' and 'Tune retry behavior'). The patterns sort a provider's answer into temporary (asked again) or needs the person (never asked again), by what it says whatever its status: OpenAI's ChatGPT plan answers its usage limit with a 500 (OpenBot Cloud, 2026-12-14). One rule for every status that looks temporary (408, 409, 429, 5xx, or an error part way through a stream): words that say only the person can fix it (spent, daily, wrongKey, setup) decide before the status, so a 503 'No provider key is set up for any provider that has this model' (OpenBot Cloud, 2026-12-15) is a setup the person fixes, never an outage asked again. Every other 4xx is never asked again. unreachedStatuses are a proxy in front of the model's address saying nothing is there (Cloudflare's 521 web server down, 522 connection timed out, 523 origin unreachable, 530 origin DNS or tunnel error): asked again as briefly as a refused connection. Every pattern is plain enough to mean the same in JavaScript and Python, and is matched case-insensitively. shared/fixtures/provider-answers.json holds real answers each reader is tested on.",
+  "retries": 10,
+  "triesByKind": {
+    "throttled": 10,
+    "server": 10,
+    "dropped": 10,
+    "stalled": 1,
+    "unreached": 2
+  },
+  "firstWaitMs": 500,
+  "longestWaitMs": 32000,
+  "jitter": 0.25,
+  "longestAskedWaitMs": {
+    "attended": 60000,
+    "unattended": 300000
+  },
+  "overload": {
+    "$comment": "A provider at capacity (Anthropic's 529 overloaded_error, Gemini's 503 'high demand', OpenAI's 503 'overloaded'), read by shared/model-overload.ts and shared/model_retry.py. Claude Code retries an overload only for a call a person is waiting on: a background call (a title, a summary, a check that does not block) gives up at once, so it does not pile onto a provider that is already full. After this many overloads in a row on a call a person waits on, the call goes on the fallback model for the rest of the turn, where there is one, and the person is told; never on a 429 (code.claude.com/docs/en/model-config, 'Fallback model chains'). The words are whole words: an error code that only contains one (API_KEY_AUTH_OVERLOADED, a provider's key check that is down) is not a model at capacity, and another model on the same provider meets the same check.",
+    "statuses": [529],
+    "words": "\\b(?:overloaded|high demand|at capacity|capacity constraints)\\b",
+    "backgroundRetries": 0,
+    "inARowBeforeFallback": 3
+  },
+  "patterns": {
+    "silent": "openbot_model_silent|sent nothing for [0-9.]+ seconds?, so OpenBot stopped waiting",
+    "spent": "no credits remaining|credit[_ ]balance|insufficient[_ ]quota|insufficient credits|insufficient[_ ]balance|used all available credits|spending limit|spend limit|spend cap|spending cap|quota for this period|enforced_spend_limit_reached|purchase (more )?credits|out of usage|usage credits|prepaid credit|no available balance|suspended for billing|(run|ran) out of credits|reached its token limit|billing details|billing_error|token quota is locked|quota to pre-consume|top up your wallet|wallet required|usage limit (has been |was )?reached|usage limits? reached|you've (hit|reached) your [^.]{0,40}limit|free usage limit|\\(actual/limit\\): [0-9]+/0\\b",
+    "spentKinds": "insufficient_quota|insufficient_user_quota|billing|enforced_spend_limit|usage_limit_reached|user_quota_exceeded",
+    "setup": "no provider (api )?keys? (is |are )?(set up|configured)|no providers? (is |are )?(set up|configured)|not (been )?(set up|configured) for this model|add (api )?keys (from|for) |requires an? (active |eligible )?(paid )?(plan|subscription|billing account)|eligible paid billing account|link a github account|not available in your (region|country)|unsupported (region|country)",
+    "setupKinds": "no_providers_configured|providers?_not_configured|subscription_required|unsupported_country_region_territory",
+    "notSpent": "not your usage limit",
+    "wrongKey": "api_key_invalid|api key not valid|pass a valid api key|incorrect api key|invalid api key|invalid x-api-key|invalid_api_key|authentication_error|authentication fails|api key was reported as leaked",
+    "tooLarge": "request too large|request_too_large|context_length_exceeded|maximum context length|prompt is too long|too many tokens",
+    "daily": "per[ _-]?day|perday|daily limit|daily quota|requests per day|tokens per day|\\(RPD\\)|\\(TPD\\)",
+    "throttleKinds": "rate_limit|too_many_requests|resource_exhausted",
+    "serverKinds": "overloaded|server_error|api_error|internal|unavailable|timeout",
+    "googleQuota": "QuotaFailure|quotaId|generativelanguage\\.googleapis\\.com/|aistudio\\.google\\.com/docs/rate-limits",
+    "googlePerMinute": "PerMinute|per minute",
+    "googleNoQuota": "limit: 0\\b",
+    "brokenWords": "^terminated$|other side closed|socket hang up|socket connection was closed unexpectedly|premature close|^fetch failed$|^network error$|^connection error\\.?$"
+  },
+  "brokenCodes": [
+    "ECONNRESET",
+    "EPIPE",
+    "ECONNABORTED",
+    "UND_ERR_SOCKET",
+    "UND_ERR_CLOSED",
+    "UND_ERR_BODY_TIMEOUT",
+    "UND_ERR_HEADERS_TIMEOUT",
+    "ConnectionClosed",
+    "ERR_STREAM_PREMATURE_CLOSE"
+  ],
+  "unreachedStatuses": [521, 522, 523, 530],
+  "unreachedCodes": [
+    "ECONNREFUSED",
+    "ConnectionRefused",
+    "FailedToOpenSocket",
+    "ETIMEDOUT",
+    "UND_ERR_CONNECT_TIMEOUT",
+    "EHOSTUNREACH",
+    "ENETUNREACH",
+    "EAI_AGAIN"
+  ]
+}

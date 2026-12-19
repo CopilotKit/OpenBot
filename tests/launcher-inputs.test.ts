@@ -7,7 +7,7 @@
  * server, or make Compose refuse what the app wrote, without anything here noticing. Each case
  * below makes such a change to a copy of the real file and expects the check to fail it.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +18,9 @@ import {
   publishedLauncherApi,
   recordedContracts,
 } from "../scripts/check-launcher-inputs";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (0 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const work = mkdtempSync(join(tmpdir(), "openbot-launcher-inputs-"));
 afterAll(() => rmSync(work, { recursive: true, force: true }));

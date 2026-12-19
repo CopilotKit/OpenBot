@@ -10,10 +10,12 @@ import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useDesktopDownloads } from "@/lib/desktop/downloads";
+import { useDesktopLinkNotOpened } from "@/lib/desktop/link-not-opened";
 import { useDesktopOpenRequests } from "@/lib/desktop/open-requests";
+import { useDownloads } from "@/lib/downloads";
 import { useServiceWorkerOpenRequests } from "@/lib/web-push/open-requests";
 import type { RouterContext } from "../router-context";
-import "@fontsource-variable/figtree/wght.css";
+import "@fontsource-variable/inter/wght.css";
 
 export const Route = createRootRouteWithContext<RouterContext>()({
   component: RootComponent,
@@ -42,7 +44,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
  * app-wide guard could not be installed by a leaf: several composers can be mounted at once, so a
  * `document` listener owned by one of them would be installed once per composer and torn down by
  * whichever unmounted first. The leaf approach also cannot reach every surface even in principle.
- * Onboarding's pictures (`components/onboarding/illustration-frame.tsx`), its drawing of a
+ * Pictures drawn in an illustration frame (`components/onboarding/illustration-frame.tsx`), a drawing of a
  * composer among them, are `pointer-events-none` on purpose, so nothing in them can ever receive a
  * drop at all: the event goes straight past them to the document. So do the transcript, the sidebar, the page margin, and
  * every screen that will ever be added without thinking about drag and drop. The root is the one
@@ -128,6 +130,11 @@ function RootComponent() {
   useDesktopOpenRequests();
   // And says where a file downloaded in OpenBot Desktop went. See `lib/desktop/downloads.ts`.
   useDesktopDownloads();
+  // Every Download: the browser's own, the share sheet on an iPhone or iPad, and Downloads in
+  // OpenBot Desktop, read by the page and saved by the desktop. See `lib/downloads.ts`.
+  useDownloads();
+  // And that a link it couldn't open didn't open. See `lib/desktop/link-not-opened.ts`.
+  useDesktopLinkNotOpened();
   // And a click on a push notification, sent by the service worker. See `lib/web-push/open-requests.ts`.
   useServiceWorkerOpenRequests();
   return (

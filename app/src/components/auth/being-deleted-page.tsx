@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import {
   type ReactNode,
   useEffect,
@@ -8,25 +9,16 @@ import {
 import AgentOrb from "@/components/agents/orb/agent-orb";
 import { useSignOut } from "@/components/app-sidebar/use-sign-out";
 import { DeleteAccountDialog } from "@/components/settings/delete-account";
-import {
-  DeletionReceiptView,
-  DoneButton,
-} from "@/components/settings/deletion-receipt";
 import { Button } from "@/components/ui/button";
 import {
   accountDeletionDeps,
-  beingDeleted,
+  accountDeletionPage,
   deletionResumed,
   deletionToResume,
   onBeingDeletedChange,
-  rememberedReceipt,
-  rememberReceipt,
 } from "@/lib/account-deletion/being-deleted";
-import {
-  accountDeletionQueryOptions,
-  accountDeletionReceiptQueryOptions,
-} from "@/lib/account-deletion/queries";
-import { receiptFinished } from "@/lib/account-deletion/receipt";
+import { signOutMutationOptions } from "@/lib/auth/mutations";
+import { queryClient } from "@/query-client";
 
 /** How the page leaves for sign-in (lib/account-deletion/being-deleted.ts). A test replaces it. */
 export { accountDeletionDeps };
@@ -38,11 +30,7 @@ export { accountDeletionDeps };
  * (their address, the phrase, a recent sign-in: Sign in again comes back here, with the dialog
  * open). Sign out is always there.
  *
- * With the deletion's receipt (the id a refusal carried, or getAccountDeletion's), the page is the
- * receipt: what is done and what is still being deleted, per system, read again by itself until it
- * is finished, with Finish deleting and Sign out under its title. Once the account is gone it says
- * so, and Done signs out. From an OpenBot from before receipts, or when the receipt can't be read,
- * it is the sign-in screen's own layout, as the page for an organization that holds the person out is.
+ * In the sign-in screen's own layout, as the page for an organization that holds the person out is.
  */
 export function BeingDeletedPage() {
   const signOut = useSignOut();
@@ -53,61 +41,6 @@ export function BeingDeletedPage() {
     deletionResumed();
     setDeleting(true);
   }, []);
-  // The deletion's receipt: the one a refusal carried, else the one the server says it is filling in.
-  const deletion = useQuery({ ...accountDeletionQueryOptions(), retry: false });
-  const receiptId = rememberedReceipt() ?? deletion.data?.receiptId;
-  // Kept for Finish deleting: a sign-in that ends with its request (the deletion finished) opens it.
-  useEffect(() => rememberReceipt(receiptId), [receiptId]);
-  const receipt = useQuery({
-    ...accountDeletionReceiptQueryOptions(receiptId ?? ""),
-    enabled: receiptId !== undefined,
-  });
-  const dialog = (
-    <DeleteAccountDialog
-      onBeingDeletedPage
-      onOpenChange={setDeleting}
-      open={deleting}
-    />
-  );
-
-  // Nothing until it is known whether there is a receipt to show: the page that has one is not this one.
-  if (receiptId === undefined ? deletion.isPending : receipt.isPending)
-    return null;
-  if (receipt.data) {
-    const finished = receiptFinished(receipt.data);
-    return (
-      <div className="min-h-dvh w-full bg-background text-foreground">
-        <DeletionReceiptView
-          actions={
-            finished ? (
-              // Gone while this page was open: nothing is left to finish, and the sign-in went with it.
-              <DoneButton />
-            ) : (
-              <>
-                <Button
-                  onClick={() => setDeleting(true)}
-                  size="lg"
-                  variant="destructive"
-                >
-                  Finish deleting
-                </Button>
-                <Button
-                  disabled={signOut.pending}
-                  onClick={signOut.run}
-                  size="lg"
-                  variant="outline"
-                >
-                  {signOut.pending ? "Signing out…" : "Sign out"}
-                </Button>
-              </>
-            )
-          }
-          receipt={receipt.data}
-        />
-        {dialog}
-      </div>
-    );
-  }
   return (
     <div className="flex min-h-dvh w-full flex-col items-center">
       <div className="my-auto flex w-full max-w-82 flex-col items-center p-4">
@@ -135,7 +68,46 @@ export function BeingDeletedPage() {
           </Button>
         </div>
       </div>
-      {dialog}
+      <DeleteAccountDialog
+        onBeingDeletedPage
+        onOpenChange={setDeleting}
+        open={deleting}
+      />
+    </div>
+  );
+}
+
+/**
+ * What somebody sees once their account is deleted, from Settings or from Finish deleting: that it
+ * is deleted, and Done. The account and every sign-in it had are gone already; Done finishes the
+ * sign-out here and goes to sign-in, unless the sign-out goes somewhere itself (OpenBot Desktop's
+ * setup, a hosted OpenBot's sign-out). A sign-out the server refuses still goes to sign-in.
+ */
+export function AccountDeletedPage() {
+  const navigate = useNavigate();
+  const signOut = useMutation(signOutMutationOptions(queryClient));
+  const done = async () => {
+    const out = await signOut.mutateAsync().catch(() => ({ leaving: false }));
+    if (!out.leaving) accountDeletionDeps.openSignIn(navigate);
+  };
+  return (
+    <div className="flex min-h-dvh w-full flex-col items-center">
+      <div className="my-auto flex w-full max-w-82 flex-col items-center p-4">
+        <AgentOrb size="56px" />
+        <h1 className="mt-8 text-balance text-center font-medium text-2xl tracking-tight">
+          Your account is deleted.
+        </h1>
+        <div className="mt-8 flex w-full flex-col gap-2">
+          <Button
+            className="h-10 w-full tracking-tight"
+            disabled={signOut.isPending}
+            onClick={() => void done()}
+            size="lg"
+          >
+            {signOut.isPending ? "Signing out…" : "Done"}
+          </Button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -143,13 +115,14 @@ export function BeingDeletedPage() {
 /**
  * The signed-in app, until the person's account is found to be being deleted while it is open
  * (lib/account-deletion/being-deleted.ts): from then, the being-deleted page in place of every
- * screen.
+ * screen, and once it is deleted from here, the page that says so.
  */
 export function BeingDeletedGate({ children }: { children: ReactNode }) {
-  const shown = useSyncExternalStore(
+  const page = useSyncExternalStore(
     onBeingDeletedChange,
-    beingDeleted,
-    beingDeleted,
+    accountDeletionPage,
+    accountDeletionPage,
   );
-  return shown ? <BeingDeletedPage /> : children;
+  if (page === "deleted") return <AccountDeletedPage />;
+  return page === "being-deleted" ? <BeingDeletedPage /> : children;
 }

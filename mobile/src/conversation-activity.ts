@@ -10,6 +10,10 @@
  */
 import type { ConversationActivity } from "./conversation-events";
 import { takeOut } from "./newest-pages";
+import {
+  deliverSharedLive,
+  type SharedLiveFrame,
+} from "./shared-conversation/live";
 import { KINDS } from "./queries";
 import {
   readAgain,
@@ -27,4 +31,18 @@ export function heardActivity(activity: ConversationActivity): void {
   else
     readAgainUnlessHeld([...KINDS.conversations, "reach"], activity.channelId);
   writeNewestMessage([...KINDS.conversations, "search"], activity);
+}
+
+/**
+ * A shared conversation's frame: handed to the screen that has it open, and a Bot's turn changing state reads the
+ * conversation's lines and what it waits on again (the web app's turn frame does the same). Who is here and who is
+ * typing change nothing the phone holds.
+ */
+export function heardShared(frame: SharedLiveFrame): void {
+  deliverSharedLive(frame);
+  if (frame.kind === "turn")
+    readAgain(
+      [...KINDS.conversations, frame.conversationId, "messages"],
+      [...KINDS.conversations, frame.conversationId, "waits"],
+    );
 }

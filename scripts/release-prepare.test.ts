@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   copyFileSync,
   mkdirSync,
@@ -17,6 +17,9 @@ import {
   prepareRelease as prepareWith,
 } from "./release-prepare";
 import type { Bump, Kind } from "./release-version";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (101 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const directories: string[] = [];
 

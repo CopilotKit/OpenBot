@@ -12,6 +12,7 @@ import {
 import { cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SignInForm } from "@/components/passwords/sign-in-form";
+import { useOpenComputerOnRequest } from "@/lib/computers/panel-view";
 import {
   type OnePasswordFilled,
   onePasswordKeys,
@@ -110,12 +111,18 @@ function serving({
 }
 
 /** The form on a page of its own, in a router: the take-over step links to the Bot's browser. */
+/** The form in a conversation, whose Computer panel the Bot's browser opens in on a take-over. */
+function InConversation() {
+  useOpenComputerOnRequest("default", () => undefined);
+  return <SignInForm requestId={ID} />;
+}
+
 function renderForm() {
   const root = createRootRoute({ component: Outlet });
   const form = createRoute({
     path: "/",
     getParentRoute: () => root,
-    component: () => <SignInForm requestId={ID} />,
+    component: InConversation,
   });
   const router = createRouter({
     routeTree: root.addChildren([form]),

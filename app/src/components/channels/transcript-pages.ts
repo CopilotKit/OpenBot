@@ -82,7 +82,17 @@ export function useTranscriptPages(
 
   if (restoring) {
     openingRef.current = null;
-  } else if (openingRef.current === null) {
+  } else if (openingRef.current === null && ids.length > 0) {
+    /*
+     * NOT BEFORE THERE IS A ROW. A conversation can stop restoring with nothing yet to draw: its
+     * history read was slower than the opening waits, and the read after it brings the rows a few
+     * seconds later. Taken then, the opening was "the start of a conversation with no rows", every
+     * row of the history arrived as a live row below the block the scroller counts as the first
+     * child, and with nothing ever put in above it the scroller never saw an older page as rows
+     * put in above: Safari moved the reader to the top of each older page, read the next at once and
+     * the next, through the whole history; Chrome held the place only where its own scroll
+     * anchoring happened to. So the opening is taken from the first rows there are.
+     */
     openingRef.current = { split: markAt(ids, openingFrom(ids.length)) };
   }
   const opening = openingRef.current;

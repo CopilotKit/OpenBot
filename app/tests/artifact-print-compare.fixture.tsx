@@ -4,6 +4,10 @@ import {
   ArtifactAssetsContext,
   SlideCanvas,
 } from "@/components/artifacts/kinds";
+import {
+  artifactTheme,
+  DefaultDesignContext,
+} from "@/components/artifacts/kinds/designs";
 import { ScaledSlide } from "@/components/artifacts/kinds/slides";
 import {
   DECK,
@@ -16,6 +20,8 @@ import {
  * scaled to 1280px wide, under `[data-compare-slide="<index>"]`. artifact-print-browser.test.ts
  * puts each beside the same slide from the print page and compares the two pictures.
  */
+// As the viewer draws the deck: in its theme, or the default design when it has none.
+const { theme, inDefault } = artifactTheme(DECK.theme);
 const root = document.getElementById("root");
 if (root) {
   createRoot(root).render(
@@ -24,25 +30,27 @@ if (root) {
         sha === ILLUSTRATION_SHA ? ILLUSTRATION_DATA : undefined
       }
     >
-      <div className="flex flex-col">
-        {DECK.slides.map((slide: Slide, index) => (
-          <div
-            data-compare-slide={index}
-            // biome-ignore lint/suspicious/noArrayIndexKey: the deck's slides, in order.
-            key={index}
-            style={{ width: 1280 }}
-          >
-            <ScaledSlide>
-              <SlideCanvas
-                content={DECK}
-                index={index}
-                slide={slide}
-                theme={DECK.theme}
-              />
-            </ScaledSlide>
-          </div>
-        ))}
-      </div>
+      <DefaultDesignContext.Provider value={inDefault}>
+        <div className="flex flex-col">
+          {DECK.slides.map((slide: Slide, index) => (
+            <div
+              data-compare-slide={index}
+              // biome-ignore lint/suspicious/noArrayIndexKey: the deck's slides, in order.
+              key={index}
+              style={{ width: 1280 }}
+            >
+              <ScaledSlide>
+                <SlideCanvas
+                  content={DECK}
+                  index={index}
+                  slide={slide}
+                  theme={theme}
+                />
+              </ScaledSlide>
+            </div>
+          ))}
+        </div>
+      </DefaultDesignContext.Provider>
     </ArtifactAssetsContext.Provider>,
   );
 }

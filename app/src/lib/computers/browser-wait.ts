@@ -1,0 +1,77 @@
+import type {
+  ComputerControlState,
+  HandoffRequest,
+} from "@openbot/shared/computer-control";
+import { isWaitingForPerson } from "@/lib/copilot/approval-context";
+
+/**
+ * WHICH STEP OF A CONVERSATION THE BOT'S BROWSER IS WAITING ON THE PERSON FOR.
+ *
+ * A Bot's computer asks for a person in two ways. The Bot asks (`computer_request_help`), and that
+ * call draws its own card. Or a step meets a page that needs a person: a Cloudflare check, a visible
+ * challenge or a passkey on opening, reading or clicking through a page, or a person already at the
+ * wheel when a step comes. Then the computer raises the request on the step itself, and the step is
+ * a browser step, which the conversation folds into the turn's "Worked through 2 steps" line. Found
+ * in dogfooding: the request had no card in the conversation at all, only the Computer said "The Bot
+ * needs you", and on a phone, where the Computer is shut, the person saw a turn that looked over.
+ *
+ * So the conversation draws the request as a card under the step it stopped, read from the one
+ * control state every view of the computer shares (`useComputerControl`): the Computer and the card
+ * show the same request, and answering either answers both. It stays while the computer says the
+ * request is open, through the rest of the stream and a reload, because it is read from the computer
+ * and not from the stream.
+ *
+ * The step is the one the request names (`toolCallId`), where the conversation holds it. A request
+ * that names no step here (a click that followed a link, or a step the server ran without saying
+ * which) belongs to the conversation's last computer step, while that step has no answer yet.
+ */
+
+/** The steps the Bot asks with itself, each of which draws its own card. */
+const ASKS_ITSELF: ReadonlySet<string> = new Set([
+  "computer_request_help",
+  "computer_request_secret",
+  "computer_request_sign_in",
+]);
+
+/** A request still waiting on the person: not answered yet, or answered by taking the wheel. */
+export function requestOpen(request: HandoffRequest | undefined): boolean {
+  return request?.status === "waiting" || request?.status === "taken";
+}
+
+/** A step as the conversation holds it: its call's id and name, and its answer once it has one. */
+export type HeldStep = { id: string; name: string; result: string | undefined };
+
+/** Whether a step has no answer yet: none at all, or only the stand-in of a step held for the person. */
+export function unanswered(result: string | undefined): boolean {
+  if (result === undefined) return true;
+  try {
+    return isWaitingForPerson(JSON.parse(result));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The step the computer's request belongs to, and whether the request named it, or nothing when the
+ * request is not this conversation's to show.
+ */
+export function browserWaitStep(
+  steps: readonly HeldStep[],
+  control: ComputerControlState | null,
+): { toolCallId: string; named: boolean } | null {
+  const request = control?.request;
+  if (!request) return null;
+  const named = request.toolCallId
+    ? steps.find((step) => step.id === request.toolCallId)
+    : undefined;
+  if (named)
+    return ASKS_ITSELF.has(named.name)
+      ? null
+      : { toolCallId: named.id, named: true };
+  // A person's own take is theirs, not the Bot asking; and only an open request is drawn on a guess.
+  if (request.source === "manual" || !requestOpen(request)) return null;
+  const last = steps.findLast((step) => step.name.startsWith("computer_"));
+  if (!last || ASKS_ITSELF.has(last.name) || !unanswered(last.result))
+    return null;
+  return { toolCallId: last.id, named: false };
+}

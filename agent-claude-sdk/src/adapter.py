@@ -2,9 +2,9 @@
 
 Every new query answers from the whole thread the server sent; see `replay`.
 
-ag-ui-claude-sdk 0.1.5 returns a placeholder from its MCP tool, then sends
-the client's real result as a new user prompt. A synchronous PostToolUse hook
-replaces that placeholder before Claude sees it. AG-UI requests consume
+Each client tool's MCP handler answers a placeholder (`_forwarded_to_client`),
+and a synchronous PostToolUse hook replaces it with the client's real result,
+matched by tool-use ID, before Claude sees it. AG-UI requests consume
 segments of the same running SDK query, resolving hooks by tool-use ID, and a
 step that brings tools the query does not hold, or may call none, carries on
 the same query too (`_hold_step`), so its conversation and cache carry on.
@@ -31,7 +31,14 @@ from contextlib import aclosing, suppress
 from dataclasses import dataclass, field, replace
 from typing import get_args
 
-from ag_ui.core import EventType, RunErrorEvent, RunFinishedEvent, RunStartedEvent
+from ag_ui.core import (
+    CustomEvent,
+    EventType,
+    ReasoningEncryptedValueEvent,
+    RunErrorEvent,
+    RunFinishedEvent,
+    RunStartedEvent,
+)
 from ag_ui_claude_sdk import ClaudeAgentAdapter
 from ag_ui_claude_sdk.utils import (
     convert_agui_tool_to_claude_sdk,
@@ -56,17 +63,54 @@ from claude_agent_sdk.types import StreamEvent
 
 from .progress import ProgressLines
 from .replay import (
+    CONTEXT_WINDOW_PROP,
     INTERRUPT_SECONDS,
     RESULT_CHARS,
     as_sent_to_model,
+    claude_code_rule,
     cut_note,
     finish_regardless,
+    run_model_id,
     run_replayed_query,
     system_instructions,
 )
 from .run_model_proxy import query_environment, refresh
+from .session import NOT_CARRIED_EVENT, Sessions, StepContent, thinking_family
+
+# shared/, on the path `.replay` puts it on.
+from app_note import (  # noqa: E402
+    SYSTEM_REMINDER_CLOSE,
+    SYSTEM_REMINDER_OPEN,
+    is_app_note,
+    is_app_note_text,
+    is_person_message,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def _trailing_user_messages(messages):
+    """The user messages a run ends on, after its last step or result: what came since."""
+    trailing = []
+    for message in reversed(messages):
+        if getattr(message, "role", None) != "user":
+            break
+        trailing.append(message)
+    return trailing[::-1]
+
+
+def _app_note_words(message):
+    """An app note's words, without its `<system-reminder>` tags: Claude Code wraps the context a
+    hook adds in its own, and escapes any tag it finds in it."""
+    content = message.content
+    text = (
+        content
+        if isinstance(content, str)
+        else "".join(getattr(part, "text", None) or "" for part in content or [])
+    )
+    if is_app_note_text(text):
+        text = text.strip().removeprefix(SYSTEM_REMINDER_OPEN).removesuffix(SYSTEM_REMINDER_CLOSE)
+    return text.strip()
 
 # The efforts `ClaudeAgentOptions.effort` takes (the CLI's `--effort`), read from the SDK itself.
 SDK_EFFORTS = frozenset(get_args(EffortLevel))
@@ -111,6 +155,14 @@ def offered_names(tool_names):
 # search (code.claude.com/docs/en/mcp, "Mark a tool to load upfront or stay deferred").
 ALWAYS_LOAD = "anthropic/alwaysLoad"
 
+# OpenBot's screen guide: where in OpenBot a task is done, and the way a person shows a Bot how by
+# hand (the Recorder). Named after the settings app like an app action, so it stayed behind the search
+# with the rest of OpenBot settings, and the model saw it only if it searched for it. FOUND IN THE
+# END-TO-END TEST: asked to learn a task by watching the person, it never searched, and offered to
+# watch in its own browser in 8 runs of 8. The built-in engine sends it on every step too
+# (`SETTINGS_IN_FRONT` in the server's tool-search.ts).
+HOW_DO_I = "mcp__openbot-settings__how_do_i"
+
 
 def loaded_upfront(input_data):
     """The tools Claude Code is to hold from the start of the session instead of finding them.
@@ -123,8 +175,10 @@ def loaded_upfront(input_data):
       used on most turns.
     - Every tool this conversation has already called: what a follow-up is most likely to need.
     - Every tool OpenBot's own search found in this conversation (`found`).
+    - OpenBot's screen guide, `how_do_i` (`HOW_DO_I`).
 
-    An app's other actions, the hundreds, stay behind the search.
+    An app's other actions, the hundreds, stay behind the search, and so do OpenBot settings' other
+    tools.
     """
     names = {tool.name for tool in input_data.tools or []}
     called = {
@@ -136,7 +190,10 @@ def loaded_upfront(input_data):
     return {
         name
         for name in names
-        if not name.startswith("mcp__") or name in called or name in found(input_data)
+        if not name.startswith("mcp__")
+        or name == HOW_DO_I
+        or name in called
+        or name in found(input_data)
     }
 
 
@@ -238,6 +295,16 @@ def sends_once(forwarded_props) -> bool:
 # compaction could not help, because a replay is one first prompt and there is no earlier exchange
 # to summarise (fixed upstream in 2.1.269). With this set, the provider's window decides.
 UNKNOWN_MODEL_WINDOW = "CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT"
+
+# How full Claude Code lets a query's context get before it compacts (code.claude.com/docs/en/
+# model-config, "Set the auto-compact window"; it compacts about 33,000 short of it, 367,000 on a
+# 400K window). Set on every run to the window of Claude Code's rule for the run's model
+# (`room_rules.claude_code` in shared/model-call-policy.json, `claude_code_rule`), so the query
+# compacts at the rule's compaction point: 367,000 on a native-1M Claude, Haiku 5.5 included, as
+# Claude Code does by default ("Current models with a native 1M window compact near 400K tokens",
+# read 12 Dec 2026), never at a per-model price cliff. The Claude Code this harness ships (2.1.259)
+# does not know the 5.5 models' windows, so without it the window it would assume decides.
+AUTO_COMPACT_WINDOW = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 
 # The largest message the SDK reads from Claude Code, in bytes (`ClaudeAgentOptions.max_buffer_size`).
 #
@@ -507,6 +574,15 @@ class _Turn:
     # Calls on the model endpoint to a tool the step did not offer, which Claude Code answers
     # itself. See `_not_held`.
     not_held: set[str] = field(default_factory=set)
+    # Each step's reasoning value this turn sent, by the step's message id (session.py).
+    reasoning: dict[str, str] = field(default_factory=dict)
+    # The Claude Code session the turn ended in, once it ended cleanly (session.py).
+    session_id: str | None = None
+    # The query's session store: the session the thread carried, and what the turn adds to it.
+    transcript: object = None
+    # Notes OpenBot added after the results a run brought (a reminder, a nudge to carry on), not
+    # yet handed to the query. The next result goes back with them beside it (`client_result`).
+    app_notes: list[str] = field(default_factory=list)
 
     def result(self, tool_id):
         if tool_id not in self.results:
@@ -736,6 +812,63 @@ class _OneReply:
         return StreamEvent(uuid="openbot-unstreamed", session_id="", event=event)
 
 
+# The event ag-ui-claude-sdk 0.3 sends with every assistant message: its blocks whole, thinking and
+# signatures included. Not passed on. Each step's thinking already reaches the caller once, in
+# OpenBot's own format, on the message it belongs to (`REASONING_ENCRYPTED_VALUE`, session.py), and
+# its words and calls as AG-UI events; this would send all of it again on every step, and the
+# thinking in the clear.
+RAW_ASSISTANT_CONTENT = "claude:assistant_content"
+
+# CLAUDE CODE'S OWN RETRIES, SAID AS EVERY OPENBOT ENGINE SAYS THEM. Claude Code asks a failing model
+# call again itself, and the gateway steps aside for it (`OWN_RETRIES`, run_model_proxy.py). Before
+# each wait it sends `system/api_retry` with the attempt, the retries it allows and the wait
+# (code.claude.com/docs/en/headless, "Handle API retries"), which ag-ui-claude-sdk passes on as a
+# CUSTOM event named for it. The person's app reads OpenBot's one form (docs/agent-frameworks.md):
+# `openbot.reconnecting` `{attempt, attempts, retryInMs}` before the wait, and `openbot.reconnected`
+# once the answer starts. Said in that form here, in place of Claude Code's.
+API_RETRY = "system:api_retry"
+RECONNECTING = "openbot.reconnecting"
+RECONNECTED = "openbot.reconnected"
+# What shows the answer has started: its words, its thinking or a call.
+_ANSWERING = ("TEXT_MESSAGE_", "TOOL_CALL_", "REASONING_", "THINKING_")
+
+
+def retrying_said(value) -> CustomEvent | None:
+    """Claude Code's `api_retry`, in OpenBot's form; None for one that says no attempt or wait."""
+    data = value if isinstance(value, dict) else {}
+    attempt, attempts, wait = (
+        data.get("attempt"),
+        data.get("max_retries"),
+        data.get("retry_delay_ms"),
+    )
+    if not all(isinstance(number, (int, float)) for number in (attempt, attempts, wait)):
+        return None
+    return CustomEvent(
+        type=EventType.CUSTOM,
+        name=RECONNECTING,
+        value={"attempt": int(attempt), "attempts": int(attempts), "retryInMs": int(wait)},
+    )
+
+
+def answering(event) -> bool:
+    kind = getattr(event.type, "value", str(event.type))
+    return any(kind.startswith(prefix) for prefix in _ANSWERING)
+
+# What one of OpenBot's tools answers inside Claude Code before the client's real result replaces it.
+FORWARDED_TO_CLIENT = "Tool call forwarded to client"
+
+
+def _forwarded_to_client(name, args):
+    """The MCP tool's own answer: a placeholder the PostToolUse hook replaces with the real result.
+
+    Upstream (0.3) can await the client's result inside the tool itself, but it hands the resolver
+    only the tool's name and arguments, which can't tell two parallel calls of one tool apart. The
+    hook is given the call's own id (`client_result` in `build_options`), so the real result is
+    matched there, as before.
+    """
+    return FORWARDED_TO_CLIENT
+
+
 def _results_kept_inline(input_data):
     """The `ag_ui` MCP server upstream builds, with each tool's results kept in the conversation up
     to `INLINE_RESULT_CHARS`.
@@ -747,7 +880,7 @@ def _results_kept_inline(input_data):
     tools = []
     for tool in input_data.tools or []:
         try:
-            converted = convert_agui_tool_to_claude_sdk(tool)
+            converted = convert_agui_tool_to_claude_sdk(tool, _forwarded_to_client)
         except Exception as error:  # Upstream leaves out a tool it cannot convert, and so does this.
             logger.warning("Failed to convert tool: %s", error)
             continue
@@ -845,6 +978,8 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         self._model_only = model_only
         self._turns: dict[str, _Turn] = {}
         self._segment_locks: dict[str, _ThreadLock] = {}
+        # The Claude Code session each thread's last turn ended in, for its next turn (session.py).
+        self._sessions = Sessions()
 
     def build_options(self, input_data=None, thread_id=None):
         # Read before the model endpoint drops its forwarded props: the server's choice of model
@@ -874,10 +1009,24 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         options.env = {
             **(options.env or {}),
             UNKNOWN_MODEL_WINDOW: "1",
-            **query_environment(thread_id),
+            # A query that sends each call once leaves the retries to the gateway.
+            **query_environment(thread_id, owns_retries=not once),
         }
         if once:
             options.env[MAX_RETRIES] = "0"
+        # A query keeps a turn's results inside Claude Code, so only its own compaction bounds the
+        # steps after the replay: at the compaction point of Claude Code's rule for the model.
+        forwarded = (
+            input_data.forwarded_props
+            if input_data and isinstance(input_data.forwarded_props, dict)
+            else {}
+        )
+        options.env[AUTO_COMPACT_WINDOW] = str(
+            claude_code_rule(
+                chosen[0] if chosen else run_model_id({}),
+                forwarded.get(CONTEXT_WINDOW_PROP),
+            ).window
+        )
         options.max_buffer_size = MESSAGE_BUFFER_BYTES
         if not self._model_only and input_data:
             # The model endpoint gets its instructions in context. A full Bot gets its standing
@@ -931,14 +1080,20 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
             content = await turn.result(tool_use_id)
             if self._model_only:
                 content = fitted_result(content)
-            return {
-                "hookSpecificOutput": {
-                    "hookEventName": "PostToolUse",
-                    # At PostToolUse the CLI has removed the MCP response
-                    # envelope. Replacement is tool_result.content itself.
-                    "updatedMCPToolOutput": [{"type": "text", "text": content}],
-                }
+            output = {
+                "hookEventName": "PostToolUse",
+                # At PostToolUse the CLI has removed the MCP response
+                # envelope. Replacement is tool_result.content itself.
+                "updatedMCPToolOutput": [{"type": "text", "text": content}],
             }
+            # OpenBot's notes since the last step go beside the result, never inside it: Claude
+            # Code wraps a hook's `additionalContext` in a system reminder "next to the tool
+            # result" (https://code.claude.com/docs/en/hooks). The result's bytes stay the
+            # browser's.
+            notes, turn.app_notes = turn.app_notes, []
+            if notes:
+                output["additionalContext"] = "\n\n".join(notes)
+            return {"hookSpecificOutput": output}
 
         options.hooks = {
             **(options.hooks or {}),
@@ -1035,11 +1190,18 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         # Claude Code's own recovery from a broken model stream, passed on as one reply. See
         # `_OneReply`.
         reply = _OneReply()
-        # A progress update the model wrote as a thinking block, said as text. See progress.py.
+        # A progress update the model wrote as a thinking block, a status line on AG-UI reasoning. See progress.py.
         progress = ProgressLines(lambda: getattr(self._turns.get(thread_id), "model", None))
+        # Each step's content as Claude answered it, thinking first, for the step's message
+        # (session.py), on a route that carries Claude's thinking back.
+        family = thinking_family(getattr(self._turns.get(thread_id), "model", None))
+        steps = StepContent()
+        # The AG-UI message the step streaming now is: the id upstream gives its words or its calls.
+        step = {"message": None}
 
         async def repaired():
             async for sent in message_stream:
+                steps.feed(sent)
                 for shown in progress.feed(sent):
                     for message in reply.feed(shown):
                         yield message
@@ -1088,6 +1250,13 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
                     turn = self._turns.get(thread_id)
                     if turn:
                         turn.settled = False
+                if (
+                    isinstance(message, ResultMessage)
+                    and not message.is_error
+                    and self._turns.get(thread_id) is not None
+                ):
+                    # The turn ended cleanly in this session; the next turn may go on in it.
+                    self._turns[thread_id].session_id = message.session_id
                 if isinstance(message, UserMessage) and isinstance(message.content, list):
                     turn = self._turns.get(thread_id)
                     for block in message.content:
@@ -1107,11 +1276,44 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
                 if complete:
                     turn = self._turns[thread_id]
                     turn.settled = True
+                    # The step's reasoning, on its message, once the message exists and before the
+                    # run can end on the step's calls (`_hand_to_browser`). Only on a message the
+                    # caller holds: one with words or a call.
+                    value = steps.take(family)
+                    if value and step["message"]:
+                        turn.reasoning[step["message"]] = value
+                        await turn.queue.put(
+                            ReasoningEncryptedValueEvent(
+                                type=EventType.REASONING_ENCRYPTED_VALUE,
+                                subtype="message",
+                                entity_id=step["message"],
+                                encrypted_value=value,
+                            )
+                        )
+                    step["message"] = None
                     self._hand_to_browser(turn)
 
+        # Whether Claude Code is waiting to ask its model again (`API_RETRY`).
+        retrying = False
         async for event in super()._stream_claude_sdk(
             messages(), thread_id, run_id, input_data, set()
         ):
+            if event.type == EventType.CUSTOM and event.name == RAW_ASSISTANT_CONTENT:
+                continue
+            if event.type == EventType.CUSTOM and event.name == API_RETRY:
+                said = retrying_said(event.value)
+                if said is not None:
+                    retrying = True
+                    yield said
+                continue
+            if retrying and answering(event):
+                retrying = False
+                yield CustomEvent(type=EventType.CUSTOM, name=RECONNECTED, value={})
+            if step["message"] is None:
+                if event.type == EventType.TEXT_MESSAGE_START:
+                    step["message"] = event.message_id
+                elif event.type == EventType.TOOL_CALL_START and event.parent_message_id:
+                    step["message"] = event.parent_message_id
             yield reply.mend(event)
 
     @staticmethod
@@ -1212,6 +1414,28 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
             }
         )
 
+    @staticmethod
+    def _keep_reasoning(event, turn):
+        """The history at the end of a turn, with each step's reasoning on its message.
+
+        The MESSAGES_SNAPSHOT upstream ends a turn with restates the turn's messages whole, built
+        from their words and calls, and a caller replaces its thread with it: the value each step
+        sent was gone from the thread the next run is built from. AG-UI: a snapshot that restates a
+        message restates its encrypted value.
+        """
+        if event.type != EventType.MESSAGES_SNAPSHOT or not turn.reasoning:
+            return event
+        return event.model_copy(
+            update={
+                "messages": [
+                    message.model_copy(update={"encrypted_value": turn.reasoning[message.id]})
+                    if getattr(message, "role", None) == "assistant" and message.id in turn.reasoning
+                    else message
+                    for message in event.messages
+                ]
+            }
+        )
+
     async def _pump(self, input_data, turn):
         try:
             try:
@@ -1235,6 +1459,7 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
                 )
                 return
             category = error.category if isinstance(error, ModelRefusedError) else None
+            await self._carry_after_error(input_data, turn)
             await turn.queue.put(
                 RunErrorEvent(
                     message=str(error),
@@ -1267,6 +1492,37 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
                 with suppress(asyncio.CancelledError):
                     await super().clear_session(input_data.thread_id)
             await turn.queue.put(None)
+
+    async def _carry_after_error(self, input_data, turn):
+        """Before a turn's error: what it added to the session, on the steps the caller holds, so
+        the person's next message goes on in it whichever process takes it (session.py `failed`).
+        The query has ended by now, and the SDK has written every entry to the store."""
+        latest = turn.latest or input_data
+        values, carried = self._sessions.failed(
+            input_data.thread_id,
+            turn.transcript,
+            latest.messages,
+            self._model_only,
+            turn.reasoning,
+            turn.model,
+        )
+        for message_id, value in values.items():
+            turn.reasoning[message_id] = value
+            await turn.queue.put(
+                ReasoningEncryptedValueEvent(
+                    type=EventType.REASONING_ENCRYPTED_VALUE,
+                    subtype="message",
+                    entity_id=message_id,
+                    encrypted_value=value,
+                )
+            )
+        if not carried:
+            await turn.queue.put(self._not_carried())
+
+    @staticmethod
+    def _not_carried():
+        """Said, not only logged: OpenBot counts it for the agents' alert."""
+        return CustomEvent(type=EventType.CUSTOM, name=NOT_CARRIED_EVENT, value={"reason": "too_large"})
 
     @staticmethod
     def _named_as_offered(event, turn):
@@ -1364,7 +1620,23 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
             ):
                 turn.ended.add(event.tool_call_id)
             event = self._keep_failures(self._keep_saved_results(event, turn), turn)
-            await turn.queue.put(event)
+            if event.type == EventType.MESSAGES_SNAPSHOT and turn.session_id:
+                # What the turn added to the session it ended in goes out with its last messages,
+                # with the thread this snapshot leaves, so whichever process takes the next turn
+                # goes on in it (session.py).
+                values, carried = self._sessions.ended(
+                    input_data.thread_id,
+                    turn.session_id,
+                    turn.transcript,
+                    event.messages,
+                    self._model_only,
+                    turn.reasoning,
+                    turn.model,
+                )
+                turn.reasoning.update(values)
+                if not carried:
+                    await turn.queue.put(self._not_carried())
+            await turn.queue.put(self._keep_reasoning(event, turn))
 
     async def run(self, input_data):
         # Instructions and data apart before anything reads the run. See `as_sent_to_model`.
@@ -1415,14 +1687,24 @@ class OpenBotClaudeAgentAdapter(ClaudeAgentAdapter):
         # waiting query took only that result, so the Bot carried on as if nothing had been
         # said, and the turn's snapshot then dropped the person's words from the thread. A
         # continuation that carries only tool results resumes.
-        person_spoke = (
-            turn is not None
-            and bool(input_data.messages)
-            and input_data.messages[-1].role == "user"
+        # A note OpenBot added after the results (a reminder to say a line, a nudge to carry on) is
+        # not the person speaking: the query resumes, and the note goes back beside the next
+        # result, as Claude Code puts its own reminders beside a tool's result. Read as the person,
+        # every reminder stopped the query and replayed the whole thread.
+        # A note with no result for the query to take goes to a fresh query from the thread, as
+        # before: there is nothing for it to go beside.
+        trailing = _trailing_user_messages(input_data.messages or [])
+        person_spoke = turn is not None and (
+            any(is_person_message(message) for message in trailing)
+            or (bool(trailing) and not self._pending_results(turn, input_data))
         )
         if person_spoke or (turn is not None and not await self._hold_step(turn, input_data)):
             await self.interrupt(thread_id)
             turn = None
+        if turn is not None:
+            turn.app_notes.extend(
+                _app_note_words(message) for message in trailing if is_app_note(message)
+            )
         if answer_only and turn is None:
             input_data = input_data.model_copy(update={"tools": []})
 

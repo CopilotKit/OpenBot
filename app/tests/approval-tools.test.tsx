@@ -1,4 +1,13 @@
-import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import * as ReactCoreV2 from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -21,35 +30,51 @@ import { problemResponse } from "./approvals-api";
  *
  * Spies on the module namespace rather than `mock.module`, because bun cannot take a module mock
  * back off: it would stay installed for every test file walked into the same process afterwards,
- * and those files would get this fake SDK instead of the real one. These spies are restored below.
+ * and those files would get this fake SDK instead of the real one. These spies are restored after
+ * each test.
+ *
+ * EACH TEST IS ITS OWN PAGE. The SDK keeps a tool's handler from its first render, with the query
+ * client it was rendered with, so a handler kept by one test would answer the next test's step from
+ * that test's client: its deployment answer, its conversation's approval mode. Each test starts with
+ * nothing kept, and keeps the handler of its own first render.
  */
 
 type Registered = Parameters<typeof ReactCoreV2.useFrontendTool>[0];
 const registered: Registered[] = [];
 const stopped: unknown[] = [];
-const useCopilotKitSpy = spyOn(ReactCoreV2, "useCopilotKit").mockImplementation(
-  () =>
-    ({
-      copilotkit: { stopAgent: (input: unknown) => stopped.push(input) },
-    }) as never,
-);
 function register<T extends Record<string, unknown>>(
   tool: ReactCoreV2.ReactFrontendTool<T>,
 ) {
   if (!registered.some((entry) => entry.name === tool.name))
     registered.push(tool as unknown as Registered);
 }
-const useFrontendToolSpy = spyOn(
-  ReactCoreV2,
-  "useFrontendTool",
-).mockImplementation(register);
-afterAll(() => {
-  useCopilotKitSpy.mockRestore();
-  useFrontendToolSpy.mockRestore();
-});
+
+/**
+ * A page's query client, as TanStack Query's testing guide has one: no retries. Its three retries
+ * with backoff (1 s, 2 s, 4 s) outlast a test, and a test whose server refuses a read waited them
+ * out; it passed only when a handler kept from an earlier test answered from that test's client.
+ */
+const pageQueries = () =>
+  new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
 beforeAll(() => GlobalRegistrator.register());
-afterEach(cleanup);
+beforeEach(() => {
+  registered.length = 0;
+  stopped.length = 0;
+  direct.length = 0;
+  looked.length = 0;
+  spyOn(ReactCoreV2, "useCopilotKit").mockImplementation(
+    () =>
+      ({
+        copilotkit: { stopAgent: (input: unknown) => stopped.push(input) },
+      }) as never,
+  );
+  spyOn(ReactCoreV2, "useFrontendTool").mockImplementation(register);
+});
+afterEach(() => {
+  cleanup();
+  mock.restore();
+});
 afterAll(() => GlobalRegistrator.unregister());
 
 /**
@@ -102,7 +127,7 @@ test("a change goes to the server's gate even when nothing about approvals has l
     { preconnect: originalFetch.preconnect },
   );
   try {
-    const queries = new QueryClient();
+    const queries = pageQueries();
     const invalidated: unknown[] = [];
     const invalidate = queries.invalidateQueries.bind(queries);
     queries.invalidateQueries = ((filters?: unknown) => {
@@ -199,14 +224,20 @@ async function clickAgainstGate(
   answer: (init?: RequestInit) => Promise<Response>,
 ): Promise<unknown> {
   const originalFetch = global.fetch;
+  // The conversation doesn't ask before every step, as the server says when asked; `answer` is the
+  // gate's. Said here for every test, not left to whatever an earlier test's handler had read.
   global.fetch = Object.assign(
     async (url: unknown, init?: RequestInit) =>
-      isDeployment(url) ? deploymentAnswer() : answer(init),
+      isDeployment(url)
+        ? deploymentAnswer()
+        : String(url).includes("/approval-modes/")
+          ? Response.json({ asksEveryStep: false })
+          : answer(init),
     { preconnect: originalFetch.preconnect },
   );
   try {
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={pageQueries()}>
         <Tools />
       </QueryClientProvider>,
     );
@@ -413,7 +444,7 @@ function LookTools() {
  * One client for every look: the SDK keeps the handler from the first render, and the client with
  * it, as the app's one client is kept.
  */
-const lookQueries = new QueryClient();
+const lookQueries = pageQueries();
 async function navigateWith(
   answer: (path: string) => Promise<Response>,
   { observed = true }: { observed?: boolean } = {},
@@ -651,7 +682,7 @@ function TypeTools() {
   return null;
 }
 /** The client the SDK keeps with the handler from its first render; emptied before each test. */
-const referenceQueries = new QueryClient();
+const referenceQueries = pageQueries();
 
 const TYPE_ARGS = { ref: "e3", text: "Quarterly figures, 第三季度" };
 

@@ -13,6 +13,7 @@ import {
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { embedConfig } from "@/lib/embed/config";
+import { onOrganizationChange } from "@/lib/organizations/current";
 import { createOrganizationMutationOptions } from "@/lib/organizations/mutations";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { queryClient } from "@/query-client";
@@ -39,6 +40,16 @@ function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
+
+/*
+ * Closed by any move to another organization: the one it made (in OpenBot Desktop's window a create
+ * refused for a sign-in renewal is sent again on Try again, and switched to from there, while the
+ * dialog still shows the refusal), or any other. A dialog left open over the organization it was not
+ * opened in would make another.
+ */
+onOrganizationChange((next, previous) => {
+  if (next !== undefined && previous !== undefined && isOpen) setOpen(false);
+});
 
 /** Open the New organization dialog, from the account menu's entry. */
 export function openNewOrganization() {

@@ -19,7 +19,7 @@ import { TERMINAL_THEME } from "./terminal-theme";
 /**
  * The Bot's live shell, drawn by xterm.js.
  *
- * The computer runs one bash for the Bot (agent-computer/src/live-shell.ts). Its commands are typed
+ * The computer runs one bash for the Bot (the computer). Its commands are typed
  * into it, so this shows each one typed and its output as it streams; a person holding the wheel types
  * into the same shell. The socket is the API's `computers/{botId}/terminal` (api/asyncapi.yaml).
  *

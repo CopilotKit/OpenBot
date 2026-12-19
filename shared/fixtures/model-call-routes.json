@@ -1,0 +1,1231 @@
+{
+  "_readme": "Real calls OpenBot makes (the addresses connections are saved with, the model ids providers and routers list), and the route each must take. Read by shared/tests/model-call-policy.test.ts and agent-langgraph-agui/tests/test_model_call_policy.py, so the TypeScript and Python readers answer every case the same. min_cacheable_tokens, max_cacheable_tokens (null: no ceiling) and price_cliff_tokens are checked where given. 'sampling' holds the sampling settings real requests carry (Agno sends temperature 0.7 on every call), the model and API version they go to, and what each reader must say the model takes and which settings it must leave out. 'usage' holds the usage objects providers send, each built from the provider's own published example or a real answer (named under 'source'), with the route (and, where given, the shape it came in and the model) and the disjoint counts each reader must read from it (usageCounts / usage_counts): a cache read the provider left out is 0 where the route says so, null where it says unknown or where no usage came.",
+  "cases": [
+    {
+      "name": "OpenAI API key, default address",
+      "provider": "openai",
+      "model": "gpt-6.1-sol",
+      "route": "openai-api",
+      "min_cacheable_tokens": 1024
+    },
+    {
+      "name": "OpenAI API key, address written out",
+      "base_url": "https://api.openai.com/v1",
+      "model": "gpt-5.5",
+      "route": "openai-api"
+    },
+    {
+      "name": "ChatGPT plan sign-in",
+      "sign_in": "chatgpt",
+      "base_url": "https://chatgpt.com/backend-api/codex",
+      "model": "gpt-6.1-sol",
+      "route": "chatgpt-plan"
+    },
+    {
+      "name": "Sign in with ChatGPT on OpenBot Desktop, called at OpenAI's API",
+      "sign_in": "chatgpt-sign-in",
+      "base_url": "https://api.openai.com/v1",
+      "model": "gpt-6.1-sol",
+      "route": "chatgpt-sign-in",
+      "min_cacheable_tokens": 1024
+    },
+    {
+      "name": "Anthropic API key, default address",
+      "provider": "anthropic",
+      "model": "claude-opus-5-5",
+      "route": "anthropic-api",
+      "min_cacheable_tokens": 512
+    },
+    {
+      "name": "Anthropic API key, Sonnet 4.6",
+      "base_url": "https://api.anthropic.com",
+      "model": "claude-sonnet-4-6",
+      "route": "anthropic-api",
+      "min_cacheable_tokens": 1024
+    },
+    {
+      "name": "Anthropic API key, Opus 4.7",
+      "base_url": "https://api.anthropic.com/v1",
+      "model": "claude-opus-4-7",
+      "route": "anthropic-api",
+      "min_cacheable_tokens": 2048
+    },
+    {
+      "name": "Anthropic API key, Haiku 4.5",
+      "provider": "anthropic",
+      "model": "claude-haiku-4-5",
+      "route": "anthropic-api",
+      "min_cacheable_tokens": 4096
+    },
+    {
+      "name": "Anthropic API key, Haiku 5.5 price cliff",
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "route": "anthropic-api",
+      "min_cacheable_tokens": 512,
+      "price_cliff_tokens": 100000
+    },
+    {
+      "name": "Claude plan sign-in",
+      "sign_in": "claude",
+      "model": "claude-sonnet-5-5",
+      "route": "claude-plan",
+      "min_cacheable_tokens": 512
+    },
+    {
+      "name": "Claude on Bedrock, global profile",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "global.anthropic.claude-opus-5-5-v1:0",
+      "route": "bedrock-claude",
+      "min_cacheable_tokens": 512
+    },
+    {
+      "name": "Claude on Bedrock, regional profile, Opus 4.7",
+      "base_url": "https://bedrock-runtime.eu-west-1.amazonaws.com/openai/v1",
+      "model": "eu.anthropic.claude-opus-4-7-v1:0",
+      "route": "bedrock-claude",
+      "min_cacheable_tokens": 4096
+    },
+    {
+      "name": "Nova on Bedrock",
+      "base_url": "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1",
+      "model": "us.amazon.nova-pro-v1:0",
+      "route": "bedrock-other",
+      "marks_apply": true,
+      "family_cache": "cachePoint"
+    },
+    {
+      "name": "gpt-oss on Bedrock",
+      "base_url": "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1",
+      "model": "openai.gpt-oss-120b-1:0",
+      "route": "bedrock-other",
+      "marks_apply": false,
+      "family_cache": "none"
+    },
+    {
+      "name": "GPT 6.1 Sol on Bedrock",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "us.openai.gpt-6.1-sol",
+      "route": "bedrock-other",
+      "marks_apply": false,
+      "family_cache": "automatic"
+    },
+    {
+      "name": "Grok on Bedrock",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "us.xai.grok-4.7",
+      "route": "bedrock-other",
+      "marks_apply": false,
+      "family_cache": "automatic"
+    },
+    {
+      "name": "Kimi K3 on Bedrock: implicit on Converse, no mark",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "global.moonshotai.kimi-k3",
+      "route": "bedrock-other",
+      "marks_apply": false,
+      "family_cache": "automatic"
+    },
+    {
+      "name": "Qwen3 32B on Bedrock: a cachePoint refused, no card says otherwise",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "qwen.qwen3-32b-v1:0",
+      "route": "bedrock-other",
+      "marks_apply": false,
+      "family_cache": "none"
+    },
+    {
+      "name": "Nova Pro on Bedrock caches at most 20,000 tokens",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "us.amazon.nova-pro-v1:0",
+      "route": "bedrock-other",
+      "marks_apply": true,
+      "max_cacheable_tokens": 20000,
+      "min_cacheable_tokens": 1024
+    },
+    {
+      "name": "gpt-oss on Bedrock names no ceiling",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "openai.gpt-oss-120b-1:0",
+      "route": "bedrock-other",
+      "max_cacheable_tokens": null
+    },
+    {
+      "name": "Mistral Large 3 on Bedrock: implicit by its card, no mark",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "mistral.mistral-large-3-675b-instruct",
+      "route": "bedrock-other",
+      "marks_apply": false,
+      "family_cache": "automatic"
+    },
+    {
+      "name": "Another Mistral on Bedrock: a cachePoint refused",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "mistral.magistral-small-2509",
+      "route": "bedrock-other",
+      "marks_apply": false,
+      "family_cache": "none"
+    },
+    {
+      "name": "Nova 2 Lite on Bedrock",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "us.amazon.nova-2-lite-v1:0",
+      "route": "bedrock-other",
+      "marks_apply": true
+    },
+    {
+      "name": "Llama on Bedrock",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+      "model": "meta.llama4-maverick-17b-instruct-v1:0",
+      "route": "bedrock-other",
+      "marks_apply": false,
+      "family_cache": "none"
+    },
+    {
+      "name": "Claude on Bedrock, FIPS address",
+      "base_url": "https://bedrock-runtime-fips.us-east-1.amazonaws.com/openai/v1",
+      "model": "us.anthropic.claude-sonnet-5-5",
+      "route": "bedrock-claude"
+    },
+    {
+      "name": "Nova on Bedrock, FIPS address",
+      "base_url": "https://bedrock-runtime-fips.us-east-1.amazonaws.com/openai/v1",
+      "model": "us.amazon.nova-pro-v1:0",
+      "route": "bedrock-other"
+    },
+    {
+      "name": "Claude on Bedrock, GovCloud",
+      "base_url": "https://bedrock-runtime.us-gov-west-1.amazonaws.com/openai/v1",
+      "model": "us-gov.anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "route": "bedrock-claude"
+    },
+    {
+      "name": "Claude on Bedrock, through an AWS PrivateLink endpoint",
+      "base_url": "https://vpce-0a1b2c3d4e5f60789-abcdefgh.bedrock-runtime.us-east-1.vpce.amazonaws.com/openai/v1",
+      "model": "global.anthropic.claude-sonnet-5-5",
+      "route": "bedrock-claude"
+    },
+    {
+      "name": "Nova on Bedrock, through an AWS PrivateLink endpoint",
+      "base_url": "https://vpce-0a1b2c3d4e5f60789-abcdefgh.bedrock-runtime.us-east-1.vpce.amazonaws.com/openai/v1",
+      "model": "us.amazon.nova-pro-v1:0",
+      "route": "bedrock-other"
+    },
+    {
+      "name": "Claude on Bedrock in China",
+      "base_url": "https://bedrock-runtime.cn-north-1.amazonaws.com.cn/openai/v1",
+      "model": "anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "route": "bedrock-claude"
+    },
+    {
+      "name": "Nova on Bedrock in China",
+      "base_url": "https://bedrock-runtime.cn-northwest-1.amazonaws.com.cn/openai/v1",
+      "model": "amazon.nova-pro-v1:0",
+      "route": "bedrock-other"
+    },
+    {
+      "name": "A host that only looks like Bedrock's is not Bedrock",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com.example.net/openai/v1",
+      "model": "us.amazon.nova-pro-v1:0",
+      "route": "openai-compatible"
+    },
+    {
+      "name": "Gemini API key, default address",
+      "provider": "google",
+      "model": "gemini-3.8-flash",
+      "route": "gemini-api",
+      "min_cacheable_tokens": 4096
+    },
+    {
+      "name": "Gemini through Google's OpenAI-compatible layer",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "model": "gemini-4-hydrogen",
+      "route": "gemini-api"
+    },
+    {
+      "name": "xAI API key",
+      "base_url": "https://api.x.ai/v1",
+      "model": "grok-4.7",
+      "route": "xai-api",
+      "price_cliff_tokens": 200000
+    },
+    {
+      "name": "xAI API key, US address",
+      "base_url": "https://us.api.x.ai/v1",
+      "model": "grok-4.7",
+      "route": "xai-api"
+    },
+    {
+      "name": "xAI API key, a regional address",
+      "base_url": "https://eu-west-1.api.x.ai/v1",
+      "model": "grok-4.7",
+      "route": "xai-api"
+    },
+    {
+      "name": "A host that only ends like xAI's is not xAI",
+      "base_url": "https://notapi.x.ai.example.com/v1",
+      "model": "grok-4.7",
+      "route": "openai-compatible"
+    },
+    {
+      "name": "xAI API key, default address",
+      "provider": "xai",
+      "model": "grok-4.6",
+      "route": "xai-api",
+      "price_cliff_tokens": 200000
+    },
+    {
+      "name": "xAI sign-in",
+      "sign_in": "xai",
+      "model": "grok-4.7",
+      "route": "xai-api"
+    },
+    {
+      "name": "Claude behind OpenRouter",
+      "base_url": "https://openrouter.ai/api/v1",
+      "model": "anthropic/claude-sonnet-5.5",
+      "route": "openrouter-claude",
+      "min_cacheable_tokens": 512
+    },
+    {
+      "name": "Claude behind a LiteLLM proxy",
+      "base_url": "https://llm.example.com/v1",
+      "model": "claude-opus-5-5",
+      "route": "compat-claude"
+    },
+    {
+      "name": "Claude on Vertex behind a router",
+      "base_url": "https://gateway.example.org/v1",
+      "model": "vertex_ai/claude-sonnet-5-5@20260901",
+      "route": "compat-claude"
+    },
+    {
+      "name": "Gemini behind OpenRouter",
+      "base_url": "https://openrouter.ai/api/v1",
+      "model": "google/gemini-3.8-flash",
+      "route": "openrouter-gemini",
+      "min_cacheable_tokens": 4096,
+      "marks_apply": false
+    },
+    {
+      "name": "Gemini behind a LiteLLM proxy: no mark, which LiteLLM would turn into a paid explicit cache",
+      "base_url": "https://llm.example.com/v1",
+      "model": "gemini-3.8-flash",
+      "route": "compat-gemini",
+      "marks_apply": false
+    },
+    {
+      "name": "GPT behind OpenRouter",
+      "base_url": "https://openrouter.ai/api/v1",
+      "model": "openai/gpt-6.1-sol",
+      "route": "openrouter"
+    },
+    {
+      "name": "Grok behind OpenRouter keeps OpenRouter's row: Grok has no row of its own behind a router",
+      "base_url": "https://openrouter.ai/api/v1",
+      "model": "x-ai/grok-4.7",
+      "route": "openrouter"
+    },
+    {
+      "name": "An OpenRouter connection saved with no address",
+      "provider": "openrouter",
+      "model": "openai/gpt-6.1-sol",
+      "route": "openrouter"
+    },
+    {
+      "name": "A host that only starts like OpenRouter's is not OpenRouter",
+      "base_url": "https://openrouter.ai.example.com/api/v1",
+      "model": "openai/gpt-6.1-sol",
+      "route": "openai-compatible"
+    },
+    {
+      "name": "DeepSeek",
+      "base_url": "https://api.deepseek.com/v1",
+      "model": "deepseek-v4",
+      "route": "deepseek",
+      "min_cacheable_tokens": 0
+    },
+    {
+      "name": "DeepSeek's reasoner, at the address with no /v1",
+      "base_url": "https://api.deepseek.com",
+      "model": "deepseek-reasoner",
+      "route": "deepseek"
+    },
+    {
+      "name": "Groq, gpt-oss",
+      "base_url": "https://api.groq.com/openai/v1",
+      "model": "openai/gpt-oss-120b",
+      "route": "groq"
+    },
+    {
+      "name": "Groq, Kimi K2",
+      "base_url": "https://api.groq.com/openai/v1",
+      "model": "moonshotai/kimi-k2-instruct-0905",
+      "route": "groq"
+    },
+    {
+      "name": "Azure OpenAI, a deployment under a name of its own",
+      "base_url": "https://contoso.openai.azure.com/openai/v1",
+      "model": "support-bot-prod",
+      "route": "azure-openai",
+      "min_cacheable_tokens": 1024
+    },
+    {
+      "name": "Azure OpenAI, GPT-5.6 deployment",
+      "base_url": "https://contoso-eastus2.openai.azure.com/openai/v1/",
+      "model": "gpt-5.6-sol",
+      "route": "azure-openai"
+    },
+    {
+      "name": "Microsoft Foundry address, a GPT deployment",
+      "base_url": "https://contoso.services.ai.azure.com/openai/v1",
+      "model": "gpt-5.5",
+      "route": "azure-openai"
+    },
+    {
+      "name": "Microsoft Foundry address, DeepSeek served by Azure",
+      "base_url": "https://contoso.services.ai.azure.com/openai/v1",
+      "model": "DeepSeek-V3.2",
+      "route": "azure-openai"
+    },
+    {
+      "name": "Claude on Microsoft Foundry keeps Claude's marks",
+      "base_url": "https://contoso.services.ai.azure.com/anthropic",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "route": "compat-claude",
+      "min_cacheable_tokens": 512
+    },
+    {
+      "name": "A host that only looks like Azure's is not Azure",
+      "base_url": "https://contoso.openai.azure.com.example.net/openai/v1",
+      "model": "gpt-5.5",
+      "route": "openai-compatible"
+    },
+    {
+      "name": "Together stays on the generic row",
+      "base_url": "https://api.together.xyz/v1",
+      "model": "moonshotai/Kimi-K2-Instruct",
+      "route": "openai-compatible"
+    },
+    {
+      "name": "Mistral stays on the generic row",
+      "base_url": "https://api.mistral.ai/v1",
+      "model": "mistral-large-latest",
+      "route": "openai-compatible"
+    },
+    {
+      "name": "vLLM on this machine stays on the generic row",
+      "base_url": "http://127.0.0.1:8000/v1",
+      "model": "Qwen/Qwen3-32B",
+      "route": "openai-compatible"
+    },
+    {
+      "name": "Ollama on this machine",
+      "base_url": "http://localhost:11434/v1",
+      "model": "llama3.3",
+      "route": "openai-compatible"
+    },
+    {
+      "name": "Fireworks",
+      "base_url": "https://api.fireworks.ai/inference/v1",
+      "model": "accounts/fireworks/models/kimi-k3",
+      "route": "openai-compatible"
+    },
+    {
+      "name": "A connection with no model named",
+      "base_url": "https://openrouter.ai/api/v1",
+      "route": "openrouter"
+    },
+    {
+      "name": "A router no row names, no model named",
+      "base_url": "https://llm.example.com/v1",
+      "route": "openai-compatible"
+    },
+    { "name": "Nothing set at all", "route": "openai-api" }
+  ],
+  "sampling": [
+    {
+      "name": "Agno's temperature to Claude Sonnet 5.5",
+      "model": "claude-sonnet-5-5",
+      "sent": { "temperature": 0.7 },
+      "takes": "none",
+      "drop": ["temperature"]
+    },
+    {
+      "name": "All three to Claude Opus 5.5",
+      "model": "claude-opus-5-5",
+      "sent": { "temperature": 0.2, "top_p": 0.9, "top_k": 40 },
+      "takes": "none",
+      "drop": ["temperature", "top_p", "top_k"]
+    },
+    {
+      "name": "Claude Haiku 5.5 refuses even top_p at its default",
+      "model": "claude-haiku-5-5",
+      "sent": { "top_p": 0.99 },
+      "takes": "none",
+      "drop": ["top_p"]
+    },
+    {
+      "name": "Claude Mythos 5.2, missing from LiteLLM 1.105.7's model list",
+      "model": "claude-mythos-5-2",
+      "sent": { "temperature": 0.7 },
+      "takes": "none",
+      "drop": ["temperature"]
+    },
+    {
+      "name": "Claude Fable 5.2",
+      "model": "claude-fable-5-2",
+      "sent": { "temperature": 0.7 },
+      "takes": "none",
+      "drop": ["temperature"]
+    },
+    {
+      "name": "A Claude model nobody has released yet",
+      "model": "claude-opus-6",
+      "sent": { "temperature": 0.7 },
+      "takes": "none",
+      "drop": ["temperature"]
+    },
+    {
+      "name": "Claude Opus 4.7, the first that refuses",
+      "model": "claude-opus-4-7",
+      "sent": { "temperature": 0.7 },
+      "takes": "none",
+      "drop": ["temperature"]
+    },
+    {
+      "name": "Claude Sonnet 5.5 through a Bedrock profile",
+      "model": "global.anthropic.claude-sonnet-5-5-v1:0",
+      "api_version": "bedrock-2023-05-31",
+      "sent": { "temperature": 0.7 },
+      "takes": "none",
+      "drop": ["temperature"]
+    },
+    {
+      "name": "Claude Sonnet 5.5 behind a router, dotted",
+      "model": "anthropic/claude-sonnet-5.5",
+      "sent": { "temperature": 0.7, "top_p": 1 },
+      "takes": "none",
+      "drop": ["temperature", "top_p"]
+    },
+    {
+      "name": "Claude Mythos Preview, named",
+      "model": "us.anthropic.claude-mythos-preview",
+      "sent": { "temperature": 0.7 },
+      "takes": "none",
+      "drop": ["temperature"]
+    },
+    {
+      "name": "A Claude id no pattern reads",
+      "model": "claude-next",
+      "sent": { "temperature": 0.7 },
+      "takes": "none",
+      "drop": ["temperature"]
+    },
+    {
+      "name": "Claude Sonnet 4.6 with temperature and top_p",
+      "model": "claude-sonnet-4-6",
+      "sent": { "temperature": 0.7, "top_p": 1 },
+      "takes": "not_together",
+      "drop": ["top_p"]
+    },
+    {
+      "name": "Claude Sonnet 4.6 with temperature alone",
+      "model": "claude-sonnet-4-6",
+      "api_version": "2023-06-01",
+      "sent": { "temperature": 0.7 },
+      "takes": "not_together",
+      "drop": []
+    },
+    {
+      "name": "Claude Sonnet 4.6 sent as API version 2026-10-21",
+      "model": "claude-sonnet-4-6",
+      "api_version": "2026-10-21",
+      "sent": { "temperature": 0.7 },
+      "takes": "none",
+      "drop": ["temperature"]
+    },
+    {
+      "name": "Claude Haiku 4.5 on Bedrock, both set",
+      "model": "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+      "api_version": "bedrock-2023-05-31",
+      "sent": { "temperature": 0.5, "top_p": 0.9 },
+      "takes": "not_together",
+      "drop": ["top_p"]
+    },
+    {
+      "name": "Claude Opus 4.1, dated",
+      "model": "claude-opus-4-1-20250805",
+      "sent": { "temperature": 0.5, "top_p": 0.9, "top_k": 5 },
+      "takes": "not_together",
+      "drop": ["top_p"]
+    },
+    {
+      "name": "Claude Sonnet 4, dated, takes all three",
+      "model": "claude-sonnet-4-20250514",
+      "sent": { "temperature": 0.5, "top_p": 0.9, "top_k": 5 },
+      "takes": "all",
+      "drop": []
+    },
+    {
+      "name": "Claude 3.5 Sonnet, the old id order",
+      "model": "claude-3-5-sonnet-20241022",
+      "sent": { "temperature": 0.5, "top_p": 0.9 },
+      "takes": "all",
+      "drop": []
+    },
+    {
+      "name": "Nothing sent",
+      "model": "claude-sonnet-5-5",
+      "sent": { "temperature": null },
+      "takes": "none",
+      "drop": []
+    },
+    {
+      "name": "Agno's temperature to GPT-5.5, a reasoning model, with no effort sent",
+      "model": "gpt-5.5",
+      "sent": { "temperature": 0.7 },
+      "takes": "none",
+      "drop": ["temperature"]
+    },
+    {
+      "name": "GPT-6.3 Astra, newer than LiteLLM's list",
+      "model": "gpt-6.3-astra",
+      "sent": { "temperature": 0.7, "top_p": 1 },
+      "takes": "none",
+      "drop": ["temperature", "top_p"]
+    },
+    {
+      "name": "GPT-5.2 on Chat Completions at reasoning effort none",
+      "model": "gpt-5.2",
+      "sent": { "temperature": 0.2, "reasoning_effort": "none" },
+      "takes": "all",
+      "drop": []
+    },
+    {
+      "name": "GPT-5.2 on the Responses API at reasoning effort none",
+      "model": "gpt-5.2",
+      "sent": {
+        "temperature": 0.2,
+        "top_p": 0.9,
+        "reasoning": { "effort": "none" }
+      },
+      "takes": "all",
+      "drop": []
+    },
+    {
+      "name": "GPT-5.2 at reasoning effort low",
+      "model": "gpt-5.2",
+      "sent": { "temperature": 0.2, "reasoning_effort": "low" },
+      "takes": "none",
+      "drop": ["temperature"]
+    },
+    {
+      "name": "GPT-6.1 Sol behind a router",
+      "model": "openai/gpt-6.1-sol",
+      "sent": { "top_p": 0.9 },
+      "takes": "none",
+      "drop": ["top_p"]
+    },
+    {
+      "name": "o4-mini, an o-series reasoning model",
+      "model": "o4-mini",
+      "sent": { "temperature": 0 },
+      "takes": "none",
+      "drop": ["temperature"]
+    },
+    {
+      "name": "gpt-oss, a GPT id no pattern reads",
+      "model": "openai.gpt-oss-120b-1:0",
+      "sent": { "temperature": 0.7 },
+      "takes": "none",
+      "drop": ["temperature"]
+    },
+    {
+      "name": "GPT-4.1 mini, not a reasoning model",
+      "model": "gpt-4.1-mini",
+      "sent": { "temperature": 0.7, "top_p": 0.9 },
+      "takes": "all",
+      "drop": []
+    },
+    {
+      "name": "GPT-4o",
+      "model": "gpt-4o",
+      "sent": { "temperature": 0 },
+      "takes": "all",
+      "drop": []
+    },
+    {
+      "name": "A ChatGPT plan takes none, even at reasoning effort none",
+      "model": "gpt-5.2",
+      "route": "chatgpt-plan",
+      "sent": {
+        "temperature": 0.2,
+        "top_p": 0.9,
+        "reasoning": { "effort": "none" }
+      },
+      "takes": "none",
+      "drop": ["temperature", "top_p"]
+    },
+    {
+      "name": "Sign in with ChatGPT takes none, even at reasoning effort none",
+      "model": "gpt-5.2",
+      "route": "chatgpt-sign-in",
+      "sent": {
+        "temperature": 0.2,
+        "top_p": 0.9,
+        "reasoning": { "effort": "none" }
+      },
+      "takes": "none",
+      "drop": ["temperature", "top_p"]
+    },
+    {
+      "name": "A Gemini model",
+      "model": "gemini-3.8-flash",
+      "sent": { "temperature": 0.7, "top_k": 40 },
+      "takes": "all",
+      "drop": []
+    }
+  ],
+  "usage": [
+    {
+      "name": "Gemini, a cache hit: Google's own recorded usageMetadata",
+      "source": "github.com/google-gemini/gemini-cli integration-tests/hooks-system.telemetry.responses (read 2026-12-12), as recorded",
+      "route": "gemini-api",
+      "usage": {
+        "promptTokenCount": 12779,
+        "candidatesTokenCount": 24,
+        "totalTokenCount": 12874,
+        "cachedContentTokenCount": 12204,
+        "promptTokensDetails": [{ "modality": "TEXT", "tokenCount": 12779 }],
+        "cacheTokensDetails": [{ "modality": "TEXT", "tokenCount": 12204 }],
+        "thoughtsTokenCount": 71
+      },
+      "expect": {
+        "input_tokens": 575,
+        "output_tokens": 95,
+        "cache_read_input_tokens": 12204,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": 71
+      }
+    },
+    {
+      "name": "Gemini, a miss: the cached count left out, as Gemini's JSON drops a zero, is 0",
+      "source": "The same recorded usageMetadata with the cache counts taken out, as Gemini sends a call that read nothing (aistudio.google.com/api-reference/generate-content UsageMetadata; Vertex's sample answer in docs.cloud.google.com/vertex-ai/generative-ai/docs/context-cache/context-cache-use carries none; read 2026-12-12)",
+      "route": "gemini-api",
+      "usage": {
+        "promptTokenCount": 12779,
+        "candidatesTokenCount": 24,
+        "totalTokenCount": 12874,
+        "promptTokensDetails": [{ "modality": "TEXT", "tokenCount": 12779 }],
+        "thoughtsTokenCount": 71
+      },
+      "expect": {
+        "input_tokens": 12779,
+        "output_tokens": 95,
+        "cache_read_input_tokens": 0,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": 71
+      }
+    },
+    {
+      "name": "Gemini, no usage at all: not reported, whatever the row says",
+      "source": "An answer that carried no usageMetadata",
+      "route": "gemini-api",
+      "usage": null,
+      "expect": {
+        "input_tokens": null,
+        "output_tokens": null,
+        "cache_read_input_tokens": null,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "Google's OpenAI-compatible layer, a miss with no prompt_tokens_details: 0, by the Gemini row",
+      "source": "The usage Google's compatible layer sent OpenBot on 7 Dec 2026 (gemini-3.5-flash-lite, the backend's provider-usage fixture), read on Chat Completions' shape with the gemini-api row's rule",
+      "route": "gemini-api",
+      "shape": "openai_chat",
+      "usage": {
+        "prompt_tokens": 7900,
+        "completion_tokens": 1,
+        "total_tokens": 7901
+      },
+      "expect": {
+        "input_tokens": 7900,
+        "output_tokens": 1,
+        "cache_read_input_tokens": 0,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "Converse, Nova reading its explicit cache: inputTokens excludes the read",
+      "source": "docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_TokenUsage.html fields; 6,046 read is what Nova 2 Lite read on OpenBot's probe of 11 Dec 2026 (read 2026-12-12)",
+      "route": "bedrock-other",
+      "model": "us.amazon.nova-2-lite-v1:0",
+      "usage": {
+        "inputTokens": 20,
+        "outputTokens": 120,
+        "totalTokens": 6186,
+        "cacheReadInputTokens": 6046,
+        "cacheWriteInputTokens": 0
+      },
+      "expect": {
+        "input_tokens": 20,
+        "output_tokens": 120,
+        "cache_read_input_tokens": 6046,
+        "cache_write_input_tokens": 0,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "Converse, Nova writing: a read left out is 0",
+      "source": "docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_TokenUsage.html: cacheReadInputTokens optional, cacheDetails 'Empty if no cache creation occurred' (read 2026-12-12)",
+      "route": "bedrock-other",
+      "model": "amazon.nova-pro-v1:0",
+      "usage": {
+        "inputTokens": 20,
+        "outputTokens": 120,
+        "totalTokens": 6186,
+        "cacheWriteInputTokens": 6046,
+        "cacheDetails": [{ "ttl": "5m", "inputTokens": 6046 }]
+      },
+      "expect": {
+        "input_tokens": 20,
+        "output_tokens": 120,
+        "cache_read_input_tokens": 0,
+        "cache_write_input_tokens": 6046,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "Converse, a family that refuses a cachePoint: a read left out is a true 0",
+      "source": "bedrock-other model_families: Qwen refuses a cachePoint (403, OpenBot's probe of 11 Dec 2026), so it caches nothing",
+      "route": "bedrock-other",
+      "model": "qwen.qwen3-32b-v1:0",
+      "usage": { "inputTokens": 5000, "outputTokens": 40, "totalTokens": 5040 },
+      "expect": {
+        "input_tokens": 5000,
+        "output_tokens": 40,
+        "cache_read_input_tokens": 0,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "Converse, OpenAI's GPT: its family reads a missing count as unknown",
+      "source": "bedrock-other model_families OpenAI GPT 5.6+ and 6.x usage: AWS documents their cached count on the Responses API alone (docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html, read 2026-12-12)",
+      "route": "bedrock-other",
+      "model": "openai.gpt-6.1-sol",
+      "usage": { "inputTokens": 5000, "outputTokens": 40, "totalTokens": 5040 },
+      "expect": {
+        "input_tokens": 5000,
+        "output_tokens": 40,
+        "cache_read_input_tokens": null,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "InvokeModel, Claude on Bedrock: Anthropic's shape, input already apart",
+      "source": "docs.aws.amazon.com/bedrock/latest/userguide/claude-messages-extended-thinking.html usage fields (read 2026-12-12); counts as Anthropic answered OpenBot on 7 Dec 2026",
+      "route": "bedrock-claude",
+      "usage": {
+        "input_tokens": 13,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 7201,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 0,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 4
+      },
+      "expect": {
+        "input_tokens": 13,
+        "output_tokens": 4,
+        "cache_read_input_tokens": 7201,
+        "cache_write_input_tokens": 0,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "Anthropic, a stream's output-only message_delta: no input, so no read is assumed",
+      "source": "platform.claude.com/docs/en/build-with-claude/streaming: message_delta '\"usage\": {\"output_tokens\": 15}' (read 2026-12-12)",
+      "route": "anthropic-api",
+      "usage": { "output_tokens": 15 },
+      "expect": {
+        "input_tokens": null,
+        "output_tokens": 15,
+        "cache_read_input_tokens": null,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "Anthropic, a stream's last message_delta with adaptive thinking: the thinking part of the output is counted",
+      "source": "claude-opus-5-5 with thinking {type: adaptive}, effort high, streamed through the model gateway, 2026-12-16: the final message_delta's usage, as sent; platform.claude.com/docs/en/build-with-claude/thinking-steering-and-cost names usage.output_tokens_details.thinking_tokens (read 2026-12-16)",
+      "route": "anthropic-api",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 89,
+        "cache_read_input_tokens": 7332,
+        "output_tokens": 284,
+        "output_tokens_details": { "thinking_tokens": 161 }
+      },
+      "expect": {
+        "input_tokens": 4,
+        "output_tokens": 284,
+        "cache_read_input_tokens": 7332,
+        "cache_write_input_tokens": 89,
+        "reasoning_tokens": 161
+      }
+    },
+    {
+      "name": "Claude plan sign-in: the same Messages answer, its thinking counted the same way",
+      "source": "the Claude plan route speaks Anthropic's Messages API (shape anthropic); platform.claude.com/docs/en/build-with-claude/thinking-steering-and-cost (read 2026-12-16)",
+      "route": "claude-plan",
+      "usage": {
+        "input_tokens": 2,
+        "cache_read_input_tokens": 7421,
+        "cache_creation_input_tokens": 376,
+        "output_tokens": 310,
+        "output_tokens_details": { "thinking_tokens": 0 }
+      },
+      "expect": {
+        "input_tokens": 2,
+        "output_tokens": 310,
+        "cache_read_input_tokens": 7421,
+        "cache_write_input_tokens": 376,
+        "reasoning_tokens": 0
+      }
+    },
+    {
+      "name": "xAI, the Responses API: xAI's own example",
+      "source": "docs.grok.com/developers/advanced-api-usage/prompt-caching/usage-and-pricing (read 2026-12-12), as published",
+      "route": "xai-api",
+      "usage": {
+        "input_tokens": 125,
+        "input_tokens_details": { "cached_tokens": 98 }
+      },
+      "expect": {
+        "input_tokens": 27,
+        "output_tokens": null,
+        "cache_read_input_tokens": 98,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "xAI, Chat Completions: xAI's own example, on the route's other API",
+      "source": "docs.grok.com/developers/advanced-api-usage/prompt-caching/usage-and-pricing (read 2026-12-12), as published",
+      "route": "xai-api",
+      "shape": "openai_chat",
+      "usage": {
+        "prompt_tokens": 125,
+        "prompt_tokens_details": { "cached_tokens": 98 }
+      },
+      "expect": {
+        "input_tokens": 27,
+        "output_tokens": null,
+        "cache_read_input_tokens": 98,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "OpenAI, the Responses API, reads and writes",
+      "source": "developers.openai.com/api/docs/guides/prompt-caching fields; the counts OpenAI answered OpenBot on 7 Dec 2026 (gpt-5.4-mini)",
+      "route": "openai-api",
+      "usage": {
+        "input_tokens": 6817,
+        "input_tokens_details": {
+          "cached_tokens": 6656,
+          "cache_write_tokens": 0
+        },
+        "output_tokens": 5,
+        "output_tokens_details": { "reasoning_tokens": 0 },
+        "total_tokens": 6822
+      },
+      "expect": {
+        "input_tokens": 161,
+        "output_tokens": 5,
+        "cache_read_input_tokens": 6656,
+        "cache_write_input_tokens": 0,
+        "reasoning_tokens": 0
+      }
+    },
+    {
+      "name": "OpenAI, Chat Completions on OpenAI's own address",
+      "source": "developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create fields; the counts OpenAI answered OpenBot on 7 Dec 2026",
+      "route": "openai-api",
+      "shape": "openai_chat",
+      "usage": {
+        "prompt_tokens": 6817,
+        "completion_tokens": 4,
+        "prompt_tokens_details": { "cached_tokens": 6656 },
+        "completion_tokens_details": { "reasoning_tokens": 0 }
+      },
+      "expect": {
+        "input_tokens": 161,
+        "output_tokens": 4,
+        "cache_read_input_tokens": 6656,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": 0
+      }
+    },
+    {
+      "name": "A ChatGPT plan, a Responses usage with no details: 0, as the OpenAI row it extends says",
+      "source": "chatgpt-plan extends openai-api; the plan's Codex backend answers on the Responses API",
+      "route": "chatgpt-plan",
+      "usage": { "input_tokens": 9000, "output_tokens": 12 },
+      "expect": {
+        "input_tokens": 9000,
+        "output_tokens": 12,
+        "cache_read_input_tokens": 0,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "Azure OpenAI, GPT-5.6 and later: reads and writes in prompt_tokens_details",
+      "source": "learn.microsoft.com/en-us/azure/ai-foundry/openai/how-to/prompt-caching (updated 2026-11-06, read 2026-12-12): prompt_tokens_details as published; prompt_tokens and completion_tokens set beside it",
+      "route": "openai-compatible",
+      "usage": {
+        "prompt_tokens": 1566,
+        "completion_tokens": 50,
+        "prompt_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 1408,
+          "cache_write_tokens": 0
+        }
+      },
+      "expect": {
+        "input_tokens": 158,
+        "output_tokens": 50,
+        "cache_read_input_tokens": 1408,
+        "cache_write_input_tokens": 0,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "DeepSeek, a miss: DeepSeek's own example",
+      "source": "api-docs.deepseek.com/api/create-chat-completion (read 2026-12-12), as published",
+      "route": "openai-compatible",
+      "usage": {
+        "prompt_tokens": 7,
+        "completion_tokens": 5,
+        "total_tokens": 12,
+        "prompt_tokens_details": { "cached_tokens": 0 },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 7
+      },
+      "expect": {
+        "input_tokens": 7,
+        "output_tokens": 5,
+        "cache_read_input_tokens": 0,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "DeepSeek's hit count alone, with no prompt_tokens_details",
+      "source": "api-docs.deepseek.com/guides/kv_cache: prompt_cache_hit_tokens, prompt_cache_miss_tokens, prompt_tokens = hit + miss (read 2026-12-12)",
+      "route": "openai-compatible",
+      "usage": {
+        "prompt_tokens": 1029,
+        "completion_tokens": 5,
+        "prompt_cache_hit_tokens": 1024,
+        "prompt_cache_miss_tokens": 5
+      },
+      "expect": {
+        "input_tokens": 5,
+        "output_tokens": 5,
+        "cache_read_input_tokens": 1024,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "Together, the top-level cached_tokens some models send",
+      "source": "docs.together.ai/docs/inference/chat/prompt-caching: a top-level usage.cached_tokens 'for some models' (read 2026-12-12)",
+      "route": "openai-compatible",
+      "usage": {
+        "prompt_tokens": 4641,
+        "completion_tokens": 10,
+        "cached_tokens": 4608
+      },
+      "expect": {
+        "input_tokens": 33,
+        "output_tokens": 10,
+        "cache_read_input_tokens": 4608,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "Groq: Groq's own example",
+      "source": "console.groq.com/docs/prompt-caching (read 2026-12-12), as published",
+      "route": "openai-compatible",
+      "usage": {
+        "prompt_tokens": 4641,
+        "prompt_tokens_details": { "cached_tokens": 4608 }
+      },
+      "expect": {
+        "input_tokens": 33,
+        "output_tokens": null,
+        "cache_read_input_tokens": 4608,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "Any other address with no cached count (vLLM without its flag): unknown, never 0",
+      "source": "docs.vllm.ai/en/latest/cli/serve: prompt_tokens_details only with --enable-prompt-tokens-details, off by default (read 2026-12-12)",
+      "route": "openai-compatible",
+      "usage": {
+        "prompt_tokens": 1200,
+        "completion_tokens": 30,
+        "total_tokens": 1230
+      },
+      "expect": {
+        "input_tokens": 1200,
+        "output_tokens": 30,
+        "cache_read_input_tokens": null,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "Gemini behind a router, no cached count: 0",
+      "source": "compat-gemini usage: Gemini leaves a zero count out (read 2026-12-12)",
+      "route": "compat-gemini",
+      "usage": {
+        "prompt_tokens": 1200,
+        "completion_tokens": 30,
+        "total_tokens": 1230
+      },
+      "expect": {
+        "input_tokens": 1200,
+        "output_tokens": 30,
+        "cache_read_input_tokens": 0,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "Claude behind OpenRouter, writing: cache_write_tokens taken out of the input",
+      "source": "openrouter.ai/docs/guides/guides/usage-accounting: prompt_tokens_details.cached_tokens and cache_write_tokens (read 2026-12-12)",
+      "route": "compat-claude",
+      "usage": {
+        "prompt_tokens": 7300,
+        "completion_tokens": 20,
+        "prompt_tokens_details": {
+          "cached_tokens": 0,
+          "cache_write_tokens": 7201
+        }
+      },
+      "expect": {
+        "input_tokens": 99,
+        "output_tokens": 20,
+        "cache_read_input_tokens": 0,
+        "cache_write_input_tokens": 7201,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "Claude behind LiteLLM, writing: its top-level cache_creation_input_tokens taken out of the input",
+      "source": "docs.litellm.ai/docs/completion/prompt_caching: prompt_tokens includes cache hits and misses, prompt_tokens_details.cached_tokens, and 'ANTHROPIC_ONLY: cache_creation_input_tokens are the number of tokens that were written to cache' (read 2026-12-12)",
+      "route": "compat-claude",
+      "usage": {
+        "prompt_tokens": 8050,
+        "completion_tokens": 22,
+        "total_tokens": 8072,
+        "prompt_tokens_details": {
+          "cached_tokens": 7117
+        },
+        "cache_creation_input_tokens": 930
+      },
+      "expect": {
+        "input_tokens": 3,
+        "output_tokens": 22,
+        "cache_read_input_tokens": 7117,
+        "cache_write_input_tokens": 930,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "Claude on Databricks, reading: its top-level cache_read_input_tokens is a hit, not a miss",
+      "source": "docs.databricks.com/aws/en/machine-learning/foundation-model-apis/api-reference: usage cache_read_input_tokens 'Number of input tokens read from the prompt cache' and cache_creation_input_tokens 'Number of input tokens written to the prompt cache', 'Returned as a top-level usage field for Databricks-hosted Claude endpoints when caching is active'; no prompt_tokens_details (read 2026-12-15)",
+      "route": "compat-claude",
+      "usage": {
+        "prompt_tokens": 8050,
+        "completion_tokens": 22,
+        "total_tokens": 8072,
+        "cache_read_input_tokens": 7117,
+        "cache_creation_input_tokens": 930
+      },
+      "expect": {
+        "input_tokens": 3,
+        "output_tokens": 22,
+        "cache_read_input_tokens": 7117,
+        "cache_write_input_tokens": 930,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "An AG-UI run's usage entry from a Claude Bot: inputTokens includes the read",
+      "source": "docs.ag-ui.com/spec/draft/events/lifecycle (read 2026-12-12)",
+      "route": "anthropic-api",
+      "shape": "agui",
+      "usage": {
+        "provider": "anthropic",
+        "model": "claude-sonnet-5-5",
+        "inputTokens": 7214,
+        "outputTokens": 4,
+        "cachedInputTokens": 7201
+      },
+      "expect": {
+        "input_tokens": 13,
+        "output_tokens": 4,
+        "cache_read_input_tokens": 7201,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "An AG-UI run's usage entry from a Gemini Bot with no cached count: 0, by the Gemini row",
+      "source": "docs.ag-ui.com/spec/draft/events/lifecycle: an absent count means the provider did not report it; Gemini reports a zero by leaving it out (the gemini-api row)",
+      "route": "gemini-api",
+      "shape": "agui",
+      "usage": {
+        "provider": "google",
+        "model": "gemini-3.8-flash",
+        "inputTokens": 7664,
+        "outputTokens": 30
+      },
+      "expect": {
+        "input_tokens": 7664,
+        "output_tokens": 30,
+        "cache_read_input_tokens": 0,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": null
+      }
+    },
+    {
+      "name": "An AG-UI run's usage entry at any other address with no cached count: unknown",
+      "source": "docs.ag-ui.com/spec/draft/events/lifecycle; the openai-compatible row's rule",
+      "route": "openai-compatible",
+      "shape": "agui",
+      "usage": { "inputTokens": 1200, "outputTokens": 30 },
+      "expect": {
+        "input_tokens": 1200,
+        "output_tokens": 30,
+        "cache_read_input_tokens": null,
+        "cache_write_input_tokens": null,
+        "reasoning_tokens": null
+      }
+    }
+  ]
+}

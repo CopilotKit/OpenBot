@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  test,
+  setDefaultTimeout,
+} from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,6 +14,9 @@ import { inflateSync } from "node:zlib";
 import { Window } from "happy-dom";
 import { oklchToHex } from "../../tokens/src/color";
 import { scheme } from "../../tokens/src/scheme";
+
+// It starts real processes (scripts/test-timeouts.ts): at least 15 s; its tests need tools a laptop may lack, so it was not timed here, not bun's default 5 s.
+setDefaultTimeout(20_000);
 
 /*
  * OpenBot's own icon, wherever a browser or a phone looks for one: the tab, a phone's home screen,

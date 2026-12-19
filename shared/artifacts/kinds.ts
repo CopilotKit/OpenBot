@@ -19,6 +19,7 @@
  * about it at once instead of seeing its slide drawn without a layout.
  */
 import { z } from "zod";
+import { ARTIFACT_ICONS } from "./icons";
 
 /* ----------------------------------------------------------------------------------- Limits */
 
@@ -104,8 +105,10 @@ export const FontFamily = z
   );
 
 /**
- * A person's restyling of a typed artifact, laid over OpenBot's design tokens. Everything left out
- * stays OpenBot's, so an artifact with no theme looks exactly like the app, in light and in dark.
+ * A typed artifact's look, laid over OpenBot's design tokens: the colours a Bot chose for its subject
+ * (bot-prompt/artifacts.ts), or a person's restyling. Everything left out stays OpenBot's. An
+ * artifact with no theme is drawn in the default design, Ink and blue (./default-design.ts), in light
+ * and in dark.
  */
 export const ThemeOverride = z
   .strictObject({
@@ -116,7 +119,7 @@ export const ThemeOverride = z
       "Colours used only in dark mode, over `colors`",
     ),
     fontFamily: FontFamily.optional().describe(
-      'Body font stack, e.g. "Georgia, serif". Fonts must be installed on the viewer\'s device; Figtree is used otherwise',
+      'Body font stack, e.g. "Georgia, serif". Fonts must be installed on the viewer\'s device; Inter is used otherwise',
     ),
     headingFontFamily: FontFamily.optional().describe(
       "Font stack for titles and headings. Defaults to fontFamily",
@@ -131,7 +134,7 @@ export const ThemeOverride = z
       ),
   })
   .describe(
-    "Restyle this artifact over OpenBot's design system. Leave it out to look exactly like OpenBot",
+    "This artifact's look over OpenBot's design system: colours chosen for its subject, a brand's own when it has one, or the person's when they name them. Left out, it is drawn in OpenBot's default look, Ink and blue.",
   );
 export type ThemeOverride = z.infer<typeof ThemeOverride>;
 
@@ -402,6 +405,12 @@ export const BulletsBlock = z.strictObject({
     .max(30)
     .describe("Points as Markdown strings, or {text, items} for sub-points"),
   ordered: z.boolean().optional().describe("Number the points"),
+  style: z
+    .enum(["list", "chips"])
+    .optional()
+    .describe(
+      "chips: short items (a few words each) drawn as a row of rounded tags, such as channels or audiences. Defaults to list",
+    ),
 });
 
 export const ImageBlock = z.strictObject({
@@ -485,6 +494,78 @@ export const HtmlBlock = z.strictObject({
     ),
 });
 
+/**
+ * DESIGNED LAYOUTS, NOT WALLS OF BULLETS (16 Dec 2026, David). Asked for "OpenBot's marketing
+ * strategy", Claude's first deck drew nine of its ten slides as something to look at: a row of icon
+ * cards with small tag chips, steps joined by arrows, a comparison with one option raised, concentric
+ * rings of audiences, a visual on its title slide. OpenBot's Bots drew bullets, tables and bare
+ * colour blocks, because no block could hold an icon, a tag, a step or a shape. These two blocks are
+ * the layouts the leaders' first shots are made of (Gamma's smart layouts and diagrams, Claude's
+ * slides, Gemini's and ChatGPT's decks), as data a Bot can write by hand, drawn by the app with its
+ * own icons and tokens.
+ */
+export const CardItem = z.strictObject({
+  icon: z
+    .enum(ARTIFACT_ICONS)
+    .optional()
+    .describe("An icon by name, from the artifacts guide's list"),
+  title: z.string().min(1).max(200).describe("A few words"),
+  text: z
+    .string()
+    .max(1000)
+    .optional()
+    .describe("A line or two under the title, as plain text"),
+  tag: z
+    .string()
+    .min(1)
+    .max(40)
+    .optional()
+    .describe(
+      "A short chip on the card, e.g. 'Builders'. Cards with the same tag share its colour",
+    ),
+  highlight: z
+    .boolean()
+    .optional()
+    .describe(
+      "Fill this card with the lead colour: the recommended option, the goal, the step that matters",
+    ),
+});
+export type CardItem = z.infer<typeof CardItem>;
+
+export const CardsBlock = z.strictObject({
+  type: z.literal("cards"),
+  style: z
+    .enum(["grid", "steps", "compare"])
+    .optional()
+    .describe(
+      "grid: icon cards in rows (the default). steps: a process or timeline, cards in order, numbered and joined by arrows. compare: options side by side, the highlighted one raised",
+    ),
+  items: z.array(CardItem).min(1).max(8),
+});
+
+export const DiagramItem = z.strictObject({
+  label: z
+    .string()
+    .min(1)
+    .max(60)
+    .describe("A word or two, drawn in the shape"),
+  text: z
+    .string()
+    .max(300)
+    .optional()
+    .describe("A line beside the diagram that explains it"),
+});
+
+export const DiagramBlock = z.strictObject({
+  type: z.literal("diagram"),
+  style: z
+    .enum(["rings", "funnel"])
+    .describe(
+      "rings: concentric circles, the first item in the middle (a core audience and the circles around it, TAM/SAM/SOM). funnel: stages narrowing from the first",
+    ),
+  items: z.array(DiagramItem).min(2).max(6),
+});
+
 export const Block = z.discriminatedUnion("type", [
   TitleBlock,
   TextBlock,
@@ -496,6 +577,8 @@ export const Block = z.discriminatedUnion("type", [
   MetricBlock,
   CalloutBlock,
   HtmlBlock,
+  CardsBlock,
+  DiagramBlock,
 ]);
 export type Block = z.infer<typeof Block>;
 export type BlockType = Block["type"];
@@ -509,6 +592,8 @@ export type QuoteBlock = z.infer<typeof QuoteBlock>;
 export type MetricBlock = z.infer<typeof MetricBlock>;
 export type CalloutBlock = z.infer<typeof CalloutBlock>;
 export type HtmlBlock = z.infer<typeof HtmlBlock>;
+export type CardsBlock = z.infer<typeof CardsBlock>;
+export type DiagramBlock = z.infer<typeof DiagramBlock>;
 
 /* ----------------------------------------------------------------------------------- Slides */
 
@@ -566,6 +651,8 @@ export const SlideBlock = z.discriminatedUnion("type", [
   MetricBlock.extend({ column }),
   CalloutBlock.extend({ column }),
   HtmlBlock.extend({ column }),
+  CardsBlock.extend({ column }),
+  DiagramBlock.extend({ column }),
 ]);
 export type SlideBlock = z.infer<typeof SlideBlock>;
 
@@ -1022,7 +1109,9 @@ export const DocumentContent = z
         });
         continue;
       }
-      const parsed = DIRECTIVE_SCHEMAS[directive.name].safeParse(body);
+      const parsed = DIRECTIVE_SCHEMAS[directive.name].safeParse(body, {
+        error: artifactTypeError,
+      });
       if (!parsed.success) {
         for (const issue of parsed.error.issues) {
           ctx.addIssue({
@@ -1266,6 +1355,19 @@ export type ArtifactContentResult<K extends ArtifactKind> =
 /** At most this many issues are listed; a Bot fixes the first ones and saves again. */
 const MAX_ISSUES = 20;
 
+// Zod removes input from the finished issue. Distinguish missing fields here,
+// while the parser can still see the value, and keep only its type in the error.
+const artifactTypeError: z.core.$ZodErrorMap = (issue) => {
+  if (issue.code !== "invalid_type") return;
+  const { input, expected } = issue;
+  if (input === undefined) return `is required (${expected})`;
+  const received =
+    input === null
+      ? "null"
+      : article(Array.isArray(input) ? "array" : typeof input);
+  return `must be ${article(expected)} (received ${received}).`;
+};
+
 /**
  * Check content against its kind's schema, as the server does on every save.
  *
@@ -1285,7 +1387,7 @@ export function parseArtifactContent<K extends ArtifactKind>(
     };
     return { ok: false, issues: [issue], message: issue.message };
   }
-  const parsed = schema.safeParse(input);
+  const parsed = schema.safeParse(input, { error: artifactTypeError });
   if (parsed.success) {
     return { ok: true, content: parsed.data as ArtifactContentByKind[K] };
   }
@@ -1344,10 +1446,6 @@ function friendlyMessage(issue: z.core.$ZodIssue): string {
     }
     case "invalid_value":
       return `must be one of ${listOf(issue.values.map((value) => JSON.stringify(value)))}`;
-    case "invalid_type":
-      return issue.input === undefined
-        ? `is required (${issue.expected})`
-        : `must be ${article(issue.expected)}`;
     case "too_small":
       return issue.origin === "array"
         ? `needs at least ${issue.minimum} item${Number(issue.minimum) === 1 ? "" : "s"}`

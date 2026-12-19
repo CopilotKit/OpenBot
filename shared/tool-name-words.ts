@@ -38,10 +38,12 @@ export function nameInWords(label: string): string {
 
 /**
  * A name with its first letter lower case, to sit inside a sentence ("wants to get IMAP settings"),
- * unless that letter starts a name written in capitals ("API root").
+ * unless that letter starts a name written in capitals ("API root") or one with a capital inside it
+ * ("GitHub issues", "GraphQL query"), which would read "gitHub" and "graphQL".
  */
 export function lowerFirst(name: string): string {
-  return /^[A-Z][a-z]/.test(name)
+  const first = name.split(" ")[0] ?? "";
+  return /^[A-Z][a-z]/.test(name) && !/[A-Z]/.test(first.slice(1))
     ? name.charAt(0).toLowerCase() + name.slice(1)
     : name;
 }
@@ -121,6 +123,8 @@ const NAMES: Readonly<Record<string, string>> = {
   dnd: "DND",
   dns: "DNS",
   gdpr: "GDPR",
+  github: "GitHub",
+  gitlab: "GitLab",
   gpg: "GPG",
   graphql: "GraphQL",
   html: "HTML",

@@ -19,6 +19,9 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { SearchInput } from "@/components/ui/search-input";
+import { opensAsGroup } from "@/lib/channels/kind";
 import { untitledLine } from "@/lib/channels/label";
 import {
   type ChannelSummary,
@@ -27,7 +30,12 @@ import {
   isChannelSearchable,
   newestRosterRows,
 } from "@/lib/channels/queries";
-import { formatHotkey, getHotkey, type HotkeyId } from "@/lib/hotkeys/hotkeys";
+import {
+  formatHotkey,
+  getHotkey,
+  type HotkeyId,
+  hotkeyCombos,
+} from "@/lib/hotkeys/hotkeys";
 import { useHotkey } from "@/lib/hotkeys/use-hotkey";
 import { loadFailure, loadFailureText } from "@/lib/load-failure";
 import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
@@ -92,7 +100,7 @@ export function CommandMenuKeys({ className }: { className?: string }) {
   return <HotkeyKeys className={className} hotkey="command-menu" />;
 }
 
-/** Any app shortcut as keycaps, drawn as `CommandMenuKeys` draws ⌘K: ⇧N for New conversation. */
+/** Any app shortcut as keycaps, drawn as `CommandMenuKeys` draws ⌘K: ⌘B for the sidebar. */
 export function HotkeyKeys({
   hotkey,
   className,
@@ -102,7 +110,9 @@ export function HotkeyKeys({
 }) {
   return (
     <span aria-hidden="true" className={cn("flex gap-0.5", className)}>
-      {formatHotkey(getHotkey(hotkey).combo).map((part) => (
+      {formatHotkey(
+        hotkeyCombos(getHotkey(hotkey))[0] ?? getHotkey(hotkey).combo,
+      ).map((part) => (
         <kbd
           className="rounded border border-border bg-muted px-1 font-sans text-[10px] text-muted-foreground leading-4"
           key={part}
@@ -256,10 +266,9 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
       () =>
         void navigate({
           // Two or more Bots is a group conversation, as the sidebar opens it.
-          to:
-            channel.agentIds.length > 1
-              ? "/group/$channelId"
-              : "/channel/$channelId",
+          to: opensAsGroup(channel)
+            ? "/group/$channelId"
+            : "/channel/$channelId",
           params: { channelId: channel.id },
         }),
     ),
@@ -345,30 +354,31 @@ function CommandMenuBody({ onClose }: { onClose: () => void }) {
         Open a page, a Bot or a conversation. Conversations are searched by
         their names and recent messages.
       </DialogDescription>
-      <div className="flex items-center gap-2 border-border border-b px-3">
-        <IconSearch
-          aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground"
-        />
-        <input
-          aria-activedescendant={
-            activeResult ? `${id}-${activeResult.id}` : undefined
-          }
-          aria-autocomplete="list"
-          aria-controls={`${id}-list`}
-          aria-expanded="true"
-          aria-label="Search pages, Bots and conversations"
-          autoComplete="off"
-          className="h-12 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground md:text-sm"
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder="Search pages, Bots and conversations"
-          role="combobox"
-          spellCheck={false}
-          type="text"
-          value={query}
-        />
-      </div>
+      {/*
+       * The search box drawn as the palette's top band rather than a field: no border but the line
+       * under it, no ring, the icon 12px in and the words 8px after it.
+       */}
+      <SearchInput
+        aria-activedescendant={
+          activeResult ? `${id}-${activeResult.id}` : undefined
+        }
+        aria-autocomplete="list"
+        aria-controls={`${id}-list`}
+        aria-expanded="true"
+        aria-label="Search pages, Bots and conversations"
+        autoComplete="off"
+        className="h-auto shrink-0 rounded-none border-x-0 border-t-0 border-border bg-transparent pr-1.5 hover:border-border has-[[data-slot=input-group-control]:focus-visible]:border-border has-[[data-slot=input-group-control]:focus-visible]:ring-0 [&>input]:h-12"
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={onKeyDown}
+        placeholder="Search pages, Bots and conversations"
+        role="combobox"
+        spellCheck={false}
+        value={query}
+      >
+        <InputGroupAddon className="pr-0.5 pl-3">
+          <IconSearch aria-hidden="true" />
+        </InputGroupAddon>
+      </SearchInput>
       {/* Said once per change, never per row. */}
       <p aria-live="polite" className="sr-only" role="status">
         {status}

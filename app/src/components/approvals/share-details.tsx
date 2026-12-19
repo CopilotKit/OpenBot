@@ -1,5 +1,5 @@
 import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
-import { PRIVATE_SHARE_TOOL_REF } from "@openbot/shared/tool-name";
+import { shareWords } from "@openbot/shared/tool-name";
 import { useState } from "react";
 import { SentFileCard } from "@/components/channels/sent-file-card";
 import { useOverflows } from "@/hooks/use-overflows";
@@ -13,45 +13,32 @@ import {
 import { cn } from "@/lib/utils";
 
 /** An approval as much as a share's details read: what it is, where it goes, what it sends. */
-type ShareAction = { toolRef: string; target?: unknown; args?: unknown };
+type ShareAction = {
+  toolRef: string;
+  scope?: string;
+  target?: unknown;
+  args?: unknown;
+};
 
 /**
- * What a request to share something private says to the person: who reads it, as one sentence,
- * and the text itself. Null for any other request.
+ * What a request to share something private says to the person: what is shared, who reads it and
+ * why, in a sentence or two, and the text itself. Null for any other request.
  *
- * Handed to another person's Bot, the sentence says who reads it. When the person also asks before
- * changes, one card is both asks, so it says it hands the work over and shares the text.
+ * Given to another person's Bot, the text is that Bot's instructions (`forBot`), shown when asked.
+ * When the person also asks before changes, one card is both asks, so it says it hands the work over.
  */
 export function shareOf(action: ShareAction): {
   caption: string | undefined;
   text: string | undefined;
+  forBot: boolean;
   files: SentFile[];
 } | null {
-  if (action.toolRef !== PRIVATE_SHARE_TOOL_REF) return null;
-  const share = (action.args ?? {}) as {
-    preview?: unknown;
-    audience?: unknown;
-    handOff?: unknown;
-    files?: unknown;
-  };
-  const handedTo =
-    typeof share.handOff === "string"
-      ? share.handOff
-      : (action.target as { kind?: unknown } | undefined)?.kind === "handoff" &&
-          typeof share.audience === "string"
-        ? share.audience
-        : undefined;
+  // The sentence and the text are every card's, OpenBot Mobile's included (shared/tool-name.ts).
+  const words = shareWords(action);
+  if (!words) return null;
   return {
-    caption: handedTo
-      ? typeof share.handOff === "string"
-        ? `${handedTo} belongs to someone else, so this also shares the text below with them.`
-        : `${handedTo} belongs to someone else, so they can read the text below.`
-      : undefined,
-    text:
-      typeof share.preview === "string" && share.preview.trim()
-        ? share.preview
-        : undefined,
-    files: filesOf(share.files),
+    ...words,
+    files: filesOf((action.args as { files?: unknown } | undefined)?.files),
   };
 }
 
@@ -101,18 +88,44 @@ function filesOf(value: unknown): SentFile[] {
 export function ShareText({
   text,
   files = [],
+  label = "What it would send",
+  forBot = false,
 }: {
   text: string | undefined;
   files?: readonly SentFile[];
+  /** What the text is, for a screen reader: a preview of the thing an action names is not a send. */
+  label?: string;
+  /**
+   * The text is instructions written for another Bot (`shareWords`). The card's sentence says what
+   * they are, and they show only on Show the instructions. FOUND IN DOGFOODING (18 Dec 2026): a
+   * Chief of Staff's instructions to a colleague's Bot, shown first and whole, made the card
+   * unreadable.
+   */
+  forBot?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState(!forBot);
   const { ref, long } = useOverflows<HTMLQuoteElement>();
   if (!text) return <SharedFiles files={files} />;
+  if (!shown)
+    return (
+      <div className="space-y-2">
+        <button
+          aria-expanded={false}
+          className="font-medium text-muted-foreground text-xs hover:text-foreground"
+          onClick={() => setShown(true)}
+          type="button"
+        >
+          Show the instructions
+        </button>
+        <SharedFiles files={files} />
+      </div>
+    );
   return (
     <div className="space-y-2">
       <div className="rounded bg-muted p-3 text-xs">
         <blockquote
-          aria-label="What it would send"
+          aria-label={label}
           className={cn(
             "relative break-words text-foreground text-sm",
             open ? "" : "max-h-40 overflow-hidden",
@@ -183,7 +196,11 @@ export function ShareDetails({
         <p className="text-muted-foreground text-sm">{share.caption}</p>
       ) : null}
       {share.text || share.files.length > 0 ? (
-        <ShareText files={share.files} text={share.text} />
+        <ShareText
+          files={share.files}
+          forBot={share.forBot}
+          text={share.text}
+        />
       ) : null}
     </div>
   );

@@ -846,7 +846,7 @@ describe("the frame", () => {
     await userEvent
       .setup({ document })
       .type(
-        within(sheet).getByRole("textbox", { name: "Search your Bots" }),
+        within(sheet).getByRole("searchbox", { name: "Search your Bots" }),
         "zeph",
       );
     const zephyr = await within(sheet).findByRole(
@@ -1096,7 +1096,7 @@ describe("each tab is OpenBot's own sections for the centre Bot", () => {
     ).toBeTruthy();
     expect(page().queryByText("Compare pricing pages")).toBeNull();
     // OpenBot's own check-ins section for the Bot sits under the suggestions.
-    expect(page().getByRole("heading", { name: "Check-ins" })).toBeTruthy();
+    expect(page().getByRole("heading", { name: "Proactivity" })).toBeTruthy();
     fireEvent.click(page().getByRole("button", { name: "Work on it" }));
     await waitFor(() =>
       expect(

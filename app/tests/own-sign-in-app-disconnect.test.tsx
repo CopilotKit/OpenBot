@@ -192,6 +192,11 @@ async function pressDisconnect(
       name: "Disconnect your Stream account",
     }),
   );
+  // Disconnect asks first, and nothing is sent until it's confirmed.
+  const asked = await view.findByRole("dialog");
+  expect(writes).toEqual([]);
+  await user.click(within(asked).getByRole("button", { name: "Disconnect" }));
+  return asked;
 }
 
 describe("Disconnect on the page of an app OpenBot signs you in to", () => {
@@ -222,18 +227,29 @@ describe("Disconnect on the page of an app OpenBot signs you in to", () => {
   test("a disconnect the server refused says so, and the app stays connected", async () => {
     disconnectAnswer = "fails";
     const { view, user } = draw();
-    await pressDisconnect(view, user);
-    const alert = await view.findByRole("alert");
+    const asked = await pressDisconnect(view, user);
+    // Said in the dialog that asked, which stays open so they can try again.
+    const alert = await within(asked).findByRole("alert");
     expect(alert.textContent).toContain("Couldn't disconnect this account.");
+    expect(view.getByRole("dialog")).toBe(asked);
+    // Said once: not again on the page behind the dialog.
+    expect(view.getAllByRole("alert", { hidden: true })).toHaveLength(1);
+    await user.click(within(asked).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
     expect(view.getByRole("button", { name: /Connected/ })).toBeTruthy();
   });
 });
 
 describe("removing the app, for a member, while apps are open", () => {
-  test("the member who added it gets the switch, and it removes the app", async () => {
+  test("the member who added it gets Delete, and it removes the app once they confirm", async () => {
     const { view, history, user } = draw();
-    const row = await view.findByTestId("organization-app-switch");
-    await user.click(within(row).getByRole("switch"));
+    const row = await view.findByTestId("added-server-delete");
+    // Added by its address: no switch, and Delete asks first, nothing going until then.
+    expect(view.queryByRole("switch")).toBeNull();
+    await user.click(within(row).getByRole("button", { name: "Delete" }));
+    const asked = await view.findByRole("dialog");
+    expect(writes).toEqual([]);
+    await user.click(within(asked).getByRole("button", { name: "Delete" }));
     await waitFor(() => {
       expect(writes).toEqual(["delete stream"]);
       expect(history.location.pathname).toBe("/connections");
@@ -243,7 +259,8 @@ describe("removing the app, for a member, while apps are open", () => {
   test("a member who didn't add it never gets it", async () => {
     const { view } = draw("someone-else@example.com");
     await view.findByText("Your account");
-    expect(view.queryByTestId("organization-app-switch")).toBeNull();
+    await settleReactWork();
+    expect(view.queryByTestId("added-server-delete")).toBeNull();
   });
 
   test("locked down, not even the member who added it", async () => {
@@ -251,7 +268,7 @@ describe("removing the app, for a member, while apps are open", () => {
     const { view } = draw();
     await view.findByText("Your account");
     await settleReactWork();
-    expect(view.queryByTestId("organization-app-switch")).toBeNull();
+    expect(view.queryByTestId("added-server-delete")).toBeNull();
   });
 
   test("who added it is matched the way the server matches it", () => {

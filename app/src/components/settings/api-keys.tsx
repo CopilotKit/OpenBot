@@ -1,5 +1,6 @@
+import { dateTimeFormat } from "@openbot/shared/time-text";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Fragment, useState } from "react";
+import { type ComponentType, Fragment, type ReactNode, useState } from "react";
 import { IconExternalLink, IconKey, IconPlus } from "@/components/icons";
 import {
   PageAddButton,
@@ -48,7 +49,7 @@ import { copyText } from "./linked-accounts";
 /** The longest name the API takes (`CreateApiKeyRequest.name`). */
 const NAME_LIMIT = 32;
 
-const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const day = dateTimeFormat({ dateStyle: "medium" });
 
 /** What a key is called on screen. The API allows a key with no name; the screen never makes one. */
 function keyName(apiKey: ApiKey): string {
@@ -140,7 +141,13 @@ export function ApiKeysPage() {
             so it has no API keys.
           </PageEmpty>
         ) : list.data.state === "browser-only" ? (
-          <BrowserOnly />
+          <BrowserOnly
+            icon={IconKey}
+            path="/settings/api-keys"
+            title="API keys are managed in your browser"
+          >
+            Create API keys from OpenBot in your browser.
+          </BrowserOnly>
         ) : list.data.apiKeys.length === 0 ? (
           <PageEmpty
             action={createButton()}
@@ -174,10 +181,21 @@ export function ApiKeysPage() {
 }
 
 /**
- * Where keys are managed when this window can't: OpenBot in a browser. In OpenBot Desktop a button
- * opens this page there; anywhere else there is nothing to press, so it is only said.
+ * Where something only a person signed in on the web may manage (API keys, where they're signed in)
+ * is managed when this window can't: OpenBot in a browser. In OpenBot Desktop a button opens the
+ * page (`path`) there; anywhere else there is nothing to press, so it is only said.
  */
-function BrowserOnly() {
+export function BrowserOnly({
+  children,
+  icon,
+  path,
+  title,
+}: {
+  children: ReactNode;
+  icon: ComponentType<{ className?: string }>;
+  path: string;
+  title: string;
+}) {
   /*
    * The address of the OpenBot this window is connected to, which is where a browser finds this
    * page. The window's own address is the desktop app's, and means nothing to a browser.
@@ -187,9 +205,7 @@ function BrowserOnly() {
     enabled: desktopShell() !== null,
   }).data;
   const address =
-    connection?.mode === "connected"
-      ? `${connection.address}/settings/api-keys`
-      : null;
+    connection?.mode === "connected" ? `${connection.address}${path}` : null;
   return (
     <PageEmpty
       action={
@@ -210,10 +226,10 @@ function BrowserOnly() {
           </Button>
         ) : undefined
       }
-      icon={IconKey}
-      title="API keys are managed in your browser"
+      icon={icon}
+      title={title}
     >
-      Create API keys from OpenBot in your browser.
+      {children}
     </PageEmpty>
   );
 }

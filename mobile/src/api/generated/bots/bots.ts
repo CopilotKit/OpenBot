@@ -11,6 +11,8 @@ import type {
   BotDeclineReport,
   BotHandoff,
   BotLifecycle,
+  BotModelGateway,
+  BotModelGatewayInput,
   BotPage,
   BotPause,
   BotReset,
@@ -49,7 +51,7 @@ export const getListBotsUrl = (
 };
 
 /**
- * Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment (orderBy=name orders them by name instead). search and group narrow the list, and leaving them out lists every Bot as before. To read some Bots by id, use readBots. Somebody else's private Bot is never among them, an admin's list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people's private Bots included, for an admin's screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else's private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot's withheld). Every Bot a person owns comes with its owner there (see the Bot's owner). A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment (orderBy=name orders them by name instead, and orderBy=newest newest first). search and group narrow the list, and leaving them out lists every Bot as before. To read some Bots by id, use readBots. Somebody else's private Bot is never among them, an admin's list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people's private Bots included, for an admin's screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else's private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot's withheld). Every Bot a person owns comes with its owner there (see the Bot's owner). A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List Bots
  */
 export const listBots = async (
@@ -132,7 +134,7 @@ export const getUpdateBotUrl = (organizationId: string, botId: string) => {
 };
 
 /**
- * Replace a Bot's name, title, role description and visibility, which are all required, and change any optional field that is present. An absent endpoint, key, isolated or default model leaves that setting as it is, so an edit to a name never drops a key or moves a Bot between computers. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses.
+ * Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a rename sends the name alone, and never writes back a title or description that changed since the app read it. An absent endpoint, key, isolated or default model leaves that setting as it is too, so an edit to a name never drops a key or moves a Bot between computers. A body with every field, as apps sent before, changes what it says. A server older than this needs name, title, roleDescription and visibility on every change, and says partialBotChanges in getDeployment once it doesn't. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses.
  * @summary Change a Bot
  */
 export const updateBot = async (
@@ -515,6 +517,83 @@ export const getBotHandoff = async (
     ...options,
     method: "GET",
   });
+};
+
+export const getGetBotModelGatewayUrl = (
+  organizationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/model-gateway`;
+};
+
+/**
+ * Return whether an administrator let a connected Bot (an AG-UI agent this OpenBot doesn't run) call the organization's models through OpenBot, whether the Bot's address says it can, and so whether its next run gets a model. It is off until an administrator turns it on. A built-in Bot, or an engine this OpenBot runs, always uses OpenBot's models, and reads as not applying. Only the Bot's owner or an administrator may read it.
+ * @summary Read whether a connected Bot runs on this OpenBot's models
+ */
+export const getBotModelGateway = async (
+  organizationId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotModelGateway> => {
+  return apiRequest<BotModelGateway>(
+    getGetBotModelGatewayUrl(organizationId, botId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getUpdateBotModelGatewayUrl = (
+  organizationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/model-gateway`;
+};
+
+/**
+ * Turn on or off whether a connected Bot may call the organization's models through OpenBot. While it is on and the Bot's address says it can, each run of the Bot is sent the run's model and a short-lived credential for OpenBot's model gateway, and the organization pays for the calls, as for a built-in Bot. Turning it off stops it at once: credentials already sent are refused from then on. Changing the Bot's address turns it off. Saving the value it already has changes nothing. Every change is recorded on the audit trail. Only an administrator may change it. Turning it on for a Bot this OpenBot runs itself is refused with 409.
+ * @summary Let a connected Bot run on this OpenBot's models, or stop it
+ */
+export const updateBotModelGateway = async (
+  organizationId: string,
+  botId: string,
+  botModelGatewayInput: BotModelGatewayInput,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotModelGateway> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<BotModelGateway>(
+    getUpdateBotModelGatewayUrl(organizationId, botId),
+    {
+      ...options,
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(botModelGatewayInput),
+    },
+  );
 };
 
 export const getGetBotLifecycleUrl = (

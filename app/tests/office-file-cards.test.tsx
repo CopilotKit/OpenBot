@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { ACCEPTED_FILE_TYPES } from "@openbot/shared/attachments";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { FILE_TYPE_ICONS } from "@/components/channels/file-icon";
 import { SentFileCard } from "@/components/channels/sent-file-card";
@@ -69,16 +70,19 @@ const OFFICE = [
 for (const file of OFFICE) {
   test(`a Bot's ${file.name} reads as its kind, with its icon and a download`, async () => {
     const attachmentId = `att-${file.icon}`;
+    // Under the app's query client, as every conversation is: a card may read its file's text.
     const { container, getByRole, getByText } = render(
-      <SentFileCard
-        file={{
-          attachmentId,
-          name: file.name,
-          mimeType: file.mimeType,
-          sizeBytes: file.sizeBytes,
-          url: attachmentUrl(attachmentId),
-        }}
-      />,
+      <QueryClientProvider client={new QueryClient()}>
+        <SentFileCard
+          file={{
+            attachmentId,
+            name: file.name,
+            mimeType: file.mimeType,
+            sizeBytes: file.sizeBytes,
+            url: attachmentUrl(attachmentId),
+          }}
+        />
+      </QueryClientProvider>,
     );
     await waitFor(() => expect(probes).toHaveLength(1));
 

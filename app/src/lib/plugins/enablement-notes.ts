@@ -20,7 +20,7 @@ import type { DirectoryApp } from "@/lib/apps/queries";
  * a measurement's clothes), and never from `classify()`'s verdict here, which is TOTAL: it answers
  * every action, so counting "did classify return something" counts nothing. An action it could not
  * classify is an unclassified write: not destructive, so it doesn't always ask, and kept away from
- * every background read (`mightDestroy` in server/src/plugins/catalogue.ts).
+ * every background read (`mightDestroy` in the server).
  *
  * Phrased as what it will feel like, not as a percentage.
  */
@@ -29,7 +29,7 @@ export function coverageWarning(
 ): string | null {
   if (app.classifiedCount === null) return null;
   if (app.actionCount > 0 && app.classifiedCount === 0) {
-    return "This provider hasn't said which of its actions only read, so each one is treated as a change. Bots ask before using it wherever changes need approval, and check-ins can't use it.";
+    return "This provider hasn't said which of its actions only read, so each one is treated as a change. Bots ask before using it wherever changes need approval, and proactivity can't use it.";
   }
   return null;
 }

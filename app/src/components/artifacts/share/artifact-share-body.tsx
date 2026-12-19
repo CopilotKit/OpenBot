@@ -7,6 +7,7 @@ import {
   IconUserQuestion,
   IconUsersGroup,
 } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import { PersonAvatar } from "@/components/organizations/person-avatar";
 import { PeopleTypeahead } from "@/components/teams/people-typeahead";
 import { TeamCombobox } from "@/components/teams/team-combobox";
@@ -162,6 +163,12 @@ function ShareSections({
     dismissArtifactAccessRequestMutationOptions(queryClient),
   );
   const revoke = useMutation(revokeArtifactInviteMutationOptions(queryClient));
+  /** The invite asked about before it is removed, kept while the dialog closes. */
+  const [uninviting, setUninviting] = useState<{
+    id: string;
+    email: string;
+  } | null>(null);
+  const [askingUninvite, setAskingUninvite] = useState(false);
   const failure =
     visibility.error ??
     sharePerson.error ??
@@ -169,7 +176,8 @@ function ShareSections({
     shareTeam.error ??
     unshareTeam.error ??
     dismiss.error ??
-    revoke.error;
+    // Said in the dialog that asked, while it is open.
+    (askingUninvite ? null : revoke.error);
   const busy =
     visibility.isPending ||
     sharePerson.isPending ||
@@ -281,11 +289,39 @@ function ShareSections({
       {canShare && outsideOffered ? (
         <OutsidePeople
           busy={busy}
-          onRevoke={(inviteId) => revoke.mutate({ ...reference, inviteId })}
+          onRevoke={(inviteId) => {
+            const invited = sharing.invites.find((one) => one.id === inviteId);
+            if (!invited) return;
+            revoke.reset();
+            setUninviting({ id: invited.id, email: invited.email });
+            setAskingUninvite(true);
+          }}
           reference={reference}
           sharing={sharing}
         />
       ) : null}
+      <ConfirmDialog
+        action="Remove"
+        error={revoke.error}
+        onConfirm={() => {
+          if (!uninviting) return;
+          revoke.mutate(
+            { ...reference, inviteId: uninviting.id },
+            { onSuccess: () => setAskingUninvite(false) },
+          );
+        }}
+        onOpenChange={setAskingUninvite}
+        open={askingUninvite}
+        pending={revoke.isPending}
+        pendingAction="Removing…"
+        stacked
+        title={`Remove ${uninviting?.email ?? "this person"}?`}
+      >
+        <p>
+          Their code stops working, so they can't open it anymore. You can
+          invite them again.
+        </p>
+      </ConfirmDialog>
     </div>
   );
 }

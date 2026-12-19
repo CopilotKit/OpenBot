@@ -1,6 +1,9 @@
 import { useRouterState } from "@tanstack/react-router";
-import type { JSX } from "react";
-import { SectionPanel } from "@/components/layout/section-panel";
+import type { JSX, ReactNode } from "react";
+import {
+  INSET_BESIDE_PANEL,
+  SectionPanel,
+} from "@/components/layout/section-panel";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { Strip } from "@/components/layout/strip";
 import {
@@ -14,8 +17,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { wasSignedIn } from "@/lib/auth/was-signed-in";
 import {
   beforeCapabilities,
-  isNavigationLink,
   navigationFor,
+  onTheStrip,
 } from "@/lib/navigation";
 import {
   CONVERSATIONS,
@@ -43,8 +46,7 @@ const FRAMELESS = ["/onboarding", "/terms", "/sign-in", "/admin", "/settings"];
 const SECTION_ROUTES: readonly SectionRoute[] = beforeCapabilities(
   navigationFor(undefined),
 )
-  .filter(isNavigationLink)
-  .filter((item) => item.section === "primary")
+  .filter(onTheStrip)
   .map((item) => ({ id: item.id, to: item.to }));
 
 const PANEL_TITLES: Partial<Record<SectionId, string>> = {
@@ -81,7 +83,10 @@ function StripRow() {
   return (
     <div className="flex w-full shrink-0 flex-col items-center gap-1 px-0.5 py-1">
       <Skeleton className={cn("size-9 rounded-lg", BAR)} />
-      <Skeleton className={cn("h-3 w-8", BAR)} />
+      {/* One line of the name's own type, `text-xs leading-tight`, with the bar in it. */}
+      <div className="flex h-[1.25em] items-center text-xs">
+        <Skeleton className={cn("h-3 w-8", BAR)} />
+      </div>
     </div>
   );
 }
@@ -133,17 +138,41 @@ export function AppFrameSkeleton({
 
   // A page no section owns opens on Conversations, as `SectionProvider` does on a first page.
   const section = sectionForPath(pathname, SECTION_ROUTES) ?? CONVERSATIONS;
-  const panel = sectionHasPanel(section);
+  return <FrameSkeleton section={section}>{line}</FrameSkeleton>;
+}
 
+/**
+ * THE FRAME'S PLACEHOLDER AROUND A PAGE: the strip and `section`'s panel as skeletons, from the same
+ * shell as `AppFrame`, with `children` where the page goes. `AppFrameSkeleton` draws it while the
+ * signed-in checks run; onboarding's first task draws its conversation inside it, so the app's real
+ * frame takes the placeholder's place when the first task is sent and nothing around it moves.
+ */
+export function FrameSkeleton({
+  section,
+  children,
+  busy = true,
+  className,
+  sidebarClassName,
+  insetClassName,
+}: {
+  section: SectionId;
+  children?: ReactNode;
+  /** Nothing in the page is there yet (the checks still run): said to a screen reader. */
+  busy?: boolean;
+  className?: string;
+  sidebarClassName?: string;
+  insetClassName?: string;
+}): JSX.Element {
+  const panel = sectionHasPanel(section);
   return (
     <SidebarShell
-      className="h-svh overflow-hidden"
+      className={cn("h-svh overflow-hidden", className)}
       panel={{ available: panel, reveal: () => {} }}
     >
       {/* The classes are `AppSidebar`'s (app-sidebar.tsx), which needs the person's sections. */}
       <Sidebar
         aria-hidden="true"
-        className="overflow-hidden"
+        className={cn("overflow-hidden", sidebarClassName)}
         collapsible="icon"
         variant="inset"
       >
@@ -156,10 +185,7 @@ export function AppFrameSkeleton({
             )}
           </Strip>
           {panel ? (
-            <SectionPanel
-              className="group-data-[collapsible=icon]:hidden"
-              title={PANEL_TITLES[section]}
-            >
+            <SectionPanel title={PANEL_TITLES[section]}>
               <SidebarContent className="overflow-hidden">
                 <SidebarMenu>
                   {/* The classes are `ConversationsPanel`'s, with its search box's height. */}
@@ -177,8 +203,15 @@ export function AppFrameSkeleton({
           ) : null}
         </div>
       </Sidebar>
-      <SidebarInset aria-busy="true" className="min-h-0 overflow-hidden">
-        {line}
+      <SidebarInset
+        aria-busy={busy ? "true" : undefined}
+        className={cn(
+          "min-h-0 overflow-hidden",
+          INSET_BESIDE_PANEL,
+          insetClassName,
+        )}
+      >
+        {children}
       </SidebarInset>
     </SidebarShell>
   );

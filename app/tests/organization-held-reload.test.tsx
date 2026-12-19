@@ -13,6 +13,7 @@ import {
   UNAVAILABLE,
 } from "./organization-notices-browser";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Loading the page while OpenBot holds an organization off says OpenBot's own sentence on a calm
@@ -64,7 +65,7 @@ describe.skipIf(!asked)("reloading while the organization is held", () => {
             await page
               .getByRole("status")
               .filter({ hasText: hold.said })
-              .waitFor({ timeout: 5_000 });
+              .waitFor();
             // Shot while it holds, before anything else is asserted.
             await shoot(
               page,
@@ -76,24 +77,20 @@ describe.skipIf(!asked)("reloading while the organization is held", () => {
             await page
               .getByRole("heading", { name: "Back in a moment" })
               .waitFor();
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByText(/Something went wrong|This page couldn't be shown/)
                 .count(),
             ).toBe(0);
-            expect(
-              await page.getByRole("button", { name: "Copy details" }).count(),
+            await expectSettled(() =>
+              page.getByRole("button", { name: "Copy details" }).count(),
             ).toBe(0);
             expect(await cutOff(page)).toEqual({ sideways: false, cut: [] });
 
             // Nothing pressed: once OpenBot answers again, the page is back.
-            await page
-              .getByText("Northwind check", { exact: true })
-              .waitFor({ timeout: 8_000 });
-            expect(
-              await page
-                .getByRole("heading", { name: "Back in a moment" })
-                .count(),
+            await page.getByText("Northwind check", { exact: true }).waitFor();
+            await expectSettled(() =>
+              page.getByRole("heading", { name: "Back in a moment" }).count(),
             ).toBe(0);
             await shoot(
               page,

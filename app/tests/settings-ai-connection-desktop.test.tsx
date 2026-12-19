@@ -319,6 +319,10 @@ test("a Cloudflare sign-in: signed in through Desktop, and the server switched t
   );
   const dialog = await view.findByRole("dialog");
   await userEvent.click(within(dialog).getByRole("button", { name: "Change" }));
+  // Cloudflare is behind Show more, after the six every picker shows first.
+  await userEvent.click(
+    await within(dialog).findByRole("button", { name: "Show more" }),
+  );
   await userEvent.click(
     await within(dialog).findByRole("button", { name: /^Cloudflare/ }),
   );
@@ -376,12 +380,19 @@ test.each([
     await userEvent.click(
       within(dialog).getByRole("button", { name: "Change" }),
     );
-    await within(dialog).findByRole("button", { name: /^xAI/ });
+    await within(dialog).findByRole("button", { name: /^Grok/ });
+    // Every row behind Show more, open: Cloudflare is not among them either.
+    await userEvent.click(
+      await within(dialog).findByRole("button", { name: "Show more" }),
+    );
+    await within(dialog).findByRole("button", { name: /^LiteLLM/ });
     await settleReactWork();
     expect(
       within(dialog).queryByRole("button", { name: /^Cloudflare/ }),
     ).toBeNull();
-    await userEvent.click(within(dialog).getByRole("button", { name: /^xAI/ }));
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: /^Grok/ }),
+    );
     expect(
       await within(dialog).findByRole("tab", { name: "Sign in" }),
     ).toBeDefined();

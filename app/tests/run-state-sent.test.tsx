@@ -21,6 +21,8 @@ import {
   setUpApp,
   sse,
   tearDownApp,
+  largePaths,
+  smallPiecesLength,
 } from "./run-parts-app";
 
 /**
@@ -198,14 +200,21 @@ test("the next message names the state the last run ended on by hash: a few KB, 
   expect(sent).toHaveLength(1);
   const second = sent[0] as SentRun;
   const named = partsOf(second)?.state ?? [];
-  expect(named.map((piece) => piece.path)).toEqual([
-    ["ag-ui", "context"],
-    ["ag-ui", "tools"],
-    ["copilotkit", "actions"],
-    ["copilotkit", "context"],
-  ]);
+  expect(named.map((piece) => piece.path)).toEqual(
+    largePaths(wholeSecond.body.state),
+  );
+  // The tools, twice, always; the context too while it is large.
+  expect(named.map((piece) => piece.path)).toEqual(
+    expect.arrayContaining([
+      ["ag-ui", "tools"],
+      ["copilotkit", "actions"],
+    ]),
+  );
   for (const piece of named) expect(piece.value).toBeUndefined();
-  expect(second.raw.length).toBeLessThan(5_000);
+  // A few KB, and whatever of the state is too small to go by reference rides as it is.
+  expect(second.raw.length).toBeLessThan(
+    5_000 + smallPiecesLength(wholeSecond.body.state),
+  );
   console.log(
     `sizes: the second message whole ${wholeSecond.raw.length} B (state ${JSON.stringify(wholeSecond.body.state).length} B); by reference ${second.raw.length} B`,
   );
@@ -227,7 +236,9 @@ test("a state the server doesn't hold is asked for, and the run goes again once,
   const [refused, again] = sent as [SentRun, SentRun];
   for (const piece of partsOf(refused)?.state ?? [])
     expect(piece.value).toBeUndefined();
-  expect(partsOf(again)?.state).toHaveLength(4);
+  expect(partsOf(again)?.state).toHaveLength(
+    largePaths(wholeSecond.body.state).length,
+  );
   for (const piece of partsOf(again)?.state ?? [])
     expect(piece.value).toBeDefined();
   expect(again.body.runId).toBe(refused.body.runId);

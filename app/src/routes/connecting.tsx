@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { ConsentHandoffPage } from "@/components/plugins/consent-handoff";
 import {
-  forgetConsentHandoff,
+  leaveConsentHandoff,
   readConsentHandoff,
 } from "@/lib/plugins/consent-handoff";
 
@@ -22,8 +22,7 @@ export const Route = createFileRoute("/connecting")({
       <ConsentHandoffPage
         handoff={handoff}
         onContinue={(next) => {
-          forgetConsentHandoff(id);
-          window.location.replace(next.url);
+          window.location.replace(leaveConsentHandoff(id, next));
         }}
       />
     );

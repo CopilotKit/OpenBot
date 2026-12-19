@@ -40,8 +40,44 @@ import { settleReactWork } from "./settle-react-work";
  */
 
 import { storedPage } from "./stored-thread";
+import { STATE_PART_MIN_CHARS } from "@openbot/shared/run-parts";
 
 export { storedPage };
+
+/**
+ * Which of a stock LangGraph state's four copies of the run's tools and context are large enough to
+ * go by reference (`STATE_PART_MIN_CHARS`), in the order the page holds them. The tools always are;
+ * the context is only while it carries a guide, which since the drawing guidance is read on request
+ * (the speed build, 12 Dec 2026) it may not.
+ */
+export function largePaths(state: unknown): string[][] {
+  return STOCK_COPIES.filter(
+    (path) => copyLength(state, path) >= STATE_PART_MIN_CHARS,
+  );
+}
+
+/** How much of those copies is too small to go by reference, and rides in the state as it is. */
+export function smallPiecesLength(state: unknown): number {
+  return STOCK_COPIES.map((path) => copyLength(state, path))
+    .filter((length) => length < STATE_PART_MIN_CHARS)
+    .reduce((sum, length) => sum + length, 0);
+}
+
+/** The four places a stock LangGraph state keeps the run's tools and context. */
+const STOCK_COPIES = [
+  ["ag-ui", "context"],
+  ["ag-ui", "tools"],
+  ["copilotkit", "actions"],
+  ["copilotkit", "context"],
+];
+
+function copyLength(state: unknown, path: string[]): number {
+  const value = path.reduce<unknown>(
+    (at, key) => (at as Record<string, unknown> | undefined)?.[key],
+    state,
+  );
+  return (JSON.stringify(value) ?? "").length;
+}
 
 export const BOT = "run-parts-bot";
 const channel: AgentChannel = {

@@ -1,3 +1,5 @@
+import { DEFAULT_THEME } from "@/components/artifacts/kinds/designs";
+import { resolveThemeVariables } from "@/components/artifacts/kinds/theme-colors";
 import {
   capabilities as appCapabilities,
   CapabilityError,
@@ -48,7 +50,7 @@ export type BridgeHostOptions = {
   /** Open a link the page followed. Web addresses in a new tab by default. */
   onOpenLink?: (url: string) => void;
   onReady?: () => void;
-  /** The theme to pass in. OpenBot's own, read from the document, by default. */
+  /** The theme to pass in. OpenBot's own, read from the document, in the default design, by default. */
   getTheme?: () => Theme;
 };
 
@@ -75,6 +77,20 @@ export function openLinkInNewTab(url: string): void {
   window.open(parsed.href, "_blank", "noopener,noreferrer");
 }
 
+/**
+ * Whether the person is acting on the page now: a click or a key in the last moment, in OpenBot's
+ * page or in a frame of it (a browser passes the frame's activation up to every page above it, HTML
+ * "activation notification"). True where the browser can't say (no `navigator.userActivation`, before
+ * Safari 16.4), so links still open there.
+ */
+export function personIsActing(
+  activation: { isActive: boolean } | undefined = (
+    navigator as Navigator & { userActivation?: { isActive: boolean } }
+  ).userActivation,
+): boolean {
+  return activation === undefined || activation.isActive;
+}
+
 /** OpenBot's theme as the document draws it now: its mode and every token's value. */
 export function documentTheme(
   root: HTMLElement = document.documentElement,
@@ -89,6 +105,22 @@ export function documentTheme(
     mode: root.classList.contains("dark") ? "dark" : "light",
     tokens,
   };
+}
+
+/**
+ * The theme a page artifact is given: OpenBot's as the document draws it, with the default artifact
+ * design ("Ink and blue", shared/artifacts/default-design.ts) over it, as a deck, a dashboard or a
+ * document nobody themed is drawn. A page has no theme of its own to set; one that wants other
+ * colours sets them in its own CSS, which comes after these.
+ */
+export function pageTheme(root: HTMLElement = document.documentElement): Theme {
+  const theme = documentTheme(root);
+  const overlay = resolveThemeVariables(DEFAULT_THEME, theme.mode);
+  for (const token of THEME_TOKENS) {
+    const value = overlay[`--${token}`];
+    if (value && safeTokenValue(value)) theme.tokens[token] = value;
+  }
+  return theme;
 }
 
 /** How long `args` is as JSON, or Infinity when it can't be written as JSON at all. */
@@ -116,7 +148,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
     onResize,
     onOpenLink = openLinkInNewTab,
     onReady,
-    getTheme = () => documentTheme(),
+    getTheme = () => pageTheme(),
   } = options;
 
   let port: MessagePort | null = null;
@@ -222,6 +254,13 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
         });
         return;
       case "openLink":
+        // Only for a person's click or key in the page. A page's script alone opens nothing:
+        // on OpenBot Desktop a link goes straight to the person's browser, with no blocker of
+        // pop-ups in between, so a page that asked as it loaded sent them there unasked.
+        if (!personIsActing()) {
+          dropped += 1;
+          return;
+        }
         onOpenLink(message.url);
         return;
       case "call":

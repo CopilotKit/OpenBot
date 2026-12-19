@@ -104,7 +104,7 @@ export default function AddServer() {
         {about.data && !mayAdd ? (
           <Notice
             tone="info"
-            message="Only an admin can add a server, because it's added for everyone in the organization. Ask an admin to add it."
+            message="Only an admin can add a server. Ask an admin to add it."
           />
         ) : null}
         <Notice message={action.error || about.error} />

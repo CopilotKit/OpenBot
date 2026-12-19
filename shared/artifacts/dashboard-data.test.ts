@@ -124,7 +124,7 @@ describe("figures are written the same everywhere", () => {
     );
     expect(formatValue(1.18, { format: "percent", locale })).toBe("118%");
     expect(formatValue("2026-11-20", { format: "date", locale })).toBe(
-      "Nov 20, 2026",
+      "Nov\u00A020,\u00A02026",
     );
     expect(formatValue(true, { format: "boolean" })).toBe("Yes");
     expect(formatValue(null)).toBe("");

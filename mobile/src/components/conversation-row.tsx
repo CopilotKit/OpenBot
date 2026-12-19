@@ -1,6 +1,10 @@
+import { Popover, type PopoverTriggerRef } from "heroui-native/popover";
+import { useRef } from "react";
 import { Pressable, View } from "react-native";
+import { IconPin, IconPinnedOff } from "../icons";
 import { BotOrb } from "./bot-orb";
 import { cn } from "./cn";
+import { Icon } from "./icon";
 import { Text } from "./text";
 
 export type ConversationRowBot = { id: string; name: string; seed: string };
@@ -18,6 +22,8 @@ export function ConversationRow({
   unread,
   working,
   selected,
+  pinned,
+  onSetPinned,
   onPress,
 }: {
   name: string;
@@ -28,15 +34,26 @@ export function ConversationRow({
   working?: boolean;
   /** The one open beside the list (iPhone Duo open), marked as the web app's sidebar marks its row. */
   selected?: boolean;
+  pinned?: boolean;
+  onSetPinned?: (pinned: boolean) => void;
   onPress: () => void;
 }) {
   const lead = bots[0];
-  return (
+  const pinLabel = pinned ? "Unpin chat" : "Pin chat";
+  const trigger = useRef<PopoverTriggerRef>(null);
+  const row = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${name}${unread ? ", new messages" : ""}`}
+      accessibilityLabel={`${name}${pinned ? ", pinned" : ""}${unread ? ", new messages" : ""}`}
+      accessibilityActions={
+        onSetPinned ? [{ name: "togglePin", label: pinLabel }] : undefined
+      }
+      onAccessibilityAction={({ nativeEvent }) => {
+        if (nativeEvent.actionName === "togglePin") onSetPinned?.(!pinned);
+      }}
       accessibilityState={{ selected: Boolean(selected) }}
       onPress={onPress}
+      onLongPress={onSetPinned ? () => trigger.current?.open() : undefined}
       className={cn(
         "flex-row gap-3 px-4 py-3",
         selected ? "mx-2 rounded-xl bg-sidebar-accent px-2" : "active:bg-fill",
@@ -81,6 +98,9 @@ export function ConversationRow({
           >
             {bots.map((bot) => bot.name).join(", ")}
           </Text>
+          {pinned ? (
+            <Icon icon={IconPin} size={14} color="accent-muted" />
+          ) : null}
           {when ? (
             <Text variant="caption" tone="muted">
               {when}
@@ -101,5 +121,53 @@ export function ConversationRow({
         ) : null}
       </View>
     </Pressable>
+  );
+  if (!onSetPinned) return row;
+  return (
+    <Popover>
+      {/* A tap still opens the chat. This view gives the long-press menu its anchor. */}
+      <Popover.Trigger asChild ref={trigger}>
+        <View collapsable={false} role="none">
+          {row}
+        </View>
+      </Popover.Trigger>
+      <Popover.Portal unstable_accessibilityContainerViewIsModal>
+        <Popover.Overlay accessible={false} className="bg-transparent" />
+        <Popover.Content
+          presentation="popover"
+          placement="bottom"
+          align="start"
+          alignOffset={16}
+          offset={4}
+          width={224}
+          className="rounded-xl border border-border bg-overlay p-1.5 shadow-lg"
+          background={null}
+        >
+          <Text
+            tone="muted"
+            numberOfLines={1}
+            className="px-2.5 pt-1 pb-0.5 text-sm"
+          >
+            {name}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={pinLabel}
+            onPress={() => {
+              trigger.current?.close();
+              onSetPinned(!pinned);
+            }}
+            className="min-h-11 flex-row items-center gap-2.5 rounded-lg px-2.5 active:bg-fill"
+          >
+            <Icon
+              icon={pinned ? IconPinnedOff : IconPin}
+              size={18}
+              color="accent-muted"
+            />
+            <Text className="font-medium text-sm">{pinLabel}</Text>
+          </Pressable>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover>
   );
 }

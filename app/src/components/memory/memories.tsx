@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -32,7 +33,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -41,14 +41,17 @@ import {
   ItemFooter,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { useFocusBand } from "@/hooks/use-focus-band";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import {
   createMemoryMutationOptions,
   deleteMemoryMutationOptions,
+  importedFrom,
   MEMORY_SEARCH_MAX,
   type MemoryRecord,
   type MemorySource,
@@ -229,15 +232,12 @@ export function MemoryList({
         memory, so a memory not read yet is found.
       */}
       {typed || search || memories.length > 0 ? (
-        <Input
+        <SearchInput
           aria-label="Search memories"
           className="mt-2"
           maxLength={MEMORY_SEARCH_MAX}
           onChange={(event) => setTyped(event.target.value)}
           placeholder="Search memories"
-          // A search box to a screen reader, without the browser's own clear button, which is
-          // drawn in the browser's colors, not ours, and is not on the app's other searches.
-          role="searchbox"
           value={typed}
         />
       ) : null}
@@ -280,6 +280,9 @@ export function MemoryList({
 
 /** From this many rows the list draws only the ones near the screen. */
 export const DRAW_NEAR_SCREEN_FROM = 100;
+
+/** Rows drawn past each end of the screen, and either side of the row with focus. */
+const NEAR_SCREEN_OVERSCAN = 8;
 
 /**
  * The rows. A short list is drawn whole. A long one draws only the rows in and near the screen, in a
@@ -347,11 +350,36 @@ function NearScreenRows({
 }) {
   // Where the list starts in what scrolls: the title, the description and the search are above it.
   const scrollMargin = useOffsetIn(rows, scroller);
+  /*
+   * How tall a row was while the list was drawn whole, read before this replaces it: the rows not
+   * measured yet are guessed at that, so the rows above the screen come to the height they were and
+   * what the person is looking at stays where it was as the list turns into this one.
+   */
+  const [rowHeight] = useState(() => {
+    const drawn = rows.current?.querySelectorAll("[data-slot=item]").length;
+    const height = rows.current?.offsetHeight;
+    return drawn && height ? height / drawn : 120;
+  });
+  // The row with focus, and the rows either side, stay drawn wherever the scroll is.
+  const { rangeExtractor, focusProps } = useFocusBand(NEAR_SCREEN_OVERSCAN);
   const virtualizer = useVirtualizer({
     count: memories.length,
     getScrollElement: () => scroller,
-    estimateSize: () => 120,
-    overscan: 8,
+    /*
+     * Where the page is scrolled to now. The list turns into this one as a page lands, with the
+     * person part way down it, and the virtualizer starts by scrolling to where it is told it is:
+     * left at its default of the top, it threw the person back to the top of the list.
+     */
+    initialOffset: () => scroller.scrollTop,
+    estimateSize: () => rowHeight,
+    /*
+     * A row's height as drawn, fraction and all. The virtualizer's own measure rounds it to a whole
+     * pixel, and a row of text is rarely a whole pixel tall: the rounding added up row by row, and
+     * the rows on screen slid as the list turned into this one.
+     */
+    measureElement: (element) => element.getBoundingClientRect().height,
+    overscan: NEAR_SCREEN_OVERSCAN,
+    rangeExtractor,
     scrollMargin,
     getItemKey: (index) => memories[index]?.id ?? index,
   });
@@ -359,6 +387,7 @@ function NearScreenRows({
     <div
       className="relative w-full"
       data-memory-rows="near-screen"
+      {...focusProps}
       style={{ height: virtualizer.getTotalSize() }}
     >
       {virtualizer.getVirtualItems().map((item) => {
@@ -502,7 +531,7 @@ function MoreMemories({
 function dayOf(iso: string, now: Date = new Date()): string | null {
   const when = new Date(iso);
   if (Number.isNaN(when.getTime())) return null;
-  return when.toLocaleDateString(undefined, {
+  return formatDate(when, {
     month: "short",
     day: "numeric",
     ...(when.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
@@ -522,7 +551,7 @@ function NeedsReview() {
  * One memory: the fact itself, then where it came from. Whether Bots use it is a switch; editing
  * its words opens a dialog, and confirming or forgetting it are the buttons beneath.
  */
-function MemoryRow({
+export function MemoryRow({
   memory,
   botName,
   source,
@@ -543,21 +572,30 @@ function MemoryRow({
   // Intelligence keeps only the words of a memory it holds for this person, so it can be edited or
   // forgotten here but not paused or reviewed.
   const heldByIntelligence = memory.formedBy === "intelligence";
+  /*
+   * Brought over from another assistant. One kept as a Bot's own (a Claude project's, a Grok Bot's)
+   * is said to be imported, as every imported memory is, never formed by the Bot: only that Bot uses
+   * it, which is what the person needs to know of the Bot.
+   */
+  const broughtOver = importedFrom(memory) !== null;
+  const botsOwn = memory.formedBy === "bot";
+  const formedByBot = botsOwn && !broughtOver;
   const status = heldByIntelligence
     ? "Kept in the backend"
     : !memory.enabled
       ? "Turned off"
-      : memory.formedBy === "bot"
+      : formedByBot
         ? `Formed by ${botName}`
-        : memory.reviewState === "unreviewed"
-          ? "Imported"
-          : "Reviewed";
+        : botsOwn
+          ? `Only ${botName} uses it`
+          : memory.reviewState === "unreviewed"
+            ? "Imported"
+            : "Reviewed";
   // A label of its own, not words at the end of the line: it waits on the person.
   const needsReview =
     !heldByIntelligence &&
     memory.enabled &&
     memory.reviewState === "unreviewed";
-  const formedByBot = memory.formedBy === "bot";
   const readDay = memory.observedAt ? dayOf(memory.observedAt) : null;
   const imported = memory.formedBy === "import";
   // The record an imported memory came from. The source it was read in by is said on the line below.
@@ -566,6 +604,16 @@ function MemoryRow({
     imported && sourceName && memory.provenance.startsWith(`${sourceName}: `)
       ? memory.provenance.slice(sourceName.length + 2)
       : memory.provenance;
+  /*
+   * Brought from another assistant ("Imported from ChatGPT"): the first line already says where it
+   * came from, and there is no source to turn off or record to open, so no second line saying it
+   * again.
+   */
+  const saysWhereAlready =
+    !source &&
+    !memory.sourceLink &&
+    !!memory.sourceApp &&
+    memory.provenance.includes(memory.sourceApp);
   return (
     <Item size="sm">
       <ItemContent>
@@ -596,7 +644,7 @@ function MemoryRow({
           · {status}
           {needsReview ? <NeedsReview /> : null}
         </ItemDescription>
-        {imported && (
+        {imported && !saysWhereAlready && (
           <ItemDescription className="line-clamp-none">
             {source
               ? `Read in by ${botName} from ${source.title}`

@@ -13,7 +13,18 @@
 import type { ConversationMessage } from "./api/generated/model";
 import { isDrawn } from "./gallery/drawn";
 import { type LiveRuns, liveStep, liveStepCall, stepWords } from "./live-run";
-import { readToolName, researchRoleOfToolName } from "./shared-copy/tool-name";
+import {
+  declinedByPerson,
+  skippedForPerson,
+} from "./shared-copy/approval-outcomes";
+import {
+  desktopStepEnding,
+  ownToolAttempt,
+  ownToolFailedLabel,
+  readToolName,
+  researchRoleOfToolName,
+  withoutOpenBotNotes,
+} from "./shared-copy/tool-name";
 
 /**
  * What kind of step a line is, as the web app sorts its steps (`StepKind` in tool-activity.tsx): it picks the line's
@@ -55,18 +66,39 @@ export function appOfTool(name: string): string | undefined {
   return match?.[1] || undefined;
 }
 
-/** How a step that didn't happen ended, as the web app's step says it (`StepStatus` in tool-activity.tsx). */
-export type StepOutcome = "refused" | "failed";
+/**
+ * How a step that didn't happen ended, as the web app's step says it (`StepStatus` in tool-activity.tsx, and
+ * `SubtaskStatus` for a subtask OpenBot didn't start, "not-started": never a block, and never an issue).
+ */
+export type StepOutcome =
+  | "refused"
+  | "failed"
+  | "not-started"
+  // A Windows step waiting for its computer to start, and one whose outcome nobody knows (shared/desktop-step.ts):
+  // the web app's "not done yet" and "interrupted". Neither is an issue.
+  | "not-yet"
+  | "interrupted";
+
+/** What a Windows step waiting for its computer says beside it, as the web app's (`STILL_STARTING_DETAIL`). */
+const STILL_STARTING = "The computer is still starting.";
 
 /** What a refused call's answer starts with (`REFUSAL_MARKER`). */
 const REFUSED = "Refused.";
-/** What a step the person declined when asked answers (`DECLINED_BY_PERSON`, shared/approval-outcomes.ts). */
-const DECLINED_BY_PERSON =
-  "The person declined this action when you asked for their approval, so it was not done. This was their decision, not a policy or a boundary. Do not try this action, or anything equivalent, again in this conversation unless the person asks you to in words; tell them you did not do it because they declined.";
 
-/** A tool's answer as it gave it: the run can carry it JSON-encoded (`asText` in tool-result.ts). */
+/**
+ * A subtask OpenBot didn't start: one of its own limits or rules, said with a code from servers that code it
+ * (shared/subtask-ending.ts `NOT_STARTED_REASONS`). Only `blocked` is a block. Found in candidate 3 (EBNX14):
+ * subtasks the one-round rule declined read as a red "Blocked".
+ */
+const NOT_STARTED =
+  /^Refused\. No subagent was started(?: \(([a-z][a-z-]*)\))?:\s*([\s\S]*)$/;
+
+/**
+ * A tool's answer as it gave it: the run can carry it JSON-encoded (`asText` in tool-result.ts), and without the notes
+ * OpenBot wrote onto it for the model (`withoutOpenBotNotes`), so a refusal's reason is its own words.
+ */
 function answerOf(text: string): string {
-  const trimmed = text.trim();
+  const trimmed = withoutOpenBotNotes(text).trim();
   if (!trimmed.startsWith('"')) return trimmed;
   try {
     const parsed: unknown = JSON.parse(trimmed);
@@ -80,10 +112,26 @@ function answerOf(text: string): string {
  * Whether a step's answer says it didn't happen, read as the web app reads it: a refusal or a step the person declined
  * (`refusalOf`), or a call that broke (`toolResultFailed`, app/src/lib/plugins/tool-result.ts).
  */
-export function stepOutcome(text: string | undefined): StepOutcome | undefined {
+export function stepOutcome(
+  text: string | undefined,
+  /** The tool the step called, when known: a Windows step's answer is read by its own rule. */
+  name?: string,
+): StepOutcome | undefined {
   if (!text) return undefined;
   const said = answerOf(text);
-  if (said.startsWith(REFUSED) || said === DECLINED_BY_PERSON) return "refused";
+  const desktop = name ? desktopStepEnding(name, said) : null;
+  if (desktop === "failed") return "failed";
+  if (desktop === "starting") return "not-yet";
+  if (desktop === "unknown") return "interrupted";
+  const notStarted = NOT_STARTED.exec(said);
+  if (notStarted && notStarted[1] !== "blocked") return "not-started";
+  // The person's no, or a step skipped for nobody to approve (shared/approval-outcomes.ts).
+  if (
+    said.startsWith(REFUSED) ||
+    declinedByPerson(said) ||
+    skippedForPerson(said)
+  )
+    return "refused";
   const answer = said.replace(/^Error: /, "");
   if (
     answer.startsWith("The vendor reported an error:") ||
@@ -115,13 +163,23 @@ function drewNothing(answer: string): boolean {
 function withOutcome(
   line: StepLine,
   outcome: StepOutcome | undefined,
-  attempted: string,
+  /**
+   * Its words for a step that didn't happen: what was tried ("Open program"), what it says when it didn't work
+   * ("Didn't open program"), and what it was doing ("Opening program"), as the web app's line says them.
+   */
+  words: { attempted: string; failed?: string; running?: string },
   answer: string,
 ): StepLine {
+  const { attempted } = words;
   if (!outcome) return line;
   const said = answerOf(answer);
-  const reason =
-    outcome === "refused" && said.startsWith(REFUSED)
+  const notStarted = NOT_STARTED.exec(said);
+  // A block's reason as the server said it before the codes, without the code.
+  const reason = notStarted
+    ? outcome === "not-started"
+      ? notStarted[2]?.trim()
+      : `No subagent was started: ${notStarted[2]?.trim() ?? ""}`
+    : outcome === "refused" && said.startsWith(REFUSED)
       ? said.slice(REFUSED.length).trim()
       : undefined;
   const { detail: _detail, ...rest } = line;
@@ -131,20 +189,38 @@ function withOutcome(
     label:
       outcome === "refused"
         ? `Blocked: ${attempted}`
-        : `${line.label}, didn't work`,
-    ...(reason ? { reason } : {}),
+        : outcome === "not-started"
+          ? `Not started: ${attempted}`
+          : outcome === "not-yet"
+            ? `${attempted}, not done yet`
+            : outcome === "interrupted"
+              ? `${words.running ?? line.label}, interrupted`
+              : (words.failed ?? `${line.label}, didn't work`),
+    ...(reason
+      ? { reason }
+      : outcome === "not-yet"
+        ? { reason: STILL_STARTING }
+        : {}),
   };
 }
 
-/** What the folded line says beside its phrase about steps that didn't happen: "1 issue" (the web app's asides). */
+/**
+ * What the folded line says beside its phrase about steps that didn't happen: "1 issue" (the web app's asides). A
+ * subtask OpenBot didn't start is not an issue.
+ */
 export function stepIssues(lines: readonly StepLine[]): string | undefined {
-  const issues = lines.filter((line) => line.outcome).length;
+  const issues = lines.filter(
+    (line) => line.outcome === "refused" || line.outcome === "failed",
+  ).length;
   if (!issues) return undefined;
   return issues === 1 ? "1 issue" : `${issues} issues`;
 }
 
-/** A tool call a Bot made: its name, and its arguments as the run sent them (JSON). */
-export type KnownCall = { name: string; args: string };
+/**
+ * A tool call a Bot made: its name, its arguments as the run sent them (JSON), and what it answered once a live run
+ * carried the answer, so a live step that is over says how it ended, as one read back does.
+ */
+export type KnownCall = { name: string; args: string; answer?: string };
 
 /**
  * The tool calls a conversation's runs made, by each id the conversation's messages may read a step back by: the
@@ -197,7 +273,11 @@ const answerKey = (answer: string) => `answer:${answer.trim()}`;
 
 const same = (a: KnownCall | null, b: KnownCall | null) =>
   a === b ||
-  (a !== null && b !== null && a.name === b.name && a.args === b.args);
+  (a !== null &&
+    b !== null &&
+    a.name === b.name &&
+    a.args === b.args &&
+    a.answer === b.answer);
 
 /**
  * `held`, with the calls of `runs` added: each one whose arguments are whole, or all there will be once its run
@@ -215,7 +295,13 @@ export function knownCalls(held: KnownCalls, runs: LiveRuns): KnownCalls {
   for (const run of runs)
     for (const tool of run.tools) {
       if (!tool.done && !run.ended) continue;
-      const call = { name: tool.name, args: tool.args };
+      const call: KnownCall = {
+        name: tool.name,
+        args: tool.args,
+        ...(tool.answered && tool.result !== undefined
+          ? { answer: tool.result }
+          : {}),
+      };
       put(tool.id, call);
       if (tool.resultId) put(tool.resultId, call);
       const answer = tool.result?.trim();
@@ -262,14 +348,19 @@ export function stepLines(
     if (message.role === "tool") {
       const call = callOf(message, known);
       if (call && isDrawn(call.name)) return;
-      // A live step already says what it did in these words. A step read back holds only the tool's answer, which
-      // says whether it happened.
+      // A live step's text is its words; whether it happened is in its call's answer, which the run carried. A step
+      // read back holds only the tool's answer, which says it.
       const live = liveStep(message);
+      const answer = live
+        ? live === "over"
+          ? call?.answer
+          : undefined
+        : message.text;
       said.push({
         step: call ?? (live && message.text ? message.text : USED_A_TOOL),
-        ...(live
+        ...(answer === undefined
           ? {}
-          : { outcome: stepOutcome(message.text), answer: message.text }),
+          : { outcome: stepOutcome(answer, call?.name), answer }),
       });
       return;
     }
@@ -287,13 +378,20 @@ export function stepLines(
       ? withOutcome(
           { label: step, kind: "tool" },
           outcome,
-          "Use a tool",
+          { attempted: "Use a tool" },
           answer,
         )
       : withOutcome(
           stepLine(step, alone),
           outcome,
-          readToolName(step.name).label,
+          {
+            attempted:
+              ownToolAttempt(step.name) ?? readToolName(step.name).label,
+            ...(ownToolFailedLabel(step.name)
+              ? { failed: ownToolFailedLabel(step.name) ?? undefined }
+              : {}),
+            running: readToolName(step.name, true).label,
+          },
           answer,
         ),
   );
@@ -330,7 +428,18 @@ export function stepLine(call: KnownCall, alone = false): StepLine {
  * opens to. An app is named, because which one was reached is the person's own fact.
  */
 export function summarise(lines: readonly StepLine[]): string {
-  const of = (kind: StepKind) => lines.filter((line) => line.kind === kind);
+  /*
+   * Never a step that didn't happen unless the line says so beside the count, as the web app counts (`countedSteps`):
+   * one that was blocked or didn't work is one of the line's issues ("1 issue"); one not started, not done yet or
+   * interrupted is not, so it is not counted.
+   */
+  const counted = lines.filter(
+    (line) =>
+      line.outcome !== "not-started" &&
+      line.outcome !== "not-yet" &&
+      line.outcome !== "interrupted",
+  );
+  const of = (kind: StepKind) => counted.filter((line) => line.kind === kind);
   const phrases: string[] = [];
   const files = of("file").length;
   if (files) phrases.push(`read ${plural(files, "file", "files")}`);

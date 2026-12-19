@@ -107,21 +107,35 @@ let stopRefused = false;
 let slowAnswers: () => number = () => 0;
 /** Whether the server refuses a join token now, its live channels unavailable. */
 let joinsRefused: () => boolean = () => false;
+/** Whether a join token for a thread nothing has run in is refused, as the server refuses it (409). */
+let notStartedWhileEmpty = false;
 let originalFetch: typeof fetch;
 
-/** An answer that takes `ms`, as a slow server's does, given up as a real fetch is when aborted. */
-function after(ms: number, signal: AbortSignal | null | undefined) {
-  return new Promise<void>((resolve, reject) => {
-    if (ms <= 0) return resolve();
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener(
-      "abort",
-      () => {
-        clearTimeout(timer);
-        reject(new DOMException("The operation was aborted.", "AbortError"));
-      },
-      { once: true },
-    );
+/**
+ * An answer that takes `ms`, as a slow server's does, given up as a real fetch is when aborted. The
+ * server's time is the server's own (a plain pause it takes whatever the page does); the page's
+ * fetch, as a real one, settles on the answer or on its own abort, whichever comes. No assertion
+ * reads this time: it is how slow the stand-in server is, at the scale the test plays it.
+ */
+async function after(ms: number, signal: AbortSignal | null | undefined) {
+  if (ms <= 0) return;
+  await abortable(Bun.sleep(ms), signal);
+}
+
+/** `answer`, unless `signal` aborts first, which rejects as a real fetch does. */
+function abortable<T>(
+  answer: Promise<T>,
+  signal: AbortSignal | null | undefined,
+): Promise<T> {
+  if (!signal) return answer;
+  return new Promise<T>((resolve, reject) => {
+    const abort = () =>
+      reject(new DOMException("The operation was aborted.", "AbortError"));
+    if (signal.aborted) return abort();
+    signal.addEventListener("abort", abort, { once: true });
+    answer
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", abort));
   });
 }
 
@@ -311,10 +325,15 @@ beforeAll(() => {
             )
           : NativeResponse.json({ stopped: true });
       }
-      if (url.pathname.match(/\/threads\/[^/]+\/messages$/)) {
+      const thread = url.pathname.match(/\/threads\/([^/]+)\/messages$/);
+      if (thread) {
         // As slow as every other answer of a slow server, and read as it stands when it answers.
         await after(slowAnswers(), request.signal);
-        return NativeResponse.json({ messages: stored });
+        // Only the conversation's own thread is kept here. A subagent's thread is its own, as the
+        // store keeps it, never the conversation's messages again: none is kept, so none is found.
+        return decodeURIComponent(thread[1] ?? "") === channel.threadId
+          ? NativeResponse.json({ messages: stored })
+          : NativeResponse.json({ error: "Not found" }, { status: 404 });
       }
       // Which run is going in the conversation, as a join token names it.
       const ran = url.pathname.match(
@@ -339,6 +358,29 @@ beforeAll(() => {
           },
           {
             status: 502,
+            headers: { "content-type": "application/problem+json" },
+          },
+        );
+      // A thread nothing has run in yet: the spec's 409, as the server answers it.
+      if (
+        joinTokens &&
+        notStartedWhileEmpty &&
+        !live &&
+        lastRun === null &&
+        stored.length === 0
+      )
+        return NativeResponse.json(
+          {
+            type: "https://open.bot/errors/conversation-not-started",
+            title: "No Bot has run in this conversation yet.",
+            status: 409,
+            detail: "No Bot has run in this conversation yet.",
+            code: "CONVERSATION_NOT_STARTED",
+            category: "conflict",
+            retryable: false,
+          },
+          {
+            status: 409,
             headers: { "content-type": "application/problem+json" },
           },
         );
@@ -443,6 +485,7 @@ beforeEach(() => {
   atScale(150);
   slowAnswers = () => 0;
   joinsRefused = () => false;
+  notStartedWhileEmpty = false;
   runs = [];
   stored = [];
   endings = new Map();
@@ -608,10 +651,10 @@ test("a turn the server carried on while this page slept shows every step and th
   // Every step, drawn from the result the server gave it, as it reads opened.
   await stepSays(view, SAVED);
   await stepSays(view, PRINTED);
-  // No notice, no Carry on, and nothing run here or asked of the Bot again.
+  // No notice, no Continue, and nothing run here or asked of the Bot again.
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
   expect(view.queryByText(RUN_ENDED_UNHEARD)).toBeNull();
-  expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
   expect(stepsRunHere).toBe(0);
   expect(runs).toHaveLength(1);
 }, 30_000);
@@ -824,7 +867,7 @@ test("a run going on the server whose stream here goes silent is joined again, a
   );
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
   expect(view.queryByText(RUN_ENDED_UNHEARD)).toBeNull();
-  expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
   expect(stepsRunHere).toBe(0);
   expect(runs).toHaveLength(1);
 }, 30_000);
@@ -834,7 +877,7 @@ test("a run going on the server whose stream here goes silent is joined again, a
  * handed the work to five subagents at once. Subagents work on the server in threads of their own,
  * so nothing of the run reached the page for minutes, and while they worked the server took 10 to 30
  * seconds to answer anything. The run succeeded, twice, and both times the page said "The Bot
- * stopped before it finished" with Carry on, and never told Desktop the Bot had finished.
+ * stopped before it finished" with Continue, and never told Desktop the Bot had finished.
  *
  * Played here at a hundredth of the time: the page's own times (`atScale`), the subagents' minutes,
  * and the seconds the server takes to answer.
@@ -965,7 +1008,7 @@ async function answeredWithNoNotice(view: ReturnType<typeof render>) {
   expect(notice()).toBeNull();
   expect(view.queryByText(RUN_ENDED_UNHEARD)).toBeNull();
   expect(view.queryByText(RUN_UNREACHABLE)).toBeNull();
-  expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
   expect(stops).toHaveLength(0);
   expect(runs).toHaveLength(1);
 }
@@ -1085,15 +1128,135 @@ test("between two runs of a turn the server carries, the conversation stays work
 }, 30_000);
 
 /*
+ * FOUND IN THE END-TO-END TEST of a Chief of Staff's first look. Set up opens its conversation, empty,
+ * and the server starts the check-in in it: a run nobody on this page started. The run finished on the
+ * server while the page stayed blank until a reload. The conversation's work lists the turn as it
+ * starts (the server's half of the fix), and the page joins the run from that: its working line, then
+ * the Bot's own words as they stream, with nothing in the person's name and no reload.
+ */
+test("an empty conversation the server starts a turn in shows it working, then the Bot's words as they stream, with no reload", async () => {
+  const OPENING = "Here are 2 things I can take care of:";
+  const view = render(app({ ...channel, lastMessageAt: null }));
+  // Opened, joined, and nothing in it yet.
+  await waitFor(
+    () => expect(view.getByRole("log").getAttribute("aria-busy")).toBe("false"),
+    { timeout: 15_000 },
+  );
+
+  // The server starts the check-in, and the conversation's work says so.
+  live = { runId: "first-look", events: [], followers: new Set() };
+  view.rerender(app({ ...CARRYING, lastMessageAt: null }));
+  await waitFor(() => expect(live?.followers.size ?? 0).toBeGreaterThan(0), {
+    timeout: 15_000,
+  });
+  // Working, as the app shows any run going.
+  expect(view.getByRole("log").getAttribute("aria-busy")).toBe("true");
+
+  // The Bot's words stream in while it still works.
+  for (const event of said("opening", OPENING)) emit(event);
+  expect(await view.findByText(OPENING, {}, { timeout: 15_000 })).toBeTruthy();
+  expect(view.getByRole("log").getAttribute("aria-busy")).toBe("true");
+
+  stored = [{ id: "opening", role: "assistant", content: OPENING }];
+  endings.set("first-look", "succeeded");
+  emit({
+    type: "RUN_FINISHED",
+    threadId: channel.threadId,
+    runId: "first-look",
+  });
+  endLive();
+  // Over: the conversation is free, and still shows what the Bot said.
+  view.rerender(app({ ...channel, lastMessageAt: null }));
+  await waitFor(
+    () => expect(view.getByRole("log").getAttribute("aria-busy")).toBe("false"),
+    { timeout: 15_000 },
+  );
+  expect(view.getByText(OPENING)).toBeTruthy();
+  // The page asked the Bot nothing itself: the run was the server's.
+  expect(runs).toHaveLength(0);
+}, 30_000);
+
+/*
+ * FOUND IN THE END-TO-END TEST OF THE CHIEF OF STAFF, AGAIN (2026-12-08). The server says the turn is
+ * going as it takes the turn, before it has built the Bot and begun its run, so the page that heard it
+ * at once asked for the run and heard there was none. It asked again only when the roster next changed
+ * or the 45 s quiet period went by, and a first look that ran 73 s streamed nothing for most of it.
+ * Here the page is opened on the empty conversation just before the server starts (the server refuses
+ * a join token for a thread nothing has run in, as it does), the work arrives, and the run begins a
+ * moment later. The quiet period is the real one, so the old wait would miss the whole run.
+ *
+ * And a routine firing into the conversation, which the work lists as the routine it is: the page
+ * showed "running a routine" and none of its words until the run was over.
+ */
+async function serverStartsWhileOpen(work: AgentChannel["work"]) {
+  notStartedWhileEmpty = true;
+  quietRunPeriod.ms = QUIET_RUN_MS;
+  const OPENING = "Here are 3 things that need you today:";
+  const empty: AgentChannel = { ...channel, lastMessageAt: null };
+  const view = render(app(empty));
+  await waitFor(
+    () => expect(view.getByRole("log").getAttribute("aria-busy")).toBe("false"),
+    { timeout: 15_000 },
+  );
+
+  // The server takes the turn and says so; its run begins once the Bot is built.
+  view.rerender(app({ ...empty, work }));
+  await new Promise((resolve) => setTimeout(resolve, 1_000));
+  live = { runId: "first-look", events: [], followers: new Set() };
+
+  // Joined within a few seconds of the run beginning, not a quiet period later.
+  await waitFor(() => expect(live?.followers.size ?? 0).toBeGreaterThan(0), {
+    timeout: 8_000,
+  });
+  for (const event of said("opening", OPENING)) emit(event);
+  expect(await view.findByText(OPENING, {}, { timeout: 5_000 })).toBeTruthy();
+  expect(view.getByRole("log").getAttribute("aria-busy")).toBe("true");
+
+  stored = [{ id: "opening", role: "assistant", content: OPENING }];
+  endings.set("first-look", "succeeded");
+  emit({
+    type: "RUN_FINISHED",
+    threadId: channel.threadId,
+    runId: "first-look",
+  });
+  endLive();
+  view.rerender(app(empty));
+  await waitFor(
+    () => expect(view.getByRole("log").getAttribute("aria-busy")).toBe("false"),
+    { timeout: 15_000 },
+  );
+  expect(view.getByText(OPENING)).toBeTruthy();
+  // Nothing asked of the Bot from here: the run was the server's.
+  expect(runs).toHaveLength(0);
+}
+
+test("a check-in the server starts in a conversation opened just before streams from its first words, with no reload", async () => {
+  await serverStartsWhileOpen(CARRYING.work);
+}, 40_000);
+
+test("a routine firing into an open conversation streams its words as it runs, with no reload", async () => {
+  await serverStartsWhileOpen([
+    {
+      kind: "routine",
+      key: "routine-run-1",
+      routineId: "routine-1",
+      botId: BOT,
+      botName: "Carried Bot",
+      since: "2026-11-26T00:00:00.000Z",
+    },
+  ]);
+}, 40_000);
+
+/*
  * FOUND ON OPENBOT CLOUD (Travis, dogfooding). The server running a turn went away: this page's next
  * request got no answer and the turn said "The Bot stopped before it finished because OpenBot's
- * backend stopped answering", with Carry on. Another server took the turn up (`carried-turn-claimed`)
- * and the conversation's work said so, but the notice stayed over it, and Carry on, refused while the
+ * backend stopped answering", with Continue. Another server took the turn up (`carried-turn-claimed`)
+ * and the conversation's work said so, but the notice stayed over it, and Continue, refused while the
  * server had the turn, did nothing at all. While the server carries the turn the conversation reads
- * as working, with no notice and no Carry on, and a turn it carries to its answer says nothing of
+ * as working, with no notice and no Continue, and a turn it carries to its answer says nothing of
  * having stopped.
  */
-test("a turn cut off here that the server carries on reads as working, with no notice or Carry on, and ends on its answer", async () => {
+test("a turn cut off here that the server carries on reads as working, with no notice or Continue, and ends on its answer", async () => {
   let whole: Message[] = [];
   let asked = 0;
   onRun = (input) => {
@@ -1131,7 +1294,7 @@ test("a turn cut off here that the server carries on reads as working, with no n
     { timeout: 15_000 },
   );
   expect(notice.textContent).toContain(TURN_CUT_OFF);
-  expect(within(notice).getByRole("button", { name: "Carry on" })).toBeTruthy();
+  expect(within(notice).getByRole("button", { name: "Continue" })).toBeTruthy();
   expect(runs).toHaveLength(2);
 
   // Another server takes the turn up: the conversation's work says so, before its run starts.
@@ -1139,7 +1302,7 @@ test("a turn cut off here that the server carries on reads as working, with no n
   await waitFor(() =>
     expect(view.queryByTestId("transcript-stopped")).toBeNull(),
   );
-  expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
   expect(view.getByRole("log").getAttribute("aria-busy")).toBe("true");
   expect(view.getByRole("button", { name: "Stop the Bot" })).toBeTruthy();
 
@@ -1177,7 +1340,7 @@ test("a turn cut off here that the server carries on reads as working, with no n
   );
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
-  expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
   // Nothing asked of the Bot again from here.
   expect(runs).toHaveLength(2);
 }, 30_000);
@@ -1236,7 +1399,11 @@ test("Stop between two runs of a turn the server carries stops the turn, and the
     { timeout: 5_000 },
   );
   expect(view.queryByRole("button", { name: "Stop the Bot" })).toBeNull();
-  expect(view.queryByTestId("transcript-stopped")).toBeNull();
+  // Said once as stopped, quietly: a status, never an alert (turn-ending-notice.test.tsx).
+  const said = await view.findByRole("group", { name: "How the turn ended" });
+  expect(said.getAttribute("data-ending")).toBe("stopped");
+  expect(within(said).queryByRole("alert")).toBeNull();
+  expect(view.getAllByTestId("transcript-stopped")).toHaveLength(1);
   expect(runs).toHaveLength(1);
 }, 30_000);
 

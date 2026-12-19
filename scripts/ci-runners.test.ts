@@ -1,18 +1,28 @@
-import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// The 16-core pool (openbot-ubuntu-16core) is for the checks that need it. Everything else runs on
-// a standard runner, which starts in seconds.
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
+
+// This repository's runs take Depot's runners, which have no concurrency cap: GitHub's 60 standard
+// runners are shared across the organization and its 16-core pool was saturated, so jobs waited
+// longer for a machine than they took to run (3-10 December 2026). Depot bills cores times minutes,
+// so each job takes the smallest runner that keeps its run about as fast, measured by running it at
+// the smaller size (trial runs 49018466007 and 49018662815, 12 December 2026, against main's push
+// runs 49009289528 to 49015666862):
 //
-// - The few-second jobs a run waits on to start, or to report. On the pool, a pull request's
-//   cancelled run kept its `verify` (if: always()) queued for a runner, and that run held its
-//   concurrency group, so the pull request's newer run sat pending behind a run nobody wanted.
-// - The light checks, which took as long on a fork's standard runner as on 16 cores (24 hours of
-//   runs, 1 December 2026: format, lint, types 1.2 vs 1.1 minutes; API spec 1.6 vs 1.7; each python
-//   harness 0.9 vs 0.9, fifteen a run; native types, compose config and the TypeScript engine
-//   under a minute on either; Desktop core 1.3 vs 1.2).
-// - The browser jobs, the test shards and the build stay on the pool.
+// - `changes`, which every other job waits on: Depot's 4 cores. On 2 it took 74 seconds where it
+//   took 28 on 4 (seven pull request runs each, 10 and 11 December 2026).
+// - The light checks and the few-second jobs: Depot's 2 cores. Each took 0.1 to 0.4 minutes longer
+//   than on 4 (format, lint, types 0.8 vs 0.5; API spec 2.3 vs 1.9; native types 2.0 vs 1.6; each
+//   python harness 0.5 to 2.4 against 0.5 to 2.1), all under the run's longest job.
+// - The memory soak, one test in one browser, and the build: Depot's 4 cores (4.9 minutes on 4 as on
+//   16; the build 0.5 against 0.4).
+// - The browser jobs, the test shards and a pull request's narrowed tests, which run a worker per
+//   core: Depot's 8 cores (.github/runner-sizes.json says what was measured).
+//
+// A pull request from a fork keeps GitHub's own standard runners.
 
 const ROOT = join(import.meta.dir, "..");
 type Job = {
@@ -28,46 +38,95 @@ const jobs = (file: string) =>
     ) as { jobs: Record<string, Job> }
   ).jobs;
 
-const STANDARD: Record<string, string[]> = {
+const FORK =
+  "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository";
+const ours = (label: string) =>
+  `\${{ ${FORK} && 'ubuntu-latest' || '${label}' }}`;
+
+const TWO: Record<string, string[]> = {
   "ci.yml": [
-    "changes",
-    "test-total",
-    "verify",
     "static",
     "api",
     "mobile",
-    "changed-tests",
     "langgraph-ts",
-    "python-harness",
     "python-harness-compose",
+    "test-total",
+    "verify",
+    "budget",
+    "component-list",
+    "server",
   ],
-  "desktop.yml": ["changes", "core"],
-  "contributor-ci.yml": ["yield"],
+  "desktop.yml": ["core", "app-failed"],
+  "release-note.yml": ["release-note"],
 };
 
-const LARGER: Record<string, string[]> = {
+const FOUR: Record<string, string[]> = {
+  // `component-dockerfiles`: every published image at once in one builder
+  // (scripts/component-dockerfiles.sh), where each had a 2-core runner of its own. `python-harness`:
+  // every harness's tests at once, likewise.
+  "ci.yml": [
+    "changes",
+    "app-browser-soak",
+    "build",
+    "component-dockerfiles",
+    "python-harness",
+  ],
+  "desktop.yml": ["changes", "live"],
+  "release-freeze-check.yml": ["check"],
+};
+
+const EIGHT: Record<string, string[]> = {
   "ci.yml": [
     "app-browser",
     "app-browser-webkit",
     "app-browser-desktop",
     "test",
-    "build",
+    // A pull request's narrowed suite, run side by side a worker per core (scripts/ci-run-tests.ts).
+    "changed-tests",
   ],
-  "desktop.yml": ["live"],
 };
 
-describe("only the checks that need 16 cores run on the larger runners", () => {
-  for (const [file, ids] of Object.entries(STANDARD))
+describe("each job takes the runner measured for it, on Depot", () => {
+  for (const [file, ids] of Object.entries(TWO))
     for (const id of ids)
-      test(`${file}: ${id} runs on a standard runner`, () => {
-        expect(jobs(file)[id]?.["runs-on"]).toBe("ubuntu-latest");
+      test(`${file}: ${id} runs on Depot's 2 cores, a fork's on GitHub's`, () => {
+        expect(jobs(file)[id]?.["runs-on"]).toBe(ours("depot-ubuntu-24.04"));
       });
 
-  for (const [file, ids] of Object.entries(LARGER))
+  for (const [file, ids] of Object.entries(FOUR))
     for (const id of ids)
-      test(`${file}: ${id} stays on the larger runners`, () => {
-        expect(jobs(file)[id]?.["runs-on"]).toContain("openbot-ubuntu-16core");
+      test(`${file}: ${id} runs on Depot's 4 cores, a fork's on GitHub's`, () => {
+        expect(jobs(file)[id]?.["runs-on"]).toBe(ours("depot-ubuntu-24.04-4"));
       });
+
+  for (const [file, ids] of Object.entries(EIGHT))
+    for (const id of ids)
+      test(`${file}: ${id} runs on Depot's 8 cores, a fork's on GitHub's`, () => {
+        expect(jobs(file)[id]?.["runs-on"]).toBe(ours("depot-ubuntu-24.04-8"));
+      });
+
+  test("ci-sweep.yml: the housekeeping sweep runs on Depot's 2 cores, never a standard one", () => {
+    expect(jobs("ci-sweep.yml").sweep?.["runs-on"]).toBe("depot-ubuntu-24.04");
+  });
+
+  test("release-freeze.yml: switching the release freeze runs on Depot's 4 cores", () => {
+    expect(jobs("release-freeze.yml").freeze?.["runs-on"]).toBe(
+      "depot-ubuntu-24.04-4",
+    );
+  });
+
+  test("no workflow names GitHub's 16-core pool any more", () => {
+    for (const file of readdirSync(join(ROOT, ".github/workflows"))) {
+      const text = readFileSync(join(ROOT, ".github/workflows", file), "utf8");
+      expect({
+        file,
+        text: /'openbot-(ubuntu|windows)-16core'/.test(text),
+      }).toEqual({
+        file,
+        text: false,
+      });
+    }
+  });
 
   test("ci.yml: verify still runs on a cancelled run and waits on every other job", () => {
     const all = jobs("ci.yml");
@@ -79,14 +138,20 @@ describe("only the checks that need 16 cores run on the larger runners", () => {
     );
   });
 
-  // About two macOS runners serve the organization, and every merge group waited on one.
-  test("ci.yml: a merge group runs startup on Windows only; a pull request and main run macOS too", () => {
-    const matrix = jobs("ci.yml").startup.strategy?.matrix;
-    expect(matrix?.os).toEqual(["macos-latest", "windows-latest"]);
-    expect(matrix?.exclude).toEqual([
-      {
-        os: `\${{ github.event_name == 'merge_group' && 'macos-latest' || 'none' }}`,
-      },
+  // Depot's macOS pool ran one job at a time on Dec 11, and the Desktop builds and signing need it:
+  // every main run sat "queued" for up to 45 minutes on this one-minute leg, and every pull
+  // request's verify with it. The macOS leg takes GitHub's own macOS pool (five at once on the Team
+  // plan), apart from the Desktop jobs; Windows stays on Depot, on its 2 cores: the leg runs one
+  // test file, 2.1 minutes on 2 as on 16 (trial runs 49018466007 and 49018662815).
+  test("ci.yml: startup runs on macOS and Windows on every run, macOS on GitHub's pool", () => {
+    const startup = jobs("ci.yml").startup;
+    expect(startup.strategy?.matrix?.os).toEqual([
+      "macos-latest",
+      "windows-latest",
     ]);
+    expect(startup.strategy?.matrix?.exclude).toBeUndefined();
+    expect(startup["runs-on"]).toContain("'macos-latest'");
+    expect(startup["runs-on"]).not.toContain("depot-macos");
+    expect(startup["runs-on"]).toContain("'depot-windows-2025')");
   });
 });

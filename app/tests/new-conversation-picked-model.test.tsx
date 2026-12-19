@@ -12,6 +12,7 @@ import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { PICKER_MODE_STORAGE_KEY } from "@/lib/models/picker-mode";
 import { PREFERENCES_PATH, personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   CONVERSATIONS_PATH,
   ORGANIZATION_PATH,
@@ -24,6 +25,9 @@ import {
 } from "./models-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A MODEL PICKED IN A NEW CONVERSATION WITH NOBODY IN TO:, BEFORE OPENBOT HAS PICKED THE BOT.
@@ -72,12 +76,15 @@ const bot = (id: string, name: string, runsOnOpenBotModel: boolean) => ({
   hidden: false,
   visibility: "public" as const,
   runsOnOpenBotModel,
-  packageBotId: null,
+  packageBotId: null as string | null,
   defaultModel: null,
 });
 
 /** A Bot on OpenBot's own model: it takes the pick. The default Bot. */
-const TERRA = bot("terra-bot", "Terra Bot", true);
+const TERRA = {
+  ...bot("terra-bot", "Terra Bot", true),
+  packageBotId: "general-assistant" as string | null,
+};
 /** A Bot connected from outside OpenBot: it picks its own model. */
 const OUTSIDE = bot("outside-bot", "Outside Bot", false);
 const ROSTER = [TERRA, OUTSIDE];
@@ -179,7 +186,10 @@ const PLANS = {
 };
 type Connection = typeof CHATGPT_PLAN;
 /** Built into OpenBot, with no default model of its own: the run takes the person's pick. */
-const GENERAL = bot("general-assistant", "General Assistant", true);
+const GENERAL = {
+  ...bot("general-assistant", "General Assistant", true),
+  packageBotId: "general-assistant" as string | null,
+};
 /** A Bot whose owner set its default model, GPT-6.2 Astra, on a ChatGPT plan. */
 const ASTRA_BOT = {
   ...bot("astra-bot", "Astra Bot", true),
@@ -444,7 +454,7 @@ async function answer(request: Request, path: string): Promise<Response> {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "new-conversation-picked-model.fixture.tsx"),
     ],
@@ -553,7 +563,7 @@ async function reply(request: Request): Promise<Response> {
     });
   if (path.startsWith("/files/")) {
     const font = join(
-      packageDir("@fontsource-variable/figtree"),
+      packageDir("@fontsource-variable/inter"),
       "files",
       path.split("/").pop() ?? "",
     );
@@ -593,7 +603,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Theme = "light" | "dark";
 
@@ -607,6 +617,7 @@ async function open(
     phone = false,
     mode = "all",
     plans = false,
+    answers,
   }: {
     theme?: Theme;
     width?: number;
@@ -616,6 +627,8 @@ async function open(
     mode?: "all" | "simplified";
     /** A ChatGPT plan and a Claude plan, and the Bots General Assistant and Astra Bot (`PLANS`). */
     plans?: boolean;
+    /** The Bot that is the person's own General Assistant, where an untagged message goes. */
+    answers?: typeof TERRA | typeof ASTRA_BOT;
   } = {},
 ): Promise<Page> {
   const browser = browsers.get(engine);
@@ -626,7 +639,12 @@ async function open(
   trails.set(id, trail);
   catalogue = plans ? PLANS : CATALOGUE;
   roster = plans ? [GENERAL, ASTRA_BOT] : ROSTER;
-  routeTo = plans ? GENERAL : TERRA;
+  routeTo = answers ?? (plans ? GENERAL : TERRA);
+  if (answers)
+    roster = roster.map((one) => ({
+      ...one,
+      packageBotId: one.id === answers.id ? "general-assistant" : null,
+    }));
   const page = await browser.newPage({
     ...(phone
       ? phones.get(engine)
@@ -656,7 +674,7 @@ function picker(page: Page, shows: string) {
 /** Pick GPT-6.1 Terra at Extra high, starting from the catalogue's default. */
 async function pickTerraExtraHigh(page: Page) {
   // The catalogue's default, at its own default effort, until the person picks.
-  await picker(page, "GPT-5.5, thinking: Medium").click({ timeout: 5_000 });
+  await picker(page, "GPT-5.5, thinking: Medium").click();
   await page.getByRole("option", { name: "GPT-6.1 Terra" }).click();
   await page.getByRole("option", { name: "Extra high" }).click();
   await picker(page, "GPT-6.1 Terra, thinking: Extra high").waitFor();
@@ -673,7 +691,7 @@ describe.skipIf(!asked)(
   "a model picked in a new conversation with nobody in To:",
   () => {
     for (const engine of engines) {
-      test(`is saved with the conversation of the Bot OpenBot picks, before it runs (${engine})`, async () => {
+      test(`is saved with the conversation of the person's own General Assistant, before it runs (${engine})`, async () => {
         const page = await open(engine, "/channel/new");
         try {
           await still(page);
@@ -696,8 +714,7 @@ describe.skipIf(!asked)(
             pick: { model: "gpt-6.1-terra", effort: "xhigh" },
           });
           // Saved after the conversation was made and before its first message ran.
-          expect(trail.slice(0, 4)).toEqual([
-            "route",
+          expect(trail.slice(0, 3)).toEqual([
             "create",
             "save gpt-6.1-terra xhigh",
             "run",
@@ -721,7 +738,7 @@ describe.skipIf(!asked)(
           await still(page);
           const trigger = page.locator("[data-slot=composer-model]");
           // The catalogue's default, a model no size runs, named by its name.
-          expect(await trigger.getAttribute("aria-label")).toBe(
+          await expectSettled(() => trigger.getAttribute("aria-label")).toBe(
             "Model: GPT-5.5 · Medium",
           );
           await trigger.tap();
@@ -729,16 +746,14 @@ describe.skipIf(!asked)(
           const stops = popup.locator("[data-slot=slider-stop]");
           await stops.first().waitFor();
           await still(page);
-          const last = await stops.last().boundingBox();
+          const last = await steadyBox(stops.last());
           if (!last) throw new Error("no last stop");
           await page.touchscreen.tap(
             last.x + last.width / 2,
             last.y + last.height / 2,
           );
           // The popup says the size at once; it always did.
-          await popup
-            .getByRole("heading", { name: "Extra large" })
-            .waitFor({ timeout: 5_000 });
+          await popup.getByRole("heading", { name: "Extra large" }).waitFor();
           await shoot(
             page,
             `new-conversation-picked-model-phone-tapped-${engine}`,
@@ -750,7 +765,7 @@ describe.skipIf(!asked)(
             .locator(
               '[data-slot=composer-model][aria-label="Model: Extra large, GPT-6.1 Terra · Extra high"]',
             )
-            .waitFor({ timeout: 5_000 });
+            .waitFor();
           await shoot(
             page,
             `new-conversation-picked-model-phone-closed-${engine}`,
@@ -769,8 +784,7 @@ describe.skipIf(!asked)(
             botId: TERRA.id,
             pick: { model: "gpt-6.1-terra", effort: "xhigh" },
           });
-          expect(trail.slice(0, 4)).toEqual([
-            "route",
+          expect(trail.slice(0, 3)).toEqual([
             "create",
             "save gpt-6.1-terra xhigh",
             "run",
@@ -781,10 +795,9 @@ describe.skipIf(!asked)(
       }, 60_000);
 
       test(`is not saved for a Bot that picks its own model, and says so (${engine})`, async () => {
-        const page = await open(engine, "/channel/new");
+        const page = await open(engine, "/channel/new", { answers: OUTSIDE });
         try {
           await still(page);
-          routeTo = OUTSIDE;
           await pickTerraExtraHigh(page);
           await send(page);
           await page
@@ -824,9 +837,7 @@ describe.skipIf(!asked)(
           try {
             await still(page);
             await shoot(page, shot("1-new"));
-            await picker(page, "GPT-6.2 Sol, thinking: Low").click({
-              timeout: 5_000,
-            });
+            await picker(page, "GPT-6.2 Sol, thinking: Low").click();
             await page.getByRole("button", { name: /^Claude plan/ }).click();
             await page.getByRole("option", { name: "Claude Opus 5.5" }).click();
             await page.getByRole("option", { name: "Extra high" }).click();
@@ -854,11 +865,10 @@ describe.skipIf(!asked)(
               ranOn: `${OPUS.id} xhigh`,
             });
             // The conversation's picker says what the run answers on.
-            await picker(page, "Claude Opus 5.5, thinking: Extra high").waitFor(
-              {
-                timeout: 5_000,
-              },
-            );
+            await picker(
+              page,
+              "Claude Opus 5.5, thinking: Extra high",
+            ).waitFor();
             await shoot(page, shot("3-conversation"));
           } finally {
             await page.close();
@@ -866,14 +876,14 @@ describe.skipIf(!asked)(
         }, 60_000);
 
       test(`a pick that isn't the Bot's default runs over it, and the conversation shows it (${engine})`, async () => {
-        const page = await open(engine, "/channel/new", { plans: true });
+        const page = await open(engine, "/channel/new", {
+          plans: true,
+          answers: ASTRA_BOT,
+        });
         try {
           await still(page);
-          routeTo = ASTRA_BOT;
           // The default model, at a harder effort than its own.
-          await picker(page, "GPT-6.2 Sol, thinking: Low").click({
-            timeout: 5_000,
-          });
+          await picker(page, "GPT-6.2 Sol, thinking: Low").click();
           await page.getByRole("option", { name: "High", exact: true }).click();
           await picker(page, "GPT-6.2 Sol, thinking: High").waitFor();
           await send(page);
@@ -886,19 +896,19 @@ describe.skipIf(!asked)(
           await shoot(page, `model-pick-handoff-4-bot-default-${engine}`);
           // Not GPT-6.2 Astra, the Bot's own default: the person picked.
           expect(conversations.get(id)?.ranOn).toBe(`${SOL.id} high`);
-          await picker(page, "GPT-6.2 Sol, thinking: High").waitFor({
-            timeout: 5_000,
-          });
+          await picker(page, "GPT-6.2 Sol, thinking: High").waitFor();
         } finally {
           await page.close();
         }
       }, 60_000);
 
       test(`untouched, a new message runs on the Bot's own default, and says so (${engine})`, async () => {
-        const page = await open(engine, "/channel/new", { plans: true });
+        const page = await open(engine, "/channel/new", {
+          plans: true,
+          answers: ASTRA_BOT,
+        });
         try {
           await still(page);
-          routeTo = ASTRA_BOT;
           await send(page);
           await page.waitForURL(/\/channel\/conversation-\d+$/);
           const id = new URL(page.url()).pathname.split("/").pop() ?? "";
@@ -908,9 +918,7 @@ describe.skipIf(!asked)(
             .waitFor({ timeout: 15_000 });
           expect(trail.some((step) => step.startsWith("save"))).toBe(false);
           expect(conversations.get(id)?.ranOn).toBe(`${ASTRA.id} null`);
-          await picker(page, "GPT-6.2 Astra, thinking: Medium").waitFor({
-            timeout: 5_000,
-          });
+          await picker(page, "GPT-6.2 Astra, thinking: Medium").waitFor();
         } finally {
           await page.close();
         }
@@ -946,9 +954,7 @@ describe.skipIf(!asked || !shots)(
                 `new-conversation-picked-model-${to}-${step}-${engine}-${width}-${theme}`;
               try {
                 await shoot(page, name("1-open"));
-                await picker(page, "GPT-5.5, thinking: Medium").click({
-                  timeout: 5_000,
-                });
+                await picker(page, "GPT-5.5, thinking: Medium").click();
                 await page
                   .getByRole("option", { name: "GPT-6.1 Terra" })
                   .waitFor();

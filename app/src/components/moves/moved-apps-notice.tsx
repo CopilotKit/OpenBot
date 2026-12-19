@@ -8,11 +8,13 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { connectedWhere } from "@/lib/moves/imported-apps";
 import { stillToReconnect } from "@/lib/moves/moved-apps";
 import { useMovedApps } from "@/lib/moves/use-moved-apps";
 
 /**
- * On Connections: how many apps from the person's move still need connecting, and the way to the
+ * On Connections: how many apps from the person's move, or their imports from other assistants,
+ * still need connecting, and the way to the
  * list that works through them. One row, never a second copy of the list. Nothing once every app is
  * connected or dismissed, and nothing on an OpenBot nobody moved to.
  */
@@ -23,10 +25,10 @@ export function MovedAppsNotice() {
     <PageRows>
       <Item data-moved-apps-notice="" size="sm">
         <ItemContent className="min-w-0">
-          <ItemTitle>{stillToReconnect(remaining.length)}</ItemTitle>
+          <ItemTitle>{stillToReconnect(remaining.length, remaining)}</ItemTitle>
           <ItemDescription>
-            {remaining.length === 1 ? "It was" : "They were"} connected in
-            OpenBot on your computer.
+            {remaining.length === 1 ? "It was" : "They were"} connected{" "}
+            {connectedWhere(remaining)}.
           </ItemDescription>
         </ItemContent>
         <ItemActions className="shrink-0">
@@ -59,7 +61,9 @@ export function MovedAppsBanner() {
       aria-label="Apps to reconnect"
       className="flex shrink-0 flex-wrap items-center gap-x-2 border-b border-border bg-muted/60 px-4 py-1.5 text-sm"
     >
-      <p className="text-foreground">{stillToReconnect(remaining.length)}.</p>
+      <p className="text-foreground">
+        {stillToReconnect(remaining.length, remaining)}.
+      </p>
       <Button
         // Foreground, not the link variant's primary, which is a mid grey on the dark bar.
         className="px-0 text-foreground underline"

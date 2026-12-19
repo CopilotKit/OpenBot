@@ -12,15 +12,24 @@ from pathlib import Path
 # The spec file every language in the box reads: one level above this Bot in the repository, and
 # one level above /app/src in the image the Dockerfile builds.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
-from model_providers import bot_settings
+import gemini_signatures
+import reasoning_carry
+from model_providers import bot_settings, openai_api
 from run_model_key import RunModelKey
+
+# A tool call the server ran goes back to Gemini 3 with a thought signature, or Gemini refuses the
+# run that brings its result. Pydantic AI's AG-UI adapter drops a call's `provider_details`, where
+# the real one rides, between runs. See gemini_signatures.py.
+gemini_signatures.install()
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from pydantic_ai import Agent
-from pydantic_ai.ui.ag_ui import AGUIAdapter
+from dataclasses import replace
 
-from src.reminders import ProgressReminder
+from pydantic_ai import Agent
+from pydantic_ai.capabilities import ProcessHistory
+from pydantic_ai.messages import ModelMessage, ModelResponse, ThinkingPart
+from pydantic_ai.ui.ag_ui import AGUIAdapter
 
 TOKEN_HEADER = "x-openbot-agent-token"
 
@@ -31,11 +40,22 @@ def _model_id() -> str:
     A colon in `BOT_MODEL` names the provider only when it follows the provider's own name. Any
     other colon is part of the model's name: Ollama tags every model with one, as in `llama3.1:8b`,
     and Pydantic AI read the part before it as a provider, refused an unknown one and started no Bot.
+
+    For OpenAI and every OpenAI-compatible endpoint, THE MODEL DECIDES WHICH API, by the rule every
+    Bot in the box and the server share (`openai_api` in model_providers.py). Pydantic AI reads
+    `openai:` as the Responses API, which many compatible endpoints do not serve: Google's answers
+    404 with an empty body, so a Gemini key saved in Settings failed every run. A model that takes
+    Chat Completions is named `openai-chat:`, one that needs Responses `openai-responses:`.
     """
     settings = bot_settings("agent-pydantic-ai")
     provider = settings.provider
     model = settings.model
-    return model if model.startswith(f"{provider}:") else f"{provider}:{model}"
+    if model.startswith(f"{provider}:"):
+        model = model[len(provider) + 1 :]
+    if provider == "openai":
+        api = openai_api(model)
+        return f"openai-{api}:{model}"
+    return f"{provider}:{model}"
 
 
 def _drop_blank_base_urls() -> None:
@@ -57,9 +77,99 @@ def _drop_blank_base_urls() -> None:
             os.environ.pop(name, None)
 
 
+def _model_settings() -> dict:
+    """What every model call is asked with, so each step's reasoning goes back to the model.
+
+    PYDANTIC AI CARRIES THE REASONING ITSELF. Its AG-UI adapter sends each step's `ThinkingPart` as
+    a reasoning message with the part's signature, id and provider details as its `encryptedValue`
+    (`pydantic_ai/ui/ag_ui/_thinking_0_11.py`); the caller stores and returns the reasoning message
+    and its `encryptedValue`, as AG-UI requires, and the adapter reads it back into the part, which
+    the model is sent as its provider takes it: Claude's signed thinking first in the step's
+    message, a Responses reasoning item with its `encrypted_content` (asked for by Pydantic AI on
+    every model that gives it) before the step's calls. Only to the provider that wrote it.
+
+    STATELESS ON THE RESPONSES API, where the provider table's route says so (`store: false`,
+    shared/model-call-policy.json): nothing is kept at OpenAI, and each reasoning item goes back
+    with its encrypted content, as Codex runs
+    (https://openai.com/index/unrolling-the-codex-agent-loop/).
+    """
+    settings = bot_settings("agent-pydantic-ai")
+    route = reasoning_carry.bot_route(settings.provider, settings.model)
+    if settings.provider == "openai" and reasoning_carry.responses_stateless(route):
+        return {"openai_store": False}
+    return {}
+
+
+def _binds_thinking() -> bool:
+    """Whether this Bot's Claude calls ask for a thinking block whose prefix changed to be dropped,
+    never refused (shared/reasoning_carry.py)."""
+    settings = bot_settings("agent-pydantic-ai")
+    if settings.provider != "anthropic":
+        return False
+    route = reasoning_carry.bot_route(settings.provider, settings.model)
+    return reasoning_carry.binds_thinking(route, settings.model)
+
+
+# Pydantic AI's provider names, by the provider that made the model (`reasoning_carry.maker_of`).
+_PART_MAKERS = {
+    "anthropic": "anthropic",
+    "openai": "openai",
+    "google": "google",
+    "google-gla": "google",
+    "google-vertex": "google",
+    "gemini": "google",
+    "xai": "xai",
+    "grok": "xai",
+}
+
+
+def _own_providers_thinking(messages: list[ModelMessage]) -> list[ModelMessage]:
+    """Every earlier step's thinking, less any another provider's model wrote.
+
+    Pydantic AI sends a ThinkingPart back on the provider's own channel to the same provider, and
+    as words in thinking tags to any other (https://pydantic.dev/docs/ai/advanced-features/thinking/).
+    When a thread's Bot changes model, reasoning goes back only within the provider that made the
+    model that wrote it (`reasoning_carry.carried`): never across providers, not even as words,
+    and within one the provider drops what the new model cannot read. A part whose provider is not
+    known is not sent either.
+    """
+    settings = bot_settings("agent-pydantic-ai")
+    maker = reasoning_carry.maker_of(settings.model) or _PART_MAKERS.get(settings.provider)
+    kept_messages: list[ModelMessage] = []
+    for message in messages:
+        if isinstance(message, ModelResponse):
+            parts = [
+                part
+                for part in message.parts
+                if not isinstance(part, ThinkingPart)
+                or (maker is not None and _PART_MAKERS.get(part.provider_name or "") == maker)
+            ]
+            if len(parts) != len(message.parts):
+                message = replace(message, parts=parts)
+        kept_messages.append(message)
+    return kept_messages
+
+
 _drop_blank_base_urls()
-# A word now and then on a long job: see reminders.py.
-agent = Agent(_model_id(), capabilities=[ProgressReminder()])
+# Claude models with preserved thinking check each block sent back against what came before it.
+reasoning_carry.install_thinking_binding(_binds_thinking)
+# Another provider's thinking stays out (`_own_providers_thinking`). Progress reminders on a long job
+# come from OpenBot's server, in the person's turn, like any AG-UI Bot's.
+#
+# `framing_announcement="always"`: what a `<system>` block means is said at the head of the system
+# prompt on every request from the first, so the system prompt never changes. A model with no system
+# role mid-conversation (Claude Haiku and Sonnet 5.5, as Pydantic AI measures them) gets a system
+# message from mid-thread as a `<system verified>` block, and by default ("when_needed") the
+# explanation joined the system prompt at the first one. Claude 5.5 binds each thinking block to
+# everything before it, so it refused that request and every later one, "The block is bound to a
+# different conversation" (found live through OpenBot's server on Claude Haiku 5.5, 12 Dec 2026).
+# Pydantic AI's own advice for an AG-UI app (ModelSettings.framing_announcement, pydantic-ai-slim
+# 2.78.0): "use 'always'".
+agent = Agent(
+    _model_id(),
+    capabilities=[ProcessHistory(_own_providers_thinking)],
+    model_settings={**_model_settings(), "framing_announcement": "always"},
+)
 app = FastAPI()
 # Each run's model calls carry its own gateway token, in its organization. See run_model_key.py.
 app.add_middleware(RunModelKey)

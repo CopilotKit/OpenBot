@@ -127,25 +127,30 @@ export function McpAllowlistSection() {
                     checked={limiting}
                     disabled={saving}
                     onCheckedChange={(enabled) =>
-                      setSetting("mcpAllowlist", {
-                        enabled,
-                        /*
-                         * Turned on, it starts with every app already added approved, so nothing in
-                         * use is cut off. The server does the same whatever sends the list.
-                         */
-                        servers: enabled
-                          ? [
-                              ...mcpAllowlist.servers,
-                              ...data.mcpServers
-                                .filter(
-                                  (server) =>
-                                    !ALWAYS_ON.has(server.id) &&
-                                    !approved(server),
-                                )
-                                .map((server) => server.id),
-                            ]
-                          : mcpAllowlist.servers,
-                      })
+                      setSetting(
+                        "mcpAllowlist",
+                        {
+                          enabled,
+                          /*
+                           * Turned on, it starts with every app already added approved, so nothing in
+                           * use is cut off. The server does the same whatever sends the list.
+                           */
+                          servers: enabled
+                            ? [
+                                ...mcpAllowlist.servers,
+                                ...data.mcpServers
+                                  .filter(
+                                    (server) =>
+                                      !ALWAYS_ON.has(server.id) &&
+                                      !approved(server),
+                                  )
+                                  .map((server) => server.id),
+                              ]
+                            : mcpAllowlist.servers,
+                        },
+                        // Only the switch: the list stays as the server holds it.
+                        { enabled },
+                      )
                     }
                   />
                 </ItemActions>
@@ -168,25 +173,40 @@ export function McpAllowlistSection() {
                           // Off, every app can be used; an always-on app, always.
                           checked={!limiting || alwaysOn || approved(server)}
                           disabled={saving || !limiting || alwaysOn}
-                          onCheckedChange={(checked) =>
-                            setSetting("mcpAllowlist", {
-                              ...mcpAllowlist,
-                              servers: checked
-                                ? [...mcpAllowlist.servers, server.id]
-                                : mcpAllowlist.servers.filter(
-                                    (entry) =>
-                                      entry !== server.id &&
-                                      /*
-                                       * An address entry at this app's address goes too. Only an
-                                       * address: an id and a `composio://` app have none, and
-                                       * comparing two nones took every id off the list.
-                                       */
-                                      (listedAddress(server.url) === null ||
-                                        listedAddress(entry) !==
-                                          listedAddress(server.url)),
-                                  ),
-                            })
-                          }
+                          onCheckedChange={(checked) => {
+                            const address = listedAddress(server.url);
+                            setSetting(
+                              "mcpAllowlist",
+                              {
+                                ...mcpAllowlist,
+                                servers: checked
+                                  ? [...mcpAllowlist.servers, server.id]
+                                  : mcpAllowlist.servers.filter(
+                                      (entry) =>
+                                        entry !== server.id &&
+                                        /*
+                                         * An address entry at this app's address goes too. Only an
+                                         * address: an id and a `composio://` app have none, and
+                                         * comparing two nones took every id off the list.
+                                         */
+                                        (address === null ||
+                                          listedAddress(entry) !== address),
+                                    ),
+                              },
+                              /*
+                               * Only this app, by its id and, taken off, its address: the server
+                               * takes off every entry at that address, the way this list just did.
+                               */
+                              checked
+                                ? { add: [server.id] }
+                                : {
+                                    remove: [
+                                      server.id,
+                                      ...(address === null ? [] : [address]),
+                                    ],
+                                  },
+                            );
+                          }}
                         />
                       </ItemActions>
                     </Item>
@@ -208,12 +228,16 @@ export function McpAllowlistSection() {
                         disabled={saving}
                         onClick={() => {
                           setRemoving({ entry, before: addresses });
-                          setSetting("mcpAllowlist", {
-                            ...mcpAllowlist,
-                            servers: mcpAllowlist.servers.filter(
-                              (value) => value !== entry,
-                            ),
-                          });
+                          setSetting(
+                            "mcpAllowlist",
+                            {
+                              ...mcpAllowlist,
+                              servers: mcpAllowlist.servers.filter(
+                                (value) => value !== entry,
+                              ),
+                            },
+                            { remove: [entry] },
+                          );
                         }}
                         size="sm"
                         type="button"
@@ -284,14 +308,19 @@ export function McpAllowlistSection() {
                     disabled={saving || candidate === null}
                     onClick={() => {
                       if (!candidate) return;
-                      setSetting("mcpAllowlist", {
-                        ...mcpAllowlist,
-                        servers: mcpAllowlist.servers.some(
-                          (entry) => listedAddress(entry) === candidate,
-                        )
-                          ? mcpAllowlist.servers
-                          : [...mcpAllowlist.servers, candidate],
-                      });
+                      setSetting(
+                        "mcpAllowlist",
+                        {
+                          ...mcpAllowlist,
+                          servers: mcpAllowlist.servers.some(
+                            (entry) => listedAddress(entry) === candidate,
+                          )
+                            ? mcpAllowlist.servers
+                            : [...mcpAllowlist.servers, candidate],
+                        },
+                        // One already at this address changes nothing on the server either.
+                        { add: [candidate] },
+                      );
                       setApproving(false);
                       setAddress("");
                     }}

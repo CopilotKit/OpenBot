@@ -1,8 +1,6 @@
-"""A WORD NOW AND THEN ON A LONG JOB. Live, Claude Sonnet 5.5 on this Bot wrote one line on a
-30-step job. After five silent tool steps in a row, the next model call is sent a short reminder to
-say a line, right after the latest results (shared/litellm_progress_reminder.py). One per silent
-stretch, none on a short job, a line from the model starts the count again, and the person never
-sees it.
+"""Progress reminders have one home: OpenBot's server, which adds a note in the person's turn after
+five silent tool steps in a row, for every Bot it runs over AG-UI. This Bot used to add its own copy
+too, so it was reminded twice; now it adds none.
 
 Driven as the server drives a long job: each step is a run of its own, whose call is handed back,
 answered, and sent back with the whole thread. Real LiteLLM; only the provider's HTTP answers are
@@ -27,14 +25,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 TOKEN = "test-token"
 LINE = "Ten records read so far; two are overdue. Carrying on."
 ANSWER = "The total overdue is 5,305."
-SHOWN = "hasn't heard"
-REMINDER = (
-    "The person hasn't heard from you in a while: say in a few words what you're doing, then"
-    " continue. If your instructions say nobody is watching this run, just continue."
-)
-REMINDER_IN_TURN = (
-    "(A note from the app running this conversation, not a message from the person.) " + REMINDER
-)
+# The words every progress reminder carries, the host's and this Bot's old one alike.
+HEARD = "hasn't heard from you"
 TOOL = {
     "name": "read_record",
     "description": "Read one record of the ledger by its id.",
@@ -124,11 +116,12 @@ def provider():
         state["requests"].append(body)
         return _openai(body, state["script"](len(state["requests"]) - 1))
 
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
-    thread = threading.Thread(target=server.run, daemon=True)
+    # Bound here and handed to the server, so the port is never free for another process.
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
     deadline = time.monotonic() + 10
     while not server.started and time.monotonic() < deadline:
@@ -136,6 +129,7 @@ def provider():
     yield f"http://127.0.0.1:{port}", state
     server.should_exit = True
     thread.join(timeout=10)
+    listener.close()
 
 
 def _events(text):
@@ -210,7 +204,10 @@ def run_job(monkeypatch, provider, model, steps, lines=(), earlier=()):
         events = _events(response.text)
         assert not [event for event in events if event["type"] == "RUN_ERROR"], events
         streams.append(response.text)
-        thread = _thread_after(events, messages)
+        # The server drops its own instructions from the thread that comes back and writes them
+        # anew on every run; the conversational CrewAI Bot's snapshots leave them out already.
+        own = [m for m in messages if m["id"].startswith("standing-role:")]
+        thread = [*own, *(m for m in _thread_after(events, messages) if m not in own)]
         answered = {m.get("toolCallId") for m in thread if m["role"] == "tool"}
         pending = [
             call for m in thread[len(messages):] if m["role"] == "assistant"
@@ -233,99 +230,45 @@ def run_job(monkeypatch, provider, model, steps, lines=(), earlier=()):
 def _words(content):
     if isinstance(content, str):
         return content
-    return "".join(part.get("text") or "" for part in content or [] if isinstance(part, dict))
+    # A text part's words, or an Anthropic tool result's.
+    return "".join(
+        part.get("text") or _words(part.get("content")) if part.get("type") == "tool_result" else part.get("text") or ""
+        for part in content or []
+        if isinstance(part, dict)
+    )
 
 
 def reminders_in(request):
-    """The index of each message that carries the reminder, in either form."""
-    return [index for index, message in enumerate(request["messages"]) if REMINDER in _words(message.get("content"))]
-
-
-def _follows(request, at, call_id):
-    """Whether the reminder at `at` comes right after call `call_id`'s result."""
-    message = request["messages"][at]
-    if isinstance(message.get("content"), list):  # Anthropic: the result and the note in one turn
-        blocks = message["content"]
-        results = [b for b in blocks if b.get("type") == "tool_result"]
-        return results and results[-1]["tool_use_id"] == call_id and REMINDER in _words(blocks[-1:])
-    previous = request["messages"][at - 1]
-    return previous.get("role") == "tool" and previous.get("tool_call_id") == call_id
+    """The index of each message that carries a progress reminder."""
+    return [index for index, message in enumerate(request["messages"]) if HEARD in _words(message.get("content"))]
 
 
 def assert_never_shown(streams):
     for stream in streams:
-        assert SHOWN not in stream, "the reminder never reaches the person's screen"
+        assert HEARD not in stream, "no reminder reaches the person's screen"
 
 
-def test_a_long_silent_job_on_claude_sonnet_5_5_is_reminded_once_after_the_fifth_silent_step_and_it_stays_put(monkeypatch, provider):
-    requests, streams = run_job(monkeypatch, provider, "anthropic/claude-sonnet-5-5", steps=12)
-    # Requests 0 to 4 make steps 1 to 5: nothing yet.
-    for request in requests[:5]:
-        assert reminders_in(request) == []
-    # Request 5 makes step 6: the note ends what it is sent, in the turn holding step 5's result.
-    [at] = reminders_in(requests[5])
-    assert at == len(requests[5]["messages"]) - 1
-    assert _follows(requests[5], at, "call_5")
-    assert REMINDER_IN_TURN in _words(requests[5]["messages"][at]["content"])
-    assert REMINDER not in json.dumps(requests[5].get("system")), "not moved to the system prompt"
-    # Every later request keeps it in the same place, everything before it unchanged, and gets no
-    # second one: one per silent stretch.
-    for request in requests[6:]:
-        assert reminders_in(request) == [at]
-        assert request["messages"][: at + 1] == requests[5]["messages"], "an unchanged prefix"
+@pytest.mark.parametrize(
+    "model",
+    ["anthropic/claude-sonnet-5-5", "openai/gpt-4.1", "openai/qwen/qwen3-8b"],
+)
+def test_a_silent_job_gets_no_progress_reminder_from_this_bot(monkeypatch, provider, model):
+    requests, streams = run_job(monkeypatch, provider, model, steps=8)
+    for at, request in enumerate(requests):
+        assert reminders_in(request) == [], f"request {at} carried a reminder from the Bot"
+    assert HEARD not in json.dumps(provider[1]["thread"])
     assert_never_shown(streams)
 
 
-def test_a_short_job_is_never_reminded(monkeypatch, provider):
-    requests, streams = run_job(monkeypatch, provider, "anthropic/claude-sonnet-5-5", steps=4)
-    for request in requests:
-        assert reminders_in(request) == []
-    assert_never_shown(streams)
-
-
-def test_a_line_from_the_model_starts_the_count_again(monkeypatch, provider):
-    # Steps 1-4 silent, 5 says a line, 6-10 silent, 11 silent, 12 says a line, 13-17 silent.
-    requests, streams = run_job(monkeypatch, provider, "anthropic/claude-sonnet-5-5", steps=20, lines=(5, 12))
-    first = next(index for index, request in enumerate(requests) if reminders_in(request))
-    assert first == 10, "the call after step 10, not after step 5"
-    [at] = reminders_in(requests[10])
-    assert _follows(requests[10], at, "call_10")
-    for request in requests[11:17]:
-        assert reminders_in(request) == [at]
-    # After step 12's line, five more silent steps (13-17) earn a second one, after step 17.
-    second = reminders_in(requests[17])
-    assert len(second) == 2 and second[0] == at
-    assert _follows(requests[17], second[1], "call_17")
+def test_a_line_said_with_a_call_reaches_the_person_with_its_step(monkeypatch, provider):
+    requests, streams = run_job(monkeypatch, provider, "anthropic/claude-sonnet-5-5", steps=14, lines=(5, 12))
     thread = provider[1]["thread"]
     said = [
         call["id"] for m in thread if m["role"] == "assistant" and m.get("content") == LINE
         for call in m.get("toolCalls") or []
     ]
     assert said == ["call_5", "call_12"], "the model's two lines reach the person, with their steps"
-    assert SHOWN not in json.dumps(thread)
     assert_never_shown(streams)
-
-
-@pytest.mark.parametrize(
-    ("model", "form"),
-    [("openai/gpt-4.1", "system"), ("openai/qwen/qwen3-8b", "turn")],
-)
-def test_every_model_is_reminded_in_the_form_it_takes(monkeypatch, provider, model, form):
-    requests, streams = run_job(monkeypatch, provider, model, steps=7)
-    for request in requests[:5]:
-        assert reminders_in(request) == []
-    for request in requests[5:]:
-        assert len(reminders_in(request)) == 1
-    [at] = reminders_in(requests[5])
-    assert _follows(requests[5], at, "call_5")
-    expected = (
-        {"role": "system", "content": REMINDER}
-        if form == "system"
-        else {"role": "user", "content": REMINDER_IN_TURN}
-    )
-    assert requests[5]["messages"][at] == expected
-    assert_never_shown(streams)
-
 
 SANITISED = "[System: Empty message content sanitised to satisfy protocol]"
 
@@ -364,5 +307,4 @@ def test_a_step_with_no_words_reaches_claude_as_its_tool_call_and_nothing_said(m
     ]
     assert len(steps) == 8
     assert all([block["type"] for block in content] == ["tool_use"] for content in steps), steps
-    assert len(reminders_in(requests[5])) == 1, "the stretch was counted as silent"
     assert_never_shown(streams)

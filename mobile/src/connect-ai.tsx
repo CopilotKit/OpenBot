@@ -18,23 +18,29 @@ import { ActivityIndicator, Linking, Pressable, View } from "react-native";
 import { useCSSVariable } from "uniwind";
 import { canSignIn, signInLabel } from "./ai-sign-in";
 import { AiSignInPanel } from "./ai-sign-in-panel";
-import { ProviderLogo } from "./brand-logo";
+import { namedAlone, ProviderLogo } from "./brand-logo";
 import { Icon, Notice, PrimaryButton, Row, Rows, Text } from "./components";
-import { IconCheck, IconChevronLeft } from "./icons";
 import {
+  IconCheck,
+  IconChevronDown,
+  IconChevronLeft,
+  IconChevronUp,
+} from "./icons";
+import { MenuRow } from "./menu-row";
+import {
+  asksForAddress,
   asksForModel,
   connectionInput,
   type KeyForm,
-  PHONE_PROVIDERS,
   type PhoneProvider,
   providerName,
+  providersShownFirst,
+  startingForm,
 } from "./setup";
 import { type AiState, aiConnected, connectAi, readAiState } from "./setup-api";
 import { useAction } from "./use-action";
 import { useLoad } from "./use-load";
 import { webLink } from "./web-link";
-
-const EMPTY: KeyForm = { apiKey: "", baseUrl: "", model: "" };
 
 /** What the person's Bots run on now, in a sentence, or null while they have nothing. */
 function connectedLine(state: AiState): string | null {
@@ -73,7 +79,7 @@ export function ConnectAi({
     queryFn: readAiState,
   });
   const [chosen, setChosen] = useState<PhoneProvider | null>(null);
-  const [form, setForm] = useState<KeyForm>(EMPTY);
+  const [form, setForm] = useState<KeyForm>(() => startingForm(null));
   const choosing = useRef(onChoosingChange);
   choosing.current = onChoosingChange;
   useEffect(() => {
@@ -151,11 +157,17 @@ export function ConnectAi({
       ? chosen.id
       : null;
 
+  // The connections kept for whoever this connects for: a provider with an address per region starts in theirs.
+  const kept =
+    (mode === "personal"
+      ? data.personal?.connection.saved
+      : data.organization?.saved) ?? [];
+
   function choose(next: PhoneProvider | null) {
     action.setError("");
     setByKey(false);
     setChosen(next);
-    setForm({ ...EMPTY, model: next?.preset?.model ?? "" });
+    setForm(startingForm(next, kept));
   }
 
   async function connect() {
@@ -182,7 +194,10 @@ export function ConnectAi({
         </Pressable>
         <View className="grow justify-center gap-6 pb-10">
           <View className="items-center gap-3">
-            <ProviderLogo id={chosen.id} size={48} />
+            {/* A provider named alone is its name alone here: no empty room above it. */}
+            {namedAlone(chosen.id) ? null : (
+              <ProviderLogo id={chosen.id} size={48} />
+            )}
             <Text variant="heading" className="text-center text-xl">
               {chosen.name}
             </Text>
@@ -242,8 +257,38 @@ export function ConnectAi({
           {line}
         </Text>
       ) : null}
+      <ProviderList using={using} onChoose={choose} />
+      {connected || signIns?.length ? null : (
+        <View className="items-center gap-3">
+          <Text tone="muted" className="text-center text-sm">
+            Using a ChatGPT or Claude plan? Connect it on your computer.
+          </Text>
+          <TextLink onPress={() => void refresh()}>Check again</TextLink>
+        </View>
+      )}
+    </View>
+  );
+}
+
+/**
+ * The providers, once each, as every picker lists them: the six shown first, then the rest behind Show more, which
+ * opens to Show less (shared/ai-providers.ts). It starts open when the provider Bots use now is behind it, so its
+ * check is in view. The one Bots use has a check.
+ */
+export function ProviderList({
+  using,
+  onChoose,
+}: {
+  using?: string;
+  onChoose: (provider: PhoneProvider) => void;
+}) {
+  const listed = providersShownFirst(using);
+  const [open, setOpen] = useState(listed.startsOpen);
+  const rows = open ? [...listed.first, ...listed.more] : listed.first;
+  return (
+    <View className="gap-2">
       <Rows>
-        {PHONE_PROVIDERS.map((provider) => (
+        {rows.map((provider) => (
           <Row
             key={provider.id}
             leading={<ProviderLogo id={provider.id} />}
@@ -258,18 +303,26 @@ export function ConnectAi({
                 <Icon icon={IconCheck} size={20} color="accent-success" />
               ) : undefined
             }
-            onPress={() => choose(provider)}
+            onPress={() => onChoose(provider)}
           />
         ))}
       </Rows>
-      {connected || signIns?.length ? null : (
-        <View className="items-center gap-3">
-          <Text tone="muted" className="text-center text-sm">
-            Using a ChatGPT or Claude plan? Connect it on your computer.
-          </Text>
-          <TextLink onPress={() => void refresh()}>Check again</TextLink>
-        </View>
-      )}
+      {listed.more.length > 0 ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="self-start"
+          accessibilityState={{ expanded: open }}
+          onPress={() => setOpen(!open)}
+        >
+          <Button.Label>{open ? "Show less" : "Show more"}</Button.Label>
+          <Icon
+            icon={open ? IconChevronUp : IconChevronDown}
+            size={16}
+            color="accent-muted"
+          />
+        </Button>
+      ) : null}
     </View>
   );
 }
@@ -294,8 +347,12 @@ export function TextLink({
   );
 }
 
-/** The provider's fields: an address and a model for an endpoint of the person's own, and the key. */
-function KeyFields({
+/**
+ * The provider's fields, as the web app's chooser asks for them: an address and a model where the address is the
+ * person's own (a LiteLLM proxy starts at its usual one), the AWS Region where the provider has an address per
+ * region (Amazon Bedrock), then the key, and the page where the provider's keys are made.
+ */
+export function KeyFields({
   provider,
   form,
   busy,
@@ -306,10 +363,15 @@ function KeyFields({
   busy: boolean;
   onChange: (form: KeyForm) => void;
 }) {
-  const keyPage = provider.preset ? webLink(provider.preset.keyUrl) : null;
+  const preset = provider.preset;
+  const keyPage = preset ? webLink(preset.keyUrl) : null;
+  const own = asksForAddress(provider);
+  const regions = own ? undefined : preset?.regions;
+  const region =
+    regions?.find((one) => one.code === form.region) ?? regions?.[0];
   return (
     <View className="gap-5">
-      {provider.login === "endpoint" && !provider.preset ? (
+      {own ? (
         <TextField>
           <Label>Address</Label>
           <Input
@@ -322,7 +384,9 @@ function KeyFields({
             editable={!busy}
           />
           <Description>
-            The address of a server that speaks OpenAI's API.
+            {preset
+              ? `Your ${provider.name} proxy's address.`
+              : "The address of a server that speaks OpenAI's API."}
           </Description>
         </TextField>
       ) : null}
@@ -339,10 +403,36 @@ function KeyFields({
           />
         </TextField>
       ) : null}
+      {regions && region ? (
+        // Nineteen regions: picked from the platform's own menu, which scrolls, as a row that states the one picked.
+        <TextField>
+          <Label>Region</Label>
+          <Rows iconless>
+            <MenuRow
+              title={region.name}
+              menuTitle="AWS Region"
+              disabled={busy}
+              groups={[
+                {
+                  choices: regions.map((one) => ({
+                    id: one.code,
+                    title: one.name,
+                    on: one.code === region.code,
+                  })),
+                },
+              ]}
+              onPick={(code) => onChange({ ...form, region: code })}
+            />
+          </Rows>
+          <Description>The AWS Region your Bots' models run in.</Description>
+        </TextField>
+      ) : null}
       <TextField>
         <Label>
-          {provider.login === "endpoint" && !provider.preset
-            ? "API key, if it needs one"
+          {own
+            ? preset
+              ? `${provider.name} API key, if it needs one`
+              : "API key, if it needs one"
             : `${provider.name} API key`}
         </Label>
         <Input
@@ -355,14 +445,14 @@ function KeyFields({
           editable={!busy}
         />
       </TextField>
-      {keyPage && provider.preset ? (
+      {keyPage && preset ? (
         <Button
           size="sm"
           variant="ghost"
           className="self-start"
           onPress={() => void Linking.openURL(keyPage.href).catch(() => {})}
         >
-          {provider.preset.keyLink}
+          {preset.keyLink}
         </Button>
       ) : null}
     </View>

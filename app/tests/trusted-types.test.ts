@@ -9,8 +9,12 @@ import {
   isEmptyFunction,
   TRUSTED_TYPES_POLICY_NAMES,
 } from "@/lib/trusted-types";
+import { expectSettled } from "../../tests/support/settled-read";
 import { still } from "./page-still";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * TRUSTED TYPES ARE ON IN THE APP, AND THE APP STILL DRAWS.
@@ -333,8 +337,8 @@ const SURFACES: Record<string, (page: Page) => Promise<void>> = {
       .locator('[data-streamdown="code-block"] span[style]')
       .first()
       .waitFor({ timeout: 20_000 });
-    expect(
-      await page.locator('[data-streamdown="code-block"]').first().innerText(),
+    await expectSettled(() =>
+      page.locator('[data-streamdown="code-block"]').first().innerText(),
     ).toContain("def growth(before, after):");
     // A diagram's source, which the app shows as code (it draws no Mermaid in a reply).
     await page.getByText("flowchart LR").first().waitFor();
@@ -353,8 +357,8 @@ const SURFACES: Record<string, (page: Page) => Promise<void>> = {
     await page.getByText("Engineering").first().waitFor();
     await page.getByText("Where the month went").waitFor();
     await page.locator(".katex").first().waitFor();
-    expect(
-      await page
+    await expectSettled(() =>
+      page
         .locator('annotation[encoding="application/x-tex"]')
         .first()
         .textContent(),

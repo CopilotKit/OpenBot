@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { PREFERENCES_PATH, personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   CONVERSATIONS_PATH,
   ORGANIZATION_PATH,
@@ -13,13 +14,15 @@ import {
 } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A first message shows the Bot working from the moment Send is pressed until its first words.
  *
  * Reported from dogfooding: "after submitting new message, the primary window doesn't show any
  * indication of activity for a few seconds, which makes it look broken". A new conversation with
- * nobody in To: sends its message to the Bot OpenBot picks, and picking is a model call: for those
+ * nobody in To: sent its message to the Bot OpenBot picked, and picking was a model call: for those
  * seconds the message sat alone under an empty box, with the "Thinking" line a conversation draws
  * under it nowhere. From home, the placeholder that shows the message and that line is a file of its
  * own, fetched on the first Send: until it came, home stood with its box emptied and nothing else.
@@ -87,8 +90,10 @@ const BOT = {
   hidden: false,
   visibility: "public" as const,
   runsOnOpenBotModel: false,
-  // One of the Bots OpenBot starts with, whose composer offers the starter tasks.
+  // One of the Bots OpenBot starts with, whose composer offers the starter tasks. Its instructions
+  // mark it as the personal edition's everyday Bot, where a message nobody was named for goes.
   packageBotId: "personal-assistant",
+  instructions: "",
 };
 
 /** A second Bot, picked into To: beside the first to make a group. */
@@ -136,6 +141,13 @@ let pace: Pace = PACE;
 const CHUNK_MS = 800;
 /** How often the page asked for it, and how often it got it. */
 const chunks = { asked: 0, sent: 0 };
+/** Who is waiting for every one of them the page asked for to have been sent. */
+const allSent: (() => void)[] = [];
+/** Once every placeholder file the page asked for has been sent: when the last one is, not on a poll. */
+const chunksArrived = () =>
+  chunks.sent >= chunks.asked
+    ? Promise.resolve()
+    : new Promise<void>((done) => allSent.push(done));
 /** Steps held until the test lets them go (a `null` in the pace), by name. */
 const held = new Map<keyof Pace, () => void>();
 let made = 0;
@@ -382,7 +394,7 @@ function conversationBody(id: string) {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "first-message-thinking.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -497,13 +509,15 @@ async function reply(request: Request): Promise<Response> {
     chunks.asked += 1;
     await new Promise((done) => setTimeout(done, CHUNK_MS));
     chunks.sent += 1;
+    if (chunks.sent >= chunks.asked)
+      for (const done of allSent.splice(0)) done();
     return new Response("export {};", {
       headers: { "content-type": "text/javascript" },
     });
   }
   if (path.startsWith("/files/")) {
     const font = join(
-      packageDir("@fontsource-variable/figtree"),
+      packageDir("@fontsource-variable/inter"),
       "files",
       path.split("/").pop() ?? "",
     );
@@ -539,7 +553,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Theme = "light" | "dark";
 
@@ -655,10 +669,10 @@ async function watchFrames(page: Page, by: By) {
             line.textContent?.trim() === "Thinking" &&
             line.getClientRects().length > 0,
         );
-        // A conversation with one Bot writes its words into its log; a group, into the Bot's line.
-        const words = [
-          ...document.querySelectorAll('[role="log"], [data-speaker]'),
-        ].some((log) => log.textContent?.includes(firstWord));
+        // A conversation with one Bot and a group both write their words into the scroller's log.
+        const words = [...document.querySelectorAll('[role="log"]')].some(
+          (log) => log.textContent?.includes(firstWord),
+        );
         watch.frames.push({ at, path: location.pathname, thinking, words });
         requestAnimationFrame(frame);
       };
@@ -685,6 +699,7 @@ async function busyOnceThinking(page: Page, ms: number) {
       observer.disconnect();
       queueMicrotask(() => {
         const until = performance.now() + ms;
+        // Clock-bound on purpose: the page kept busy for a set time is the input under test.
         while (performance.now() < until) {
           // Busy on purpose.
         }
@@ -714,11 +729,12 @@ async function sendWatched(page: Page, by: By) {
   await page.keyboard.press("Enter");
 }
 
-/** The Bot's words, once drawn: in a conversation's log, or in a group's line for that Bot. */
+/**
+ * The Bot's words, once drawn, in the conversation's log: a conversation with one Bot and a group
+ * are both drawn in the message scroller, whose lines are one `log`.
+ */
 function answerShown(page: Page) {
-  return page
-    .locator('[role="log"], [data-speaker]')
-    .filter({ hasText: ANSWER });
+  return page.getByRole("log").filter({ hasText: ANSWER });
 }
 
 /** Pick a second Bot into To: beside the first, which makes the conversation a group. */
@@ -899,8 +915,7 @@ describe.skipIf(!asked)(
             if (sent.adds) await addBot(page, sent.adds);
             // Whatever the page fetched while it was open has arrived, as it has by the time
             // somebody has written a message. What it did not ask for, Send has to fetch.
-            while (chunks.sent < chunks.asked)
-              await new Promise((done) => setTimeout(done, 50));
+            await chunksArrived();
             await sendWatched(page, sent.by);
             const seen = read(await framesToWords(page));
             expect(new URL(page.url()).pathname).toMatch(OPENS(sent.adds));
@@ -960,8 +975,8 @@ describe.skipIf(!asked)(
             .getByRole("alert")
             .filter({ hasText: "Conversations can't be made right now." })
             .waitFor();
-          expect(
-            await page.getByRole("textbox", { name: "Message" }).innerText(),
+          await expectSettled(() =>
+            page.getByRole("textbox", { name: "Message" }).innerText(),
           ).toBe(DRAFT);
           await page.getByRole("button", { name: STARTER }).waitFor();
           await shoot(

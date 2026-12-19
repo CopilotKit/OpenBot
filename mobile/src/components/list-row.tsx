@@ -4,6 +4,7 @@ import type { TablerIcon } from "../icons";
 import { IconChevronRight } from "../icons";
 import { cn } from "./cn";
 import { Icon } from "./icon";
+import { statusFill } from "./status-tint";
 import { Text } from "./text";
 
 /** How wide what leads a row is, so every row's words start on the same line down the screen. */
@@ -198,7 +199,7 @@ export function RowGlyph({
     <View
       className={cn(
         "items-center justify-center rounded-full",
-        tone === "danger" ? "bg-danger/10" : "bg-fill",
+        tone === "danger" ? statusFill.danger : "bg-fill",
       )}
       style={{ width: size, height: size }}
     >

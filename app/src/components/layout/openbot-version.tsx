@@ -1,6 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
-import { desktopAppUpdateQueryOptions } from "@/lib/desktop/queries";
+import {
+  desktopAppUpdateQueryOptions,
+  desktopAppVersion,
+} from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { cn } from "@/lib/utils";
 
@@ -26,13 +29,11 @@ export function useShownVersion(): {
   const inDesktop = desktopShell() !== null;
   const { data: user } = useQuery(currentUserQueryOptions());
   const { data: offer } = useQuery(desktopAppUpdateQueryOptions());
-  if (inDesktop) {
-    const current = offer?.current;
+  if (inDesktop)
     return {
-      version: typeof current === "string" && current.trim() ? current : null,
+      version: desktopAppVersion(offer) ?? null,
       name: "OpenBot Desktop",
     };
-  }
   return { version: user?.openbotVersion ?? null, name: "OpenBot" };
 }
 

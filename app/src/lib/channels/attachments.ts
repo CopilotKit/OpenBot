@@ -17,6 +17,7 @@ export {
   attachableFilesSentence,
   attachmentLimitsFrom,
   attachmentUrl,
+  claimedTypeOfName,
   classifyAttachment,
   DEFAULT_ATTACHMENT_LIMITS,
   documentKindInWords,

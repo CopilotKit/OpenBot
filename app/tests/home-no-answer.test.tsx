@@ -3,8 +3,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Route } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A message sent from home when OpenBot doesn't answer.
@@ -14,9 +17,9 @@ import { test } from "./renderer-crash";
  * none ("Failed to fetch" in Chromium). Every screen that showed a failed request's message showed
  * the browser's words the same way. Now the request says OpenBot's sentence.
  *
- * In a real browser, through the app's own home route, composer and start sequence: the message is
- * routed to a Bot, and the request that creates its conversation is failed at the network, as a
- * server that went away fails it. Home takes the words back and says under the composer what
+ * In a real browser, through the app's own home route, composer and start sequence: the message goes
+ * to the default Bot with no request first, and the request that creates its conversation is failed
+ * at the network, as a server that went away fails it. Home takes the words back and says under the composer what
  * happened, in OpenBot's words, in Chromium and in WebKit, the engine the Mac window draws with.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/home-no-answer.test.tsx
@@ -57,7 +60,7 @@ function marksModule(): string {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "home-no-answer.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -148,15 +151,19 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
-/** What the server was asked, and what never reached it. */
+/**
+ * What the server was asked, and what never reached it. `routed` counts requests to choose a Bot,
+ * which home no longer makes: an untagged message goes to the default Bot with no request in front.
+ */
 type Trail = { routed: number; unanswered: number };
 
 /**
- * One OpenBot's server, as far as home asks it: the message is routed to the Bot, and the request
- * that creates its conversation never gets an answer. The home page's other reads, which this is
- * not about, are the API's plain not found.
+ * One OpenBot's server, as far as home asks it: the request that creates the default Bot's
+ * conversation never gets an answer. A request to choose a Bot is counted, so the test fails if home
+ * makes one again. The home page's other reads, which this is not about, are the API's plain not
+ * found.
  */
 function answer(route: Route, trail: Trail) {
   const request = route.request();
@@ -193,12 +200,12 @@ async function open(engine: string, theme: Theme, trail: Trail): Promise<Page> {
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const where = new URL(route.request().url()).pathname;
     if (where === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, where.split("/").pop() ?? "");
+    const font = join(inter, where.split("/").pop() ?? "");
     if (where.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (where.startsWith("/api/")) return answer(route, trail);
@@ -243,10 +250,10 @@ describe.skipIf(!asked)("A message sent from home that gets no answer", () => {
           await line.waitFor();
           // Back home, with the words back in the box to send again.
           expect(new URL(page.url()).pathname).toBe("/");
-          expect(
-            await page.getByRole("textbox", { name: "Message" }).textContent(),
+          await expectSettled(() =>
+            page.getByRole("textbox", { name: "Message" }).textContent(),
           ).toBe("hello world");
-          expect(trail).toEqual({ routed: 1, unanswered: 1 });
+          expect(trail).toEqual({ routed: 0, unanswered: 1 });
           if (shots) {
             await style(page);
             mkdirSync(shots, { recursive: true });

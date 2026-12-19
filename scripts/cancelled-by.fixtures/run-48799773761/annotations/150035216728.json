@@ -1,0 +1,26 @@
+[
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/.github",
+    "start_line": 171,
+    "start_column": null,
+    "end_line": 171,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "Stopped at the first failure",
+    "message": "API spec failed at \"Run sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab\", so the pull request's other checks are cancelled. This job stays failed; its log and annotations above name the test.",
+    "raw_details": ""
+  },
+  {
+    "path": ".github",
+    "blob_href": "https://github.com/CopilotKit/OpenBot/blob/cde666bab128112e779cd482db3eeaff7427de34/.github",
+    "start_line": 309,
+    "start_column": null,
+    "end_line": 309,
+    "end_column": null,
+    "annotation_level": "failure",
+    "title": "",
+    "message": "Process completed with exit code 1.",
+    "raw_details": ""
+  }
+]

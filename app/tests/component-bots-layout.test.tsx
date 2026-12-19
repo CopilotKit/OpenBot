@@ -11,10 +11,12 @@ import {
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { answerBotsList, BOTS_PATH } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { COMPONENTS_PATH, componentBody } from "./components-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillsResponse } from "./skills-api";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Admin > UI components > a component, and its Available to screen, in a real browser: every Bot in
@@ -219,7 +221,7 @@ function answer(
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "component-bots-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -293,7 +295,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Step = (page: Page) => Promise<unknown>;
 type Screen = { name: string; path: string; steps: Step[] };
@@ -373,7 +375,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   /** Each request to the API these routes had no answer for: a screen that would say it failed. */
   const unanswered: string[] = [];
   await page.route(`${ORIGIN}/**`, async (route) => {
@@ -382,7 +384,7 @@ async function open(
     const path = url.pathname;
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {

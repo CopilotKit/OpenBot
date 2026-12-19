@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { Browser, BrowserType, Page } from "playwright-core";
+import type { Browser, BrowserType } from "playwright-core";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { test } from "./renderer-crash";
 
 /**
@@ -142,16 +143,18 @@ type Report = {
   stack?: string;
 } & Record<string, unknown>;
 
-/** The page for `which`, and every report it sends, in the order it sends them. */
+/** Opens the page for `which`, closed when the test ends: every report it sends, in order. */
 async function open(
   engine: string,
   which: string,
   address = `/sign?case=${which}`,
-): Promise<{ page: Page; reports: Report[] }> {
+): Promise<{ reports: Report[] }> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   // A person in Brazil, whose browser prefers Brazilian Portuguese.
   const page = await browser.newPage({ locale: "pt-BR" });
+  // Closed in a hook, not a `finally`: a wait that never ends never reaches a `finally`.
+  atTestEnd(() => page.close());
   const reports: Report[] = [];
   await page.route(`${ORIGIN}/**`, (route) => {
     const request = route.request();
@@ -174,7 +177,7 @@ async function open(
     return route.fulfill({ contentType: "text/html", body: html(which) });
   });
   await page.goto(`${ORIGIN}${address}`);
-  return { page, reports };
+  return { reports };
 }
 
 /** A Bot's address, with what may never reach a report: its ID, a query and a fragment. */
@@ -186,16 +189,15 @@ async function reportsUpTo(
   reports: Report[],
   message: string,
 ): Promise<Report[]> {
-  const deadline = Date.now() + 15_000;
-  for (;;) {
-    const at = reports.findIndex((report) => report.message === message);
-    if (at >= 0) return reports.slice(0, at + 1);
-    if (Date.now() > deadline)
-      throw new Error(
-        `no report of "${message}"; sent: ${JSON.stringify(reports)}`,
-      );
-    await Bun.sleep(25);
-  }
+  const upTo = await waitUntil(
+    () => {
+      const at = reports.findIndex((report) => report.message === message);
+      return at >= 0 && at + 1;
+    },
+    () => `a report of "${message}"; sent: ${JSON.stringify(reports)}`,
+    { every: 25 },
+  );
+  return reports.slice(0, upTo);
 }
 
 const TRUSTED_TYPES_REFUSAL = /Trusted(HTML|Script)/;
@@ -203,105 +205,86 @@ const TRUSTED_TYPES_REFUSAL = /Trusted(HTML|Script)/;
 describe.skipIf(!asked)("Errors the page did not handle", () => {
   for (const engine of engines) {
     test(`${engine}: an error made in a same-origin frame is reported as itself`, async () => {
-      const { page, reports } = await open(engine, "frame");
-      try {
-        const sent = await reportsUpTo(
-          reports,
-          "a frame's error nobody handled",
-        );
-        expect(sent).toHaveLength(2);
-        const [thrown, rejected] = sent;
-        expect(thrown).toMatchObject({
-          source: "window_error",
-          type: "TypeError",
-          message: "a frame's error thrown at the window",
-        });
-        expect(thrown?.stack).toContain("/fixture.js");
-        expect(rejected).toMatchObject({
-          source: "unhandled_rejection",
-          type: "RangeError",
-          message: "a frame's error nobody handled",
-        });
-        expect(rejected?.stack).toContain("/fixture.js");
-      } finally {
-        await page.close();
-      }
+      const { reports } = await open(engine, "frame");
+      const sent = await reportsUpTo(reports, "a frame's error nobody handled");
+      expect(sent).toHaveLength(2);
+      const [thrown, rejected] = sent;
+      expect(thrown).toMatchObject({
+        source: "window_error",
+        type: "TypeError",
+        message: "a frame's error thrown at the window",
+      });
+      expect(thrown?.stack).toContain("/fixture.js");
+      expect(rejected).toMatchObject({
+        source: "unhandled_rejection",
+        type: "RangeError",
+        message: "a frame's error nobody handled",
+      });
+      expect(rejected?.stack).toContain("/fixture.js");
     }, 60_000);
 
     test(`${engine}: Cloudflare's errors are not reported, and OpenBot's own Trusted Types refusals are`, async () => {
-      const { page, reports } = await open(engine, "cloudflare");
-      try {
-        const sent = await reportsUpTo(reports, "the page is done");
-        // Cloudflare's refusal in its frame and its own script's error: neither was sent.
-        expect(
-          sent.some((report) => report.message.includes("Cloudflare")),
-        ).toBe(false);
-        expect(sent.map((report) => report.type)).toEqual([
-          "TypeError",
-          "TypeError",
-          "Error",
-        ]);
-        // OpenBot's own: refused in its window, and refused in a frame of its own.
-        const [inWindow, inFrame] = sent;
-        for (const own of [inWindow, inFrame]) {
-          expect(own?.source).toBe("window_error");
-          expect(own?.message).toMatch(TRUSTED_TYPES_REFUSAL);
-          expect(own?.stack).toContain("/fixture.js");
-        }
-        expect(inWindow?.message).toMatch(/TrustedScript/);
-        expect(inFrame?.message).toMatch(/TrustedHTML/);
-      } finally {
-        await page.close();
+      const { reports } = await open(engine, "cloudflare");
+      const sent = await reportsUpTo(reports, "the page is done");
+      // Cloudflare's refusal in its frame and its own script's error: neither was sent.
+      expect(sent.some((report) => report.message.includes("Cloudflare"))).toBe(
+        false,
+      );
+      expect(sent.map((report) => report.type)).toEqual([
+        "TypeError",
+        "TypeError",
+        "Error",
+      ]);
+      // OpenBot's own: refused in its window, and refused in a frame of its own.
+      const [inWindow, inFrame] = sent;
+      for (const own of [inWindow, inFrame]) {
+        expect(own?.source).toBe("window_error");
+        expect(own?.message).toMatch(TRUSTED_TYPES_REFUSAL);
+        expect(own?.stack).toContain("/fixture.js");
       }
+      expect(inWindow?.message).toMatch(/TrustedScript/);
+      expect(inFrame?.message).toMatch(/TrustedHTML/);
     }, 60_000);
 
     test(`${engine}: a report says the route's pattern, the languages, a translated page and the browser, and never the address`, async () => {
-      const { page, reports } = await open(engine, "translated", BOT_ADDRESS);
-      try {
-        const [report] = await reportsUpTo(
-          reports,
-          "Failed to draw the Bot's page",
-        );
-        expect(report).toMatchObject({
-          source: "error_boundary",
-          type: "TypeError",
-          route: "/bots/$botId",
-          pageLanguage: "ja",
-          pageTranslated: true,
-          browserLanguage: "pt-BR",
-        });
-        // The engine as Bowser reads it, from client hints in Chromium and the string in WebKit.
-        expect(String(report?.browserName)).toMatch(
-          engine === "chromium" ? /^Chrom/ : /^Safari$/,
-        );
-        expect(String(report?.browserVersion)).toMatch(/^\d+$/);
-        expect(String(report?.osName)).toMatch(/^(Linux|macOS|Windows)$/);
-        // Nothing of the address: not the ID, the query, the fragment or the host. The stack names
-        // the script it ran in, which the server cuts to its path.
-        const { stack: _stack, ...said } = report ?? {};
-        const text = JSON.stringify(said);
-        for (const never of [BOT_ID, "private-search", "section-2", ORIGIN])
-          expect(text).not.toContain(never);
-      } finally {
-        await page.close();
-      }
+      const { reports } = await open(engine, "translated", BOT_ADDRESS);
+      const [report] = await reportsUpTo(
+        reports,
+        "Failed to draw the Bot's page",
+      );
+      expect(report).toMatchObject({
+        source: "error_boundary",
+        type: "TypeError",
+        route: "/bots/$botId",
+        pageLanguage: "ja",
+        pageTranslated: true,
+        browserLanguage: "pt-BR",
+      });
+      // The engine as Bowser reads it, from client hints in Chromium and the string in WebKit.
+      expect(String(report?.browserName)).toMatch(
+        engine === "chromium" ? /^Chrom/ : /^Safari$/,
+      );
+      expect(String(report?.browserVersion)).toMatch(/^\d+$/);
+      expect(String(report?.osName)).toMatch(/^(Linux|macOS|Windows)$/);
+      // Nothing of the address: not the ID, the query, the fragment or the host. The stack names
+      // the script it ran in, which the server cuts to its path.
+      const { stack: _stack, ...said } = report ?? {};
+      const text = JSON.stringify(said);
+      for (const never of [BOT_ID, "private-search", "section-2", ORIGIN])
+        expect(text).not.toContain(never);
     }, 60_000);
 
     test(`${engine}: a page nobody translated is reported as not translated`, async () => {
-      const { page, reports } = await open(engine, "untranslated", BOT_ADDRESS);
-      try {
-        const [report] = await reportsUpTo(
-          reports,
-          "Failed to draw the Bot's page",
-        );
-        expect(report).toMatchObject({
-          route: "/bots/$botId",
-          pageLanguage: "en",
-          pageTranslated: false,
-        });
-      } finally {
-        await page.close();
-      }
+      const { reports } = await open(engine, "untranslated", BOT_ADDRESS);
+      const [report] = await reportsUpTo(
+        reports,
+        "Failed to draw the Bot's page",
+      );
+      expect(report).toMatchObject({
+        route: "/bots/$botId",
+        pageLanguage: "en",
+        pageTranslated: false,
+      });
     }, 60_000);
   }
 });

@@ -4,8 +4,11 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { botAppPath } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { myConnectionPath } from "./connections-api";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * One Connect on the chat card, in a real browser, for an app nobody has turned on.
@@ -40,7 +43,7 @@ const SLACK = "composio-slack";
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "one-press-connect-layout.fixture.tsx"),
     ],
@@ -131,7 +134,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -143,17 +146,15 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
   // The transcript fades in once it is styled: wait for it, but not for a shimmer that never ends.
-  await page.evaluate(() =>
-    Promise.race([
-      // A motion cancelled on the way (WebKit rejects its `finished`) is finished too.
-      Promise.all(
-        document
-          .getAnimations()
-          .map((motion) => motion.finished.catch(() => undefined)),
-      ),
-      new Promise((done) => setTimeout(done, 1_500)),
-    ]),
-  );
+  await page.evaluate(() => {
+    // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
+    // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
+    for (const motion of document.getAnimations()) {
+      if (Number.isFinite(Number(motion.effect?.getComputedTiming().endTime)))
+        motion.finish();
+      else motion.cancel();
+    }
+  });
 }
 
 /** The fixture at `path`, in a window the width of a desktop app. */
@@ -170,12 +171,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/one-press.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The fixture answers the API itself; anything that reaches the network has nowhere to go.
@@ -341,8 +342,8 @@ describe.skipIf(!asked)("one Connect on the chat card", () => {
           // OpenBot's step before a directory app's sign-in, which then goes on to the sign-in.
           expect(seen).toHaveLength(4);
           expect(seen[3].startsWith(`tab to ${ORIGIN}/connecting#`)).toBe(true);
-          expect(
-            await page.getByText("Finish in the tab that opened.").isVisible(),
+          await expectSettled(() =>
+            page.getByText("Finish in the tab that opened.").isVisible(),
           ).toBe(true);
         } finally {
           await page.close();
@@ -357,7 +358,7 @@ describe.skipIf(!asked)("one Connect on the chat card", () => {
           const button = drawn.getByRole("button", {
             name: "Connect Fireflies and give it to Personal Assistant",
           });
-          expect(await button.textContent()).toBe(
+          await expectSettled(() => button.textContent()).toBe(
             "Connect and give it to Personal Assistant",
           );
           await button.click();
@@ -388,7 +389,7 @@ describe.skipIf(!asked)("one Connect on the chat card", () => {
           const button = drawn.getByRole("button", {
             name: "Reconnect Fireflies",
           });
-          expect(await button.textContent()).toBe("Reconnect");
+          await expectSettled(() => button.textContent()).toBe("Reconnect");
           await button.click();
           // The app's page is still being read: the conversation stays, and the card says so.
           await drawn
@@ -414,7 +415,7 @@ describe.skipIf(!asked)("one Connect on the chat card", () => {
             .waitFor({ timeout: 15_000 });
           await style(page);
           await shoot(page, "reconnect-done", name);
-          expect(await page.getByRole("dialog").count()).toBe(0);
+          await expectSettled(() => page.getByRole("dialog").count()).toBe(0);
         } finally {
           await page.close();
         }
@@ -452,7 +453,7 @@ describe.skipIf(!asked)("one Connect on the chat card", () => {
           await style(page);
           await shoot(page, "page-not-on", name);
           // Nobody is asked to turn it on here: the page has no switch for an app that isn't added.
-          expect(await page.getByRole("switch").count()).toBe(0);
+          await expectSettled(() => page.getByRole("switch").count()).toBe(0);
         } finally {
           await page.close();
         }

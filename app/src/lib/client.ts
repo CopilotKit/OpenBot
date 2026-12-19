@@ -19,8 +19,14 @@ import {
   CONVERSATION_WORK_TURN,
   capabilitiesValue,
   DATA_CHANGED,
+  SHARED_CONVERSATIONS,
 } from "@openbot/shared/client-capabilities";
 import { CLIENT_HEADER, clientToken } from "@openbot/shared/client-version";
+import {
+  deviceTimeZone,
+  TIME_ZONE_HEADER,
+} from "@openbot/shared/person-time-zone";
+import pLimit from "p-limit";
 import {
   keepPendingWrite,
   renewalRequired,
@@ -65,12 +71,15 @@ export const CLIENT_NAME = clientToken("web");
  * - `data-changed`: the conversation events socket says when something the person sees outside their
  *   conversations changed (`dataChanged`), and the reads of that kind are read again
  *   (lib/live/apply-hints.ts) instead of on a timer. No REST answer reads it.
+ * - `shared-conversations`: shared conversations are listed and opened, on the group screen whatever
+ *   their number of Bots (lib/channels/kind.ts), and the conversation events socket tells about them.
  */
 export const PAGE_CAPABILITIES: readonly string[] = [
   COMPUTER_STEP_TAKEN,
   CONVERSATION_WORK_TURN,
   ARTIFACT_ACTIVITY,
   DATA_CHANGED,
+  SHARED_CONVERSATIONS,
 ];
 
 /** {@link PAGE_CAPABILITIES} as the header and the conversation events socket carry it. */
@@ -88,14 +97,17 @@ export function withClientName(
 ): Record<string, string>;
 export function withClientName(headers?: HeadersInit): HeadersInit;
 export function withClientName(headers?: HeadersInit): HeadersInit {
+  const zone = sentTimeZone();
   const own = new Set([
     CLIENT_HEADER.toLowerCase(),
     CAPABILITIES_HEADER.toLowerCase(),
+    TIME_ZONE_HEADER.toLowerCase(),
   ]);
   if (headers instanceof Headers) {
     const named = new Headers(headers);
     named.set(CLIENT_HEADER, CLIENT_NAME);
     named.set(CAPABILITIES_HEADER, CAPABILITIES);
+    if (zone) named.set(TIME_ZONE_HEADER, zone);
     return named;
   }
   if (Array.isArray(headers)) {
@@ -103,6 +115,7 @@ export function withClientName(headers?: HeadersInit): HeadersInit {
       ...headers.filter(([name]) => !own.has(name.toLowerCase())),
       [CLIENT_HEADER, CLIENT_NAME],
       [CAPABILITIES_HEADER, CAPABILITIES],
+      ...(zone ? [[TIME_ZONE_HEADER, zone] as [string, string]] : []),
     ];
   }
   const named: Record<string, string> = {};
@@ -111,7 +124,19 @@ export function withClientName(headers?: HeadersInit): HeadersInit {
   }
   named[CLIENT_HEADER] = CLIENT_NAME;
   named[CAPABILITIES_HEADER] = CAPABILITIES;
+  if (zone) named[TIME_ZONE_HEADER] = zone;
   return named;
+}
+
+/**
+ * The device's zone, named on every request this app sends its own OpenBot (`TIME_ZONE_HEADER`), so
+ * the person's zone is kept from whatever screen they open first, not only from a chat; their
+ * morning brief waits for it. Not when embedded: the page then talks to an OpenBot on another origin,
+ * which may be older and would refuse a header its CORS doesn't list. An embedded person's zone comes
+ * with their chat's runs, as before.
+ */
+function sentTimeZone(): string | undefined {
+  return embedConfig() ? undefined : deviceTimeZone();
 }
 
 export type ClientOptions = {
@@ -171,6 +196,68 @@ function answeredByAPage(response: Response): boolean {
   if (desktopShell() !== null && !inDesktopCookieMode()) return false;
   const type = response.headers.get("content-type") ?? "";
   return /^\s*(text\/html|application\/xhtml\+xml)\b/i.test(type);
+}
+
+/**
+ * The most requests this page has in flight to its OpenBot at once. One more waits its turn here,
+ * in the order it was asked, rather than going out.
+ *
+ * WHY. OpenBot answers a person's requests only so many at once on each server (24 by default), and
+ * refuses one more with a 429. A screen that asks one request per item it shows (every Bot's
+ * skills on the home page, every team on a list) used to send them all together: in an organization
+ * of 50 Bots the home page had 50 in flight and was refused (2026-12-09). Browsers used to hold a
+ * page to 6 connections per server, which held such a burst for us; over HTTP/2 a page may have a
+ * hundred streams at once, and nothing did. This holds every request the app sends through this
+ * file, so no screen, today's or one written later, can burst past the server's limit.
+ *
+ * WHY 12. Half the server's 24: one page alone is never refused, and a second tab or OpenBot
+ * Desktop beside it still fits. Not the browsers' old 6: a conversation opening asks for more than
+ * 6 things at once, and at 6 the rest waited a whole round trip before going out.
+ *
+ * WHAT IT COUNTS. A request from the moment it is sent until its answer's status and headers
+ * arrive: the moment the server gives its place back too, since a streamed answer holds none while
+ * it streams (an artifact's page asking its model). The conversation's runtime and the sockets do
+ * not come through here, and the server does not count them either.
+ */
+export const REQUESTS_AT_ONCE = 12;
+
+let inFlight = pLimit(REQUESTS_AT_ONCE);
+
+/**
+ * Every place free again, as on a page just loaded: what is in flight goes on, uncounted, and what
+ * was still waiting its turn is never sent. For the tests, where every file is one page: a fake
+ * server that never answers would otherwise hold its places for every test after it, and a request
+ * one test made would go out in the next, to that test's server (app/tests/preload.ts).
+ */
+export function freeEveryPlace(): void {
+  inFlight.clearQueue();
+  inFlight = pLimit(REQUESTS_AT_ONCE);
+}
+
+/**
+ * `send` when one of this page's {@link REQUESTS_AT_ONCE} places is free. A request its caller gives
+ * up on while it waits fails at once with the signal's reason, and is never sent: its place goes to
+ * the next.
+ *
+ * For the few requests the app makes to its OpenBot without `client` (a file's bodyless probe), so
+ * they wait their turn with everything else.
+ */
+export function whenFree<T>(
+  send: () => Promise<T>,
+  signal?: AbortSignal | null,
+): Promise<T> {
+  if (!signal) return inFlight(send);
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const gaveUp = () => reject(signal.reason);
+    signal.addEventListener("abort", gaveUp, { once: true });
+    inFlight(async () => {
+      if (signal.aborted) throw signal.reason;
+      return send();
+    })
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", gaveUp));
+  });
 }
 
 /** How many bytes of a request's body have gone out so far. */
@@ -262,8 +349,11 @@ async function attempt(
   init: RequestInit,
   onUploadProgress?: UploadProgress,
 ): Promise<Response> {
-  // A request that fails, gets no answer, or is slow is kept for the troubleshooting logs.
-  const watch = watchRequest(path, init.method);
+  /*
+   * A request that fails, gets no answer, or is slow is kept for the troubleshooting logs: timed
+   * from when it goes out, not from when it was asked, so waiting its turn is not "slow".
+   */
+  let watch = undefined as ReturnType<typeof watchRequest> | undefined;
   let response: Response;
   try {
     const sent: RequestInit = {
@@ -272,17 +362,21 @@ async function attempt(
       // The session's cookie, unless the caller asks as nobody (`readDeployment` for somebody in no organization).
       credentials: init.credentials ?? "include",
     };
-    response = onUploadProgress
-      ? await sendFollowingUpload(apiUrl(path), sent, onUploadProgress)
-      : await fetch(apiUrl(path), sent);
+    // One of the page's places in flight, held until the answer's headers arrive (`REQUESTS_AT_ONCE`).
+    response = await whenFree(() => {
+      watch = watchRequest(path, init.method);
+      return onUploadProgress
+        ? sendFollowingUpload(apiUrl(path), sent, onUploadProgress)
+        : fetch(apiUrl(path), sent);
+    }, init.signal);
   } catch (error) {
-    watch.rejected(error);
+    watch?.rejected(error);
     noteNoAnswer(error);
     // A request the page gave up on (an AbortError) is not this, and is handed back as it is.
     if (error instanceof TypeError) throw new NoAnswerError(error);
     throw error;
   }
-  watch.answered(response);
+  watch?.answered(response);
   /*
    * A web page in OpenBot's place is no answer from OpenBot: the line shows and reads wait for it.
    * The request still fails as it always did, in the caller's words, and never as a sign-out: it

@@ -10,18 +10,7 @@
  * a new version, a restore copies an old one to the top), pins, who it is shared with, invitations
  * and exports.
  */
-import {
-  DuplicateArtifactBody,
-  DuplicateArtifactResponse,
-  GetArtifactContentResponse,
-  GetArtifactResponse,
-  GetArtifactVersionResponse,
-  ListArtifactsResponse,
-  ListArtifactVersionsResponse,
-  RestoreArtifactVersionResponse,
-  UpdateArtifactBody,
-  UpdateArtifactResponse,
-} from "@/lib/api/generated/artifacts/artifacts.zod";
+
 import {
   CreateArtifactExportBody,
   CreateArtifactExportResponse,
@@ -44,6 +33,18 @@ import {
   UnshareArtifactWithPersonResponse,
   UnshareArtifactWithTeamResponse,
 } from "@/lib/api/generated/artifact-sharing/artifact-sharing.zod";
+import {
+  DuplicateArtifactBody,
+  DuplicateArtifactResponse,
+  GetArtifactContentResponse,
+  GetArtifactResponse,
+  GetArtifactVersionResponse,
+  ListArtifactsResponse,
+  ListArtifactVersionsResponse,
+  RestoreArtifactVersionResponse,
+  UpdateArtifactBody,
+  UpdateArtifactResponse,
+} from "@/lib/api/generated/artifacts/artifacts.zod";
 import type {
   Artifact,
   ArtifactAuthor,
@@ -60,6 +61,21 @@ export const ARTIFACTS_PATH = `${ORGANIZATION_PATH}/artifacts`;
 
 /** The artifacts host this fake's links point at, as Cloud's `artifacts.open.bot`. */
 export const ARTIFACTS_HOST = "http://artifacts.openbot.test";
+
+/**
+ * How long a content ticket is good for: the server's `CONTENT_TICKET_SECONDS`
+ * (artifacts/host/ticket.ts), five minutes.
+ */
+export const CONTENT_TICKET_MS = 5 * 60_000;
+
+/** A content ticket made at `madeAt` (the page's clock), as the test's artifacts host reads it. */
+export const testTicket = (madeAt: number) => `test-ticket-${madeAt}`;
+
+/** When a test ticket was made, or null for anything that isn't one. */
+export function ticketMadeAt(ticket: string | null): number | null {
+  const found = /^test-ticket-(\d+)$/.exec(ticket ?? "");
+  return found ? Number(found[1]) : null;
+}
 
 export type Person = {
   id: string;
@@ -280,14 +296,16 @@ export function createArtifactsServer(options: {
   });
   /**
    * A page's address on the artifacts host, as the server gives it: with a ticket naming a member,
-   * and with none for somebody outside, whose own cookie (or nobody) is what the host reads.
+   * and with none for somebody outside, whose own cookie (or nobody) is what the host reads. The
+   * ticket says when it was made (`ticketMadeAt`), so the test's artifacts host refuses it once it
+   * has run out, as the real one does (server artifacts/host/ticket.ts).
    */
   const contentUrl = (artifact: Stored, number?: number) =>
     artifact.kind !== "page"
       ? null
       : options.outside
         ? `${ARTIFACTS_HOST}/${artifact.id}/v/${number ?? artifact.versions.length}/content`
-        : `${ARTIFACTS_HOST}/${artifact.id}${number === undefined ? "" : `/v/${number}`}/content?ticket=test-ticket`;
+        : `${ARTIFACTS_HOST}/${artifact.id}${number === undefined ? "" : `/v/${number}`}/content?ticket=${testTicket(Date.now())}`;
   const record = (artifact: Stored): Artifact => ({
     ...summary(artifact),
     currentVersion: artifact.versions.length,

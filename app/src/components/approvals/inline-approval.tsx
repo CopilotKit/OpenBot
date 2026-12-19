@@ -1,19 +1,40 @@
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
-import { offersStandingRule } from "@openbot/shared/standing-rule";
-import { approvalPhrase, isAppToolAction } from "@openbot/shared/tool-name";
+import { answeredWords, choiceWords } from "@openbot/shared/approval-choices";
+import { offeredChoices } from "@openbot/shared/standing-rule";
+import {
+  approvalItemOf,
+  approvalPhrase,
+  isAppToolAction,
+} from "@openbot/shared/tool-name";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useState } from "react";
-import { ActionDetails } from "@/components/approvals/action-details";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  ActionDetails,
+  CommandPreview,
+  commandOf,
+  ShareItem,
+} from "@/components/approvals/action-details";
 import { ShareText, shareOf } from "@/components/approvals/share-details";
+import { commentApprovalBodyFor } from "@/components/artifacts/comments/comment-approval-body";
 import { ToolLine } from "@/components/channels/tool-line";
 import { DecisionCard } from "@/components/decisions/decision-card";
 import type { Tone } from "@/components/gallery/frame";
+import { ProposedChange } from "@/components/settings-tools/change-tense";
 import {
   SettingsChangeRows,
   settingsChangeOf,
 } from "@/components/settings-tools/settings-change-card";
 import { settingsApprovalBodyFor } from "@/components/settings-tools/settings-tool-card";
+import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
+import { useAppTitleOf } from "@/lib/apps/app-titles";
 import {
   type ApprovalDecision,
   type ApprovalRequest,
@@ -23,8 +44,17 @@ import {
   markDecided,
 } from "@/lib/approvals";
 import { noteAnswered } from "@/lib/computers/activity";
+import { LeftSaidUnderTurn } from "@/lib/copilot/left-said-under-turn";
 import { failureSaid } from "@/lib/load-failure";
 import { EASE_OUT } from "@/lib/motion";
+
+/**
+ * Whether a waiting approval's card is drawn somewhere else on this page, so a step's own line keeps
+ * its place while it waits: a shared conversation draws it above the message box, and only for the
+ * person who asked (`SharedWaits`), and a group sends the person to the Bot's page. Drawn in the line
+ * too, the person who asked saw the same card twice. What they answered is still said in the line.
+ */
+export const PendingCardsElsewhere = createContext(false);
 
 /**
  * A pending approval, drawn in the conversation where the action it holds would have been.
@@ -39,42 +69,16 @@ import { EASE_OUT } from "@/lib/motion";
  * conversation again, nothing said a Bot had asked or what the person said; only Activity did.
  * However old the conversation is: its own approvals are read too (`useRequestsHere`).
  */
-/** What each answer does, as the row under it says it. */
-const CHOICE_WORDS: Record<
-  ApprovalDecision,
-  { label: string; description: string; done: string; tone: Tone }
-> = {
-  allow_once: {
-    label: "Allow once",
-    description: "The Bot does it this time. You're asked again next time.",
-    done: "Allowed once",
-    tone: "positive",
-  },
-  allow_conversation: {
-    label: "Allow for this conversation",
-    description:
-      "The Bot does it now, and again in this conversation without asking.",
-    done: "Allowed for this conversation",
-    tone: "positive",
-  },
-  allow_always: {
-    label: "Always allow here",
-    description: "The Bot does it now, and here without asking from now on.",
-    done: "Always allowed",
-    tone: "positive",
-  },
-  deny: {
-    label: "Deny",
-    description: "The Bot doesn't do it, and is told you said no.",
-    done: "Denied",
-    tone: "negative",
-  },
-  handled: {
-    label: "I did it myself",
-    description: "You've done it, so the Bot carries on from there.",
-    done: "Done by you",
-    tone: "positive",
-  },
+/**
+ * What each answer is called and does comes from the one place every surface reads them
+ * (shared/approval-choices.ts `choiceWords`), each naming how far it reaches as the server saves it.
+ */
+const TONE: Record<ApprovalDecision, Tone> = {
+  allow_once: "positive",
+  allow_conversation: "positive",
+  allow_always: "positive",
+  deny: "negative",
+  handled: "positive",
 };
 
 /**
@@ -112,6 +116,8 @@ export function InlineApproval({
   const cache = useQueryClient();
   const requests = useRequestsHere();
   const reduceMotion = useReducedMotion();
+  // The call whose `left` sentence the turn's own notice says, under the turn (left-said-under-turn.ts).
+  const leftSaidUnderTurn = useContext(LeftSaidUnderTurn);
   /*
    * The answer given here: the card folds into it at once, and then, when the inbox says the request
    * is no longer pending, folds away and gives the line back to the tool's own renderer, which says
@@ -135,41 +141,79 @@ export function InlineApproval({
   const request = toolCallId
     ? requests.find((candidate) => candidate.action.toolCallId === toolCallId)
     : undefined;
-  const pending = request?.status === "pending";
+  const elsewhere = useContext(PendingCardsElsewhere);
+  // Its card drawn elsewhere on the page (`PendingCardsElsewhere`): the line stays the step's own.
+  const pending = request?.status === "pending" && !elsewhere;
+  /*
+   * ASKED AGAIN, SO ANSWERED AGAIN. The server puts a request it could not carry out back in front of
+   * the person (the answer ran out before it was used, or what it changes moved since), and the
+   * caption says why. The answer given here was to the card as it was then, so it no longer stands:
+   * once the request has left waiting and comes back to it, the card offers its choices again.
+   * FOUND IN THE SETTINGS MCP V4 END-TO-END RUN: the card came back saying "Allowed once" with
+   * nothing to press, the Bot never replied, and "1 thing needs you" stayed until a reload.
+   */
+  const leftWaiting = useRef(false);
+  useEffect(() => {
+    if (!answered) {
+      leftWaiting.current = false;
+      return;
+    }
+    if (!pending) {
+      leftWaiting.current = true;
+      return;
+    }
+    if (leftWaiting.current) {
+      leftWaiting.current = false;
+      setAnswered(null);
+    }
+  }, [answered, pending]);
   const handOff = request?.action.policy?.behaviour === "hand_off";
-  const choices: ApprovalDecision[] = !request
-    ? []
-    : handOff
-      ? ["handled", "deny"]
-      : [
-          "allow_once",
-          ...(offersStandingRule(request.action)
-            ? (["allow_conversation", "allow_always"] as ApprovalDecision[])
-            : []),
-          "deny",
-        ];
+  // Exactly the answers the server takes on it, in its order (`offeredChoices`).
+  const choices: ApprovalDecision[] = request ? offeredChoices(request) : [];
+  // A link's card allows its website, and says which (`choiceWords`).
+  const site = request?.action.policy?.site;
+  /*
+   * Whose computer, by the Bot's own name: the heading has no subject, so "its computer" read as the
+   * person's own or some other one (dogfooding, 16 Dec 2026). "The Bot" while the name is loading,
+   * and for a Bot no longer here.
+   */
+  const ownName = useBotNames({ whose: false });
+  const own = request ? ownName(request.action.botId) : "";
+  const whose = own && own !== GONE_BOT ? own : "the Bot";
   // In the words the step and Activity use for the same action: "Save a file todo.txt in share".
-  const title = request ? approvalPhrase(request.action) : "";
+  const titleOf = useAppTitleOf((lookup) =>
+    request ? approvalPhrase(request.action, whose, lookup) : "",
+  );
+  const title = request ? approvalPhrase(request.action, whose, titleOf) : "";
   // A share shows who reads it and what it would send, so the person sees what leaves the conversation.
   const share = request ? shareOf(request.action) : null;
   // A change to OpenBot's settings shows its before, after and who it reaches while it waits.
   const change = settingsChangeOf(
     (request?.action.target as { change?: unknown } | undefined)?.change,
   );
-  // A settings tool may draw its own body for the change; the shared rows otherwise.
+  // A settings tool, or a comment a Bot would write, may draw its own body; the shared rows otherwise.
   const ownBody = request
-    ? settingsApprovalBodyFor(request.action.toolRef)
+    ? (settingsApprovalBodyFor(request.action.toolRef) ??
+      commentApprovalBodyFor(request.action.toolRef))
     : null;
   const heading = title.charAt(0).toUpperCase() + title.slice(1);
   const caption = request
-    ? (request.action.policy?.reason ??
-      share?.caption ??
+    ? // A share says what it shares, with whom and why, before any rule's reason (shared/tool-name.ts).
+      (share?.caption ??
+      request.action.policy?.reason ??
       (handOff ? "This one is yours to do." : undefined))
     : undefined;
+  // The Bot an Always allow is saved for, by name: a conversation can hold more than one.
+  const botName = useBotNames();
+  const named = request ? botName(request.action.botId) : "";
+  const doneWords = (choice: ApprovalDecision) => ({
+    label: answeredWords(choice, named === GONE_BOT ? undefined : named, site),
+    tone: TONE[choice],
+  });
   // What the person answered, once the inbox no longer has it waiting; a rule's own answer has none.
   const said =
     request && !pending && request.decision
-      ? CHOICE_WORDS[request.decision]
+      ? doneWords(request.decision)
       : undefined;
   return (
     <>
@@ -187,14 +231,7 @@ export function InlineApproval({
             }}
           >
             <DecisionCard
-              answer={
-                answered
-                  ? {
-                      label: CHOICE_WORDS[answered].done,
-                      tone: CHOICE_WORDS[answered].tone,
-                    }
-                  : undefined
-              }
+              answer={answered ? doneWords(answered) : undefined}
               caption={caption}
               error={decision.error}
               onSubmit={(value) => decision.mutate(value as ApprovalDecision)}
@@ -203,30 +240,45 @@ export function InlineApproval({
                 label:
                   handOff && choice === "deny"
                     ? "Don't do it"
-                    : CHOICE_WORDS[choice].label,
-                description: CHOICE_WORDS[choice].description,
+                    : choiceWords(choice, site).label,
+                description: choiceWords(choice, site).description,
               }))}
               submitting={decision.isPending}
               title={heading}
             >
               {change && ownBody ? (
-                <ownBody.Body
-                  args={
-                    (request.action.args as Record<string, unknown> | null) ??
-                    {}
-                  }
-                  change={change}
-                  tool={ownBody.tool}
-                />
+                // Waiting on the person: every part of the body words the change as one to come.
+                <ProposedChange>
+                  <ownBody.Body
+                    args={
+                      (request.action.args as Record<string, unknown> | null) ??
+                      {}
+                    }
+                    change={change}
+                    tool={ownBody.tool}
+                  />
+                </ProposedChange>
               ) : change ? (
                 <div className="flex flex-col gap-2">
                   <p className="text-sm">{change.summary}</p>
                   <SettingsChangeRows change={change} state="waiting" />
                 </div>
               ) : share?.text || share?.files.length ? (
-                <ShareText files={share.files} text={share.text} />
+                <div className="space-y-2">
+                  <ShareItem target={request.action.target} />
+                  <ShareText
+                    files={share.files}
+                    forBot={share.forBot}
+                    text={share.text}
+                  />
+                </div>
+              ) : commandOf(request.action) ? (
+                <CommandPreview command={commandOf(request.action) ?? ""} />
               ) : isAppToolAction(request.action) ? (
-                <ActionDetails args={request.action.args} />
+                <ActionDetails
+                  args={request.action.args}
+                  item={approvalItemOf(request.action.target)}
+                />
               ) : null}
             </DecisionCard>
           </motion.section>
@@ -236,12 +288,12 @@ export function InlineApproval({
         <ToolLine
           bare
           detail={heading}
-          label={`${said.done}:`}
+          label={`${said.label}:`}
           openKey={`approval:${request.id}`}
         >
           {/* The card as it was answered: what was asked, why, and the answer in place of the choices. */}
           <DecisionCard
-            answer={{ label: said.done, tone: said.tone }}
+            answer={said}
             caption={caption}
             onSubmit={() => {}}
             options={[]}
@@ -253,9 +305,10 @@ export function InlineApproval({
       {/*
         The conversation could not be carried on after this was decided, so the step above never got
         its result and would say "Send message…" for good. What came of it is said here, from the
-        request itself, which is the one place that still knows.
+        request itself, which is the one place that still knows. Not while the turn's own notice
+        says the same sentence under the turn: once is enough.
       */}
-      {request?.left ? (
+      {request?.left && request.action.toolCallId !== leftSaidUnderTurn ? (
         <p
           className={
             request.left.done
@@ -309,6 +362,8 @@ export function PendingApprovals({
   toolCallIds: readonly string[];
 }) {
   const requests = useRequestsHere();
+  // A waiting card drawn elsewhere on the page has nothing to draw beside the group.
+  const elsewhere = useContext(PendingCardsElsewhere);
   /*
    * And one already decided: the person's answer is said beside the group as its own line, since the
    * folded line ("Used Slack") says nothing of what they were asked or what they said. One whose
@@ -317,7 +372,9 @@ export function PendingApprovals({
   const asked = requests.filter(
     (request) =>
       request.action.toolCallId &&
-      (request.status === "pending" || request.decision || request.left),
+      ((request.status === "pending" && !elsewhere) ||
+        request.decision ||
+        request.left),
   );
   const ids = toolCallIds.filter((id) =>
     asked.some((request) => request.action.toolCallId === id),
@@ -327,7 +384,7 @@ export function PendingApprovals({
   const cards = asked.some(
     (request) =>
       ids.includes(request.action.toolCallId ?? "") &&
-      (request.status === "pending" || request.left),
+      ((request.status === "pending" && !elsewhere) || request.left),
   );
   return (
     <div className={cards ? "mt-2 space-y-2" : undefined}>

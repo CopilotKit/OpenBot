@@ -21,6 +21,7 @@ import {
   WIDE,
 } from "./answers-at-once-vault-computers";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * Admin → Computers in a real browser, pressing Stop browser, Update computer and a folder's
@@ -126,6 +127,18 @@ const row = (page: Page, title: string) =>
 const folder = (page: Page, name: string) =>
   page.locator("div.rounded-md").filter({ hasText: name }).last();
 
+/**
+ * A folder's Revoke asks first: the press opens the confirm and sends nothing. Answers the confirm,
+ * styled for its own classes, which weren't on the page when it was first styled.
+ */
+async function askToRevoke(page: Page, name: string) {
+  await folder(page, name).getByRole("button", { name: "Revoke" }).click();
+  const asked = page.getByRole("dialog");
+  await asked.getByRole("button", { name: "Revoke" }).waitFor();
+  await style(page);
+  return asked;
+}
+
 describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
   for (const engine of engines) {
     test(`Stop browser says the browser stopped when the server does, in ${engine}`, async () => {
@@ -140,14 +153,14 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
         // Out at once, on its own row only.
         await row(page, SAM)
           .getByRole("button", { name: "Working…" })
-          .waitFor({ timeout: 1_000 });
-        expect(
-          await row(page, PRIYA)
+          .waitFor();
+        await expectSettled(() =>
+          row(page, PRIYA)
             .getByRole("button", { name: "Stop browser" })
             .isDisabled(),
         ).toBe(false);
         // Still running until the server says otherwise.
-        expect(await row(page, SAM).innerText()).toContain(
+        await expectSettled(() => row(page, SAM).innerText()).toContain(
           "Browser running since",
         );
         // The server stops it, and the list's read again is held: the row says so on the answer.
@@ -156,13 +169,13 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
         write.release();
         await row(page, SAM)
           .getByText("No browser running", { exact: false })
-          .waitFor({ timeout: 3_000 });
-        expect(
-          await row(page, SAM)
+          .waitFor();
+        await expectSettled(() =>
+          row(page, SAM)
             .getByRole("button", { name: "Stop browser" })
             .isDisabled(),
         ).toBe(true);
-        expect(await row(page, PRIYA).innerText()).toContain(
+        await expectSettled(() => row(page, PRIYA).innerText()).toContain(
           "Browser running since",
         );
         read.release();
@@ -189,8 +202,8 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
         await page.getByRole("button", { name: "Update it" }).click();
         await row(page, SAM)
           .getByRole("button", { name: "Update computer" })
-          .waitFor({ state: "detached", timeout: 3_000 });
-        expect(await row(page, SAM).innerText()).not.toContain(
+          .waitFor({ state: "detached" });
+        await expectSettled(() => row(page, SAM).innerText()).not.toContain(
           "Update available",
         );
         read.release();
@@ -213,11 +226,11 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
         await page
           .getByText("Sam Lee's computer is restoring a saved copy right now.")
           .waitFor();
-        expect(await row(page, SAM).innerText()).toContain(
+        await expectSettled(() => row(page, SAM).innerText()).toContain(
           "Browser running since",
         );
-        expect(
-          await row(page, SAM)
+        await expectSettled(() =>
+          row(page, SAM)
             .getByRole("button", { name: "Stop browser" })
             .isDisabled(),
         ).toBe(false);
@@ -232,13 +245,17 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
       try {
         const write = deferred();
         state.write = () => write.promise;
-        await folder(page, "Invoices 2026")
-          .getByRole("button", { name: "Revoke" })
-          .click();
-        await folder(page, "Receipts")
-          .getByRole("button", { name: "Revoke" })
-          .click();
+        // Each Revoke asks first. Confirmed, it goes on when the confirm is closed while it is out,
+        // so a second folder can be revoked beside it.
+        for (const name of ["Invoices 2026", "Receipts"]) {
+          const asked = await askToRevoke(page, name);
+          await asked.getByRole("button", { name: "Revoke" }).click();
+          await asked.getByRole("button", { name: "Revoking…" }).waitFor();
+          await asked.getByRole("button", { name: "Cancel" }).click();
+          await asked.waitFor({ state: "detached" });
+        }
         // Both out, each on its own folder, neither pressable again.
+        // clock: a look for something that may not come, so it stops looking after this long.
         await page
           .getByRole("button", { name: "Revoking…" })
           .nth(1)
@@ -249,8 +266,8 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
           const button = folder(page, name).locator("button");
           shown.push({
             name,
-            says: (await button.textContent({ timeout: 2_000 }))?.trim(),
-            off: await button.isDisabled({ timeout: 2_000 }),
+            says: (await button.textContent())?.trim(),
+            off: await button.isDisabled(),
           });
         }
         expect(shown).toEqual([
@@ -258,14 +275,14 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
           { name: "Receipts", says: "Revoking…", off: true },
         ]);
         // Still there: the folder is the Bot's until the server has revoked it.
-        expect(await page.getByText("Invoices 2026").isVisible()).toBe(true);
+        await expectSettled(() =>
+          page.getByText("Invoices 2026").isVisible(),
+        ).toBe(true);
         const read = deferred();
         state.read = () => read.promise;
         write.release();
         for (const name of ["Invoices 2026", "Receipts"])
-          await page
-            .getByText(name)
-            .waitFor({ state: "detached", timeout: 3_000 });
+          await page.getByText(name).waitFor({ state: "detached" });
         read.release();
         expect(state.writes.sort()).toEqual([
           "DELETE /api/v2/organizations/default/people/me/host-access/grants/grant-invoices",
@@ -284,14 +301,22 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
           status: 409,
           detail: "OpenBot Desktop is reading that folder right now.",
         };
-        await folder(page, "Invoices 2026")
-          .getByRole("button", { name: "Revoke" })
-          .click();
-        await page
+        const asked = await askToRevoke(page, "Invoices 2026");
+        await asked.getByRole("button", { name: "Revoke" }).click();
+        // Said in the confirm, which stays open, and only there.
+        await asked
           .getByText("OpenBot Desktop is reading that folder right now.")
           .waitFor();
-        expect(
-          await folder(page, "Invoices 2026")
+        await expectSettled(() =>
+          page
+            .getByText("OpenBot Desktop is reading that folder right now.")
+            .count(),
+        ).toBe(1);
+        // Closed, the folder is still there and can be revoked again.
+        await asked.getByRole("button", { name: "Cancel" }).click();
+        await asked.waitFor({ state: "detached" });
+        await expectSettled(() =>
+          folder(page, "Invoices 2026")
             .getByRole("button", { name: "Revoke" })
             .isDisabled(),
         ).toBe(false);
@@ -316,18 +341,16 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
             (button) => button.textContent?.trim() === "Stop browser",
           );
           stop?.setAttribute("data-press", "stop");
-          const invoices = [...document.querySelectorAll("div.rounded-md")]
-            .filter((box) => box.textContent?.includes("Invoices 2026"))
-            .pop();
-          invoices
-            ?.querySelector("button")
-            ?.setAttribute("data-press", "revoke");
         });
         const stop = await pressToVisible(
           page,
           "[data-press=stop]",
           `[...document.querySelectorAll("[data-slot=item]")].some((row) => row.textContent.includes("Sam Lee's computer") && row.textContent.includes("No browser running"))`,
         );
+        // A folder's Revoke asks first: timed from the confirm's own Revoke.
+        await (await askToRevoke(page, "Invoices 2026"))
+          .getByRole("button", { name: "Revoke" })
+          .evaluate((button) => button.setAttribute("data-press", "revoke"));
         const revoke = await pressToVisible(
           page,
           "[data-press=revoke]",
@@ -356,9 +379,13 @@ describe.skipIf(!asked)("pressing on Admin, Computers answers at once", () => {
             await row(page, SAM)
               .getByRole("button", { name: "Stop browser" })
               .click();
-            await folder(page, "Invoices 2026")
-              .getByRole("button", { name: "Revoke" })
-              .click();
+            const asked = await askToRevoke(page, "Invoices 2026");
+            await shoot(page, `computers-revoke-asks-${name}`);
+            await asked.getByRole("button", { name: "Revoke" }).click();
+            await asked.getByRole("button", { name: "Revoking…" }).waitFor();
+            // Closed while the revoke is out, so the shot shows the folder's own row waiting.
+            await asked.getByRole("button", { name: "Cancel" }).click();
+            await asked.waitFor({ state: "detached" });
             await folder(page, "Invoices 2026").scrollIntoViewIfNeeded();
             await shoot(page, `computers-pending-${name}`);
             write.release();

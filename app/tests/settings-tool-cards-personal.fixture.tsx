@@ -161,7 +161,7 @@ const settingsSaved = answered({
     },
   },
   summary:
-    'Change your name from "Dave" to "David McKay". Rewrite your standing instructions. Switch your skin to OpenDuet. Turn check-ins from all your Bots on. Send Progress by Slack. Set notifications from "Scout" to "Only when it needs me".',
+    'Change your name from "Dave" to "David McKay". Rewrite your standing instructions. Switch your skin to OpenDuet. Turn proactivity from all your Bots on. Send Progress by Slack. Set notifications from "Scout" to "Only when it needs me".',
   changes: [
     { label: "Name", before: "Dave", after: "David McKay" },
     {
@@ -171,7 +171,7 @@ const settingsSaved = answered({
         "Reply in British English.\nKeep answers short and lead with the decision.",
     },
     { label: "Skin", before: "OpenBot", after: "OpenDuet" },
-    { label: "Check-ins from all your Bots", before: "Off", after: "On" },
+    { label: "Proactivity from all your Bots", before: "Off", after: "On" },
     {
       label: "Where updates go: Progress",
       before: "Every way you can be reached",
@@ -198,6 +198,14 @@ const approvalsSaved = JSON.stringify({
       after: "Never",
     },
   ],
+});
+
+/** Remind me to import again, turned off by asking (MCP v3: stop the import reminder). */
+const reminderSaved = answered({
+  before: { importReminder: { enabled: true } },
+  after: { importReminder: { enabled: false } },
+  summary: "Stop reminding you to import again.",
+  changes: [{ label: "Remind me to import again", before: "On", after: "Off" }],
 });
 
 const botSaved = answered({
@@ -287,6 +295,12 @@ const CALLS: {
     tool: "update_my_settings",
     args: { approvals: { autoReview: true, hostCommands: "never" } },
     result: approvalsSaved,
+  },
+  {
+    part: "reminder-done",
+    tool: "update_my_settings",
+    args: { importReminder: { enabled: false } },
+    result: reminderSaved,
   },
   {
     part: "settings-refused",

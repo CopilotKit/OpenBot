@@ -4,7 +4,12 @@ import {
   type LearningAutoAssignState,
   type LearningProposalDetail,
 } from "@openbot/shared/learning";
-import { queryOptions, replaceEqualDeep } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  queryOptions,
+  replaceEqualDeep,
+  useQuery,
+} from "@tanstack/react-query";
 import { olderOpenBot } from "@/lib/account-deletion/queries";
 import {
   getBotLearningStatus,
@@ -43,6 +48,7 @@ import type {
   SkillSharingRequest,
 } from "@/lib/api/generated/model";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { readDeployment } from "@/lib/deployment/queries";
 import { everyPage } from "@/lib/routines/queries";
 import { assembleProposal } from "./proposal-detail";
 
@@ -70,6 +76,7 @@ export type SharingRequest = SkillSharingRequest;
 
 export const learningKeys = {
   all: ["learning"] as const,
+  offered: ["learning", "offered"] as const,
   settings: ["learning", "settings"] as const,
   automatic: ["learning", "automatic"] as const,
   organizationSpace: ["learning", "organization-space"] as const,
@@ -98,6 +105,53 @@ export const learningKeys = {
   skill: (source: LearnedSkillSource, name: string) =>
     ["learning", "skill", { source, name }] as const,
 };
+
+/**
+ * Whether the organization the person works in has Learning (`learning` on the deployment): automatic
+ * learning, its review, skill sharing, recording a task for it. Where it says false, no screen, row or
+ * link of Learning's is drawn, exactly as if there were none; skills learned before still reach Bots,
+ * which is the server's doing.
+ *
+ * ITS OWN QUERY, UNDER THE ORGANIZATION. The `deployment` keys are kept across a switch of organization
+ * (`query-client.ts`), but this answer is the organization's: on OpenBot Cloud one organization has
+ * Learning and the next doesn't. Under `learningKeys` the query client keeps it per organization.
+ *
+ * Absent, as from a server older than it, is true: Learning is offered as it always was. Read again
+ * every so often, because a licence can change while the tab stays open.
+ */
+export function learningOfferedQueryOptions() {
+  return queryOptions({
+    queryKey: learningKeys.offered,
+    staleTime: 60_000,
+    queryFn: async ({ signal }): Promise<boolean> =>
+      (
+        await readDeployment({
+          signal,
+          fallback: "Couldn't load what OpenBot can do.",
+        })
+      ).learning !== false,
+  });
+}
+
+/**
+ * {@link learningOfferedQueryOptions} for a component: false only once the server has said this
+ * organization has no Learning. While the answer is on its way, or when it couldn't be read, Learning
+ * is drawn as it always was; the pages that draw it warm the answer before they open.
+ */
+export function useLearningOffered(): boolean {
+  return useQuery(learningOfferedQueryOptions()).data !== false;
+}
+
+/** {@link learningOfferedQueryOptions} for a route guard, which has the query client and no component. */
+export async function organizationOffersLearning(
+  queryClient: QueryClient,
+): Promise<boolean> {
+  return (
+    (await queryClient
+      .ensureQueryData(learningOfferedQueryOptions())
+      .catch(() => undefined)) !== false
+  );
+}
 
 /** `{ botId }` for a Bot's own space, nothing for the space every Bot learns into. */
 const forBot = (agentId?: string) => (agentId ? { botId: agentId } : {});

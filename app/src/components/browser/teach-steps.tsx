@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import type { BrowserApiState } from "@openbot/shared/openbot-browser";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -40,7 +41,7 @@ type Step = 1 | 2 | 3;
 
 function introduced(): boolean {
   try {
-    return localStorage.getItem(INTRODUCED_KEY) === "1";
+    return localStore().getItem(INTRODUCED_KEY) === "1";
   } catch {
     return false;
   }
@@ -48,7 +49,7 @@ function introduced(): boolean {
 
 function rememberIntroduced() {
   try {
-    localStorage.setItem(INTRODUCED_KEY, "1");
+    localStore().setItem(INTRODUCED_KEY, "1");
   } catch {
     // Storage refused (a private window): the introduction shows again next time, which is harmless.
   }

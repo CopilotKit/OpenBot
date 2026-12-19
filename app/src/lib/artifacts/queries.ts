@@ -53,6 +53,9 @@ export const artifactKeys = {
   /** A page version's still picture, asked for again while the server is still making it. */
   thumbnail: (artifactId: string, version: number) =>
     ["artifacts", "thumbnail", artifactId, version] as const,
+  /** A page version's address on the artifacts host, which is good for minutes, not for good. */
+  frame: (artifactId: string, version: number) =>
+    ["artifacts", "frame", artifactId, version] as const,
 };
 
 const PAGE = 48;
@@ -162,6 +165,42 @@ export function artifactThumbnailQueryOptions(
       query.state.data === null && query.state.dataUpdateCount < THUMBNAIL_POLLS
         ? THUMBNAIL_POLL_MS
         : false,
+  });
+}
+
+/**
+ * How long a page's address is used after it was read. The address the app frames a page at carries
+ * a content ticket naming the person, which the server makes good for five minutes
+ * (server artifacts/host/ticket.ts `CONTENT_TICKET_SECONDS`); past that the artifacts host no longer
+ * knows who is asking, and a private page answers "Not found". So an address is framed only while
+ * well inside that, and read again otherwise.
+ */
+export const FRAME_ADDRESS_FRESH_MS = 2 * 60_000;
+
+/**
+ * A page version's address on the artifacts host (`contentUrl`), read fresh for a frame about to load
+ * it: a version never changes, but the address it is framed at carries a ticket that runs out, so it
+ * is never kept past {@link FRAME_ADDRESS_FRESH_MS}. Null where there is no artifacts host.
+ */
+export function artifactFrameAddressQueryOptions(
+  artifactId: string,
+  version: number,
+) {
+  return queryOptions({
+    queryKey: artifactKeys.frame(artifactId, version),
+    queryFn: async ({ signal }): Promise<string | null> =>
+      (
+        await getArtifactVersion(organizationId(), artifactId, version, {
+          signal,
+          fallback: `Couldn't load version ${version}.`,
+        })
+      ).contentUrl ?? null,
+    staleTime: FRAME_ADDRESS_FRESH_MS,
+    gcTime: FRAME_ADDRESS_FRESH_MS,
+    // A frame keeps the address it loaded (`useFrameAddress`): reading again on focus would only
+    // make an address nothing uses.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }
 

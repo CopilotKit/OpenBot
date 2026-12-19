@@ -5,6 +5,7 @@
  * Percent takes a fraction: 0.12 is 12%. Formatting never throws: a value that does not fit its
  * format is written as it is.
  */
+import { formatDateTime } from "../time-text";
 import type { CellValue, ColumnType, ValueFormat } from "./kinds";
 
 export type FormatOptions = {
@@ -42,7 +43,7 @@ export function formatValue(
       case "percent":
         return new Intl.NumberFormat(locale, {
           style: "percent",
-          ...digits(Math.abs(value) < 0.1 ? 1 : 0),
+          ...digits(1),
         }).format(value);
       case "compact":
         return new Intl.NumberFormat(locale, {
@@ -67,7 +68,7 @@ export function formatCompact(
     if (format === "percent") {
       return new Intl.NumberFormat(locale, {
         style: "percent",
-        maximumFractionDigits: 0,
+        maximumFractionDigits: 1,
       }).format(value);
     }
     if (format === "currency") {
@@ -87,11 +88,14 @@ export function formatCompact(
   }
 }
 
-/** A change written with its sign: +12%, −5%. */
+/**
+ * A change written with its sign and up to one decimal: +12%, −34.6%. One decimal at any size, so
+ * −34.59% reads −34.6% on a card, as it does in the table beside it, and never −35%.
+ */
 export function formatChange(change: number, locale?: string): string {
   const text = new Intl.NumberFormat(locale, {
     style: "percent",
-    maximumFractionDigits: Math.abs(change) < 0.1 ? 1 : 0,
+    maximumFractionDigits: 1,
     signDisplay: "exceptZero",
   }).format(change);
   return text.replace("-", "−");
@@ -104,12 +108,16 @@ function formatDate(value: string, withTime: boolean, locale?: string) {
     ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]))
     : new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(locale, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    ...(withTime ? { hour: "numeric", minute: "2-digit" } : {}),
-  }).format(date);
+  return formatDateTime(
+    date,
+    {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      ...(withTime ? { hour: "numeric", minute: "2-digit" } : {}),
+    },
+    locale,
+  );
 }
 
 /** The value a cell sorts by: numbers as numbers, dates as times, text case-insensitively. */

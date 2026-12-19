@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Browser, Page } from "playwright-core";
+import { waitUntil } from "../../tests/support/wait-until";
 import { PLAN_ID } from "./artifacts-api";
 import { bundle } from "./artifacts-screens.harness";
 import { botOperationPath } from "./bots-api";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { BOT_ID, COMPONENT, OwnRowServer } from "./own-row-presses.server";
 import { still } from "./page-still";
 import {
@@ -21,6 +23,7 @@ import {
   timings,
 } from "./press-at-once.harness";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A press the server refuses goes back AND says why; a control waits while its write is out.
@@ -67,7 +70,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 const browserOf = (engine: string) => {
   const browser = browsers.find(([name]) => name === engine)?.[1];
@@ -104,15 +107,6 @@ async function open(
     theme,
   });
   return { server, page };
-}
-
-/** Until `holds` is true, looked at every frame's worth of time, for at most `ms`. */
-async function until(holds: () => Promise<boolean>, what: string, ms = 3_000) {
-  const deadline = Date.now() + ms;
-  while (!(await holds())) {
-    if (Date.now() > deadline) throw new Error(`Not within ${ms}ms: ${what}`);
-    await Bun.sleep(16);
-  }
 }
 
 /** Whether the page says `sentence` anywhere a person reads it, a toast included. */
@@ -158,7 +152,7 @@ describe.skipIf(!asked)("a refused press says why", () => {
             disabled: false,
           }),
         ).toBe(true);
-        await until(
+        await waitUntil(
           async () => (await alerts(page)).includes(REFUSED),
           "the server's sentence beside the switch",
         );
@@ -181,21 +175,21 @@ describe.skipIf(!asked)("a refused press says why", () => {
         await page
           .getByRole("option", { name: "Nothing (badges only)" })
           .click();
-        await until(
+        await waitUntil(
           async () =>
             (await select.textContent())?.includes("Nothing (badges only)") ===
             true,
           "the select saying the chosen value",
         );
-        expect(await select.isDisabled()).toBe(true);
+        await expectSettled(() => select.isDisabled()).toBe(true);
         server.refuse = REFUSED;
         server.writes.release();
-        await until(
+        await waitUntil(
           async () => (await alerts(page)).includes(REFUSED),
           "the server's sentence",
         );
-        expect(await select.textContent()).toContain("Everything");
-        expect(await select.isDisabled()).toBe(false);
+        await expectSettled(() => select.textContent()).toContain("Everything");
+        await expectSettled(() => select.isDisabled()).toBe(false);
       } finally {
         server.releaseAll();
         await page.close();
@@ -220,7 +214,7 @@ describe.skipIf(!asked)("a refused press says why", () => {
         server.refuse = REFUSED;
         server.writes.release();
         await page.getByRole("button", { name: "Paused. Resume" }).waitFor();
-        await until(
+        await waitUntil(
           async () => (await alerts(page)).includes(REFUSED),
           "the server's sentence under the banner",
         );
@@ -249,7 +243,7 @@ describe.skipIf(!asked)("a refused press says why", () => {
             disabled: false,
           }),
         ).toBe(true);
-        await until(
+        await waitUntil(
           () => says(page, REFUSED),
           "the server's sentence in a toast",
         );
@@ -279,7 +273,7 @@ describe.skipIf(!asked)("a refused press says why", () => {
             disabled: false,
           }),
         ).toBe(true);
-        await until(
+        await waitUntil(
           async () =>
             (await alerts(page)).includes(
               "Only an admin can publish a component.",
@@ -322,7 +316,7 @@ describe.skipIf(!asked)("a refused press says why", () => {
             disabled: false,
           }),
         ).toBe(true);
-        await until(
+        await waitUntil(
           async () =>
             (await alerts(page)).includes(
               "Only an admin can change what a component reads.",
@@ -367,7 +361,7 @@ describe.skipIf(!asked)("a refused press says why", () => {
         await page.getByRole("button", { name: "Save", exact: true }).click();
         // Saved from the press: the row says the new words while the server decides.
         const row = page.getByTestId(`description-${COMPONENT}`);
-        await until(
+        await waitUntil(
           async () =>
             (await row.textContent())?.includes(
               "Show a refund, with who asked for it.",
@@ -375,12 +369,12 @@ describe.skipIf(!asked)("a refused press says why", () => {
           "the row saying the new words while the server decides",
         );
         server.writes.release();
-        await until(
+        await waitUntil(
           async () =>
             (await alerts(page)).includes("That description is too long."),
           "the server's sentence",
         );
-        expect(await row.textContent()).toContain(
+        await expectSettled(() => row.textContent()).toContain(
           "Show a refund with its amount, reason and status.",
         );
       } finally {
@@ -399,11 +393,13 @@ describe.skipIf(!asked)("a refused press says why", () => {
         await moreActions(page);
         const pin = page.getByRole("menuitem", { name: "Pin", exact: true });
         await pin.waitFor();
-        expect(await pin.getAttribute("aria-disabled")).toBe("true");
+        await expectSettled(() => pin.getAttribute("aria-disabled")).toBe(
+          "true",
+        );
         await page.keyboard.press("Escape");
         server.refuse = "You can't pin this artifact.";
         server.writes.release();
-        await until(
+        await waitUntil(
           () => says(page, "You can't pin this artifact."),
           "the server's sentence in a toast",
         );

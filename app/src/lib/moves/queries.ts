@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { everyPage } from "@/lib/api/every-page";
-import type { Import } from "@/lib/api/generated/model";
+import { listAssistantImports } from "@/lib/api/generated/imports/imports";
+import type { AssistantImport, Import } from "@/lib/api/generated/model";
 import { listImports } from "@/lib/api/generated/moving-to-openbot-cloud/moving-to-openbot-cloud";
 import { organizationId } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
@@ -10,7 +11,37 @@ export const moveKeys = {
   imports: () => ["moves", "imports"] as const,
   importsIn: (organizationId: string) =>
     ["moves", "imports-in", organizationId] as const,
+  /** The apps the person's imports from other assistants left to connect. */
+  importedApps: () => ["moves", "imported-apps"] as const,
 };
+
+/**
+ * The apps the person's imports from other assistants (ChatGPT, Claude, Grok) listed to connect
+ * again, every finished import's, newest import first (listAssistantImports).
+ *
+ * Every OpenBot takes an import, but one from before imports answers not found: read as none, an
+ * answer and not an error. Any other failure is an error.
+ */
+export function importedAppsQueryOptions() {
+  return queryOptions({
+    queryKey: moveKeys.importedApps(),
+    queryFn: async ({ signal }): Promise<AssistantImport[]> => {
+      try {
+        return await everyPage(async (cursor) => {
+          const page = await listAssistantImports(
+            organizationId(),
+            { limit: 100, ...(cursor ? { cursor } : {}) },
+            { signal, fallback: "Couldn't load the apps from your imports." },
+          );
+          return { items: page.items, nextCursor: page.nextCursor ?? null };
+        });
+      } catch (error) {
+        if (error instanceof ClientError && error.status === 404) return [];
+        throw error;
+      }
+    },
+  });
+}
 
 /** Every page of the person's own moves into one organization, newest first. */
 async function everyImportIn(

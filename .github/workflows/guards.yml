@@ -1,0 +1,131 @@
+name: Guards on main's tip
+
+# A pull request's guards, on the pull request merged onto main as main is now
+# (scripts/guards-on-tip.ts). A guard is a test that reads the whole tree or CI's own files rather
+# than its own code: the CI-of-CI set (scripts/ci-of-ci.ts), every test that walks the files, every
+# test under scripts/, and every other test that reads .github/ or scripts/. With no merge queue and
+# no up-to-date rule, a pull request merges on a run against the main it branched from, so a guard
+# that landed since, or the files main gained since its own guard changed, first meet on main, which
+# goes red (11 December 2026, four times in one night).
+#
+# This is its own required check (.github/required-checks.json). It runs on the pull request's events,
+# and again, as a fresh run on the pull request's branch, whenever a push to main could change its
+# answer (guards-sweep.yml). Every run runs every guard: no input narrows it (11 December 2026,
+# #3540 merged on a run of 1 guard of 93).
+#
+# A pull request into a branch other than main (harness-cc) is merged onto that branch's tip instead,
+# where it lands (scripts/guard-base.sh says why). The check keeps its name: it is the required
+# check's context.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pull:
+        description: The pull request whose branch this runs on (guards-sweep.yml names it).
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  # Only a newer push to the pull request ends its run in progress. Nothing else that runs on the
+  # same commit cancels it (scripts/workflow-concurrency.test.ts, 16 Dec 2026: the sweep's dispatch
+  # cancelled #4185's own run three times). The sweep's dispatch waits in a group of its own and
+  # never ends the pull request's run, nor is ended by it; a re-run, a reopen or marking ready waits
+  # for the run in progress. Keyed by the pull request's number, so two forks' `main` branches never
+  # share a group.
+  group: ${{ github.event_name == 'pull_request' && format('guards-pull-{0}', github.event.pull_request.number) || format('guards-dispatch-{0}', github.ref_name) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
+
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  guards:
+    name: guards on main's tip
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # The tests set aside (.github/actions/flaky-tests-list).
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        with: &guards-checkout
+          # The pull request's own head (on a dispatch, its branch's head), merged onto main below.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *guards-checkout
+      # Onto the pull request's own base (scripts/guard-base.sh): main for a pull request into main,
+      # as always; harness-cc's tip for one into harness-cc, where it lands.
+      - name: The pull request on main's tip
+        id: tip
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          base=$(bash scripts/guard-base.sh "$BASE_REF")
+          bash scripts/retry.sh git fetch --quiet --filter=blob:none origin "$base"
+          tip=$(git rev-parse FETCH_HEAD)
+          if ! git -c user.name=guards -c user.email=guards@users.noreply.github.com merge --quiet --no-edit "$tip"; then
+            echo "::error title=Guards on main's tip::The pull request does not merge cleanly onto ${base}'s tip (${tip:0:9}). Update the branch."
+            exit 1
+          fi
+          echo "TIP=the pull request merged onto ${base} at ${tip:0:9}" >> "$GITHUB_ENV"
+      - uses: $/.github/actions/setup-bun
+      # Go for the go test fixture (scripts/flaky-tests-runners.test.ts), pinned here, never the
+      # runner image's: the image's older Go fetched the fixture's newer toolchain from Go's module
+      # proxy on every run, and on 17 Dec 2026 that fetch failed this check on pull request after
+      # pull request. scripts/go-pins.test.ts holds every Go a workflow installs to one version, at
+      # least what every go.mod asks for.
+      - name: Go 1.26.11
+        uses: $/.github/actions/cached-tool
+        with:
+          name: go
+          version: 1.26.11
+          url: https://go.dev/dl/go1.26.11.linux-${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}.tar.gz
+          sha256: ${{ runner.arch == 'ARM64' && '6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e' || '9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec' }}
+          extract: go
+          bin: bin
+      - name: The packages
+        run: timeout 5m bun install --frozen-lockfile --ignore-scripts
+      # The tests set aside, read once for this run's one job as ci.yml's `changes` reads them, and
+      # written where the guards' run reads them (scripts/flaky-tests.ts). A read that fails sets
+      # nothing aside, with a warning, and never fails the job. The step that runs the guards holds
+      # no token.
+      - name: The tests set aside
+        uses: $/.github/actions/flaky-tests-list
+      # Under scripts/flaky-tests.ts, as every other test step: a guard's test that fails runs once
+      # more, on its own in a fresh process, and one set aside runs but does not fail the check. Before
+      # 12 Dec 2026 this was the one test step that ran bare, so one flake here failed the check.
+      - name: The guards
+        env:
+          PARALLEL: "4"
+          # The pinned Go above runs the go fixture: an older one fails by name, never skips.
+          FLAKY_TESTS_REQUIRE: go
+        run: bun scripts/flaky-tests.ts run -- bun scripts/guards-on-tip.ts run --retry=1

@@ -37,6 +37,7 @@ import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { mayOpenSetup } from "@/lib/setup/queries";
+import { setUpByOf } from "@openbot/shared/feature-gates";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
@@ -48,7 +49,16 @@ import { queryClient } from "@/query-client";
 export const CHANNEL_SETUP_DOCS =
   "https://github.com/CopilotKit/openbot/blob/main/docs/configuration.md#slack-and-microsoft-teams-opentag-pairing";
 
-const KIND_LABEL: Record<UpdateKind, { title: string; description: string }> = {
+/**
+ * The words this screen gives each kind of update. They stay written here, on the screen that shows
+ * them, because the screen guide a Bot reads directions from looks for each label it names in this
+ * file. The chat cards keep the same words in lib/bot-lifecycle/update-words.ts, so their bundle
+ * doesn't take in this screen; tests/update-words-match-screen.test.ts holds the two equal.
+ */
+export const KIND_LABEL: Record<
+  UpdateKind,
+  { title: string; description: string }
+> = {
   progress: {
     title: "Progress",
     description: "Replies and results from work you weren't watching.",
@@ -63,8 +73,7 @@ const KIND_LABEL: Record<UpdateKind, { title: string; description: string }> = {
   },
   attention: {
     title: "Something needs you",
-    description:
-      "What your Bots' check-ins found, at most once an hour, every Bot in one message.",
+    description: "What your Bots' proactivity found, every Bot in one message.",
   },
 };
 
@@ -85,11 +94,17 @@ export function UpdateRoutingSection() {
   const save = useMutation(setUpdateRoutingMutationOptions(queryClient));
   /*
    * Who can turn a channel on: an admin, or the one person running OpenBot themselves (the same rule as Settings,
-   * Setup). They get the way to; anyone else is told it's their admin's to do.
+   * Setup). They get the way to; anyone else is told they aren't available here, never sent to an admin.
    */
   const user = useQuery(currentUserQueryOptions());
   const capabilities = useQuery(deploymentCapabilitiesQueryOptions());
-  const setsUp = mayOpenSetup(user.data, capabilities.data);
+  /*
+   * Only where whoever runs this OpenBot sets it up (shared/feature-gates.ts): on OpenBot Cloud
+   * nobody in an organization can, so nobody is shown how or sent to an admin.
+   */
+  const setsUp =
+    mayOpenSetup(user.data, capabilities.data) &&
+    setUpByOf(capabilities.data) === "admin";
   /*
    * A channel this deployment has not set up can carry nothing, so its switch is off and disabled
    * whatever the stored preference says, rather than on beside a channel that delivers nothing. The
@@ -152,7 +167,7 @@ export function UpdateRoutingSection() {
             ? "Push, Slack, Microsoft Teams and text messages need OpenBot running on a server."
             : setsUp
               ? "Push, Slack, Microsoft Teams and text messages show up here once they're set up where OpenBot runs."
-              : "Push, Slack, Microsoft Teams and text messages show up here once your admin sets them up."}
+              : "Push, Slack, Microsoft Teams and text messages aren't available on this OpenBot yet."}
         </PageEmpty>
       ) : (
         <PageRows>
@@ -197,6 +212,8 @@ export function UpdateRoutingSection() {
                                 next.length === TRANSPORTS.length
                                   ? "all"
                                   : next,
+                              // The one way switched is what is sent, where the server takes it.
+                              toggle: { transport: transport.id, on: checked },
                             });
                           }}
                           size="sm"
@@ -262,7 +279,7 @@ export function AppRequestRoutingSection() {
   if (!admin) return null;
   const channels = routing.data?.channels ?? [];
   // The pressed switch from the frame it is pressed in, dimmed until saved.
-  const route = save.isPending ? save.variables : routing.data?.route;
+  const route = save.isPending ? save.variables.route : routing.data?.route;
   return (
     <PageSection
       description={
@@ -320,16 +337,27 @@ export function AppRequestRoutingSection() {
                     aria-label={`${APP_REQUESTS_ROW.title} by ${channel.title}`}
                     checked={allowedBy(route ?? routing.data.route, channel.id)}
                     disabled={save.isPending}
-                    onCheckedChange={(checked) =>
-                      save.mutate(
-                        nextAppRequestRoute(
-                          routing.data.route,
-                          channels.map((each) => each.id),
-                          channel.id,
-                          checked,
-                        ),
-                      )
-                    }
+                    onCheckedChange={(checked) => {
+                      const route = nextAppRequestRoute(
+                        routing.data.route,
+                        channels.map((each) => each.id),
+                        channel.id,
+                        checked,
+                      );
+                      // A way this browser doesn't know can't be named in a change: it goes whole.
+                      const known = (
+                        APP_REQUEST_CHANNELS as readonly string[]
+                      ).includes(channel.id);
+                      save.mutate({
+                        route,
+                        toggle: known
+                          ? {
+                              channel: channel.id as AppAccessRequestChannel,
+                              on: checked,
+                            }
+                          : null,
+                      });
+                    }}
                     size="sm"
                   />
                   <span className="leading-tight whitespace-nowrap">

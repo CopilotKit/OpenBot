@@ -1,11 +1,13 @@
-"""A progress update the model writes between tool calls reaches the person as the Bot's words.
+"""A progress update the model writes between tool calls reaches the person as a status line.
 
 On Claude Opus 5.5, Sonnet 5.5 and the Fable and Mythos 5 models, a progress update comes back as
 a `thinking` block of its own just before the call it introduces, with text under the
 `thinking.display: "updates"` Claude Code asks for on those models
-(https://platform.claude.com/docs/en/build-with-claude/thinking#progress-updates). Upstream streamed
-it as AG-UI reasoning, so the person waiting on a long job saw nothing between steps. An empty
-thinking block (reasoning) still shows nothing, and on other models a thinking block with text is
+(https://platform.claude.com/docs/en/build-with-claude/thinking#progress-updates). It goes out as
+AG-UI reasoning, which the apps draw in the turn's fold, never as the Bot's words: found in
+dogfooding, 16 Dec 2026, an update said as the Bot's words was its summarizer declining, and it
+stood as the Bot's answer. An update that is not a progress line (shared/progress_update.py) is
+dropped. An empty thinking block shows nothing, and on other models a thinking block with text is
 reasoning and stays reasoning.
 
 Real AG-UI adapter and SDK message types; the Claude process is a controlled fake that sends a
@@ -166,24 +168,68 @@ def reasoning(events):
 
 
 @pytest.mark.parametrize("model", ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"])
-def test_a_progress_update_is_said_before_the_call_it_introduces(claude, model):
+def test_a_progress_update_is_a_status_line_before_the_call_it_introduces_never_the_bots_words(claude, model):
+    # Found in dogfooding, 16 Dec 2026: said as the Bot's words, an update whose summary declined to
+    # summarize stood in the conversation as its answer. It is AG-UI reasoning, drawn in the fold.
     claude["messages"] = conversation(model)
     events = run(model)
 
-    update, answer = replies(events)
-    assert replies(events) == {update: UPDATE, answer: ANSWER}
-    # Where it was written: before the call, and the call belongs to the message that said it.
+    assert list(replies(events).values()) == [ANSWER]
+    assert reasoning(events) == UPDATE
+    # Where it was written: before the call it introduces.
     kinds = [event.type for event in events]
     [call] = [event for event in events if event.type == EventType.TOOL_CALL_START]
-    assert kinds.index(EventType.TEXT_MESSAGE_START) < events.index(call)
-    assert call.parent_message_id == update
-    # Not as reasoning as well, and the empty reasoning blocks show nothing.
-    assert reasoning(events) == ""
-    # The history a reload draws keeps it, like any line the Bot said.
+    assert kinds.index(EventType.REASONING_MESSAGE_CONTENT) < events.index(call)
+    # The history a reload draws has it nowhere among the Bot's words.
     [snapshot] = [event for event in events if event.type == EventType.MESSAGES_SNAPSHOT]
-    said = {message.id: message.content for message in snapshot.messages if message.role == "assistant"}
-    assert said == {update: UPDATE, answer: ANSWER}
+    said = [message.content for message in snapshot.messages if message.role == "assistant" and message.content]
+    assert said == [ANSWER]
     assert events[-1].type == EventType.RUN_FINISHED
+
+
+def test_an_update_that_is_not_a_progress_line_is_dropped(claude):
+    # As Claude Sonnet 5.5's update was summarized in dogfooding, 16 Dec 2026.
+    refused = (
+        "The narration you've sent is a general explanation of why people track monthly spending, not "
+        "narration of my work on a task, so there is no tool output or next step to report. I'll leave it at "
+        "that rather than invent a rewrite."
+    )
+    messages = conversation("claude-sonnet-5-5")
+    claude["messages"] = [
+        replace_thinking(sent, UPDATE, refused) for sent in messages
+    ]
+    events = run("claude-sonnet-5-5")
+
+    assert reasoning(events) == ""
+    assert list(replies(events).values()) == [ANSWER]
+    assert any(event.type == EventType.TOOL_CALL_START for event in events)
+    assert events[-1].type == EventType.RUN_FINISHED
+
+
+def replace_thinking(sent, old, new):
+    """The same message with an update's text swapped, wherever it is carried."""
+    if isinstance(sent, StreamEvent):
+        delta = sent.event.get("delta") or {}
+        if delta.get("type") == "thinking_delta" and delta.get("thinking"):
+            # The update streams in two pieces: the whole new text goes in the first, none in the second.
+            text = new if old.startswith(delta["thinking"]) else ""
+            return StreamEvent(
+                uuid=sent.uuid,
+                session_id=sent.session_id,
+                event={**sent.event, "delta": {**delta, "thinking": text}},
+            )
+        return sent
+    if isinstance(sent, AssistantMessage):
+        return AssistantMessage(
+            content=[
+                ThinkingBlock(thinking=new, signature=block.signature)
+                if isinstance(block, ThinkingBlock) and block.thinking == old
+                else block
+                for block in sent.content
+            ],
+            model=sent.model,
+        )
+    return sent
 
 
 def test_thinking_text_on_a_model_without_progress_updates_stays_reasoning(claude):
@@ -222,7 +268,7 @@ def test_the_models_that_write_progress_updates_by_the_names_they_arrive_under()
         "claude-haiku-4-5-20251001",
         "claude-fable-5-3",
         "gpt-6.1",
-        "gemini-3-pro",
+        "gemini-3.1-pro-preview",
         "",
         None,
     ]:

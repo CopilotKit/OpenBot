@@ -390,7 +390,7 @@ export function checkInMetricsQueryOptions(days: 7 | 30) {
       getCheckInUsage(
         organizationId(),
         { days },
-        { signal, fallback: "Couldn't load check-ins" },
+        { signal, fallback: "Couldn't load how proactivity went" },
       ),
   });
 }

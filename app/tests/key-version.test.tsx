@@ -296,6 +296,57 @@ function browse(
   );
 }
 
+/**
+ * AN APP THIS OPENBOT CAN'T CONNECT IS LISTED AS NOT AVAILABLE, WITH WHY, AND NOTHING TO PRESS.
+ *
+ * Found in dogfooding (DocuSign on OpenBot Cloud): an app Composio holds no sign-in for was offered
+ * to connect, and the press was refused. ChatGPT and Claude list a connector that isn't available
+ * with a label saying why and no connect action; Browse apps now does the same, last in the list.
+ */
+describe("Browse apps, an app nobody can connect on this OpenBot", () => {
+  const said =
+    "DocuSign only allows sign-ins through apps registered with DocuSign. That's DocuSign's rule, not OpenBot's. To use DocuSign here, OpenBot has to be registered with DocuSign first.";
+  const docusign: TodayDirectoryApp = {
+    slug: "docusign",
+    name: "DocuSign",
+    description: "E-signatures.",
+    logo: null,
+    categories: [],
+    actionCount: 12,
+    classifiedCount: null,
+    permissionCount: null,
+    scopedActionCount: null,
+    connection: { kind: "unsupported", said },
+    enabled: false,
+  };
+
+  test.each([
+    ["personal", "connections", "owner"],
+    ["team", "connections", "member"],
+    ["team", "admin", "admin"],
+  ] as const)(
+    "%s, %s, %s: listed last, saying why, with no Connect and no Request",
+    async (edition, place, role) => {
+      lockedDown = role === "member";
+      directory = [docusign, linear];
+      const { view, user } = browse(edition, place, role);
+      // Searched for, as a person looking for it would: "e" is in both apps' names or descriptions.
+      await user.type(await view.findByLabelText("Search apps"), "e");
+      const row = await view.findByTestId("directory-docusign");
+      expect(within(row).getByTestId("not-available").textContent).toBe(said);
+      expect(within(row).queryAllByRole("button")).toHaveLength(0);
+      expect(row.textContent).toContain("Not available");
+      // After every app that can be connected.
+      const rows = view
+        .getAllByTestId(/^directory-/)
+        .map((one) => one.getAttribute("data-testid"));
+      expect(rows.indexOf("directory-docusign")).toBeGreaterThan(
+        rows.indexOf("directory-linear"),
+      );
+    },
+  );
+});
+
 describe("Browse apps, for somebody who connects as they add", () => {
   test("a routed app keeps its sign-in as the action and offers Connect with a key instead, which adds the key version and opens its key form", async () => {
     directory = [posthog(null), linear];

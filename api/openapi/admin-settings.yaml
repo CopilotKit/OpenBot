@@ -325,6 +325,248 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/instructions:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Organization settings]
+      operationId: getOrganizationInstructions
+      summary: Read the instructions every Bot in the organization gets
+      description: >-
+        Return what the organization's administrators tell every Bot in the
+        organization, in every conversation (OrganizationInstructions). Empty
+        means they wrote none. Every member may read them, so a person can
+        see what every Bot they talk to is already told. Where
+        organizationInstructions in getDeployment is absent or false, this
+        answers 404, as from an older OpenBot.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [settings:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The organization's instructions.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationInstructions'
+              examples:
+                written:
+                  $ref: '#/components/examples/OrganizationInstructionsExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Organization settings]
+      operationId: updateOrganizationInstructions
+      summary: Change the instructions every Bot in the organization gets
+      description: >-
+        Replace the organization's instructions with the text sent, trimmed.
+        Empty text clears them. Every Bot in the organization, built in or
+        connected by its address, gets them from its next message on, and
+        where they conflict with a Bot's role or a person's own instructions,
+        the organization's win. They never widen what a Bot may do. Only an
+        administrator of the organization may change them. The audit trail
+        records that they changed and how long they now are, never what they
+        say.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationInstructions'
+            examples:
+              written:
+                $ref: '#/components/examples/OrganizationInstructionsExample'
+      responses:
+        '200':
+          description: The instructions as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationInstructions'
+              examples:
+                written:
+                  $ref: '#/components/examples/OrganizationInstructionsExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/model-allowlist:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    patch:
+      tags: [Organization settings]
+      operationId: updateModelAllowlist
+      summary: Change the allowed models an entry at a time
+      description: >-
+        Turn the organization's model allowlist (modelAllowlist in
+        OrganizationSettings) on or off, and put models on it or take them
+        off, worked out from the list as it is stored now: every model not
+        named keeps its place, so turning the list on never writes back a
+        list read before another admin's save, and allowing one model never
+        takes off one allowed elsewhere. A model added that is on the list
+        already, or one taken off that isn't, changes nothing. Recorded on
+        the audit trail with what it was before, as updateOrganizationSettings
+        records it. Only an administrator of the organization may change it.
+        getDeployment says listEntryChanges where this is served.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelAllowlistChange'
+            examples:
+              allowOne:
+                summary: One model allowed; every other one stays.
+                value:
+                  addModels: [anthropic/claude-sonnet-5]
+      responses:
+        '200':
+          description: The model allowlist, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelAllowlist'
+              examples:
+                allowed:
+                  value:
+                    enabled: true
+                    models: [openai/gpt-5.6-terra, anthropic/claude-sonnet-5]
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/mcp-allowlist:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    patch:
+      tags: [Organization settings]
+      operationId: updateMcpAllowlist
+      summary: Change the approved connectors an entry at a time
+      description: >-
+        Turn the organization's list of approved apps (mcpAllowlist in
+        OrganizationSettings) on or off, and approve apps or take them off,
+        worked out from the list as it is stored now: every entry not named
+        keeps its place, so turning the list on never writes back a list read
+        before another admin's save, and approving one app never takes off one
+        approved elsewhere. Turning it on approves every app already added, as
+        updateOrganizationSettings does. An entry taken off that is an address
+        also takes off every entry at the same address. Recorded on the audit
+        trail with what it was before. Only an administrator of the
+        organization may change it. getDeployment says listEntryChanges where
+        this is served.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpAllowlistChange'
+            examples:
+              approveOne:
+                summary: One app approved; every other entry stays.
+                value:
+                  addServers: [linear]
+      responses:
+        '200':
+          description: The list of approved apps, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpAllowlist'
+              examples:
+                approved:
+                  value:
+                    enabled: true
+                    servers: [linear, 'https://mcp.example.com/mcp']
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/settings/windows-allowlist:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -379,7 +621,8 @@ paths:
       summary: Choose the programs Bots may use on Windows computers
       description: >-
         Turn OpenBot's list of the programs Bots may use on Windows computers
-        on or off, and set what is on it (WindowsAllowlist). On, it replaces
+        on or off, and set what is on it (WindowsAllowlist), changing only
+        what is sent (UpdateWindowsAllowlistRequest). On, it replaces
         every Windows computer's own list, even when empty, and reaches each
         computer at once and whenever its link opens. Off, each computer goes
         back to the list it was installed with. Each name is sent lower case,
@@ -404,6 +647,10 @@ paths:
                 value:
                   enabled: true
                   apps: [notepad.exe]
+              add:
+                summary: Add one program; every other one stays.
+                value:
+                  addApps: [excel.exe]
       responses:
         '200':
           description: The list, as saved.
@@ -422,6 +669,226 @@ paths:
                     enabled: true
                     apps: [notepad.exe]
                     available: true
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/windows-computers:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Organization settings]
+      operationId: getWindowsComputerSettings
+      summary: Read who may create Windows computers
+      description: >-
+        Say whether people may have OpenBot make their own Windows computer
+        (WindowsComputerSettings), the deployment's default for it, and
+        whether this OpenBot can make Windows computers at all. Kept apart
+        from the organization's other settings, whose answer the apps already
+        released hold closed to new fields. Only where getDeployment says
+        windowsComputerSelfService (elsewhere 404), and only an administrator
+        of the organization may read it.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [settings:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: Who may create Windows computers here.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerSettings'
+              examples:
+                adminsOnly:
+                  value:
+                    selfService: false
+                    selfServiceDefault: false
+                    available: true
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Organization settings]
+      operationId: updateWindowsComputerSettings
+      summary: Choose who may create Windows computers
+      description: >-
+        Let people have OpenBot make their own Windows computer, or keep
+        creating them to administrators (UpdateWindowsComputerSettingsRequest).
+        On, a person creates theirs on their Windows computer page
+        (createMyWindowsComputer), or asks a Bot to, and approves it. Off, only
+        administrators create them; Windows computers already made stay. Saved,
+        it wins over the deployment's default. The change is recorded on the
+        audit trail. Only where getDeployment says windowsComputerSelfService
+        (elsewhere 404), and only an administrator of the organization may
+        change it.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWindowsComputerSettingsRequest'
+            examples:
+              on:
+                value:
+                  selfService: true
+      responses:
+        '200':
+          description: Who may create Windows computers, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WindowsComputerSettings'
+              examples:
+                on:
+                  value:
+                    selfService: true
+                    selfServiceDefault: false
+                    available: true
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/shared-conversations:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Organization settings]
+      operationId: getSharedConversationsSetting
+      summary: Read whether the organization allows shared conversations
+      description: >-
+        Return whether the organization's members may use shared
+        conversations, where this OpenBot offers them. On by default. Every
+        member may read it. Whether shared conversations are offered to the
+        caller is getDeployment's sharedConversations, which also holds this
+        OpenBot's configuration; this is the organization's own switch. Kept
+        apart from the organization's other settings, whose answer the apps
+        already released hold closed to new fields.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [settings:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The switch.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedConversationsSetting'
+              examples:
+                defaults:
+                  value:
+                    enabled: true
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Organization settings]
+      operationId: updateSharedConversationsSetting
+      summary: Turn shared conversations on or off for the organization
+      description: >-
+        Turn shared conversations on or off for the organization's members.
+        Off, getDeployment answers sharedConversations false to every member
+        and the operations that serve only shared conversations answer 403
+        SHARED_CONVERSATIONS_OFF. On, they are offered again to the people
+        this OpenBot's configuration names. The change is recorded on the
+        audit trail with what it was before. Only an administrator of the
+        organization may change it.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSharedConversationsSettingRequest'
+            examples:
+              off:
+                value:
+                  enabled: false
+      responses:
+        '200':
+          description: The switch, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedConversationsSetting'
+              examples:
+                off:
+                  value:
+                    enabled: false
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -943,6 +1410,69 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Network policies]
+      operationId: updateNetworkPolicy
+      summary: Change part of a network policy
+      description: >-
+        Change only the parts of a network policy that are sent, and keep
+        every part left out as it is, so an app sends only what the person
+        changed: a new mode never writes back a list another admin saved
+        since. The list, when sent, replaces the policy's list, and is checked
+        as the computers read it. The policy reaches every running computer
+        it covers, and the audit trail records it, with the sentence it was
+        written from when it was described in English. A policy that was
+        never set is not found: make it with replaceNetworkPolicy. Only an
+        administrator may change one. getDeployment says
+        partialNetworkPolicyChanges where this is served.
+      security:
+        - webSession: []
+        - appOAuth: [network-policies:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NetworkPolicyChange'
+            examples:
+              mode:
+                summary: Only the mode changes; the list and the lock stay.
+                value:
+                  mode: allowlist_only
+      responses:
+        '200':
+          description: The policy, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkPolicy'
+              examples:
+                answer:
+                  $ref: '#/components/examples/NetworkPolicyExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/NetworkPolicyNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
     delete:
       tags: [Network policies]
       operationId: deleteNetworkPolicy
@@ -1298,6 +1828,66 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/openbot-update:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Organization settings]
+      operationId: getOpenBotUpdate
+      summary: Read whether a newer OpenBot is out
+      description: >-
+        Return the release this OpenBot runs beside the newest one published,
+        and whether this release has a security problem, so its
+        administrators know to update it. An OpenBot a company runs itself
+        can't update itself, so it tells them. It looks once a day, from the
+        server and never from a browser, and sends nothing about itself: it
+        reads the newest release from the repository it was built from, and
+        the signed security floor of OpenBot by CopilotKit. The answer is kept
+        between looks,
+        so asking costs nothing. An OpenBot is updated as a whole, so this is
+        answered only in the organization `default`, and only to its
+        administrators. Where it doesn't look (OpenBot Cloud, the OpenBot
+        that OpenBot Desktop runs, a build that isn't a release, an
+        installation whose check was turned off with OPENBOT_UPDATE_CHECK=off,
+        and any organization but `default`) it answers 404 with the code
+        UPDATE_CHECK_UNAVAILABLE, which a client reads as nothing to show.
+        getDeployment's openbotUpdates says beforehand whether it looks.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [settings:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: This OpenBot's release, and the newest one published.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenBotUpdate'
+              examples:
+                behind:
+                  $ref: '#/components/examples/OpenBotUpdateExample'
+                security:
+                  $ref: '#/components/examples/OpenBotUpdateSecurityExample'
+                current:
+                  $ref: '#/components/examples/OpenBotUpdateCurrentExample'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/OpenBotUpdateUnavailable'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
 components:
   parameters:
     CapabilityIdParameter:
@@ -1360,11 +1950,122 @@ components:
         voice:
           type: boolean
           description: Whether a person can talk to a Bot.
+        bugReports:
+          type: boolean
+          description: >-
+            Whether a person can report a bug from an app (createBugReport).
+            A report goes to OpenBot by CopilotKit, the people who make
+            OpenBot, and nowhere else. False where whoever runs this OpenBot has switched
+            bug reporting off: an app then offers no way to report a bug, and
+            createBugReport answers 404 with BUG_REPORTS_OFF. Absent from a
+            server older than it, where a person can report a bug.
         runStop:
           type: boolean
           description: >-
             Whether a person can stop a Bot's run from an app with
             stopConversationRun. Absent from a server older than it.
+        conversationBotChange:
+          type: boolean
+          description: >-
+            Whether the person who started a conversation with one Bot can
+            change which Bot carries it on (botId on updateConversation), the
+            whole conversation so far going to the new Bot. Absent from a
+            server older than it, which refuses botId.
+        listEntryChanges:
+          type: boolean
+          description: >-
+            Whether a list can be changed an entry at a time, every entry not
+            named kept as it is stored: updateTeamModels, updateAppTeamGrants,
+            updateSkillTeamGrants, updateModelAllowlist, updateMcpAllowlist,
+            and routingChanges on updateNotificationSettings. Absent from a
+            server older than it, where an app sends the whole list as it last
+            read it.
+        partialBotChanges:
+          type: boolean
+          description: >-
+            Whether updateBot takes only the fields that change, leaving every
+            absent one as it is, so an app sends just what the person changed.
+            Absent from a server older than it, which needs name, title,
+            roleDescription and visibility on every change: an app there sends
+            those four as it last read them.
+        partialSkillChanges:
+          type: boolean
+          description: >-
+            Whether updateSkill is served, which changes only the fields it is
+            sent and a skill's tools one at a time, so an app sends just what
+            the person changed. Absent from a server older than it, which
+            answers 405 to it: an app there saves the whole skill with
+            replaceSkill, as before.
+        partialAppChanges:
+          type: boolean
+          description: >-
+            Whether replaceApp takes only the fields that change on a server
+            already at the id, keeping its title and url when they are absent,
+            so an app sends just what the person changed. Absent from a server
+            older than it, which needs title and url on every replaceApp: an
+            app there sends them as it last read them.
+        partialNetworkPolicyChanges:
+          type: boolean
+          description: >-
+            Whether updateNetworkPolicy is served, changing only the parts of a
+            network policy that are sent, so an app sends just what the person
+            changed. Absent from a server older than it, where an app sets the
+            whole policy with replaceNetworkPolicy, as it last read it.
+        partialWindowsAllowlistChanges:
+          type: boolean
+          description: >-
+            Whether updateWindowsAllowlist takes only what changes: enabled
+            alone, apps alone, or addApps and removeApps for single programs.
+            Absent from a server older than it, which needs enabled and apps on
+            every change: an app there sends both as it last read them.
+        partialComponentDraftChanges:
+          type: boolean
+          description: >-
+            Whether updateComponentDraft is served, changing only the parts of a
+            component's draft that are sent, so an app sends just what the
+            person changed. Absent from a server older than it, where an app
+            saves the whole draft with replaceComponentDraft, as it last read
+            it.
+        conversationSearchWords:
+          type: boolean
+          description: >-
+            Whether listConversations takes match=words, finding a conversation
+            by its own words and not by its Bots' names. An app's Bots search
+            lists the conversations that match beside the Bots only where it is
+            true. Absent from a server older than it, where that search finds
+            Bots alone.
+        midTurnMessages:
+          type: boolean
+          description: >-
+            Whether a message typed while a Bot works reaches it at its next
+            step (sendMidTurnMessage, withdrawMidTurnMessage). Absent from a
+            server older than it, where an app holds such a message until the
+            turn ends and sends it then.
+        eventWakeUps:
+          type: boolean
+          description: >-
+            Whether an event from an app can wake a Bot's check-in
+            (createEventWakeUp and the rest of the Event wake-ups tag).
+            Absent from a server older than it, where a check-in only looks
+            on its schedule and an app offers no event wake-ups.
+        auditSearch:
+          type: boolean
+          description: >-
+            Whether listAuditEvents and exportAuditEvents take search, so text
+            typed to search the audit trail is matched over the whole trail
+            and the export holds the same events as the list. Absent from a
+            server older than it, which ignores search: an app there searches
+            only the events it has loaded, and its export is not searched.
+        auditFacets:
+          type: boolean
+          description: >-
+            Whether listAuditEvents and exportAuditEvents take outcome,
+            startedBy and noBot, so the audit trail can be narrowed by how an
+            event came out, what started it, and events about no Bot, over
+            the whole trail, with the export holding the same events as the
+            list. Absent from a server older than them, which ignores them: an
+            app there narrows only the events it has loaded by these, and its
+            export is not narrowed by them.
         mobileConnections:
           type: boolean
           description: >-
@@ -1379,6 +2080,16 @@ components:
             connectSharedApp and authorizeAction), so OpenBot embedded in
             another app's page can open the sign-in in a window of its own and
             stay where it is. Absent from a server older than it.
+        hostTokenApps:
+          type: boolean
+          description: >-
+            Whether an administrator can mark a server added by its address to
+            be reached as the signed-in person through the app OpenBot is part
+            of (hostToken on replaceApp): embedded sign-in is set up and the
+            deployment has the key it signs its assertions with
+            (OPENBOT_EMBED_HOST_TOKEN_KEY). A client offers the token endpoint
+            only where it is true. An organization that requires single sign-on
+            still refuses it. Absent from a server older than it.
         durableHistory:
           type: boolean
           description: Whether conversations are kept between restarts.
@@ -1394,6 +2105,15 @@ components:
             Whether this OpenBot keeps how many tokens its model calls used,
             and answers getTokenUsage and exportTokenUsage. Absent or false,
             it keeps no token counts.
+        learning:
+          type: boolean
+          description: >-
+            Whether this organization has Learning: automatic learning, its
+            review, skill sharing and recording a task for it, and the Bots'
+            Learning tools. False, an app shows none of Learning's screens,
+            rows or links. Skills learned before keep reaching Bots either
+            way. Absent from a server older than it, where Learning is
+            offered.
         hostedSignIn:
           type: boolean
           description: >-
@@ -1433,6 +2153,49 @@ components:
             computers answer 503 to every call. Not isolatedBots: an OpenBot
             whose Bots share one computer has computers (true) and cannot give
             a Bot one of its own (isolatedBots false).
+        botBrowserSignIns:
+          type: boolean
+          description: >-
+            Whether this OpenBot lists the sites a person signed a Bot's
+            browser in to, and signs it out of one
+            (listBotBrowserSignIns, signOutOfBotBrowserSite). Absent from a
+            server older than it, where neither is offered.
+        botBrowserLogs:
+          type: boolean
+          description: >-
+            Whether this OpenBot keeps the console and network log of a Bot's
+            browser and answers listBotBrowserConsoleMessages,
+            listBotBrowserNetworkRequests and getBotBrowserNetworkRequest.
+            Absent from a server older than it, where none is offered.
+        signInBackToForm:
+          type: boolean
+          description: >-
+            Whether a person who took over a Bot's browser to sign in can go
+            back to the private sign-in form (backToSignInForm). Absent from a
+            server older than it, where the take-over is answered only by
+            signing in by hand or cancelling.
+        goalEventSources:
+          type: array
+          description: >-
+            The event sources whose events this OpenBot matches to a goal's
+            subscriptions: what a screen may offer under "When something
+            happens". Events from any other source reach a goal only through a
+            trigger registered on it (createGoalTrigger), or not at all, so a
+            subscription to one never wakes the goal. Absent from a server
+            older than it, where only github is matched.
+          items:
+            type: string
+            x-extensible-enum:
+              - manual
+              - slack
+              - github
+              - schedule
+              - connector
+              - webhook
+              - linear
+              - sentry
+              - pagerduty
+              - email
         computerStepsByReference:
           type: boolean
           description: >-
@@ -1501,6 +2264,16 @@ components:
             send the run again with every message. Absent or false, send
             every message, as an OpenBot from before this refuses a run that
             names its history (400).
+        firstRunInCreate:
+          type: boolean
+          description: >-
+            Whether createConversation takes `run`: the conversation's first
+            run, started on the server in the same request that makes the
+            conversation, so the Bot starts answering without a second round
+            trip (as ChatGPT and the AI SDK's chat template start a new chat's
+            answer with the request that creates it). Absent or false, an
+            OpenBot from before this refuses `run` (400): create the
+            conversation, then post its first run to the chat runtime.
         managedWindowsComputers:
           type: boolean
           description: >-
@@ -1509,6 +2282,44 @@ components:
             even while it can't make one right now, which the list's creation
             says. Absent or false, those operations answer 404, so an app
             shows nothing about them and doesn't ask.
+        windowsComputerSelfService:
+          type: boolean
+          description: >-
+            Whether an organization here may let people make their own Windows
+            computer: getWindowsComputerSettings, updateWindowsComputerSettings
+            and createMyWindowsComputer, and canCreate on getWindowsComputer.
+            Absent or false, those operations answer 404, so an app shows no
+            such switch or button and doesn't ask.
+        sharedConversations:
+          type: boolean
+          description: >-
+            Whether shared conversations are offered to the caller: several
+            people and one or more Bots that work for the conversation. It is
+            answered for the signed-in caller, so two people in one
+            organization may read different values: the server offers it to
+            the people its configuration names, in an organization whose
+            administrators haven't switched it off
+            (getSharedConversationsSetting). Read without signing in, it is
+            absent.
+            Absent or false, an app shows nothing of shared conversations, the
+            operations that serve only them answer 403 with the code
+            SHARED_CONVERSATIONS_OFF, and the events socket sends this person
+            none of their frames. Read it again after signing in as someone
+            else.
+        botAdmin:
+          type: boolean
+          description: >-
+            Whether Bot Admin is offered to the caller: the place to create,
+            share, configure and govern Bots, with roles on each Bot (owner,
+            Bot admin, User). It is answered for the signed-in caller, in the
+            organization the request names: the server offers it to the
+            organizations its configuration names, and to nobody else. Read
+            without signing in, it is absent. Absent or false, an app shows
+            nothing of Bot Admin and keeps every Bot screen as it was, and the
+            operations that serve only Bot Admin answer 403 with the code
+            BOT_ADMIN_OFF. An app shows it only when this is exactly true.
+            Read it again after signing in as someone else or switching
+            organization.
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
         attachmentUploadsInParts:
@@ -1526,6 +2337,33 @@ components:
             document, page by page, past the first 120000 characters it is
             shown with the message. Absent or false, as from an older OpenBot,
             a Bot reads only those first 120000 characters.
+        attachmentsSentWithMessage:
+          type: boolean
+          description: >-
+            Whether the files a person holds for their next message in a
+            conversation (uploaded with uploadConversationAttachment, or in
+            parts, with no uploadGroup) go to the Bots with the message
+            sendConversationMessage sends there. Absent or false, as from an
+            older OpenBot, sendConversationMessage sends the text alone and
+            the files stay where they are, so an app that sends messages with
+            it doesn't offer attaching files.
+        conversationFiles:
+          type: boolean
+          description: >-
+            Whether listConversationFiles answers: one list of a conversation's
+            files (what people attached and what Bots sent), the artifacts made
+            in it, the links said in it and the websites its Bots read.
+            Absent or false, as from an older
+            OpenBot, an app doesn't offer the conversation's Files and links
+            panel.
+        organizationInstructions:
+          type: boolean
+          description: >-
+            Whether the organization has instructions every Bot in it gets
+            (getOrganizationInstructions, updateOrganizationInstructions):
+            an administrator writes them, and every member can read them.
+            Absent or false, as from an older OpenBot, those operations
+            answer 404 and an app shows no such screen.
         api:
           type: array
           description: >-
@@ -1572,6 +2410,31 @@ components:
           items:
             type: string
             x-extensible-enum: [xai, cloudflare]
+        artifactsUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: >-
+            The artifacts host's address, where an artifact's link opens
+            (https://artifacts.open.bot on OpenBot Cloud, http://127.0.0.1:3011
+            in OpenBot Desktop): an origin, with no path. A client opens a link
+            to an artifact on it in its own window, as the person who is signed
+            in there, rather than sending it to a browser that may not know
+            them. Absent where this OpenBot has no artifacts host, where an
+            artifact's link is the app's own address, and from a server older
+            than it.
+        appUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: >-
+            Where people open this OpenBot's web app (https://my.open.bot on
+            OpenBot Cloud): an origin, with no path. An app writes every link it
+            hands to somebody else (a Bot's Copy link, an invitation, a link a
+            Bot sends) on this address, never on the address its own window is
+            served from. A loopback address (127.0.0.1, localhost) means only
+            this computer can open its links. Absent where this OpenBot does not
+            know it, and from a server older than it.
         dataChanged:
           type: array
           description: >-
@@ -1596,6 +2459,120 @@ components:
               - grants
               - deliveries
               - memory
+        openbotUpdates:
+          type: boolean
+          description: >-
+            Whether this OpenBot looks for newer releases of itself and tells
+            its administrators when one is out (getOpenBotUpdate). Only an
+            OpenBot a company runs itself does: never OpenBot Cloud, which is
+            kept up to date for its people, nor the OpenBot that OpenBot Desktop runs,
+            which updates with the app. False where whoever runs it turned the
+            check off (OPENBOT_UPDATE_CHECK=off), as an installation with no
+            way out to the internet does. Absent from a server older than it:
+            a client then asks nothing and shows nothing.
+        usagePixel:
+          type: boolean
+          description: >-
+            Whether an app counts its loads with OpenBot by CopilotKit's usage
+            pixel (Scarf): one image request per load of the app, carrying no
+            person, organization or conversation, and only where the person's
+            consent, region and usage-data choice allow it. True only on
+            OpenBot Cloud and on the personal edition that OpenBot Desktop
+            starts on the person's own computer. False on every OpenBot a
+            company runs itself, and on the personal edition run from source or
+            from a container, where an app loads nothing and sends nothing to
+            Scarf. No setting turns it on. Absent from a server older than it:
+            false.
+        notSetUp:
+          $ref: '#/components/schemas/FeaturesNotSetUp'
+    FeaturesNotSetUp:
+      type: object
+      description: >-
+        The features this OpenBot doesn't have, because the service or the
+        configuration each needs isn't set up where OpenBot runs, and who can
+        set them up. A feature here is unavailable to everybody, admins
+        included: no permission switch (listCapabilities) or setting turns it
+        on, so an app says it isn't available on this OpenBot and never sends
+        anybody to an admin for it. A feature that is set up here but turned
+        off for a person by an admin is not here: the person's permission
+        switches say that (getPersonCapabilities). Absent from a server older
+        than it: an app then reads each feature where it read it before (the
+        notification transports, botComputers and the rest).
+      required: [features, setUpBy]
+      properties:
+        features:
+          type: array
+          description: >-
+            The features that aren't set up, by id: slack and teams, a person's
+            Slack and Microsoft Teams (the OpenTag pairing); sms, text messages
+            (Twilio); email, the address a routine's email trigger receives
+            mail at; computers, a computer and a browser for Bots
+            (botComputers); appDirectory, connecting apps from a directory
+            beyond the ones an admin adds; artifacts, somewhere to keep
+            artifacts and their exports. An id an app doesn't know is a
+            feature it doesn't offer.
+          items:
+            type: string
+            x-extensible-enum:
+              - slack
+              - teams
+              - sms
+              - email
+              - computers
+              - appDirectory
+              - artifacts
+        setUpBy:
+          type: string
+          description: >-
+            Who can set up what is missing. admin, whoever runs this OpenBot:
+            a company's own OpenBot, whose admins set it up where it runs (an
+            app may show them how, in Setup), or OpenBot Desktop's one person.
+            openbot, OpenBot by CopilotKit, which runs this OpenBot for its
+            organizations (OpenBot Cloud): nobody here can add a feature it
+            lacks, so an app shows nobody a way to.
+          x-extensible-enum:
+            - admin
+            - openbot
+    OpenBotUpdate:
+      type: object
+      description: >-
+        This OpenBot's release beside the newest one published, for the
+        administrators who update it.
+      required: [current, latest, updateAvailable, security, checkedAt]
+      properties:
+        current:
+          $ref: '#/components/schemas/ClientRelease'
+          description: The release this OpenBot runs, such as 1.2.10.
+        latest:
+          oneOf:
+            - $ref: '#/components/schemas/ClientRelease'
+            - type: 'null'
+          description: >-
+            The newest stable release published, such as 1.2.18. Null while
+            it isn't known: before the first look, or when every look so far
+            failed, as it does where this OpenBot can't reach the internet.
+        updateAvailable:
+          type: boolean
+          description: True when latest is newer than current.
+        security:
+          type: boolean
+          description: >-
+            True when OpenBot by CopilotKit has said this release has a
+            security problem (the signed security floor names a lowest safe
+            release above current), so updating fixes it. False when it
+            hasn't, or when that isn't known.
+        releaseNotesUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: >-
+            Where the newest release's notes are. Absent while latest is null.
+        checkedAt:
+          type: [string, 'null']
+          format: date-time
+          description: >-
+            When this OpenBot last read the newest release successfully. Null
+            when it never has.
     MinimumClients:
       type: object
       description: >-
@@ -1716,18 +2693,45 @@ components:
           type: integer
           minimum: 1
           maximum: 1440
-          description: How many check-ins each Bot may run for one person in a day.
+          description: >-
+            Looks per person per day: how many times, over any 24 hours, each
+            person's Chief of Staff, and each Bot on its own schedule, may look
+            for them. A Chief of Staff's round counts once, with every Bot that
+            looks on its schedule. Run now has as many again, so it never uses
+            a scheduled look.
         modelSelection:
           type: boolean
           deprecated: true
           x-deprecation-date: 2026-12-07
-          x-sunset: 2027-12-07
+          x-sunset: 2027-12-08
           description: >-
             Deprecated, and it changes nothing: people can always pick the
             model a built-in Bot answers on, per conversation. A value sent is
             saved and read back, and has no effect. To limit which models
             people may pick, set modelAllowlist (or a team's models,
             replaceTeamModels) instead.
+    SharedConversationsSetting:
+      type: object
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+          description: >-
+            Whether the organization's members may use shared conversations,
+            where this OpenBot offers them. On by default; it never offers
+            them to anyone this OpenBot's configuration doesn't name. Off,
+            getDeployment answers sharedConversations false to every member,
+            nobody can start or join a shared conversation, and the operations
+            that serve only them answer 403 with the code
+            SHARED_CONVERSATIONS_OFF.
+    UpdateSharedConversationsSettingRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        enabled:
+          type: boolean
+          description: On or off.
     AppsSetting:
       type: object
       description: >-
@@ -1754,6 +2758,21 @@ components:
             changes what giving does from then on. It doesn't take anything
             back unless takeBackWhatOpenGave is sent too. Restrictions an
             administrator sets on one app or one Bot hold either way.
+    OrganizationInstructions:
+      type: object
+      description: >-
+        What the organization's administrators tell every Bot in the
+        organization, in every conversation, in their own words. They come
+        before a Bot's role and a person's own instructions, and win where
+        those conflict. Empty means they wrote none.
+      additionalProperties: false
+      required: [instructions]
+      properties:
+        instructions:
+          type: string
+          maxLength: 3000
+          pattern: ^[^\x00]*$
+          description: At most 3,000 characters, kept trimmed.
     UpdateAppsSettingRequest:
       type: object
       additionalProperties: false
@@ -1769,8 +2788,10 @@ components:
             itself while the organization was open, which is a person's
             connected apps on their own Bots and the apps that need no sign-in
             on every Bot. What an administrator or a Bot's owner gave by hand
-            stays. Recorded on the audit trail. Ignored with lockedDown false:
-            open apps would give it all again.
+            stays, and so does every action left on a Bot whose actions on an
+            app they changed by hand, such as through batchUpdateBotGrants.
+            Recorded on the audit trail. Ignored with lockedDown false: open
+            apps would give it all again.
     WindowsAllowlistApps:
       type: array
       maxItems: 200
@@ -1800,16 +2821,69 @@ components:
           description: >-
             Whether this OpenBot has Windows computers. False, the list is
             kept but reaches nothing.
+    WindowsComputerSettings:
+      type: object
+      description: >-
+        Who may have OpenBot make a Windows computer. Off, only administrators
+        create them (createPersonWindowsComputer). On, a person may also create
+        their own (createMyWindowsComputer), or ask a Bot to and approve it.
+      required: [selfService, selfServiceDefault, available]
+      properties:
+        selfService:
+          type: boolean
+          description: >-
+            Whether people may create their own: the organization's saved
+            choice, or the deployment's default when none was saved.
+        selfServiceDefault:
+          type: boolean
+          readOnly: true
+          description: What this OpenBot's deployment sets it to before an administrator chooses.
+        available:
+          type: boolean
+          readOnly: true
+          description: >-
+            Whether this OpenBot can make Windows computers now. False, the
+            choice is kept but nobody can create one until it can.
+    UpdateWindowsComputerSettingsRequest:
+      type: object
+      additionalProperties: false
+      required: [selfService]
+      description: The choice to save.
+      properties:
+        selfService:
+          type: boolean
+          description: True lets people create their own; false keeps it to administrators.
     UpdateWindowsAllowlistRequest:
       type: object
       additionalProperties: false
-      required: [enabled, apps]
+      minProperties: 1
+      description: >-
+        What changes: only the parts sent. A part left out keeps the value it
+        has, so turning the list on never writes back a list another admin
+        changed since, and adding one program never takes off one added
+        elsewhere. A body with enabled and apps, as apps sent before, sets
+        both. apps replaces the whole list; addApps and removeApps change only
+        the programs they name, in apps when it is sent too: those taken off
+        first, then those added. A server older
+        than this needs enabled and apps every time; getDeployment says
+        partialWindowsAllowlistChanges where they may be left out.
       properties:
         enabled:
           type: boolean
           description: True uses OpenBot's list, false hands each computer back its own.
         apps:
           $ref: '#/components/schemas/WindowsAllowlistApps'
+        addApps:
+          description: >-
+            Programs to put on the list, each kept once, after the ones on it.
+            One already on it changes nothing.
+          allOf:
+            - $ref: '#/components/schemas/WindowsAllowlistApps'
+        removeApps:
+          description: >-
+            Programs to take off the list. One not on it changes nothing.
+          allOf:
+            - $ref: '#/components/schemas/WindowsAllowlistApps'
     OrganizationSettings:
       allOf:
         - $ref: '#/components/schemas/OrganizationSettingValues'
@@ -1888,6 +2962,86 @@ components:
           type: string
           enum: [per-person, shared, none]
           description: 'How Bots get computers here. per-person: each person has a computer of their own, and so does each isolated Bot; an OpenBot only one person uses answers this too. shared: every person''s Bots run on one computer, so a command one Bot runs can read another person''s files there. That suits a proof of concept, not people''s real work. none: Bots have no computers. Absent from a server that predates it.'
+    ModelAllowlist:
+      type: object
+      description: The model allowlist (modelAllowlist in OrganizationSettings).
+      required: [enabled, models]
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the list limits anything. Off, every model is allowed.
+        models:
+          type: array
+          description: The models Bots may run on, as provider/model.
+          items:
+            type: string
+    McpAllowlist:
+      type: object
+      description: The list of approved apps (mcpAllowlist in OrganizationSettings).
+      required: [enabled, servers]
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the list limits anything. Off, every app is allowed.
+        servers:
+          type: array
+          description: The apps Bots may use, by id or by address.
+          items:
+            type: string
+    ModelAllowlistChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        What changes about the model allowlist: only the parts sent. Every
+        model not named keeps its place.
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the list limits anything. Off, every model is allowed.
+        addModels:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          description: Models to allow, as provider/model, after the ones listed.
+          items:
+            $ref: '#/components/schemas/AllowlistEntry'
+        removeModels:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          description: Models to take off the list, as provider/model.
+          items:
+            $ref: '#/components/schemas/AllowlistEntry'
+    McpAllowlistChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        What changes about the list of approved apps: only the parts sent.
+        Every entry not named keeps its place.
+      properties:
+        enabled:
+          type: boolean
+          description: >-
+            Whether the list limits anything. Off, every app is allowed. On,
+            every app already added is approved too.
+        addServers:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          description: Apps to approve, by id or by address, after the ones listed.
+          items:
+            $ref: '#/components/schemas/AllowlistEntry'
+        removeServers:
+          type: array
+          maxItems: 500
+          uniqueItems: true
+          description: >-
+            Apps to take off the list, by id or by address. An address takes
+            off every entry at the same address.
+          items:
+            $ref: '#/components/schemas/AllowlistEntry'
     UpdateOrganizationSettingsRequest:
       allOf:
         - $ref: '#/components/schemas/OrganizationSettingValues'
@@ -2411,6 +3565,30 @@ components:
           default: false
         authoring:
           $ref: '#/components/schemas/Authoring'
+    NetworkPolicyChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        What changes about a network policy: only the parts to change. A part
+        left out keeps the value it has. authoring goes with the change it
+        explains; sent alone, it is recorded with the policy as it stands.
+      properties:
+        mode:
+          $ref: '#/components/schemas/NetworkMode'
+        rules:
+          type: array
+          maxItems: 5000
+          description: The whole list, which replaces the policy's list.
+          items:
+            $ref: '#/components/schemas/EgressRule'
+        locked:
+          type: boolean
+          description: >-
+            For the organization's, whether it applies to every team and
+            group too. A team's or group's is never locked.
+        authoring:
+          $ref: '#/components/schemas/Authoring'
     NetworkPolicyCandidate:
       type: object
       additionalProperties: false
@@ -2657,6 +3835,31 @@ components:
                         type: string
                   - type: 'null'
   responses:
+    OpenBotUpdateUnavailable:
+      description: >-
+        This OpenBot doesn't look for newer releases: OpenBot Cloud, the
+        OpenBot that OpenBot Desktop runs, a build that isn't a release, an
+        installation whose check was turned off, or an organization other
+        than `default`.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            unavailable:
+              value:
+                type: https://open.bot/errors/update-check-unavailable
+                title: Update checks aren't available here.
+                status: 404
+                detail: This OpenBot doesn't check for newer releases.
+                code: UPDATE_CHECK_UNAVAILABLE
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     SettingsConflict:
       description: >-
         Single sign-on can't be required before an identity provider is
@@ -2816,6 +4019,33 @@ components:
                 requestId: req_example
                 traceId: trace_example
   examples:
+    OpenBotUpdateExample:
+      summary: A newer release is out.
+      value:
+        current: 1.2.10
+        latest: 1.2.18
+        updateAvailable: true
+        security: false
+        releaseNotesUrl: https://open.bot/changelog
+        checkedAt: '2026-12-11T09:00:00Z'
+    OpenBotUpdateSecurityExample:
+      summary: This release has a security problem, and a newer one fixes it.
+      value:
+        current: 1.2.10
+        latest: 1.2.18
+        updateAvailable: true
+        security: true
+        releaseNotesUrl: https://open.bot/changelog
+        checkedAt: '2026-12-11T09:00:00Z'
+    OpenBotUpdateCurrentExample:
+      summary: This OpenBot runs the newest release.
+      value:
+        current: 1.2.18
+        latest: 1.2.18
+        updateAvailable: false
+        security: false
+        releaseNotesUrl: https://open.bot/changelog
+        checkedAt: '2026-12-11T09:00:00Z'
     DeploymentExample:
       summary: A team's OpenBot with single sign-on set up.
       value:
@@ -2825,8 +4055,10 @@ components:
         selfHostBanner: false
         transcription: true
         voice: false
+        bugReports: true
         durableHistory: true
         authProviders: [google, microsoft]
+        learning: true
         ssoConfigured: true
         ssoRequired: false
         builtInBots: true
@@ -2836,19 +4068,30 @@ components:
         runPartsByReference: true
         runStateByReference: true
         runHistoryByReference: true
+        firstRunInCreate: true
         managedWindowsComputers: false
+        windowsComputerSelfService: false
         attachmentLimits:
           imageBytes: 104857600
           documentBytes: 104857600
           fileBytes: 104857600
         attachmentUploadsInParts: true
         attachmentsReadWhole: true
+        attachmentsSentWithMessage: true
         api: [v2]
         minimumClients:
           desktop: 1.2.0
         launcherApi: 1
         extensionApi: 1
         desktopSignIns: []
+        artifactsUrl: https://artifacts.example.com
+        notSetUp:
+          features: [sms, email]
+          setUpBy: admin
+    OrganizationInstructionsExample:
+      summary: Instructions in the administrators' own words.
+      value:
+        instructions: We are Acme Ltd. Write in British English, and never share a customer's name outside the organization.
     OrganizationSettingsExample:
       summary: The settings, with what an administrator needs beside them.
       value:

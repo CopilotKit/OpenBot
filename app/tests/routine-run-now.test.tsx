@@ -227,6 +227,30 @@ test("a routine whose conversation was deleted says the run shows under Runs", a
   expect(said.getAttribute("role")).toBe("status");
 });
 
+test("a routine an import brought has no conversation yet, links to none, and says where its first run posts", async () => {
+  const imported: RoutineRecord = {
+    ...ROUTINE,
+    conversation: { ...ROUTINE.conversation, started: false },
+  };
+  serving({ routine: imported });
+  const view = draw(imported);
+  const user = userEvent.setup({ document });
+  await view.findByText("No conversation yet");
+  expect(
+    view.getByText(
+      "Its first run posts in your conversation with this Bot, and starts one if you have none.",
+    ),
+  ).toBeTruthy();
+  // Nothing links to a conversation that isn't there yet, under Runs included.
+  await user.click(await view.findByRole("button", { name: RUN_BUTTON }));
+  await view.findByText("Started. It shows under Runs.");
+  const runs = (await view.findByRole("heading", { name: "Runs" })).closest(
+    "section",
+  ) as HTMLElement;
+  await within(runs).findByText(/^Manual · /);
+  expect(view.queryByRole("link", { name: /Open conversation/ })).toBeNull();
+});
+
 test("a refused run says why, and never says it started", async () => {
   serving({
     refusal: { status: 400, detail: "This routine is already running." },

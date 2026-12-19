@@ -4,8 +4,11 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { botAppPath } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { myConnectionPath } from "./connections-api";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Notion on the chat card, for the admin of their own organization, in a real browser.
@@ -39,7 +42,7 @@ const ORIGIN = "http://openbot.test";
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "admin-notion-one-press-layout.fixture.tsx"),
     ],
@@ -130,7 +133,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -141,12 +144,15 @@ async function style(page: Page) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await page.evaluate(() => document.fonts.ready);
-  await page.evaluate(() =>
-    Promise.race([
-      Promise.all(document.getAnimations().map((motion) => motion.finished)),
-      new Promise((done) => setTimeout(done, 1_500)),
-    ]),
-  );
+  await page.evaluate(() => {
+    // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
+    // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
+    for (const motion of document.getAnimations()) {
+      if (Number.isFinite(Number(motion.effect?.getComputedTiming().endTime)))
+        motion.finish();
+      else motion.cancel();
+    }
+  });
 }
 
 /** The fixture, with `query`, in a window the width of a desktop app. */
@@ -163,12 +169,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/notion.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The fixture answers the API itself; anything that reaches the network has nowhere to go.
@@ -260,7 +266,7 @@ describe.skipIf(!asked)("an app's card for an admin", () => {
           try {
             const drawn = await card(page);
             await shoot(page, step("card"), name);
-            expect(await drawn.innerText()).toContain(
+            await expectSettled(() => drawn.innerText()).toContain(
               `${app.title} isn't connected yet.`,
             );
             await neverSaysTheOldWords(drawn);
@@ -277,7 +283,7 @@ describe.skipIf(!asked)("an app's card for an admin", () => {
             await style(page);
             await shoot(page, step("signing-in"), name);
             expect(await fits(page)).toEqual({ inside: true, sideways: false });
-            expect(await drawn.getByRole("alert").count()).toBe(0);
+            await expectSettled(() => drawn.getByRole("alert").count()).toBe(0);
             await neverSaysTheOldWords(drawn);
 
             // The admin finishes the app's sign-in in the other tab.
@@ -294,7 +300,7 @@ describe.skipIf(!asked)("an app's card for an admin", () => {
             );
             await style(page);
             await shoot(page, step("given"), name);
-            expect(await drawn.getByRole("alert").count()).toBe(0);
+            await expectSettled(() => drawn.getByRole("alert").count()).toBe(0);
             expect(await events(page, app.key)).toEqual([
               "tab claimed",
               `POST ${botAppPath("assistant", app.key)}/approve`,
@@ -312,7 +318,7 @@ describe.skipIf(!asked)("an app's card for an admin", () => {
           try {
             const drawn = await card(page);
             await shoot(page, step("on-card"), name);
-            expect(await drawn.innerText()).toContain(
+            await expectSettled(() => drawn.innerText()).toContain(
               `This Bot hasn't been given ${app.title} yet.`,
             );
             await neverSaysTheOldWords(drawn);
@@ -326,7 +332,7 @@ describe.skipIf(!asked)("an app's card for an admin", () => {
               .waitFor({ timeout: 15_000 });
             await style(page);
             await shoot(page, step("on-signing-in"), name);
-            expect(await drawn.getByRole("alert").count()).toBe(0);
+            await expectSettled(() => drawn.getByRole("alert").count()).toBe(0);
             await neverSaysTheOldWords(drawn);
           } finally {
             await page.close();
@@ -353,7 +359,9 @@ describe.skipIf(!asked)("an app's card for an admin", () => {
             await drawn.getByRole("alert").waitFor({ timeout: 15_000 });
             await style(page);
             await shoot(page, step("refused"), name);
-            expect(await drawn.getByRole("alert").innerText()).toBe(
+            await expectSettled(() =>
+              drawn.getByRole("alert").innerText(),
+            ).toBe(
               `Couldn't get ${app.title} ready for this Bot. Try again in a moment.`,
             );
             await neverSaysTheOldWords(drawn);

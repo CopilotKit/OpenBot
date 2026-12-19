@@ -10,12 +10,15 @@ import { TURN_INTERRUPTED } from "@/lib/copilot/stopped-turn";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A turn the server gave up carrying on after the person's decision, in a real browser: the step
- * reads as done, the turn as stopped with Carry on, and Carry on carries it on once.
+ * reads as done, the turn as stopped with Continue, and Continue carries it on once.
  *
  * FOUND IN THE NIGHTLY SOAK (long turns, 2 December): the person allowed a DM, the DM went out, and
  * the server could not carry the conversation on after it. The conversation showed "Send direct
@@ -137,7 +140,7 @@ const sse = (events: unknown[]) =>
     { headers: { "content-type": "text/event-stream" } },
   );
 
-/** The run Carry on starts: the Bot goes on, and answers. */
+/** The run Continue starts: the Bot goes on, and answers. */
 function run(input: {
   threadId: string;
   runId: string;
@@ -230,7 +233,7 @@ async function answer(request: Request): Promise<Response | undefined> {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "run-ended-unheard.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -307,7 +310,7 @@ let origin = "";
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -318,7 +321,7 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -345,7 +348,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -372,7 +375,7 @@ describe.skipIf(!asked)("a turn the server gave up carrying on", () => {
         { width: 1280, height: 800 },
         { width: 390, height: 844 },
       ])
-        test(`reads as stopped with Carry on, which carries it on once, in ${engine}, ${theme}, ${window.width}px`, async () => {
+        test(`reads as stopped with Continue, which carries it on once, in ${engine}, ${theme}, ${window.width}px`, async () => {
           scene = {
             runs: [],
             recorded: [...STOPPED_RUN],
@@ -392,16 +395,26 @@ describe.skipIf(!asked)("a turn the server gave up carrying on", () => {
             await page.goto(
               `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`,
             );
-            const stopped = page.getByTestId("transcript-stopped");
+            const stopped = page.getByRole("group", {
+              name: "How the turn ended",
+            });
             await stopped.waitFor({ timeout: 15_000 });
-            expect(await stopped.getByRole("alert").textContent()).toBe(
-              TURN_INTERRUPTED,
-            );
-            await page.getByTestId("approval-left").waitFor();
+            // In the server's words, once: under the turn, not under the step as well.
+            await expectSettled(() =>
+              stopped.getByRole("alert").textContent(),
+            ).toBe(LEFT_DONE);
+            await expectSettled(() =>
+              page.getByTestId("approval-left").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByText(TURN_INTERRUPTED).count(),
+            ).toBe(0);
             // Nothing says the Bot is still working: no turning step, no Stop.
-            expect(await page.locator(".tool-line-running").count()).toBe(0);
-            expect(
-              await page.getByRole("button", { name: "Stop the Bot" }).count(),
+            await expectSettled(() =>
+              page.locator(".tool-line-running").count(),
+            ).toBe(0);
+            await expectSettled(() =>
+              page.getByRole("button", { name: "Stop the Bot" }).count(),
             ).toBe(0);
             // Nothing drawn wider than the window.
             expect(
@@ -411,7 +424,9 @@ describe.skipIf(!asked)("a turn the server gave up carrying on", () => {
             ).toBe(false);
             await shoot(page, name("1-stopped"));
 
-            await stopped.getByRole("button", { name: "Carry on" }).click();
+            await stopped
+              .getByRole("button", { name: "Continue", exact: true })
+              .click();
             await page.getByText(CARRIED_ON).waitFor({ timeout: 15_000 });
             await page
               .getByTestId("transcript-stopped")

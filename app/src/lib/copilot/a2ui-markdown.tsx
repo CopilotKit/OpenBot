@@ -41,6 +41,7 @@ function ReplyMarkdown({
         // As the transcript does for a message still arriving: half a list or an unclosed bold
         // marker is closed for the duration, rather than drawn as literal markers.
         mode={streaming ? "streaming" : "static"}
+        parseIncompleteMarkdown={streaming}
         plugins={markdownPlugins}
       >
         {children}

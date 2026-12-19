@@ -5,6 +5,7 @@ import { HttpResponse, http } from "msw";
 import type { HttpResponseResolver, RequestHandlerOptions } from "msw";
 
 import type {
+  CheckSignInRequest,
   CreateSignInRequestRequest,
   SignInRequestEnvelope,
   SignInRequestPage,
@@ -66,6 +67,7 @@ export const getCreateSignInRequestResponseMock =
         },
       ],
       passwordManager: true,
+      challenge: null,
     },
   });
 
@@ -92,6 +94,7 @@ export const getGetSignInRequestResponseMock = (): SignInRequestEnvelope => ({
       },
     ],
     passwordManager: true,
+    challenge: null,
   },
 });
 
@@ -118,6 +121,7 @@ export const getSubmitSignInResponseMock = (): SignInRequestEnvelope => ({
       },
     ],
     passwordManager: true,
+    challenge: null,
   },
 });
 
@@ -144,6 +148,34 @@ export const getSubmitSignInCodeResponseMock = (): SignInRequestEnvelope => ({
       },
     ],
     passwordManager: true,
+    challenge: null,
+  },
+});
+
+export const getCheckSignInResponseMock = (): SignInRequestEnvelope => ({
+  signInRequest: {
+    id: "2c1e0a9b-8d7f-4e6a-b5c4-3d2e1f0a9b8c",
+    botId: "research-bot",
+    origin: "https://example.com",
+    reason: "To read your invoices.",
+    status: "pending",
+    method: null,
+    outcome: null,
+    threadId: "5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10",
+    toolCallId: "call_8f3a",
+    controlRequestId: null,
+    createdAt: "2026-11-12T09:30:00.000Z",
+    expiresAt: "2026-11-12T09:45:00.000Z",
+    resolvedAt: null,
+    fillingUntil: null,
+    savedLogins: [
+      {
+        id: "7b1d6f0e-3c2a-4b5d-8e9f-0a1b2c3d4e5f",
+        username: "sam@example.com",
+      },
+    ],
+    passwordManager: true,
+    challenge: null,
   },
 });
 
@@ -170,6 +202,7 @@ export const getUseSavedLoginResponseMock = (): SignInRequestEnvelope => ({
       },
     ],
     passwordManager: true,
+    challenge: null,
   },
 });
 
@@ -196,6 +229,7 @@ export const getTakeOverSignInResponseMock = (): SignInRequestEnvelope => ({
       },
     ],
     passwordManager: true,
+    challenge: null,
   },
 });
 
@@ -222,6 +256,34 @@ export const getFinishSignInResponseMock = (): SignInRequestEnvelope => ({
       },
     ],
     passwordManager: true,
+    challenge: null,
+  },
+});
+
+export const getBackToSignInFormResponseMock = (): SignInRequestEnvelope => ({
+  signInRequest: {
+    id: "2c1e0a9b-8d7f-4e6a-b5c4-3d2e1f0a9b8c",
+    botId: "research-bot",
+    origin: "https://example.com",
+    reason: "To read your invoices.",
+    status: "pending",
+    method: null,
+    outcome: null,
+    threadId: "5f0d6c0e-2f1a-4a53-9d51-6f3d6b1f6f10",
+    toolCallId: "call_8f3a",
+    controlRequestId: null,
+    createdAt: "2026-11-12T09:30:00.000Z",
+    expiresAt: "2026-11-12T09:45:00.000Z",
+    resolvedAt: null,
+    fillingUntil: null,
+    savedLogins: [
+      {
+        id: "7b1d6f0e-3c2a-4b5d-8e9f-0a1b2c3d4e5f",
+        username: "sam@example.com",
+      },
+    ],
+    passwordManager: true,
+    challenge: null,
   },
 });
 
@@ -248,6 +310,7 @@ export const getCancelSignInResponseMock = (): SignInRequestEnvelope => ({
       },
     ],
     passwordManager: true,
+    challenge: null,
   },
 });
 
@@ -448,6 +511,49 @@ export const getSubmitSignInCodeMockHandler = (
   );
 };
 
+export const getCheckSignInMockHandler = (
+  overrideResponse?:
+    | SignInRequestEnvelope
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            {
+              organizationId: string;
+              personId: string;
+              signInRequestId: string;
+            },
+            CheckSignInRequest
+          >
+        >[0],
+      ) => Promise<SignInRequestEnvelope> | SignInRequestEnvelope),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<
+    { organizationId: string; personId: string; signInRequestId: string },
+    CheckSignInRequest
+  >(
+    "*/api/v2/organizations/:organizationId/people/:personId/sign-in-requests/:signInRequestId/check",
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { organizationId: string; personId: string; signInRequestId: string },
+          CheckSignInRequest
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getCheckSignInResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getUseSavedLoginMockHandler = (
   overrideResponse?:
     | SignInRequestEnvelope
@@ -575,6 +681,48 @@ export const getFinishSignInMockHandler = (
   );
 };
 
+export const getBackToSignInFormMockHandler = (
+  overrideResponse?:
+    | SignInRequestEnvelope
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{
+            organizationId: string;
+            personId: string;
+            signInRequestId: string;
+          }>
+        >[0],
+      ) => Promise<SignInRequestEnvelope> | SignInRequestEnvelope),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{
+    organizationId: string;
+    personId: string;
+    signInRequestId: string;
+  }>(
+    "*/api/v2/organizations/:organizationId/people/:personId/sign-in-requests/:signInRequestId/back-to-form",
+    async (
+      info: Parameters<
+        HttpResponseResolver<{
+          organizationId: string;
+          personId: string;
+          signInRequestId: string;
+        }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === "function"
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getBackToSignInFormResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getCancelSignInMockHandler = (
   overrideResponse?:
     | SignInRequestEnvelope
@@ -622,8 +770,10 @@ export const getSignInRequestsMock = () => [
   getGetSignInRequestMockHandler(),
   getSubmitSignInMockHandler(),
   getSubmitSignInCodeMockHandler(),
+  getCheckSignInMockHandler(),
   getUseSavedLoginMockHandler(),
   getTakeOverSignInMockHandler(),
   getFinishSignInMockHandler(),
+  getBackToSignInFormMockHandler(),
   getCancelSignInMockHandler(),
 ];

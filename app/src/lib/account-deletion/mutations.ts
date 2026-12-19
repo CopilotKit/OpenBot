@@ -1,16 +1,15 @@
+import { fullJitter } from "@openbot/shared/retry-wait";
 import { mutationOptions, type QueryClient } from "@tanstack/react-query";
 import type { DeletedAccount } from "@/lib/api/generated/model";
 import { requestAccountDeletion } from "@/lib/api/generated/people/people";
 import { idempotencyKey } from "@/lib/api/request";
 import { ClientError } from "@/lib/client";
 import { inBackground } from "@/lib/in-background";
-import { rememberReceipt } from "./being-deleted";
 import {
   ACCOUNT_DELETION_INCOMPLETE,
   ACCOUNT_DELETION_UNDER_WAY,
   accountDeletionKeys,
 } from "./queries";
-import { receiptIdOf } from "./receipt";
 
 const REQUEST_FALLBACK = "Couldn't delete your account. Try again.";
 
@@ -39,24 +38,27 @@ export function deletesWhenSentAgain(error: unknown): boolean {
 }
 
 /**
- * How long to wait before sending it again: what the server's Retry-After asked for, else 1, 2 and
- * 4 seconds, and never more than 10.
+ * How long to wait before sending it again: what the server's Retry-After asked for, else a random
+ * time up to 1, 2 and 4 seconds (`fullJitter`), and never more than 10.
  */
-export function deleteAgainAfterMs(attempt: number, error: unknown): number {
+export function deleteAgainAfterMs(
+  attempt: number,
+  error: unknown,
+  random: number = Math.random(),
+): number {
   const asked = error instanceof ClientError ? error.retryAfterMs : undefined;
-  return Math.min(asked ?? 1000 * 2 ** attempt, LONGEST_WAIT_MS);
+  if (asked !== undefined) return Math.min(asked, LONGEST_WAIT_MS);
+  return fullJitter(Math.min(1000 * 2 ** attempt, LONGEST_WAIT_MS), random);
 }
 
 /**
- * Delete the person's account, now, in this one request: when it answers, the account is gone, and
- * the answer carries its receipt (what was deleted, kept and why, per system). The server checks the
- * email and the phrase, the sign-in's age and the organizations that block it, and refuses each in
- * its own words.
+ * Delete the person's account, now, in this one request: when it answers, the account is gone. The
+ * server checks the email and the phrase, the sign-in's age and the organizations that block it,
+ * and refuses each in its own words.
  *
  * A deletion that stopped partway, or one another request is making, is sent again by itself, a few
  * times, as the API says to, before the person is asked to do anything. Each time is its own
- * request, with its own Idempotency-Key.
- * Only once those run out does the refusal reach the screen, with its receipt's id.
+ * request, with its own Idempotency-Key. Only once those run out does the refusal reach the screen.
  *
  * A refusal reads the deletion again, so the section lists an organization that blocks it, and a
  * deletion that stopped partway is known to be unfinished. An answer reads nothing: there is no
@@ -77,12 +79,7 @@ export function requestAccountDeletionMutationOptions(
         },
         { "Idempotency-Key": idempotencyKey() },
         { fallback: REQUEST_FALLBACK },
-      ).catch((error: unknown) => {
-        // Kept from every refusal on the way, not only the last: sent again after another request
-        // finished it, the answer is a 401 that carries none (the sign-in went with the account).
-        rememberReceipt(receiptIdOf(error));
-        throw error;
-      }),
+      ),
     retry: (failures, error) =>
       failures < DELETE_AGAIN_TIMES && deletesWhenSentAgain(error),
     retryDelay: deleteAgainAfterMs,

@@ -1,6 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment, useId, useState } from "react";
 import {
+  CheckAccessSection,
+  SharedWithSection,
+} from "@/components/bot-profile/bot-access";
+import { OwnAccountsNotice } from "@/components/bot-profile/own-accounts-notice";
+import {
   IconChevronRight,
   IconShare,
   IconUsersGroup,
@@ -54,6 +59,7 @@ import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { failureSaid } from "@/lib/load-failure";
 import { useOrganizationAudience } from "@/lib/organizations/queries";
+import { ONLY_ON_THIS_COMPUTER, useOutsideLink } from "@/lib/public-address";
 import {
   assignTeamBotMutationOptions,
   publishTeamBotMutationOptions,
@@ -87,6 +93,7 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
   const me = useQuery(currentUserQueryOptions()).data;
   const unpublish = useMutation(unpublishTeamBotMutationOptions(queryClient));
   const audience = useOrganizationAudience();
+  const link = useOutsideLink(teamBotLink(agent.id, null));
   const [copied, setCopied] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const published = data.data?.find((bot) => bot.botId === agent.id);
@@ -121,6 +128,22 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
 
   return (
     <>
+      {/* Whose account its apps use for the people it reaches: its owner's and admins' to know. */}
+      {agent.mine || isOrganizationAdmin(me?.role) ? (
+        <OwnAccountsNotice botId={agent.id} className="mt-6" />
+      ) : null}
+      {/*
+       * Bot Admin: who it is shared with, as User or Bot admin, and checking one person's access. The
+       * server sends viewerAccess only where Bot Admin is on, so everywhere else this page is as it was.
+       */}
+      {agent.viewerAccess ? (
+        <>
+          <SharedWithSection botId={agent.id} viewer={agent.viewerAccess} />
+          {agent.viewerAccess.canManageAccess ? (
+            <CheckAccessSection botId={agent.id} />
+          ) : null}
+        </>
+      ) : null}
       <PageSection title="Published">
         {unpublish.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
@@ -163,14 +186,16 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
               <ItemContent>
                 <ItemTitle>Link</ItemTitle>
                 <ItemDescription>
-                  Opens a private conversation with it.
+                  {link.onlyHere
+                    ? `Opens a private conversation with it. ${ONLY_ON_THIS_COMPUTER}`
+                    : "Opens a private conversation with it."}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
                 <Button
                   onClick={() =>
                     void navigator.clipboard
-                      .writeText(teamBotLink(agent.id))
+                      .writeText(link.href)
                       .then(() => setCopied(true))
                   }
                   size="sm"

@@ -20,6 +20,8 @@ import {
   markEmbeddedSignedOut,
 } from "@/lib/embed/session";
 import { inBackground } from "@/lib/in-background";
+import { clearOnboardingAttempts } from "@/lib/onboarding/attempt";
+import { forgetPersistedReads } from "@/lib/persisted-reads";
 import { forgetThisBrowser } from "@/lib/web-push/mutations";
 import { clearSkin } from "@/skins/store";
 import { authClient } from "./client";
@@ -183,6 +185,8 @@ export function signOutMutationOptions(queryClient: QueryClient) {
     mutationFn: async (): Promise<SignedOut> => {
       // Forgotten before any branch, so the desktop and hosted paths forget too and the next visit shows no app frame to a visitor.
       forgetSignedIn();
+      // And the lists kept in this browser for them (lib/persisted-reads.ts): nothing of theirs stays behind.
+      await forgetPersistedReads();
       if (await connectedThroughDesktop(queryClient)) {
         await signOutThroughDesktop();
         return { leaving: true };
@@ -211,6 +215,7 @@ export function signOutMutationOptions(queryClient: QueryClient) {
       return { leaving: true };
     },
     onSuccess: () => {
+      clearOnboardingAttempts();
       clearSkin();
       forgetSignedIn();
       // What was on screen of each conversation, kept in memory, goes with the person.

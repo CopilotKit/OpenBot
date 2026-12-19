@@ -1,7 +1,12 @@
-import { IconListNumbers, IconLock, IconRobot } from "@/components/icons";
 import type { ReactNode } from "react";
+import {
+  IconHandStop,
+  IconListNumbers,
+  IconLock,
+  IconRobot,
+} from "@/components/icons";
 import type { SettingsToolCardProps } from "./registry";
-import { ScreenLink } from "./screen-link";
+import { openScreen, ScreenLink } from "./screen-link";
 import { SettingsReadCard } from "./settings-read-card";
 
 /**
@@ -13,14 +18,36 @@ import { SettingsReadCard } from "./settings-read-card";
  * words on the screen in bold as the server marks them. Then a link that opens the screen, where it
  * can be linked. The card is titled with the first answer's job; up to two more are stacked under
  * it, each titled with its own.
+ *
+ * Under the steps, one line says who else can do the job (`doneBy`): the Bot ("Or ask your Bot to do
+ * it for you."), or nobody but the person, on purpose, and why. DAVID'S RULE (5 Dec 2026): a person
+ * should never wonder whether their Bot is broken or just hasn't been taught yet, so a job with no
+ * tool on purpose says so in the place the robot line would be.
  */
+
+/**
+ * Who does the job, as the server says it: a tool, the person by hand on purpose, the Bot when asked,
+ * or nothing yet. Null from a server older than the field, or for a value this app doesn't know: the
+ * card then draws as it always did, from `tool` alone.
+ */
+type DoneBy = "tool" | "byHand" | "byAsking" | "notYet";
 
 type Answer = {
   task: string;
   screen: { title: string; path: string | null };
   steps: string[];
   tool: string | null;
+  doneBy: DoneBy | null;
+  /** For a job with no tool on purpose: why, in one sentence. */
+  reason: string | null;
+  /** For a tool only some Bots are given: which Bots, in one sentence. */
+  toolNeeds: string | null;
 };
+
+const DONE_BY: readonly string[] = ["tool", "byHand", "byAsking", "notYet"];
+
+const sentence = (value: unknown): string | null =>
+  typeof value === "string" && value.trim() ? value.trim() : null;
 
 /** At most this many answers are drawn: the first and two more. */
 const MOST_ANSWERS = 3;
@@ -60,6 +87,12 @@ export function howDoIAnswers(
           },
           steps: [...strings(answer.open), ...strings(answer.steps)],
           tool: typeof answer.tool === "string" ? answer.tool : null,
+          doneBy:
+            typeof answer.doneBy === "string" && DONE_BY.includes(answer.doneBy)
+              ? (answer.doneBy as DoneBy)
+              : null,
+          reason: sentence(answer.reason),
+          toolNeeds: sentence(answer.toolNeeds),
         },
       ];
     })
@@ -89,6 +122,41 @@ export function StepWords({ text }: { text: string }) {
   return <>{parts}</>;
 }
 
+/**
+ * The line under the steps that says who else can do the job: the Bot, with a tool or when asked,
+ * or nobody but the person, on purpose, and why. A job nothing does yet says nothing here.
+ */
+function WhoDoesIt({ answer }: { answer: Answer }) {
+  if (answer.doneBy === "byHand" && answer.reason)
+    return (
+      <p
+        className="flex items-start gap-1.5 text-muted-foreground text-xs"
+        data-by-hand
+      >
+        <IconHandStop aria-hidden className="mt-px size-3.5 shrink-0" />
+        <span>
+          Your Bot can't do this, on purpose:{" "}
+          {answer.reason.charAt(0).toLowerCase()}
+          {answer.reason.slice(1)}
+        </span>
+      </p>
+    );
+  const botCan =
+    answer.doneBy === null
+      ? answer.tool !== null
+      : answer.doneBy === "tool" || answer.doneBy === "byAsking";
+  if (!botCan) return null;
+  return (
+    <p
+      className="flex items-start gap-1.5 text-muted-foreground text-xs"
+      data-bot-can
+    >
+      <IconRobot aria-hidden className="mt-px size-3.5 shrink-0" />
+      <span>{answer.toolNeeds ?? "Or ask your Bot to do it for you."}</span>
+    </p>
+  );
+}
+
 /** One answer: its steps in order, numbered, then the screen to open. */
 function Steps({ answer }: { answer: Answer }) {
   return (
@@ -109,18 +177,10 @@ function Steps({ answer }: { answer: Answer }) {
           </li>
         ))}
       </ol>
-      {answer.tool ? (
-        <p
-          className="flex items-start gap-1.5 text-muted-foreground text-xs"
-          data-bot-can
-        >
-          <IconRobot aria-hidden className="mt-px size-3.5 shrink-0" />
-          <span>Or ask your Bot to do it for you.</span>
-        </p>
-      ) : null}
+      <WhoDoesIt answer={answer} />
       {answer.screen.path && answer.screen.title ? (
         <ScreenLink
-          label={`Open ${answer.screen.title}`}
+          label={openScreen(answer.screen.title)}
           to={answer.screen.path}
         />
       ) : null}

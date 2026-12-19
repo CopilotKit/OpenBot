@@ -23,13 +23,17 @@ import {
   ReplacePersonalAiConnectionBody,
   ReplacePersonalAiConnectionResponse,
 } from "@/lib/api/generated/models/models.zod";
+import { expectSettled } from "../../tests/support/settled-read";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { DEPLOYMENT_PATH, deploymentResponse } from "./admin-settings-api";
 import { bundle } from "./artifacts-screens.harness";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import {
   alerts,
+  askFirst,
+  confirmOf,
   deferred,
   engines,
   HeldServer,
@@ -342,7 +346,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function browserFor(engine: string): Browser {
   const browser = browsers.find(([name]) => name === engine)?.[1];
@@ -460,9 +464,9 @@ describe.skipIf(!asked)("a press on the AI connection answers at once", () => {
         await page.getByRole("button", { name: "Connect" }).click();
         await page.getByRole("dialog").getByRole("alert").waitFor();
         expect(await alerts(page)).toContain(KEY_REFUSED.detail);
-        expect(await page.getByLabel("Anthropic API key").inputValue()).toBe(
-          GOOD_KEY,
-        );
+        await expectSettled(() =>
+          page.getByLabel("Anthropic API key").inputValue(),
+        ).toBe(GOOD_KEY);
         expect(server.connection.provider).toBe("openai");
       } finally {
         server.releaseAll();
@@ -599,8 +603,8 @@ describe.skipIf(!asked)("a press on the AI connection answers at once", () => {
         const gemini = page
           .locator("[data-ai-chooser]")
           .getByRole("button", { name: /^Google Gemini/ });
-        expect(
-          await gemini.getByRole("img", { name: "Connected" }).count(),
+        await expectSettled(() =>
+          gemini.getByRole("img", { name: "Connected" }).count(),
         ).toBe(1);
       } finally {
         server.releaseAll();
@@ -617,8 +621,8 @@ describe.skipIf(!asked)("a press on the AI connection answers at once", () => {
         await page.getByRole("button", { name: "Connect" }).click();
         await page.locator("[data-ai-chooser]").getByRole("alert").waitFor();
         expect(await alerts(page)).toContain(KEY_REFUSED.detail);
-        expect(
-          await page
+        await expectSettled(() =>
+          page
             .locator("[data-ai-chooser]")
             .getByRole("img", { name: "Connected" })
             .count(),
@@ -655,7 +659,8 @@ describe.skipIf(!asked)("a press on the AI connection answers at once", () => {
         expect(
           await shows(page, { button: "Disconnect", disabled: false }),
         ).toBe(true);
-        await still(page);
+        // Still with the reads after the write held: that hold is what this step checks.
+        await still(page, { heldReads: true });
         expect(
           await shows(
             page,
@@ -717,13 +722,14 @@ describe.skipIf(!asked)("a press on the AI connection answers at once", () => {
       try {
         await anthropicPage(page);
         server.writes = deferred();
+        // Disconnect asks first, and the confirm's Disconnect is the press that answers at once.
+        await askFirst(page, "Disconnect");
         // Never gone before the server removed it: the button waits, the page stays.
         expect(
-          await pressUntil(
-            page,
-            { button: "Disconnect" },
-            { button: "Disconnecting…", disabled: true },
-          ),
+          await pressUntil(page, confirmOf("Disconnect"), {
+            button: "Disconnecting…",
+            disabled: true,
+          }),
         ).toBeLessThan(100);
         expect(
           await shows(page, { text: "Make it the default", present: true }, 0),
@@ -753,8 +759,13 @@ describe.skipIf(!asked)("a press on the AI connection answers at once", () => {
       try {
         await anthropicPage(page);
         server.refusal = ADMIN_ONLY;
-        await page.getByRole("button", { name: "Disconnect" }).click();
-        await page.getByRole("alert").first().waitFor();
+        await askFirst(page, "Disconnect");
+        await page
+          .getByRole("dialog")
+          .getByRole("button", { name: "Disconnect" })
+          .click();
+        // Said in the confirm, which stays open.
+        await page.getByRole("dialog").getByRole("alert").waitFor();
         expect(await alerts(page)).toContain(ADMIN_ONLY.detail);
         expect(
           await shows(page, { button: "Disconnect", disabled: false }),
@@ -840,8 +851,12 @@ describe.skipIf(!asked)("a press on the AI connection answers at once", () => {
             "Disconnect one: back on the list without it",
             several,
             "Connect another AI",
-            anthropicPage,
-            { button: "Disconnect" },
+            // Timed from the confirm's Disconnect: the page's own only asks.
+            async (page) => {
+              await anthropicPage(page);
+              await askFirst(page, "Disconnect");
+            },
+            confirmOf("Disconnect"),
             { text: "Connect another AI", present: true },
           ],
         ];

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useRef, useState } from "react";
+import { statusFill } from "@/components/ui/status-tint";
 import { COMPUTER_REFUSED_LINE } from "@/lib/computers/access";
 import { useComputerControl } from "@/lib/computers/use-control";
 import { ComputerControlButton } from "./computer-controls";
@@ -97,7 +98,7 @@ export function ComputerTerminal({ computerId }: { computerId: string }) {
             ) : null}
           </div>
           <div
-            className={`flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 ${driving ? "bg-warning/10" : ""}`}
+            className={`flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2 ${driving ? statusFill.warning : ""}`}
           >
             {driving ? (
               <span className="text-sm">

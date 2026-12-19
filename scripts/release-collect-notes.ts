@@ -12,11 +12,13 @@
  *
  * The release system's own pull requests (the release PRs, the merge back after a final, and the
  * one that runs main's images again) carry no note and are skipped. They are told by who opened
- * them and from where, never by anything a person types: opened by `github-actions[bot]`, from a
- * branch of this repository named the way the release workflows name theirs.
+ * them and from where, never by anything a person types: opened by one of the release workflows'
+ * accounts (RELEASE_AUTHORS in scripts/release-notes.ts: the workflow token's or the CI App's),
+ * from a branch of this repository named the way the release workflows name theirs.
  */
 
-import { type Group, parseNote } from "./release-notes";
+import { GH } from "./gh";
+import { type Group, parseNote, RELEASE_AUTHORS } from "./release-notes";
 import { parseVersion } from "./release-version";
 
 /** A merged pull request, as `GET /repos/{repo}/commits/{sha}/pulls` describes it. */
@@ -138,7 +140,7 @@ export function isReleaseSystemPull(
   repository: string,
 ): boolean {
   return (
-    pull.user?.login === "github-actions[bot]" &&
+    RELEASE_AUTHORS.includes(pull.user?.login ?? "") &&
     (pull.head.repo?.full_name ?? "").toLowerCase() ===
       repository.toLowerCase() &&
     RELEASE_SYSTEM_BRANCH.test(pull.head.ref)
@@ -243,7 +245,7 @@ export function liveCollectDeps(root: string, repository: string): CollectDeps {
       JSON.parse(
         exec(
           [
-            "gh",
+            ...GH,
             "api",
             `repos/${repository}/commits/${sha}/pulls?per_page=100`,
           ],

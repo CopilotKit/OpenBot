@@ -165,6 +165,7 @@ fn wait_out_pause(
 ) {
     sleep(delay);
     while let Some(left) = remaining() {
+        // exact-wait: waits out this app's own local fill pause.
         sleep(left.max(Duration::from_secs(1)));
     }
 }

@@ -1,3 +1,4 @@
+import { sessionStore } from "@openbot/shared/browser-storage";
 import { OPENBOT_ORB, ORB_PALETTES, type Rgb } from "./orb-palette";
 
 /*
@@ -85,8 +86,8 @@ export const homeIntro = createHomeIntro(
   typeof window === "undefined"
     ? null
     : {
-        getItem: (key) => window.sessionStorage.getItem(key),
-        setItem: (key, value) => window.sessionStorage.setItem(key, value),
+        getItem: (key) => sessionStore().getItem(key),
+        setItem: (key, value) => sessionStore().setItem(key, value),
       },
 );
 

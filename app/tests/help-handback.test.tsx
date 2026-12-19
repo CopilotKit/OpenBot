@@ -162,7 +162,7 @@ function runEvents(input: RunAgentInput): unknown[] {
     : [started, finished];
 }
 
-/** The computer's control routes, answering as `agent-computer/src/control.ts` does. */
+/** The computer's control routes, answering as the computer does. */
 async function computer(path: string, request: Request): Promise<Response> {
   const route = path.replace(
     `/api/v2/organizations/default/computers/${BOT}`,
@@ -404,6 +404,8 @@ test("a help request is drawn in the conversation, and after the hand-back the B
   const user = await askForHelp(view);
   // While it is open: the Bot's screen, saying what it needs, with the wheel.
   expect(await view.findByText(ASKED, { exact: false })).toBeTruthy();
+  // Its card offers Cancel request once the computer has said the request is open.
+  await view.findByRole("button", { name: "Cancel request" });
   await user.click(await view.findByRole("button", { name: "Take control" }));
   await waitFor(() => expect(control.holder).toBe("human"));
   await user.keyboard("{Escape}");
@@ -426,10 +428,10 @@ test("a help request is drawn in the conversation, and after the hand-back the B
   expect(card?.textContent).toBe(
     `Taken over and handed backThe Bot asked: “${ASKED}”`,
   );
-  expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
 });
 
-test("a Bot that answers the hand-back with no words leaves a step that says so, and Carry on asks it to go on", async () => {
+test("a Bot that answers the hand-back with no words leaves a step that says so, and Continue asks it to go on", async () => {
   replyAfterHandBack = null;
   const view = render(app(true));
   const user = await askForHelp(view);
@@ -449,10 +451,10 @@ test("a Bot that answers the hand-back with no words leaves a step that says so,
       view.container.querySelector('[data-help-request="call-help"]')
         ?.textContent,
     ).toBe(
-      `Taken over and handed backThe Bot asked: “${ASKED}” The Bot stopped here without saying what it does next.Carry on`,
+      `Taken over and handed backThe Bot asked: “${ASKED}” The Bot stopped here without saying what it does next.Continue`,
     ),
   );
-  await user.click(view.getByRole("button", { name: "Carry on" }));
+  await user.click(view.getByRole("button", { name: "Continue" }));
   await waitFor(() => expect(runs).toHaveLength(3));
   expect(runs[2]?.messages.at(-1)).toMatchObject({
     role: "user",

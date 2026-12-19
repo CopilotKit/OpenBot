@@ -20,12 +20,18 @@ concurrency:
   group: internal-build-${{ github.ref }}
   cancel-in-progress: false
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # The manifest version names the build after its commit. Twelve characters is enough to tell two
   # builds apart and short enough to read in an installer's About box.
   prepare:
     name: prepare
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10 # names the build, in seconds
     outputs:
       manifest_version: ${{ steps.version.outputs.manifest_version }}
@@ -63,24 +69,59 @@ jobs:
       manifest_artifact: ${{ needs.images.outputs.manifest-artifact }}
       retention_days: 30
       platforms: '["macos","windows"]'
+    permissions:
+      contents: read
+      # The shared build reads the tests set aside (the open flaky-test issues).
+      issues: read
 
   # One link per installer, so nobody has to dig through the run page for them. The CLI and Node
   # versions are already in each desktop leg's own summary.
   summary:
     name: summary
     needs: [prepare, desktop]
-    runs-on: ubuntu-latest
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10 # writes the summary, in seconds
     permissions:
       actions: read
     steps:
-      - name: Link the installers
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        with: &summary-checkout
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci-diagnostic.sh
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
         env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *summary-checkout
+      # Diagnostic (scripts/ci-diagnostic.sh): the links read back the run's artifacts, which the
+      # artifact service can miss for a while after they were uploaded. Tried again, then a warning:
+      # never a failure of a build whose installers were made.
+      - name: Link the installers
+        continue-on-error: true
+        env:
+          CI_STEP: diagnostic
           GH_TOKEN: ${{ github.token }}
           MANIFEST_VERSION: ${{ needs.prepare.outputs.manifest_version }}
           BACKEND_TAG: ${{ inputs.backend_tag }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           {
             echo "## Internal build"
             echo
@@ -90,9 +131,15 @@ jobs:
             echo
             echo "Installers, kept 30 days:"
             echo
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --paginate \
-              --jq '.artifacts[] | select(.name | startswith("openbot-desktop-")) | "\(.name)\t\(.id)"' |
-              while IFS=$'\t' read -r name id; do
-                echo "- [$name](https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts/$id)"
-              done
           } >> "$GITHUB_STEP_SUMMARY"
+          # GitHub's blips are scripts/gh.sh's to ride out; --tries 5 waits for artifacts the run has
+          # only just uploaded to be listed.
+          bash scripts/ci-diagnostic.sh --tries 5 --within 60 "Installer links" -- \
+            bash -c 'bash scripts/gh.sh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --paginate \
+              --jq ".artifacts[] | select(.name | startswith(\"openbot-desktop-\")) | \"\(.name)\t\(.id)\"" \
+              > "$RUNNER_TEMP/installers.tsv"'
+          if [ -s "$RUNNER_TEMP/installers.tsv" ]; then
+            while IFS=$'\t' read -r name id; do
+              echo "- [$name](https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts/$id)"
+            done < "$RUNNER_TEMP/installers.tsv" >> "$GITHUB_STEP_SUMMARY"
+          fi

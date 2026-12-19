@@ -19,8 +19,10 @@ import { useState } from "react";
 import { RoutineRuns } from "@/components/routines/routine-runs";
 import { approvalQueueOptions } from "@/lib/approvals";
 import { useChannelEvents } from "@/lib/channels/use-channel-events";
+import { groupKeys } from "@/lib/groups";
 import { parseDataChanged, readsFor } from "@/lib/live/apply-hints";
 import { HINT_KINDS, noteKindsSent } from "@/lib/live/hinted";
+import { onSharedLive, type SharedLiveFrame } from "@/lib/live/shared-live";
 import {
   currentOrganizationId,
   setCurrentOrganization,
@@ -57,7 +59,7 @@ class ServerSocket extends EventTarget implements WebSocket {
   bufferedAmount = 0;
   extensions = "";
   protocol = "";
-  readyState = 1;
+  readyState: WebSocket["readyState"] = 1;
   onclose: WebSocket["onclose"] = null;
   onerror: WebSocket["onerror"] = null;
   onmessage: WebSocket["onmessage"] = null;
@@ -353,4 +355,34 @@ test("a hint names only what it is about", () => {
     reads?.predicate?.({ queryKey: ["components", "for-agent", "b2"] }),
   ).toBe(false);
   expect(reads?.predicate?.({ queryKey: ["components", "list"] })).toBe(true);
+});
+
+test("a shared conversation's turn frame reads it again and reaches whoever shows it", async () => {
+  const { socket, queryClient } = await draw();
+  queryClient.setQueryData(groupKeys.detail("channel_s"), { lines: [] });
+  queryClient.setQueryData(groupKeys.detail("channel_other"), { lines: [] });
+  const heard: SharedLiveFrame[] = [];
+  const stop = onSharedLive("channel_s", (frame) => heard.push(frame));
+  act(() =>
+    socket.say({
+      conversationId: "channel_s",
+      organizationId: ORG,
+      turn: { messageId: "m1:b", botId: "b", status: "running", runId: "r1" },
+    }),
+  );
+  act(() =>
+    socket.say({
+      conversationId: "channel_s",
+      organizationId: ORG,
+      typing: { personId: "u2", name: "Grace" },
+    }),
+  );
+  stop();
+  expect(heard.map((frame) => frame.kind)).toEqual(["turn", "typing"]);
+  expect(
+    queryClient.getQueryState(groupKeys.detail("channel_s"))?.isInvalidated,
+  ).toBe(true);
+  expect(
+    queryClient.getQueryState(groupKeys.detail("channel_other"))?.isInvalidated,
+  ).toBe(false);
 });

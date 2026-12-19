@@ -92,8 +92,8 @@ import {
   FileBracesIcon,
   FileRemoveIcon,
   FileScriptIcon,
-  FileValidationIcon,
   Files01Icon,
+  FileValidationIcon,
   FilterIcon,
   FilterRemoveIcon,
   FingerPrintIcon,
@@ -103,8 +103,11 @@ import {
   Folder01Icon,
   FolderLibraryIcon,
   FolderSearchIcon,
+  GitBranchIcon,
+  GitCommitIcon,
   GitCompareIcon,
   GithubIcon,
+  GitPullRequestIcon,
   Globe02Icon,
   GlobeOffIcon,
   GoogleDriveIcon,
@@ -165,6 +168,7 @@ import {
   Notion01Icon,
   PackageIcon,
   PaintBoardIcon,
+  PauseCircleIcon,
   PauseIcon,
   Pdf01Icon,
   PencilEdit02Icon,
@@ -213,7 +217,9 @@ import {
   SquareLock02Icon,
   SquareUnlock02Icon,
   StarIcon,
+  StopCircleIcon,
   StopIcon,
+  Sun03Icon,
   SunMoonIcon,
   TableIcon,
   Tag01Icon,
@@ -221,6 +227,8 @@ import {
   Target02Icon,
   TeacherIcon,
   TextIcon,
+  ThumbsDownIcon,
+  ThumbsUpIcon,
   Tick02Icon,
   TickDouble02Icon,
   TimeScheduleIcon,
@@ -245,6 +253,47 @@ import {
   WindowsNewIcon,
   Wrench01Icon,
   Xls01Icon,
+} from "@hugeicons/core-free-icons";
+// The glyphs only an artifact's cards draw (artifact-icons.tsx), kept apart from the app's own.
+import {
+  Airplane01Icon,
+  Analytics01Icon,
+  Award01Icon,
+  BadgePercentIcon,
+  BalanceScaleIcon,
+  BalloonsIcon,
+  BanknoteIcon,
+  BirthdayCakeIcon,
+  Briefcase01Icon,
+  CallIcon,
+  Car01Icon,
+  ChartDownIcon,
+  ChartLineData01Icon,
+  ChartUpIcon,
+  CoinsDollarIcon,
+  CrownIcon,
+  DeliveryTruck01Icon,
+  FavouriteIcon,
+  GameController01Icon,
+  GiftIcon,
+  HandshakeIcon,
+  Leaf01Icon,
+  Location01Icon,
+  MapsIcon,
+  MusicNote01Icon,
+  PartyIcon,
+  PieChartIcon,
+  PiggyBankIcon,
+  Pizza01Icon,
+  ReceiptDollarIcon,
+  Restaurant01Icon,
+  Rocket01Icon,
+  ShoppingCart01Icon,
+  SmileIcon,
+  Store01Icon,
+  Timer01Icon,
+  TrophyIcon,
+  Wallet01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
 import {
@@ -294,6 +343,7 @@ export function defineIcon(
   glyph: IconSvgElement,
   { filled = false }: { filled?: boolean } = {},
 ): Icon {
+  // biome-ignore lint/correctness/noComponentHookFactories: called once per icon at module load, like lucide's createLucideIcon; never during a render.
   const Component = forwardRef<SVGSVGElement, IconProps>(
     ({ className, stroke, ...props }, ref) => (
       <HugeiconsIcon
@@ -491,7 +541,13 @@ export const IconFolderFilled = defineIcon("folder-filled", Folder01Icon, {
 export const IconFolders = defineIcon("folders", FolderLibraryIcon);
 export const IconFolderSearch = defineIcon("folder-search", FolderSearchIcon);
 export const IconGauge = defineIcon("gauge", DashboardSpeed01Icon);
+export const IconGitBranch = defineIcon("git-branch", GitBranchIcon);
+export const IconGitCommit = defineIcon("git-commit", GitCommitIcon);
 export const IconGitCompare = defineIcon("git-compare", GitCompareIcon);
+export const IconGitPullRequest = defineIcon(
+  "git-pull-request",
+  GitPullRequestIcon,
+);
 export const IconHandStop = defineIcon("hand-stop", HandIcon);
 export const IconHeartbeat = defineIcon("heartbeat", Pulse01Icon);
 export const IconHelpCircle = defineIcon("help-circle", HelpCircleIcon);
@@ -568,6 +624,20 @@ export const IconPinFilled = defineIcon("pin-filled", PinIcon, {
 });
 export const IconPinnedOff = defineIcon("pinned-off", PinOffIcon);
 export const IconPlayerPause = defineIcon("player-pause", PauseIcon);
+/*
+ * A stopped thing's status, in the tile a task's card, row and link draw their state in. The plain
+ * stop square read there as an empty checkbox (found in the product, 2026-12-09), so a status says
+ * stop in a circle: the person's own stop, and OpenBot's, which is paused until a reply carries it
+ * on. The square stays on the Stop buttons, beside their word.
+ */
+export const IconPlayerStopCircle = defineIcon(
+  "player-stop-circle",
+  StopCircleIcon,
+);
+export const IconPlayerPauseCircle = defineIcon(
+  "player-pause-circle",
+  PauseCircleIcon,
+);
 export const IconPlayerPlay = defineIcon("player-play", PlayIcon);
 export const IconPlayerRecord = defineIcon("player-record", RecordIcon);
 export const IconPlayerRecordFilled = defineIcon(
@@ -623,6 +693,8 @@ export const IconSquareCheck = defineIcon(
 export const IconStack2 = defineIcon("stack-2", Layers01Icon);
 export const IconStar = defineIcon("star", StarIcon);
 export const IconSubtask = defineIcon("subtask", HierarchySquare02Icon);
+/** The morning brief: its card in the Chief of Staff's conversation and its settings row. */
+export const IconSun = defineIcon("sun", Sun03Icon);
 export const IconSunMoon = defineIcon("sun-moon", SunMoonIcon);
 export const IconTable = defineIcon("table", TableIcon);
 export const IconTag = defineIcon("tag", Tag01Icon);
@@ -630,6 +702,12 @@ export const IconTarget = defineIcon("target", Target01Icon);
 export const IconTargetArrow = defineIcon("target-arrow", Target02Icon);
 export const IconTerminal2 = defineIcon("terminal-2", ComputerTerminal01Icon);
 export const IconTextCaption = defineIcon("text-caption", TextIcon);
+export const IconThumbDown = defineIcon("thumb-down", ThumbsDownIcon);
+export const IconThumbUp = defineIcon("thumb-up", ThumbsUpIcon);
+/** A thumb up the person pressed, filled in as ChatGPT's is once rated. */
+export const IconThumbUpFilled = defineIcon("thumb-up-filled", ThumbsUpIcon, {
+  filled: true,
+});
 export const IconToggleRight = defineIcon("toggle-right", ToggleOnIcon);
 export const IconTool = defineIcon("tool", Wrench01Icon);
 export const IconTrash = defineIcon("trash", Delete02Icon);
@@ -654,3 +732,46 @@ export const IconWorld = defineIcon("world", Globe02Icon);
 export const IconWorldOff = defineIcon("world-off", GlobeOffIcon);
 export const IconX = defineIcon("x", Cancel01Icon);
 export const IconZoomQuestion = defineIcon("zoom-question", SearchList02Icon);
+
+/* The icons only an artifact's cards draw (artifacts/kinds/artifact-icons.tsx). */
+export const IconAnalytics = defineIcon("analytics", Analytics01Icon);
+export const IconAward = defineIcon("award", Award01Icon);
+export const IconBalloon = defineIcon("balloon", BalloonsIcon);
+export const IconBanknote = defineIcon("banknote", BanknoteIcon);
+export const IconBriefcase = defineIcon("briefcase", Briefcase01Icon);
+export const IconBuildingStore = defineIcon("building-store", Store01Icon);
+export const IconCake = defineIcon("cake", BirthdayCakeIcon);
+export const IconCar = defineIcon("car", Car01Icon);
+export const IconChartLine = defineIcon("chart-line", ChartLineData01Icon);
+export const IconChartPie = defineIcon("chart-pie", PieChartIcon);
+export const IconCoins = defineIcon("coins", CoinsDollarIcon);
+export const IconConfetti = defineIcon("confetti", PartyIcon);
+export const IconCrown = defineIcon("crown", CrownIcon);
+export const IconDeviceGamepad = defineIcon(
+  "device-gamepad",
+  GameController01Icon,
+);
+export const IconGift = defineIcon("gift", GiftIcon);
+export const IconHandshake = defineIcon("handshake", HandshakeIcon);
+export const IconHeart = defineIcon("heart", FavouriteIcon);
+export const IconLeaf = defineIcon("leaf", Leaf01Icon);
+export const IconMap = defineIcon("map", MapsIcon);
+export const IconMapPin = defineIcon("map-pin", Location01Icon);
+export const IconMoodSmile = defineIcon("mood-smile", SmileIcon);
+export const IconMusic = defineIcon("music", MusicNote01Icon);
+export const IconPercentage = defineIcon("percentage", BadgePercentIcon);
+export const IconPhone = defineIcon("phone", CallIcon);
+export const IconPigMoney = defineIcon("pig-money", PiggyBankIcon);
+export const IconPizza = defineIcon("pizza", Pizza01Icon);
+export const IconPlane = defineIcon("plane", Airplane01Icon);
+export const IconReceipt = defineIcon("receipt", ReceiptDollarIcon);
+export const IconRocket = defineIcon("rocket", Rocket01Icon);
+export const IconScale = defineIcon("scale", BalanceScaleIcon);
+export const IconShoppingCart = defineIcon("shopping-cart", ShoppingCart01Icon);
+export const IconStopwatch = defineIcon("stopwatch", Timer01Icon);
+export const IconToolsKitchen = defineIcon("tools-kitchen", Restaurant01Icon);
+export const IconTrendingDown = defineIcon("trending-down", ChartDownIcon);
+export const IconTrendingUp = defineIcon("trending-up", ChartUpIcon);
+export const IconTrophy = defineIcon("trophy", TrophyIcon);
+export const IconTruck = defineIcon("truck", DeliveryTruck01Icon);
+export const IconWallet = defineIcon("wallet", Wallet01Icon);

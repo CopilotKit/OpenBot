@@ -4,7 +4,11 @@ import { App } from "./App";
 import { watchDragRegions } from "./dragRegions";
 import { startHeartbeat } from "./heartbeat";
 import { isOnePasswordPickPage, OnePasswordPicker } from "./OnePasswordPicker";
-import { PageErrorBoundary, watchPageErrors } from "./PageError";
+import {
+  PageErrorBoundary,
+  PageErrorNotice,
+  watchPageErrors,
+} from "./PageError";
 import {
   isSecurityFloorPage,
   SecurityFloorGate,
@@ -12,7 +16,7 @@ import {
 } from "./SecurityFloor";
 import { isShuttingDownPage, ShuttingDownWindow } from "./ShuttingDown";
 import { isStatusPage, StatusWindow } from "./StatusWindow";
-import "@fontsource-variable/figtree";
+import "@fontsource-variable/inter";
 import "./styles.css";
 import "./setup-layout.css";
 import "./setup-page-first.css";
@@ -33,7 +37,8 @@ const root = document.getElementById("root");
 if (!root)
   throw new Error("index.html has no #root for the window to render into.");
 
-// Uncaught errors and unhandled rejections go to the Desktop log (`page_error`).
+// Uncaught errors and unhandled rejections go to the Desktop log and its usage data (`page_error`),
+// and the window says so (`PageErrorNotice`).
 watchPageErrors();
 
 const hash = window.location.hash;
@@ -71,5 +76,7 @@ createRoot(root).render(
         </SecurityFloorGate>
       )}
     </PageErrorBoundary>
+    {/* Outside the boundary: it says what nothing on the screen caught (`watchPageErrors`). */}
+    <PageErrorNotice />
   </StrictMode>,
 );

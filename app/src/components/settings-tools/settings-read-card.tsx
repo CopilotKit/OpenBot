@@ -77,9 +77,10 @@ export function SettingsReadCard({
               ? "Reading…"
               : state === "done"
                 ? caption
-                : state === "refused"
-                  ? "Not read"
-                  : "Couldn't be read"}
+                : state === "failed"
+                  ? "Couldn't be read"
+                  : // Refused, or stopped before it ran: nothing went wrong, it just wasn't read.
+                    "Not read"}
           </p>
         </div>
       </figcaption>

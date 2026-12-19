@@ -1,3 +1,4 @@
+import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
 import {
   type InfiniteData,
   infiniteQueryOptions,
@@ -7,15 +8,21 @@ import {
 import { everyPage } from "@/lib/api/every-page";
 import {
   getConversation,
+  getGetAttachmentUrl,
   listConversations,
   listRefusedTurns,
 } from "@/lib/api/generated/conversations/conversations";
 import type {
   RefusedTurn as ApiRefusedTurn,
   Conversation,
+  ConversationAudience,
+  ConversationImportedFrom,
   ConversationSummary,
+  ListConversationsMatch,
+  LostBot,
 } from "@/lib/api/generated/model";
 import { organizationId } from "@/lib/api/request";
+import { client } from "@/lib/client";
 import { keepHeldBusy } from "./held-busy";
 
 /**
@@ -50,6 +57,29 @@ export type AgentChannel = {
    * Kept so an older event arriving late does not put back a list that has moved on.
    */
   workAt?: string;
+  /**
+   * Where the conversation came from, when it was imported from another assistant ("Imported from
+   * ChatGPT"). Absent from one started in OpenBot, and from a server that predates imports.
+   */
+  importedFrom?: ConversationImportedFrom;
+  /** Present and true for a shared conversation: its Bots work for it, its people read every reply. */
+  shared?: boolean;
+  /**
+   * The conversation's Bot, when the person can no longer use it: which, why (unshared or deleted)
+   * and who to ask, said in the conversation in place of the box to write in. Absent while they can,
+   * and from a server that predates it.
+   */
+  unavailableBot?: LostBot;
+  /**
+   * Bot Admin: whether it reaches the audience of its Bots (private, and whether its starter may
+   * share it). Present only where getDeployment says `botAdmin`.
+   */
+  audience?: ConversationAudience;
+  /**
+   * Bot Admin: what the person may do in a shared conversation, `read` (read only) or `read_reply`.
+   * Present only where getDeployment says `botAdmin`; a value the app doesn't know reads as read only.
+   */
+  access?: string;
 };
 
 /**
@@ -108,6 +138,12 @@ export type ChannelSummary = AgentChannel & {
   /** ISO-8601 when this member last had the channel open, or null for never. The caller's, only. */
   lastReadAt: string | null;
   /**
+   * The newest message this member had on screen at that read: where they left off, which a
+   * conversation with something new opens after (`opening-place.ts`). Null when the read named no
+   * message; absent from a server that predates it. Both read as not known.
+   */
+  lastReadMessageId?: string | null;
+  /**
    * Whether this member started the conversation and so may rename it. The server's answer, which
    * it enforces too. Absent from a server that predates renaming, which reads as no.
    */
@@ -137,10 +173,14 @@ export const channelKeys = {
   searches: () => ["channels", "search"] as const,
   /**
    * One search, by its normalised text (see `normalizeChannelSearch`) and page size. Its own key,
-   * so a search never writes into the roster's pages and the roster never into a search's.
+   * so a search never writes into the roster's pages and the roster never into a search's. A search
+   * by the conversations' own words (`match`, the Bots search) is a different answer from the same
+   * text matched against everything, so it is a key of its own too.
    */
-  search: (query: string, limit: number) =>
-    ["channels", "search", { query, limit }] as const,
+  search: (query: string, limit: number, match?: ListConversationsMatch) =>
+    match
+      ? (["channels", "search", { query, limit, match }] as const)
+      : (["channels", "search", { query, limit }] as const),
   /** Every channel read by id, to refetch them together. */
   details: () => ["channels", "detail"] as const,
   detail: (channelId: string) => ["channels", "detail", channelId] as const,
@@ -151,7 +191,66 @@ export const channelKeys = {
   /** The caller's turns in one conversation that were refused before they ran. */
   refusedTurns: (channelId: string) =>
     ["channels", "refused-turns", channelId] as const,
+  /** The text of one attached file, by the attachment's id. */
+  attachmentText: (attachmentId: string) =>
+    ["channels", "attachment-text", attachmentId] as const,
+  /** The bytes of one attached file, by the attachment's id, for the viewer to draw. */
+  attachmentBytes: (attachmentId: string) =>
+    ["channels", "attachment-bytes", attachmentId] as const,
 };
+
+/**
+ * The bytes of a file the conversation holds, for the file viewer to draw (a PDF's pages). Read as
+ * {@link attachmentTextQueryOptions} reads text, and kept only while the viewer may open it again:
+ * a file can be tens of megabytes, so it is let go a minute after the viewer closes.
+ */
+export function attachmentBytesQueryOptions(storedUrl: string) {
+  const id = decodeURIComponent(
+    storedUrl.slice(storedAttachmentUrl("").length).split("?", 1)[0] ?? "",
+  );
+  return queryOptions({
+    queryKey: channelKeys.attachmentBytes(id),
+    queryFn: async ({ signal }) =>
+      (
+        await client(getGetAttachmentUrl(organizationId(), id), {
+          signal,
+          fallback: "Couldn't load this file.",
+        })
+      ).arrayBuffer(),
+    enabled: storedUrl.startsWith(storedAttachmentUrl("")) && id !== "",
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 60_000,
+    retry: false,
+  });
+}
+
+/**
+ * The text of a file the conversation holds, for drawing it in place: a diff a Bot sent, or one a
+ * person attached, drawn as a diff rather than only offered as a download.
+ *
+ * Read from the attachment's own address (`getAttachment`), with the session like every read, from
+ * the stored form a message keeps (`/api/attachments/<id>`). An attachment's bytes never change
+ * under its id, so the text is kept for as long as the page is open, and read again only when a
+ * reload asks; a file that is gone answers 404, which is the caller's to show as gone.
+ */
+export function attachmentTextQueryOptions(storedUrl: string) {
+  const id = decodeURIComponent(
+    storedUrl.slice(storedAttachmentUrl("").length).split("?", 1)[0] ?? "",
+  );
+  return queryOptions({
+    queryKey: channelKeys.attachmentText(id),
+    queryFn: async ({ signal }) =>
+      (
+        await client(getGetAttachmentUrl(organizationId(), id), {
+          signal,
+          fallback: "Couldn't load this file.",
+        })
+      ).text(),
+    enabled: storedUrl.startsWith(storedAttachmentUrl("")) && id !== "",
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
+}
 
 /**
  * One of the caller's turns in a conversation that was refused before it ran: the API's
@@ -425,15 +524,20 @@ export function isChannelSearchable(text: string): boolean {
  * to an earlier search cannot land on a later one, because each search is its own cache entry.
  * Pages are flattened like the roster's.
  *
- * Shared by the sidebar and the command menu.
+ * `match: "words"` leaves the Bots' names out, so a conversation is found only by its own words: the
+ * Bots search, which lists the Bots that match beside it, asks so, and only where the server says
+ * `conversationSearchWords` (`useConversationSearchWords`). Left out, the server matches everything.
+ *
+ * Shared by the sidebar, the command menu and the Bots search.
  */
 export function channelSearchInfiniteQueryOptions(
   query: string,
   limit: number = CHANNEL_SEARCH_PAGE,
+  { match }: { match?: ListConversationsMatch } = {},
 ) {
   const normalized = normalizeChannelSearch(query);
   return infiniteQueryOptions({
-    queryKey: channelKeys.search(normalized, limit),
+    queryKey: channelKeys.search(normalized, limit, match),
     enabled: isChannelSearchable(normalized),
     initialPageParam: "",
     queryFn: async ({ pageParam, signal }): Promise<ChannelPage> =>
@@ -442,6 +546,7 @@ export function channelSearchInfiniteQueryOptions(
           organizationId(),
           {
             q: normalized,
+            ...(match ? { match } : {}),
             limit,
             ...(pageParam ? { cursor: pageParam as string } : {}),
           },
@@ -466,6 +571,28 @@ export function channelQueryOptions(channelId: string) {
         ).conversation,
       ),
   });
+}
+
+/**
+ * The conversation's work as the server says it now, read afresh, or null when it can't say. A
+ * verdict about this moment, not kept: the conversation's own read stays the socket's to keep, so a
+ * read that lands after a newer event never puts an older list back on the screen.
+ */
+export async function conversationWorkNow(
+  channelId: string,
+): Promise<ChannelWork[] | null> {
+  try {
+    const { conversation } = await getConversation(
+      organizationId(),
+      channelId,
+      {
+        fallback: "Couldn't load this conversation.",
+      },
+    );
+    return channelOf(conversation).work ?? [];
+  } catch {
+    return null;
+  }
 }
 
 /**

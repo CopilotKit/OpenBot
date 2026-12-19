@@ -17,12 +17,14 @@ import { askWhoIsSignedIn, signedInNow } from "@/lib/auth/session-check";
 import { CAPABILITIES, CLIENT_NAME } from "@/lib/client";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { embedSocketRenewal } from "@/lib/embed/session";
+import { groupKeys } from "@/lib/groups";
 import {
   applyEveryHint,
   applyHint,
   parseDataChanged,
   retimeReads,
 } from "@/lib/live/apply-hints";
+import { deliverSharedLive, parseSharedLive } from "@/lib/live/shared-live";
 import { nudgeMoment } from "@/lib/notices";
 import {
   isBotReply,
@@ -32,6 +34,7 @@ import { currentOrganizationId } from "@/lib/organizations/current";
 import { apiSocketPath, socketUrl as buildSocketUrl } from "@/lib/socket-url";
 import { type BotTask, taskKeys } from "@/lib/tasks/queries";
 import { forgetHeardBusy, noteBusyHeard, withOwnTurnHeld } from "./held-busy";
+import { watchConversationView } from "./on-screen";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -42,6 +45,7 @@ import {
 } from "./queries";
 import { liftToTop, refreshRoster, rosterPatched } from "./roster-head";
 import { type BotLine, botSaidOffTheList } from "./said-off-the-list";
+import { noteUnreadChange, rowUnread } from "./unread";
 
 /**
  * Keep the roster live.
@@ -156,8 +160,13 @@ export type ChannelActivityEvent = {
   summary?: string | null;
   /** A person's first words, newly written: the row's name until its summary. Absent otherwise. */
   opening?: string;
-  /** The channel is gone from every member's roster. Absent on an ordinary activity event. */
+  /**
+   * The channel is gone from the roster: every member's when it was deleted, or the one person's
+   * taken out of (or leaving) a shared conversation, sent to them alone. Absent on an ordinary event.
+   */
   deleted?: true;
+  /** Present and true for a shared conversation (asyncapi.yaml, ConversationActivity.shared). */
+  shared?: true;
   /**
    * This member's pin, changed. Absent on an ordinary activity event.
    *
@@ -703,6 +712,45 @@ export function applyToBotLists(
   if (activity.lastMessageAgentId) readFor([activity.lastMessageAgentId]);
 }
 
+/**
+ * Apply one event to every search held, in place: a search's rows are what the server matched,
+ * so a conversation it does not hold is not read in, and none is moved. What a row says (its
+ * newest line, its time, read or unread) is the same row's as in every other list.
+ */
+export function applyToSearches(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+): void {
+  const shown = withOwnTurnHeld(activity);
+  if (!shown) return;
+  for (const query of queryClient
+    .getQueryCache()
+    .findAll({ queryKey: channelKeys.searches() })) {
+    const data = query.state.data as ChannelCache | undefined;
+    if (!data?.pages) continue;
+    const patched = applyChannelEvent(data, shown);
+    if (patched !== "unknown" && patched !== data)
+      queryClient.setQueryData(query.queryKey, patched);
+  }
+}
+
+/**
+ * Apply one event to every list that shows conversations: Chats, each Bot's under it in the Bots
+ * panel, and each search. A row the event turns unread (a Bot's new answer) or read is counted for
+ * its Bots in the same tick (`noteUnreadChange`, lib/channels/unread.ts), so a Bot's row and the Bots
+ * entry follow its conversations rather than the server's next count.
+ */
+export function applyToLists(
+  queryClient: QueryClient,
+  activity: ChannelActivityEvent,
+): void {
+  const before = rowUnread(queryClient, activity.channelId);
+  applyToRoster(queryClient, activity);
+  applyToBotLists(queryClient, activity);
+  applyToSearches(queryClient, activity);
+  noteUnreadChange(queryClient, activity.channelId, before);
+}
+
 const FIRST_RETRY_MS = 500;
 const MAX_RETRY_MS = 30_000;
 
@@ -786,6 +834,8 @@ export function useChannelEvents() {
     let askedAt: number | undefined;
     /** Waiting for somebody to be signed in again, after OpenBot said nobody is. */
     let stopWaiting: (() => void) | undefined;
+    /** Telling the open socket what this page shows (`on-screen.ts`), until it closes. */
+    let stopTellingView: (() => void) | undefined;
 
     const retryLater = () => {
       if (stopped) return;
@@ -847,6 +897,8 @@ export function useChannelEvents() {
       readTimer = undefined;
       applyEveryHint(queryClient);
       readLists();
+      // An open shared transcript too: a turn frame sent while the socket was down was never heard.
+      void queryClient.invalidateQueries({ queryKey: ["groups"] });
     };
     /**
      * That read, after a random moment (`recoveryReadDelayMs`): what every open tab does at once,
@@ -863,11 +915,25 @@ export function useChannelEvents() {
       let opened = false;
       socket = new WebSocket(socketUrl());
 
+      const opening = socket;
       socket.onopen = () => {
         opened = true;
         renewal.opened();
         attempts = 0;
         askedAt = undefined;
+        /*
+         * What this page shows, and whether the person can see it, told now and on every change
+         * (`conversationView`), so the server counts a run as watched only while its own
+         * conversation is in front of them. A server from before it ignores it.
+         */
+        stopTellingView?.();
+        stopTellingView = watchConversationView((view) => {
+          try {
+            opening.send(JSON.stringify({ type: "conversationView", ...view }));
+          } catch {
+            // Closing as it is told: the next socket is told as it opens.
+          }
+        });
         /*
          * A turn's end said while the socket was down was never heard, so what it said before is
          * let go of: the read below is the best word there is. This tab's own turns stay held.
@@ -901,6 +967,20 @@ export function useChannelEvents() {
           applyHint(queryClient, hint);
           return;
         }
+        /*
+         * A shared conversation's turn, who has it open, who is typing (lib/live/shared-live.ts): the
+         * conversation on screen takes it, and a turn changing state reads the conversation again.
+         * It names no `channelId`, so it is never conversation activity.
+         */
+        const shared = parseSharedLive(message.data);
+        if (shared) {
+          deliverSharedLive(shared);
+          if (shared.kind === "turn")
+            void queryClient.invalidateQueries({
+              queryKey: groupKeys.detail(shared.conversationId),
+            });
+          return;
+        }
         const parsed = parseChannelSocketMessage(message.data);
         if (!parsed) return;
 
@@ -915,11 +995,10 @@ export function useChannelEvents() {
         const activity = parsed;
         // A group conversation's shared transcript moves with the same events; refetch it if open.
         void queryClient.invalidateQueries({
-          queryKey: ["groups", activity.channelId],
+          queryKey: groupKeys.detail(activity.channelId),
         });
 
-        applyToRoster(queryClient, activity);
-        applyToBotLists(queryClient, activity);
+        applyToLists(queryClient, activity);
 
         // A Bot's reply, while OpenBot is out of sight: the notice, when the person allowed them.
         noticeChannelEvent(activity, queryClient, (channelId) => {
@@ -977,7 +1056,14 @@ export function useChannelEvents() {
          * Read off the router at event time rather than through `useParams`, so the effect does not
          * have to be torn down and reconnected on every navigation just to keep this value fresh.
          */
-        if (activity.deleted) {
+        /*
+         * A SHARED CONVERSATION STAYS, AND SAYS THEY NO LONGER HAVE ACCESS, as Slack and Google Docs
+         * switch the open view at once. Its read, asked again above, is refused as not found, and the
+         * screen says so with the way back, and leaves every live run it followed
+         * (components/channels/group-chat.tsx). Moved away instead, the person was left wondering
+         * where it went.
+         */
+        if (activity.deleted && !activity.shared) {
           const { pathname } = router.state.location;
           if (
             pathname === `/channel/${activity.channelId}` ||
@@ -990,6 +1076,8 @@ export function useChannelEvents() {
 
       // WebSocket needs explicit reconnect handling.
       socket.onclose = (event) => {
+        stopTellingView?.();
+        stopTellingView = undefined;
         if (stopped) return;
         /*
          * The organization began to hold the person out until they sign in through their company: the server ends the
@@ -1016,6 +1104,7 @@ export function useChannelEvents() {
     return () => {
       stopped = true;
       stopWaiting?.();
+      stopTellingView?.();
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
       if (readTimer !== undefined) window.clearTimeout(readTimer);
       // Cleared first: the close below must not schedule a reconnect for a screen that is gone.

@@ -30,6 +30,8 @@
  * Imports nothing of the app but the hosted sign-in's address, the window's own way to the browser
  * and the embed settings, so the transport (`lib/client.ts`) can call it.
  */
+
+import { sessionStore } from "@openbot/shared/browser-storage";
 import {
   inDesktopCookieMode,
   openInPersonsBrowser,
@@ -91,7 +93,7 @@ export const renewalDeps = {
   now: () => Date.now(),
   storage: (): Storage | null => {
     try {
-      return window.sessionStorage;
+      return sessionStore();
     } catch {
       return null;
     }

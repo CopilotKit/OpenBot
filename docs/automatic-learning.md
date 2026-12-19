@@ -1,10 +1,10 @@
 # Automatic learning
 
-Open **Admin → Automatic learning** to choose which Bots contribute completed conversations to a CopilotKit Intelligence Learning container and receive its published skills. Learning defaults on for managed and self-hosted deployments; a saved off setting is preserved. Collection and delivery require an existing, assigned container. OpenBot still starts and chats without one.
+Open **Admin → Automatic learning** to choose which Bots contribute completed conversations to a CopilotKit Intelligence Learning container and receive its published skills. Learning is there only where the deployment's licence includes it and, where the deployment names the organizations that have it (`OPENBOT_LEARNING_ORGANIZATION_IDS`), only for those. In the self-hosted bundle automatic learning is off by default; a saved off setting is preserved. Collection and delivery require an existing, assigned container. OpenBot still starts and chats without one.
 
 Out of the box, OpenBot assigns that container itself: when nothing is saved in Admin and no container is named in the environment, the server makes its Intelligence project's `openbot` container the default as soon as that container exists. See [Automatic assignment](#automatic-assignment).
 
-OpenBot Desktop runs a local Intelligence of its own and names no container in `.env`, so the server creates and assigns that Intelligence's `openbot` container itself (see [Automatic assignment](#automatic-assignment)). An installation an earlier Desktop set up against managed or self-hosted Intelligence is not reopened against it. The local Learning agent thinks with the person's own model: their OpenAI or Anthropic key, or, for a Claude or ChatGPT plan, the OpenBot server's Learning endpoint, which answers each call on that plan and accepts only a secret Desktop mints once per installation. With any other model sign-in Learning has no model, and Settings → Learning says so. Learning never gets a model through CopilotKit.
+OpenBot Desktop runs a local Intelligence of its own and names no container in `.env`, so the server creates and assigns that Intelligence's `openbot` container itself (see [Automatic assignment](#automatic-assignment)). An installation an earlier Desktop set up against managed or self-hosted Intelligence is not reopened against it. The local Learning agent thinks with the person's own model: their OpenAI or Anthropic key, or, for a Claude or ChatGPT plan, the OpenBot server's Learning endpoint, which answers each call on that plan and accepts only a secret Desktop mints once per installation. With any other model sign-in Learning has no model, and Teach a Bot says so once a recording is saved. Learning never gets a model through CopilotKit.
 
 For a fresh managed clone, copy `.env.example` to `.env`, then run from the OpenBot root:
 
@@ -72,13 +72,25 @@ Thread assignment is unchanged: a conversation's evidence still goes to its Bot'
 
 Skills learned from a person's recordings are reviewed in OpenBot, so nobody has to open the Intelligence dashboard for it.
 
-- **Who approves.** On **Admin → Automatic learning**, **Who approves skills learned from people's recordings** is either **Admins** or **Each person, for their own Bots**. With admins, a skill from a recording waits under **Waiting for an admin** on the person's Skills page and under **From people's recordings** for an admin. With each person, it waits under **Waiting for your review** on their own Skills page.
+- **Who approves.** On **Admin → Automatic learning**, **Who approves skills learned from people's recordings** is either **Admins** or **Each person, for their own Bots**. With admins, a skill from a recording shows under **Proposed skills** on the person's Skills page, to read only, and waits under **From people's recordings** for an admin. With each person, it waits under **Proposed skills** on their own Skills page, to approve or reject.
 - **Reaching other Bots.** A skill a person approves for themselves reaches only their own Bots. To share it, the person picks **Everyone's Bots** or **The skills I choose** under **Who else's Bots use your skills**, which an admin has to allow first, then presses **Ask to share** beside the skill under **Your skills**. It then reads **Asked to share**, and an admin decides under **Sharing requests** on the Automatic learning page.
 - **Your recordings.** **Teach a Bot** lists each person's recordings under **Your recordings**, and the Recorder's popup links to it after a recording is sent (**See it on Teach a Bot**). The list needs Intelligence 0.16 with recordings (trajectories) switched on. Recordings cannot be deleted from OpenBot.
 - **Reading a skill.** Opening a waiting skill shows its SKILL.md, why it was proposed, and the conversations and recordings it came from. Read it before approving or rejecting it.
-- **Learn now.** Where people approve their own skills, and in the personal edition, **Learn now** on Skills starts an analysis at once. In the personal edition, **Approve new skills automatically** is on by default. It approves what is waiting when Skills opens, every 15 minutes, and when it is switched on.
+- **Learn now.** Where people approve their own skills, and in the personal edition, **Learn from saved recordings** and **Learn from finished conversations** on Skills start an analysis at once, as **Learn now** on Teach a Bot does after a recording. A person can also ask any of their Bots for it ("look for skills in my finished chats now"). It runs once they approve its card, asks every time, never runs from a routine, a goal or another Bot, and what it finds still waits for review. In the personal edition, **Approve new skills automatically** is on by default. It approves what is waiting when Skills opens, every 15 minutes, and when it is switched on.
 - **Analysis runs and published skills.** **Analysis runs** and **Published skills** on the Automatic learning page show what Intelligence has analysed and what Bots can now use.
 - **Still in the dashboard.** Schedules and insights stay in the Intelligence dashboard.
+
+## A Bot's learned/ folder
+
+Where Bot admin is on, a Bot's **Instructions & skills** tab shows what the Bot has learned as a folder of its own, **learned/**, beside the instructions and skills people wrote for it. What is in it runs right away: there is no approval step here.
+
+- **learned/global/** holds the skills the Bot learned for everyone who uses it, one folder per skill. Anyone who may change the Bot sees it; anyone else sees no global/ folder at all.
+- **learned/per-user/** holds one folder: yours, with the skills the Bot learned only for you. Nobody sees another person's, admins included.
+- **Where a file came from.** Opening a file shows its scope (**Learned · shared with everyone** or **Learned · only for this person**), its revision, who approved it and when, and who last edited it and when.
+- **Edit** changes one file's text and saves it at once. The Bot uses the new text from its next conversation. SKILL.md can't be saved empty: forget the skill instead.
+- **Forget** removes the whole skill, all its files, after you confirm in place. The Bot stops using it from its next conversation. It can't be undone.
+- **Move to determined/** (on a global skill) turns what the Bot learned into a skill people own: it leaves learned/ and appears under determined/, where it is edited like any other written skill.
+- **Ask your Bot.** "Edit the learned skill Score deal risk so it says above 50", "forget my learned Preferences skill" or "move Score deal risk to determined/" works too. The Bot shows the change on an approval card first: each file's text before and after for an edit, and for a move the folder it leaves and the one it goes to. Forgetting, moving and editing a skill the Bot learned for everyone ask every time, with only Allow once and Deny.
 
 ## Credentials and permissions
 

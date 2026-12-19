@@ -1,5 +1,6 @@
 //! The parts of the shell that are worth testing without a window around them.
 pub mod acquire;
+pub mod agent_sync;
 pub mod ai_connection;
 pub mod app_location;
 pub mod app_update;
@@ -10,6 +11,7 @@ pub mod cli_release;
 pub mod client_version;
 pub mod composio;
 pub mod connected;
+pub mod database_health;
 pub mod deployment;
 pub mod deployment_release;
 pub mod docker_config;
@@ -57,9 +59,12 @@ pub mod recorder_external;
 pub mod recorder_host;
 pub mod recorder_install;
 pub mod registry;
+pub mod relaunch;
 pub mod release_images;
 pub mod saved_intent;
 pub mod security_floor;
+pub mod setup_cause;
+pub mod setup_finished;
 pub mod shell_updates;
 pub mod sign_in_redirect;
 pub mod speech;

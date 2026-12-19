@@ -24,6 +24,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { statusWash, statusInk } from "@/components/ui/status-tint";
 import { cn } from "@/lib/utils";
 
 /**
@@ -59,27 +60,27 @@ const VERDICTS: Record<WhatIfVerdict, { label: string; tone: string }> = {
     label: "Allows",
     tone: "bg-success/10 text-success",
   },
-  refuses: { label: "Refuses", tone: "bg-destructive/10 text-destructive" },
+  refuses: { label: "Refuses", tone: statusInk.destructive },
   asks: {
     label: "Asks first",
-    tone: "bg-warning/10 text-warning",
+    tone: statusInk.warning,
   },
   hands_off: {
     label: "Hands off",
-    tone: "bg-warning/10 text-warning",
+    tone: statusInk.warning,
   },
   trial: {
     label: "Would refuse",
-    tone: "bg-warning/10 text-warning",
+    tone: statusInk.warning,
   },
 };
 
 /** The tint on the row that settles the action, as Audit tints the rows worth stopping at. */
 const DECIDES_ROW: Record<WhatIfVerdict, string> = {
   allows: "",
-  refuses: "bg-destructive/5",
-  asks: "bg-warning/5",
-  hands_off: "bg-warning/5",
+  refuses: statusWash.destructive,
+  asks: statusWash.warning,
+  hands_off: statusWash.warning,
   trial: "",
 };
 
@@ -99,17 +100,17 @@ export const OUTCOMES: Record<
   refused: {
     label: "Refused",
     icon: IconBan,
-    tone: "bg-destructive/10 text-destructive",
+    tone: statusInk.destructive,
   },
   asks: {
     label: "Asks first",
     icon: IconMessageQuestion,
-    tone: "bg-warning/10 text-warning",
+    tone: statusInk.warning,
   },
   hands_off: {
     label: "Person does it",
     icon: IconHandStop,
-    tone: "bg-warning/10 text-warning",
+    tone: statusInk.warning,
   },
 };
 

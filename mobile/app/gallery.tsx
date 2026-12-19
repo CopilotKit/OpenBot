@@ -3,6 +3,12 @@ import { Button } from "heroui-native/button";
 import { type ReactNode, useEffect, useState } from "react";
 import { View } from "react-native";
 import { Uniwind, useUniwind } from "uniwind";
+import type { CheckInItem } from "../src/api";
+import type {
+  ConversationMessage,
+  ConversationWait,
+  ModelChoiceInput,
+} from "../src/api/generated/model";
 import type { AppAccess } from "../src/app-access";
 import {
   approvalCaption,
@@ -10,12 +16,18 @@ import {
   DECISION_WORDS,
   decisionLabel,
 } from "../src/approval-words";
+import { chatModelOptions } from "../src/chat-model";
+import { ItemCard } from "../src/check-ins";
 import {
+  AccessLost,
   BotOrb,
   BotTile,
   Card,
   ChoiceList,
   Composer,
+  ComputerWaitCard,
+  ComputerWaitEnded,
+  ConversationGone,
   ConversationRow,
   DecisionCard,
   EmptyState,
@@ -29,10 +41,12 @@ import {
   Monogram,
   Notice,
   PersonAvatar,
+  RecipientChip,
   RefusalNotice,
   Row,
   RowGlyph,
   Rows,
+  RunGuardNotice,
   ScrollScreen,
   SearchBar,
   SearchField,
@@ -40,6 +54,7 @@ import {
   Segmented,
   SheetTitle,
   StepsLine,
+  SwipeCard,
   SwipeRow,
   Text,
   Toggle,
@@ -48,6 +63,7 @@ import {
   AppAccessCardPreview,
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
+import { KeyFields, ProviderList } from "../src/connect-ai";
 import {
   type Answer,
   DrawnCard,
@@ -61,13 +77,30 @@ import {
   IconBook,
   IconBrain,
   IconCheck,
+  IconEyeOff,
   IconMessages,
   IconPlayerPause,
+  IconPlayerPlay,
   IconPlug,
+  IconRadar,
   IconSettings,
   IconTool,
   IconTrash,
 } from "../src/icons";
+import { PHONE_PROVIDERS, startingForm } from "../src/setup";
+import {
+  BotLine,
+  Faces,
+  MembershipLine,
+  MentionList,
+  PersonLine,
+  SharedHeading,
+  Waits,
+} from "../src/shared-conversation/shared-conversation";
+import {
+  type MembershipEvent,
+  typingLine,
+} from "../src/shared-conversation/words";
 
 const BOTS = [
   { id: "research", name: "Research", seed: "research" },
@@ -77,6 +110,61 @@ const BOTS = [
     id: "general-assistant",
     name: "General Assistant",
     seed: "general-assistant",
+  },
+];
+
+const GALLERY_MODELS = {
+  source: "openai",
+  default: "sol",
+  models: [
+    {
+      id: "sol",
+      label: "GPT-6.2-Sol",
+      efforts: ["low", "medium", "high", "xhigh"],
+      defaultEffort: "medium",
+    },
+    { id: "luna", label: "GPT-6.2-Luna" },
+  ],
+} satisfies Parameters<typeof chatModelOptions>[0];
+
+const sampleOf = (name: string, variant = "") =>
+  GALLERY_SAMPLES.find(
+    (sample) => sample.name === name && sample.toolCallId.endsWith(variant),
+  ) as (typeof GALLERY_SAMPLES)[number];
+
+/** A paused run's card in every state, under the approval card it is held to. */
+const PAUSED: {
+  component: (typeof GALLERY_SAMPLES)[number];
+  asked: "waiting" | "done";
+  answer?: Answer;
+}[] = [
+  { component: sampleOf("askApproval"), asked: "waiting" },
+  ...(["progressing", "found", "looping"] as const).map((verdict) => ({
+    component: sampleOf("openbot_run_paused", verdict),
+    asked: "waiting" as const,
+  })),
+  {
+    component: {
+      ...sampleOf("openbot_run_paused", "progressing"),
+      toolCallId: "sample-paused-kept-going",
+    },
+    asked: "done",
+    answer: { kind: "choice", choice: "keep_going" },
+  },
+  {
+    component: {
+      ...sampleOf("openbot_run_paused", "looping"),
+      toolCallId: "sample-paused-stopped",
+    },
+    asked: "done",
+    answer: { kind: "choice", choice: "stop" },
+  },
+  {
+    component: {
+      ...sampleOf("openbot_run_paused", "found"),
+      toolCallId: "sample-paused-not-answered",
+    },
+    asked: "done",
   },
 ];
 
@@ -102,6 +190,91 @@ const CARDS: DrawnSetting = {
   }),
   botName: (id) => BOTS.find((bot) => bot.id === id)?.name,
 };
+
+/** What a Chief of Staff's first look raises, made up: a Decision still open, an Action started, a note hidden. */
+const GALLERY_ITEMS: CheckInItem[] = [
+  {
+    id: "sample-decision",
+    botId: "chief-of-staff",
+    title: "Reply to Acme about the renewal discount",
+    detail:
+      "Decision: Acme asked for 10% off the renewal. I drafted a reply that offers 5% for a two-year term.",
+    checkInId: "sample",
+    sourceRef: null,
+    pingId: null,
+    deliveredAt: null,
+    resolvedAt: null,
+    sourceApp: "Gmail",
+    sourceLink: "https://mail.google.com/",
+    status: "open",
+    createdAt: "2026-12-07T08:00:00.000Z",
+    originBots: [
+      { id: "research", name: "Research" },
+      { id: "analyst", name: "Analyst" },
+    ],
+    feedback: null,
+  },
+  {
+    id: "sample-action",
+    botId: "chief-of-staff",
+    title: "Move Thursday's design review",
+    detail: "Action: Two of four people declined. Friday 10:00 works for all.",
+    checkInId: "sample",
+    sourceRef: null,
+    pingId: null,
+    deliveredAt: null,
+    resolvedAt: null,
+    sourceApp: "Google Calendar",
+    sourceLink: null,
+    status: "started",
+    createdAt: "2026-12-07T08:00:00.000Z",
+    originBots: [{ id: "engineer", name: "Engineer" }],
+    feedback: {
+      verdict: "useful",
+      reasons: [],
+      ownWords: null,
+      at: "2026-12-07T08:05:00.000Z",
+    },
+  },
+  {
+    id: "sample-information",
+    botId: "chief-of-staff",
+    title: "Q4 pipeline closed above target",
+    detail:
+      "For information: 112% of target, led by two late enterprise deals.",
+    checkInId: "sample",
+    sourceRef: null,
+    pingId: null,
+    deliveredAt: null,
+    resolvedAt: null,
+    sourceApp: null,
+    sourceLink: null,
+    status: "dismissed",
+    createdAt: "2026-12-07T08:00:00.000Z",
+    originBots: [{ id: "analyst", name: "Analyst" }],
+    feedback: null,
+  },
+];
+
+/** A provider's page on Connect your AI: its fields as the person meets them, typed into here. */
+function ProviderKeySample({ id }: { id: string }) {
+  const provider = PHONE_PROVIDERS.find((one) => one.id === id) ?? null;
+  const [form, setForm] = useState(() => startingForm(provider));
+  if (!provider) return null;
+  return (
+    <View className="gap-4">
+      <Text variant="heading" className="text-center text-xl">
+        {provider.name}
+      </Text>
+      <KeyFields
+        provider={provider}
+        form={form}
+        busy={false}
+        onChange={setForm}
+      />
+    </View>
+  );
+}
 
 /** One part of the gallery, shown unless `only` names another. */
 function Part({
@@ -137,6 +310,11 @@ export default function Gallery() {
   const [on, setOn] = useState(true);
   const [choice, setChoice] = useState<"allow" | "ask" | "hand_off">("ask");
   const [draft, setDraft] = useState("");
+  const [pinned, setPinned] = useState(false);
+  const [modelChoice, setModelChoice] = useState<ModelChoiceInput>({
+    model: null,
+    effort: null,
+  });
   const [query, setQuery] = useState("");
   if (!__DEV__) return <Redirect href="/" />;
   return (
@@ -275,6 +453,23 @@ export default function Gallery() {
           />
         </Part>
 
+        <Part only={params.only} title="AI providers">
+          <ProviderList onChoose={() => {}} />
+        </Part>
+
+        <Part only={params.only} title="Every AI provider">
+          {/* Starts open: the provider Bots use is behind Show more. */}
+          <ProviderList using="bedrock" onChoose={() => {}} />
+        </Part>
+
+        <Part only={params.only} title="Amazon Bedrock's key">
+          <ProviderKeySample id="bedrock" />
+        </Part>
+
+        <Part only={params.only} title="LiteLLM's key">
+          <ProviderKeySample id="litellm" />
+        </Part>
+
         <Part only={params.only} title="Cards">
           <Card>
             <Text variant="label" className="font-semibold">
@@ -323,6 +518,8 @@ export default function Gallery() {
               bots={[BOTS[2]]}
               lastMessage="I just finished up the mobile app, what would you like me to tackle next?"
               when="Nov 23"
+              pinned={pinned}
+              onSetPinned={setPinned}
               onPress={() => {}}
             />
           </View>
@@ -339,7 +536,7 @@ export default function Gallery() {
             <BotTile name="Analyst" seed="analyst" onPress={() => {}} />
           </View>
         </Part>
-        <Part title="A list's rows, to the screen's edges">
+        <Part only={params.only} title="A list's rows, to the screen's edges">
           <View className="-mx-4">
             <ListRow
               leading={<Monogram name="Acme" />}
@@ -362,6 +559,20 @@ export default function Gallery() {
                 onPress={() => {}}
               />
             </SwipeRow>
+            <SwipeCard
+              accept={{
+                label: "Work on it",
+                icon: IconPlayerPlay,
+                onSwipe: () => {},
+              }}
+              dismiss={{ label: "Hide", icon: IconEyeOff, onSwipe: () => {} }}
+            >
+              <ListRow
+                leading={<RowGlyph icon={IconRadar} />}
+                title="Reply to Acme about the renewal"
+                description="Swipe it right to work on it, left to hide it"
+              />
+            </SwipeCard>
             <ListRow
               leading={<RowGlyph icon={IconBell} />}
               title="Notifications"
@@ -415,6 +626,22 @@ export default function Gallery() {
           </View>
         </Part>
 
+        <Part only={params.only} title="Pictures from the web">
+          {/* A Bot's reply naming pictures on other websites: each held until Show image. */}
+          <View className="gap-3">
+            <Message
+              from="bot"
+              text={[
+                "Here is the quarter, with the chart.",
+                "",
+                "![Revenue chart](https://picsum.photos/seed/openbot/600/300)",
+                "",
+                "The ![logo](https://picsum.photos/seed/logo/48/48) team signed on Monday.",
+              ].join("\n")}
+            />
+          </View>
+        </Part>
+
         <Part only={params.only} title="Conversation cards">
           {/* As the web app's transcript draws them: the same words, the same presses. */}
           <View className="gap-4">
@@ -425,6 +652,12 @@ export default function Gallery() {
             />
             <Message from="person" text="And the meeting notes too." />
             <RefusalNotice said="You've used this month's AI. Add a card to keep going." />
+            {/* OpenBot's note on a run it stopped: Continue on the last word, nothing on an older one. */}
+            <RunGuardNotice
+              text="The Bot reached its limit for one run. What it got done is above. To finish the rest, reply here and it carries on where it stopped."
+              onContinue={() => {}}
+            />
+            <RunGuardNotice text="OpenBot stopped this run after 100 steps, the most a run takes when nobody is watching. What the Bot got done is above. To finish the rest, reply here and it carries on where it stopped." />
             <StepsLine
               steps={[
                 {
@@ -484,6 +717,42 @@ export default function Gallery() {
               }))}
               onSubmit={() => {}}
             />
+            {/* A Bot's computer waiting on the person: open, held, and what came of it under its step. */}
+            <ComputerWaitCard
+              botName="Payroll Helper"
+              reason="This site presented a Cloudflare security challenge. Take control and complete the check, then hand control back."
+              holding={false}
+              onTakeControl={() => {}}
+              onCancel={() => {}}
+            />
+            <ComputerWaitCard
+              botName="Payroll Helper"
+              reason="This site presented a Cloudflare security challenge. Take control and complete the check, then hand control back."
+              holding
+            />
+            <ComputerWaitEnded
+              title="Taken over and handed back"
+              done
+              reason="This site presented a Cloudflare security challenge."
+            />
+            <ComputerWaitEnded
+              title="Nobody took over in time"
+              done={false}
+              reason="This site presented a Cloudflare security challenge."
+            />
+          </View>
+        </Part>
+
+        <Part only={params.only} title="Proactivity cards">
+          {/* A Chief of Staff's first look ends in these: open, then what became of each, as on the web app. */}
+          <View className="gap-4">
+            <MessageEvent
+              icon={IconRadar}
+              text="Looking across your apps and Bots for what needs you."
+            />
+            {GALLERY_ITEMS.map((item) => (
+              <ItemCard key={item.id} item={item} botName="Chief of Staff" />
+            ))}
           </View>
         </Part>
 
@@ -502,7 +771,7 @@ export default function Gallery() {
               "",
               "> Get there before 6, the line is long.",
               "",
-              "Run `pizza --near me` or see https://tonys.com.",
+              "Run `pizza --near me` or see the [restaurant shortlist and booking notes](https://docs.google.com/document/d/gallery/edit).",
               "",
               "```",
               '{ "open": "5pm", "close": "11pm" }',
@@ -525,6 +794,25 @@ export default function Gallery() {
           </DrawnContext.Provider>
         </Part>
 
+        <Part only={params.only} title="Paused runs">
+          {/* A run paused at its limit, in each state, under a Bot's approval card waiting, to hold it to. */}
+          <View className="gap-3">
+            {PAUSED.map(({ component, asked, answer }) => (
+              <DrawnContext.Provider
+                key={component.toolCallId}
+                value={{
+                  ...CARDS,
+                  answers: new Map(
+                    answer ? [[component.toolCallId, answer]] : [],
+                  ),
+                }}
+              >
+                <DrawnCard component={component} asked={asked} />
+              </DrawnContext.Provider>
+            ))}
+          </View>
+        </Part>
+
         <Part only={params.only} title="Sheet title (Android)">
           <SheetTitle title="New chat" />
         </Part>
@@ -535,6 +823,10 @@ export default function Gallery() {
             onChangeText={setDraft}
             onSend={() => setDraft("")}
             onAttach={() => {}}
+            models={{
+              ...chatModelOptions(GALLERY_MODELS, modelChoice),
+              onPick: setModelChoice,
+            }}
             onSpeak={() => {}}
             placeholder="Message Research"
           />
@@ -568,12 +860,152 @@ export default function Gallery() {
           </View>
         </Part>
 
+        <Part only={params.only} title="A shared conversation's people">
+          <View className="gap-3">
+            <Rows>
+              <Row
+                leading={<PersonAvatar name="Ada Lovelace" size={32} />}
+                title="You"
+                description="Started this conversation"
+              />
+              <Row
+                leading={<PersonAvatar name="Grace Hopper" size={32} />}
+                title="Grace Hopper"
+                description="grace@example.com"
+                trailing={
+                  <Button size="sm" variant="secondary">
+                    Remove
+                  </Button>
+                }
+              />
+              <Row
+                leading={<PersonAvatar name="Lin Chen" size={32} />}
+                title="Lin Chen"
+                description="Adding…"
+              />
+              <Row
+                leading={<BotOrb seed="research" name="Research" size={32} />}
+                title="Research"
+                description="Bot"
+                trailing={
+                  <Button size="sm" variant="secondary">
+                    Remove
+                  </Button>
+                }
+              />
+            </Rows>
+            <Text variant="caption" tone="muted" className="px-1">
+              Grace Hopper was added.
+            </Text>
+          </View>
+        </Part>
+
+        <Part only={params.only} title="To: in New chat">
+          <View className="flex-row flex-wrap items-center gap-1.5">
+            <Text tone="muted" className="mr-1 text-sm">
+              To:
+            </Text>
+            <RecipientChip
+              leading={<BotOrb seed="research" name="Research" size={20} />}
+              name="Research"
+              onRemove={() => {}}
+            />
+            <RecipientChip
+              leading={<PersonAvatar name="Grace Hopper" size={20} />}
+              name="Grace Hopper"
+              onRemove={() => {}}
+            />
+            <RecipientChip
+              leading={<PersonAvatar name="someone@example.com" size={20} />}
+              name="someone.with.a.long.address@example.com"
+              onRemove={() => {}}
+            />
+          </View>
+        </Part>
+
         <Part only={params.only} title="Empty state">
           <EmptyState
             icon={IconMessages}
             title="No chats yet"
             description="Start one with the + button."
             action={<Button size="sm">New chat</Button>}
+          />
+        </Part>
+
+        <Part only={params.only} title="Deleted conversation">
+          <ConversationGone onBack={() => {}} />
+        </Part>
+
+        <Part only={params.only} title="Shared access lost">
+          <AccessLost onBack={() => {}} />
+        </Part>
+
+        <Part only={params.only} title="Shared lines">
+          <View className="items-center">
+            <SharedHeading
+              title="Launch plan"
+              bots={SHARED_BOTS}
+              working
+              onPress={() => {}}
+            />
+          </View>
+          <View className="gap-5">
+            <MembershipLine run={SHARED_ADDED} names={SHARED_NAMES} />
+            <PersonLine line={SHARED_LINES.ada} names={SHARED_NAMES} />
+            <BotLine
+              line={SHARED_LINES.planner}
+              bot={SHARED_BOTS[0]}
+              names={SHARED_NAMES}
+              reply={undefined}
+              stopping={false}
+              onStop={() => {}}
+            />
+            <PersonLine line={SHARED_LINES.mine} names={SHARED_NAMES} />
+            <BotLine
+              line={SHARED_LINES.running}
+              bot={SHARED_BOTS[0]}
+              names={SHARED_NAMES}
+              reply={undefined}
+              stopping={false}
+              onStop={() => {}}
+            />
+            <BotLine
+              line={SHARED_LINES.stopped}
+              bot={SHARED_BOTS[0]}
+              names={SHARED_NAMES}
+              reply={undefined}
+              stopping={false}
+              onStop={() => {}}
+            />
+          </View>
+        </Part>
+
+        <Part only={params.only} title="Shared box">
+          <Waits
+            waits={SHARED_WAITS}
+            me="p_me"
+            names={SHARED_NAMES}
+            onDecide={() => {}}
+          />
+          <Text variant="caption" tone="muted" className="px-2">
+            {typingLine(["Ada Lovelace"])}
+          </Text>
+          <MentionList
+            choices={[
+              { kind: "bot", id: "b_plan", name: "Planner" },
+              { kind: "person", id: "p_ada", name: "Ada Lovelace" },
+              { kind: "person", id: "p_grace", name: "Grace Hopper" },
+            ]}
+            bots={SHARED_BOTS}
+            onPick={() => {}}
+          />
+          <Faces
+            bots={SHARED_BOTS}
+            people={[
+              { id: "p_ada", name: "Ada Lovelace" },
+              { id: "p_grace", name: "Grace Hopper" },
+            ]}
+            size={56}
           />
         </Part>
       </ScrollScreen>
@@ -598,6 +1030,7 @@ const GALLERY_APP: AppAccess = {
   connect: "consent",
   state: "not_connected",
   unavailable: null,
+  cannotConnect: null,
   accountHolder: "you",
   asksFirst: false,
   granted: false,
@@ -713,3 +1146,121 @@ const GALLERY_HAND_OFF = {
   ...GALLERY_APPROVAL,
   policy: { source: "rule", behaviour: "hand_off" },
 };
+
+/** A shared conversation's lines, as the person "p_me" reads them, with Ada and Grace and the Bot Planner. */
+const SHARED_BOTS = [{ id: "b_plan", name: "Planner", seed: "planner" }];
+const SHARED_NAMES = {
+  me: "p_me",
+  people: new Map([
+    ["p_me", "You"],
+    ["p_ada", "Ada Lovelace"],
+    ["p_grace", "Grace Hopper"],
+  ]),
+  bots: new Map([["b_plan", "Planner"]]),
+};
+const sharedLine = (
+  line: Partial<ConversationMessage> & { id: string },
+): ConversationMessage => ({
+  role: "person",
+  personId: null,
+  botId: null,
+  text: "",
+  status: "completed",
+  createdAt: "2026-12-16T10:00:00Z",
+  ...line,
+});
+const SHARED_ADDED: MembershipEvent[] = [
+  {
+    action: "added",
+    actorId: "p_ada",
+    personId: "p_grace",
+    text: "Ada Lovelace added Grace Hopper",
+  },
+  {
+    action: "added",
+    actorId: "p_ada",
+    personId: "p_me",
+    text: "Ada Lovelace added you",
+  },
+];
+const SHARED_LINES = {
+  ada: sharedLine({
+    id: "s1",
+    personId: "p_ada",
+    text: "@Planner can you pull the launch dates into one list?",
+  }),
+  planner: sharedLine({
+    id: "s2",
+    role: "bot",
+    botId: "b_plan",
+    askedBy: "p_ada",
+    text: "Launch is on 12 January; the press briefing is the Friday before.",
+    steps: [{ name: "search_openbot_docs" }],
+  }),
+  mine: sharedLine({
+    id: "s3",
+    personId: "p_me",
+    text: "Thanks. @Planner draft the briefing note for Friday.",
+  }),
+  running: sharedLine({
+    id: "s4",
+    role: "bot",
+    botId: "b_plan",
+    askedBy: "p_me",
+    status: "running",
+    text: "Drafting the note now",
+  }),
+  stopped: sharedLine({
+    id: "s5",
+    role: "bot",
+    botId: "b_plan",
+    askedBy: "p_grace",
+    status: "stopped",
+    stoppedBy: "p_grace",
+    text: "Here's a first pass at the",
+  }),
+} as const;
+const SHARED_WAITS: ConversationWait[] = [
+  {
+    kind: "approval",
+    messageId: "s4",
+    botId: "b_plan",
+    askedFor: "p_me",
+    approval: {
+      id: "ap_shared",
+      status: "pending",
+      decision: null,
+      result: null,
+      createdAt: "2026-12-16T10:00:00Z",
+      decidedAt: null,
+      consumedAt: null,
+      completedAt: null,
+      action: {
+        botId: "b_plan",
+        toolRef: "gmail/send_email",
+        scope: "gmail",
+        effect: "write",
+        threadId: "t_shared",
+        policy: {
+          behaviour: "ask",
+          source: "conversation",
+          reason: "A shared conversation asks every time.",
+        },
+      },
+    },
+  },
+  {
+    kind: "question",
+    messageId: "s5",
+    botId: "b_plan",
+    askedFor: "p_grace",
+    question: {
+      id: "q_shared",
+      botId: "b_plan",
+      conversationBotId: "b_plan",
+      threadId: "t_shared",
+      question: "Which time zone should the dates use?",
+      createdAt: "2026-12-16T10:00:00Z",
+    },
+  },
+];

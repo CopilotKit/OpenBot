@@ -13,7 +13,7 @@
  * signed ad hoc, and for the developer-id checks a stand-in `codesign` reports a Developer ID
  * signature.
  */
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   chmodSync,
   copyFileSync,
@@ -27,6 +27,9 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { plan as helperPlan } from "./onepassword-helper";
 import { HELPER_OVERLAY } from "./signed-build";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (344 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const repository = resolve(import.meta.dir, "..", "..");
 const scripts = import.meta.dir;
@@ -719,17 +722,16 @@ test("the CI Linux build installs Zig 0.17.1, checked against its SHA-256, befor
   const zig = stepIndex(steps, "Install Zig for the Linux helper");
   const step = steps[zig] as WorkflowStep;
   expect(step.if).toBe("matrix.platform == 'linux'");
-  expect(step.shell).toBe("bash");
-  expect(step.env?.ZIG_VERSION).toBe(ZIG_VERSION);
-  expect(step.env?.ZIG_SHA256).toBe(ZIG_SHA256);
-  const run = step.run ?? "";
-  // Through download.sh, which retries and gives up on a stalled server, then checked before use.
-  expect(run).toContain("source desktop/scripts/download.sh");
-  expect(run).toContain(
-    "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz",
+  // Through .github/actions/cached-tool, which checks the SHA-256 on every run, from the cache or
+  // the network, and puts the toolchain's folder on the PATH. Never cached for a release.
+  expect(step.uses).toBe("$/.github/actions/cached-tool");
+  expect(String(step.with?.version)).toBe(ZIG_VERSION);
+  expect(step.with?.sha256).toBe(ZIG_SHA256);
+  expect(step.with?.url).toBe(
+    `https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz`,
   );
-  expect(run).toContain('echo "$ZIG_SHA256  $archive" | sha256sum -c -');
-  expect(run).toContain('>> "$GITHUB_PATH"');
+  expect(step.with?.extract).toBe(`zig-x86_64-linux-${ZIG_VERSION}`);
+  expect(step.with?.cache).toBe(`$\{{ inputs.channel != 'release' }}`);
   expect(zig).toBeLessThan(stepIndex(steps, "Build the 1Password helper"));
   // No C compiler is installed for Windows: its helper is built without CGO. Every step that
   // installs one runs on Linux alone; a step with no `if` would run on Windows too.

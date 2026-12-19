@@ -1,4 +1,5 @@
 import type { ChannelPage } from "./queries";
+import { keptByThePage } from "@/lib/page-memory";
 
 /*
  * A TURN THE ROSTER WAS TOLD OF IS NOT FORGOTTEN WHEN THE ROSTER IS READ AGAIN.
@@ -93,3 +94,4 @@ export function resetHeldBusy(): void {
   here.clear();
   heard.clear();
 }
+keptByThePage(resetHeldBusy);

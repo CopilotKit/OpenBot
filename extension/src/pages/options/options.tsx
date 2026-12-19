@@ -34,10 +34,15 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import type { PageStateResponse } from "../../protocol/messages";
+import { BotBrowserSection } from "../ui/bot-browser";
 import { Page } from "../ui/page";
 import { ask as askBackground } from "../ui/runtime";
 
-type OptionsDeps = { ask: typeof askBackground };
+type OptionsDeps = {
+  ask: typeof askBackground;
+  /** Calls back when what the Bots section shows changes (chrome.storage by default). */
+  watchBotBrowser: (changed: () => void) => () => void;
+};
 
 const VIA: Record<RecorderConnectVia, string> = {
   web: "Connected from OpenBot in your browser",
@@ -180,6 +185,14 @@ export function Options({ deps }: { deps?: Partial<OptionsDeps> }) {
           </p>
         ) : null}
       </PageSection>
+      {connection ? (
+        <BotBrowserSection
+          deps={{
+            ask,
+            ...(deps?.watchBotBrowser ? { watch: deps.watchBotBrowser } : {}),
+          }}
+        />
+      ) : null}
       <PageSection
         title="Narration"
         description="Whether the Recorder listens to you while you record and adds what you say to your steps as text. Your browser turns it into text on your own computer."

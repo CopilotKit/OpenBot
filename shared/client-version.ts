@@ -20,8 +20,42 @@ export const CLIENT_HEADER = "OpenBot-Client";
 export const CLIENT_KINDS = ["web", "desktop", "mobile", "recorder"] as const;
 export type ClientKind = (typeof CLIENT_KINDS)[number];
 
-/** The OpenBot release this code is: the version every app built from it reports. */
-export const RELEASE = RELEASE_VERSION;
+/** The release this source is: package.json's version, which the build reads. */
+export const SOURCE_RELEASE: string = RELEASE_VERSION;
+
+/**
+ * The OpenBot release this code runs as: the version every app reports and every client-version check
+ * holds. Said when it runs, not built in, so the image `main` built for a commit is the image any
+ * release of it publishes, and a release that reuses an earlier release's images still says its own
+ * number:
+ *  - in a page the server served, its `<meta name="openbot:release">` (the server writes it from the
+ *    release it runs as);
+ *  - in the server, OPENBOT_BUILD_VERSION, which the chart, Compose, OpenBot Desktop and the Cloud
+ *    rolls set.
+ * Anything else (a development server, the Recorder, a test) is the release its source is.
+ */
+export const RELEASE: string = runtimeRelease() ?? SOURCE_RELEASE;
+
+function runtimeRelease(): string | undefined {
+  const scope = globalThis as {
+    document?: {
+      querySelector(selector: string): {
+        getAttribute(name: string): string | null;
+      } | null;
+    };
+    process?: { env?: Record<string, string | undefined> };
+  };
+  const said = scope.document
+    ? scope.document
+        .querySelector('meta[name="openbot:release"]')
+        ?.getAttribute("content")
+    : scope.process?.env?.OPENBOT_BUILD_VERSION;
+  const release = said?.trim().replace(/^v/, "");
+  return release &&
+    /^(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:-([0-9A-Za-z.-]{1,64}))?$/.test(release)
+    ? release
+    : undefined;
+}
 
 /** The API versions this release serves, and the ones its apps speak. */
 export const API_VERSIONS: readonly string[] = ["v2"];

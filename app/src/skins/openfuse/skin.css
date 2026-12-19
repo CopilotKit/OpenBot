@@ -84,7 +84,7 @@
 
 /*
  * OpenFuse is set in the device's own system font. `--font-sans` above is the token OpenBot's
- * headings read; the page itself takes it here, because OpenBot names Figtree on `html` directly.
+ * headings read; the page itself takes it here, because OpenBot names Inter on `html` directly.
  */
 :root[data-skin="openfuse"] {
   font-family: var(--font-sans);
@@ -270,9 +270,20 @@
   .openfuse-frame
   [data-openfuse-menu] {
   left: max(0px, calc(68px - (100vw - 100% - 40px) / 2));
+  /*
+   * Beside the buttons, on their row: 6px higher than its usual 16px puts its middle on theirs. The
+   * header's column is 760px and 40px wider than the header, so `(100vw - 800px) / 2` is the room
+   * left of it, as above, and a button clear of the corner keeps its 16px.
+   */
+  top: calc(16px - clamp(0px, 68px - (100vw - 800px) / 2, 6px));
 }
 :root[data-skin="openfuse"][data-desktop-titlebar="overlay"]
   .openfuse-frame
   > aside {
   padding-left: 88px;
+  /*
+   * Its row on the buttons' row (their middle 32.5px down) and its edge well below them, where its
+   * 6px top padding put the row's middle at 20px and its line 3px under the buttons.
+   */
+  padding-top: calc(var(--spacing) * 4.5);
 }

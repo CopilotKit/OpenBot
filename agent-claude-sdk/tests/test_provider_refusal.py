@@ -6,7 +6,7 @@ would exceed the rate limit …" sat in the conversation as its reply, and was s
 history on the next turn. The texts below are what Claude Code 2.1.259 (bundled with
 claude-agent-sdk 0.2.152) wrote when the Anthropic API answered with each refusal, captured on
 2026-11-07 against a local stub serving Anthropic's real error bodies, each cut where it goes on to
-advice of its own. The server says each in words (server/src/agents/provider-refusal.ts).
+advice of its own. The server says each in words (the server).
 """
 
 import asyncio

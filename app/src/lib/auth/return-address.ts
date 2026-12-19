@@ -24,6 +24,9 @@
  * written (percent-encoded). The smallest cap the server puts on a return address, and what fits
  * any proxy even once it is encoded again inside another address.
  */
+
+import { sessionStore } from "@openbot/shared/browser-storage";
+
 export const RETURN_ADDRESS_MAX = 2048;
 
 /** The query parameter that names a parked query on the way back. */
@@ -48,7 +51,7 @@ export const returnAddressDeps = {
   },
   storage: (): Storage | null => {
     try {
-      return window.sessionStorage;
+      return sessionStore();
     } catch {
       return null;
     }

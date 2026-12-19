@@ -168,18 +168,118 @@ test("Told to stop part way through a run, the engine finishes the run, then lea
   }
 });
 
-/** A port nothing listens on now. */
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  return port;
+/*
+ * A RUN STILL BEING SENT WHEN THE ENGINE IS TOLD TO STOP IS READ WHOLE AND ANSWERED. Counted only
+ * once its body was read, a run still uploading was invisible to the drain, which found nothing under
+ * way and closed every connection: the upload reset with nothing answered, which a server reads as an
+ * engine that died on the run, and doesn't send again (a big run, past 4 MiB). A rolling deploy must
+ * never look like that.
+ */
+test("Told to stop while a run is still being sent, the engine reads it whole, answers it, then leaves", async () => {
+  const model = await slowModel();
+  model.open();
+  const { server, leaving, base } = await engineOn(model.base);
+  const exits: number[] = [];
+  let exited: () => void = () => {};
+  const gone = new Promise<void>((resolve) => {
+    exited = resolve;
+  });
+  const leave = leaver(
+    server,
+    leaving,
+    { keepServingMs: 0, drainMs: 10_000 },
+    {
+      exit: (code) => {
+        exits.push(code);
+        exited();
+      },
+      log: () => {},
+    },
+  );
+  try {
+    const body = Buffer.from(JSON.stringify(conversation()));
+    const half = Math.floor(body.length / 2);
+    const arrived = new Promise<void>((resolve) =>
+      server.once("request", () => resolve()),
+    );
+    const answered = new Promise<{ status: number; text: string }>(
+      (resolve, reject) => {
+        const sending = httpRequest(
+          `${base}/`,
+          {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "content-length": String(body.length),
+              accept: "text/event-stream",
+              "x-openbot-agent-token": TOKEN,
+            },
+          },
+          (answer) => {
+            let text = "";
+            answer.on("data", (chunk) => {
+              text += String(chunk);
+            });
+            answer.on("end", () =>
+              resolve({ status: answer.statusCode ?? 0, text }),
+            );
+            answer.on("error", reject);
+          },
+        );
+        sending.on("error", reject);
+        sending.write(body.subarray(0, half));
+        // The rest only once the engine has been told to stop.
+        void arrived.then(() => {
+          try {
+            assert.equal(leaving.runs, 1, "a run still uploading is counted");
+          } catch (error) {
+            sending.destroy();
+            reject(error);
+            return;
+          }
+          leave();
+          sending.end(body.subarray(half));
+        });
+      },
+    );
+    const result = await answered;
+    await gone;
+    assert.equal(result.status, 200);
+    const said = events(result.text);
+    assert.equal(said.at(-1)?.type, "RUN_FINISHED");
+    assert.equal(words(said), ANSWER);
+    assert.deepEqual(exits, [0]);
+    assert.equal(leaving.runs, 0);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await model.close();
+  }
+});
+
+/**
+ * The port the engine says it holds once it listens. It is started on PORT=0 and binds a port the
+ * system gives it: a port picked before it starts is free only until something else takes it, and on
+ * a busy runner something does ("EADDRINUSE"). Rejects if it exits before saying.
+ */
+function announcedPort(engine: ReturnType<typeof spawn>): Promise<number> {
+  return new Promise((resolve, reject) => {
+    let said = "";
+    engine.stdout?.on("data", (chunk: Buffer) => {
+      said += chunk.toString();
+      const port = /engine listening on port (\d+)/.exec(said)?.[1];
+      if (port) resolve(Number(port));
+    });
+    engine.on("exit", (code) =>
+      reject(
+        new Error(`the engine exited (${code}) before it listened:\n${said}`),
+      ),
+    );
+  });
 }
 
 test("The engine's own process, sent SIGTERM part way through a run, finishes the run and exits 0", async () => {
   const model = await slowModel();
-  const port = await freePort();
   const engine = spawn(
     process.execPath,
     ["--disable-warning=ExperimentalWarning", "src/main.ts"],
@@ -187,7 +287,7 @@ test("The engine's own process, sent SIGTERM part way through a run, finishes th
       cwd: join(import.meta.dirname, ".."),
       env: {
         ...process.env,
-        PORT: String(port),
+        PORT: "0",
         MANAGED_AGENT_TOKEN: TOKEN,
         BOT_PROVIDER: "openai",
         BOT_MODEL: "gpt-5.2",
@@ -202,17 +302,10 @@ test("The engine's own process, sent SIGTERM part way through a run, finishes th
   const exited = new Promise<number | null>((resolve) =>
     engine.on("exit", (code) => resolve(code)),
   );
-  const base = `http://127.0.0.1:${port}`;
+  const listening = announcedPort(engine);
   try {
-    for (let tries = 0; ; tries += 1) {
-      const up = await fetch(`${base}/health`).then(
-        (response) => response.ok,
-        () => false,
-      );
-      if (up) break;
-      if (tries > 200) throw new Error("the engine never started");
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
+    const base = `http://127.0.0.1:${await listening}`;
+    assert.ok((await fetch(`${base}/health`)).ok);
     const running = startRun(base).catch((error: unknown) => error);
     await model.asked;
     engine.kill("SIGTERM");

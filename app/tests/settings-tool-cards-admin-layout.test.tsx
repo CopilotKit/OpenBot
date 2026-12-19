@@ -11,11 +11,14 @@ import type {
 import { personBody } from "./accounts-api";
 import { deploymentBody, overviewResponse } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import { CALLS, waitingRequests } from "./settings-tool-cards-admin.calls";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The admin settings tools' cards hold their layout in a conversation, and read as the Admin screens
@@ -86,7 +89,7 @@ const CAPABILITIES = [
   ["useBots", "Use Bots"],
   ["cloudBrowser", "Cloud browser use"],
   ["customRules", "Custom rules"],
-  ["proactive", "Check-ins"],
+  ["proactive", "Proactivity"],
 ] as const;
 
 const team = (id: string, name: string, rest: Partial<Team> = {}): Team => ({
@@ -233,7 +236,7 @@ async function overview(path: string): Promise<unknown> {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "settings-tool-cards-admin.fixture.tsx"),
     ],
@@ -308,7 +311,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Screen = {
   name: string;
@@ -325,6 +328,7 @@ type Screen = {
 /** Each scene's waiting approvals, by title: what the change does, as a person would say it. */
 const APPROVAL_TITLES: Record<string, string[]> = {
   settings: ["Change your organization's settings"],
+  instructions: ["Change your organization's settings"],
   people: ["Change someone's role in your organization"],
   teams: ["Move a team"],
 };
@@ -339,6 +343,17 @@ const SCREENS: Screen[] = [
         .getByRole("region", { name: "Waiting for your approval" })
         .waitFor();
       await page.getByText("Open Permissions").waitFor();
+    },
+  },
+  {
+    name: "cards-instructions",
+    path: "/conversation/instructions",
+    cards: true,
+    ready: async (page) => {
+      await page
+        .getByRole("region", { name: "Waiting for your approval" })
+        .waitFor();
+      await page.getByRole("region", { name: "Now" }).waitFor();
     },
   },
   {
@@ -401,13 +416,13 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
@@ -548,26 +563,29 @@ describe.skipIf(!asked)(
                     const scene = screen.path.split("/").pop();
                     const calls = CALLS.filter((call) => call.scene === scene);
                     // Each call that ran or was refused is drawn as its own card, in the transcript.
-                    expect(
-                      await page
-                        .locator("[data-slot=admin-change-card]")
-                        .count(),
+                    await expectSettled(() =>
+                      page.locator("[data-slot=admin-change-card]").count(),
                     ).toBe(
                       calls.filter((call) => call.state !== "waiting").length,
                     );
-                    // A waiting call's approval card draws the tool's own rows, with its before and after.
+                    // A waiting call's approval card draws the tool's own rows, with its before and after:
+                    // a row each, or the instructions for every Bot whole, before above after.
                     const waiting = page.getByRole("region", {
                       name: "Waiting for your approval",
                     });
-                    expect(await waiting.count()).toBe(
+                    await expectSettled(() => waiting.count()).toBe(
                       calls.filter((call) => call.state === "waiting").length,
                     );
-                    expect(
-                      await waiting.getByTestId("before-after").count(),
+                    await expectSettled(() =>
+                      waiting
+                        .locator(
+                          "[data-testid=before-after], [data-slot=organization-instructions-change]",
+                        )
+                        .count(),
                     ).toBeGreaterThan(0);
                     // Titled in plain words, never the tool's name on "OpenBot settings".
-                    expect(
-                      await waiting
+                    await expectSettled(() =>
+                      waiting
                         .locator(
                           "[data-slot=decision-card] figcaption > div > p:first-child",
                         )

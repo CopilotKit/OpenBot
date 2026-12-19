@@ -7,10 +7,13 @@ import { compile } from "tailwindcss";
 import { getGetBotDelegationResponseMock } from "@/lib/api/generated/agents/agents.msw";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { TURN_INTERRUPTED } from "@/lib/copilot/stopped-turn";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * An interrupted turn's notice, dismissed, stays dismissed: in a real browser, through a reload.
@@ -218,7 +221,7 @@ async function answer(request: Request): Promise<Response | undefined> {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "run-ended-unheard.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -295,7 +298,7 @@ let origin = "";
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -306,7 +309,7 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -333,7 +336,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -345,9 +348,13 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
 }
 
-async function shoot(page: Page, name: string) {
+async function shoot(
+  page: Page,
+  name: string,
+  { heldReads = false }: { heldReads?: boolean } = {},
+) {
   await style(page);
-  await still(page);
+  await still(page, { heldReads });
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: join(shots, `${name}.png`) });
@@ -438,9 +445,9 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
 
               const stopped = page.getByTestId("transcript-stopped");
               await stopped.waitFor({ timeout: 15_000 });
-              expect(await stopped.getByRole("alert").textContent()).toBe(
-                TURN_INTERRUPTED,
-              );
+              await expectSettled(() =>
+                stopped.getByRole("alert").textContent(),
+              ).toBe(TURN_INTERRUPTED);
               await shoot(page, name("1-before"));
               // Dismiss sits beside the sentence, inside the notice, at any width.
               expect(await dismissDrawn(page)).toEqual(DRAWN);
@@ -452,7 +459,7 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
                 await page.getByText(SAVED).click();
                 await page.keyboard.press("Escape");
               }
-              await stopped.waitFor({ state: "detached", timeout: 5_000 });
+              await stopped.waitFor({ state: "detached" });
               // What it saved stays on screen.
               await page.getByText(SAVED).waitFor();
               await shoot(page, name("2-dismissed"));
@@ -471,14 +478,16 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
               await composer(page);
               await page.getByText(SAVED).waitFor({ timeout: 15_000 });
               await shoot(page, name("3-reloaded"));
-              expect(await stopped.count()).toBe(0);
+              await expectSettled(() => stopped.count()).toBe(0);
 
-              // The person types to the Bot, and the next turn's notice is said, with Carry on.
+              // The person types to the Bot, and the next turn's notice is said, with Continue.
               await type(page, CARRY_ON_TYPED);
               await stopped.waitFor({ timeout: 15_000 });
               expect(scene.runs).toBe(2);
-              expect(
-                await stopped.getByRole("button", { name: "Carry on" }).count(),
+              await expectSettled(() =>
+                stopped
+                  .getByRole("button", { name: "Continue", exact: true })
+                  .count(),
               ).toBe(1);
               await shoot(page, name("4-next-turn"));
             } finally {
@@ -492,11 +501,16 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
    * and it failed a second or so after the page opened. The notice then moved into the column that
    * holds what goes under it, as a new element, at about the moment the test measured it, and the
    * measurement read the element that move had replaced. Here the delegation is held back until the
-   * notice is on screen and still, then answered, and Dismiss is measured again and again as the
-   * notice moves: before the move, as it lands, and after it.
+   * notice is on screen and still, then answered, and Dismiss is measured again and again as it
+   * lands and after.
+   *
+   * Since the stopped AI connection's card is drawn under every stopped turn (for a Bot connected
+   * over AG-UI too, when its run ended in the server's sentence), the column that holds it is there
+   * from the first frame, and the notice no longer moves when the delegation arrives: it stays the
+   * same element, with Dismiss beside its sentence throughout.
    */
   for (const engine of engines)
-    test(`Dismiss stays beside the sentence while the notice moves into place under the turn, in ${engine}`, async () => {
+    test(`Dismiss stays beside the sentence, and the notice stays in place, when the Bot's delegation arrives, in ${engine}`, async () => {
       const delegation = Promise.withResolvers<void>();
       scene = { ...fresh(), delegation: delegation.promise };
       const browser = browsers.get(engine);
@@ -514,19 +528,25 @@ describe.skipIf(!asked)("an interrupted turn's notice", () => {
         await type(page, ASKED);
         const stopped = page.getByTestId("transcript-stopped");
         await stopped.waitFor({ timeout: 15_000 });
-        await shoot(page, `stopped-turn-dismiss-moving-1-before-${engine}`);
+        // The delegation is held back on purpose here, so the screen is still with its read on its way.
+        await shoot(page, `stopped-turn-dismiss-moving-1-before-${engine}`, {
+          heldReads: true,
+        });
         expect(await dismissDrawn(page)).toEqual(DRAWN);
 
         const before = await stopped.elementHandle();
+        const answered = page.waitForResponse((response) =>
+          new URL(response.url()).pathname.endsWith("/delegation"),
+        );
         delegation.resolve();
-        const until = Date.now() + 10_000;
-        for (;;) {
+        await answered;
+        // Measured again and again while what the delegation changes is drawn.
+        const until = Date.now() + 2_000;
+        // Clock-bound on purpose: a hold proving Dismiss and the notice never move for the whole
+        // window in which the delegation's answer is drawn; it never waits for anything to happen.
+        while (Date.now() < until) {
           expect(await dismissDrawn(page)).toEqual(DRAWN);
-          if (!(await before?.evaluate((row) => row.isConnected))) break;
-          if (Date.now() > until)
-            throw new Error(
-              "The notice was never drawn again once the Bot's delegation arrived, so its move was not measured.",
-            );
+          expect(await before?.evaluate((row) => row.isConnected)).toBe(true);
         }
 
         await shoot(page, `stopped-turn-dismiss-moving-2-moved-${engine}`);

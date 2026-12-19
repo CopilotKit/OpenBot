@@ -201,6 +201,29 @@ test("a tool step is named in words and counted as tools", () => {
   ).toBe("Searched the web and used 2 tools");
 });
 
+/*
+ * FOUND ON A CHIEF OF STAFF'S FIRST LOOK: its progress row read "Used 2 apps and used 1 tool". Two
+ * phrases in a row with the same verb say it once.
+ */
+test("apps and tools used together say 'used' once", () => {
+  const step = (kind: string, connector?: string) =>
+    ({ kind, label: kind, ...(connector ? { connector } : {}) }) as never;
+  expect(
+    summarise([
+      step("connector", "Gmail"),
+      step("connector", "Slack"),
+      step("tool"),
+    ]),
+  ).toBe("Used 2 apps and 1 tool");
+  expect(summarise([step("connector", "Gmail"), step("tool")])).toBe(
+    "Used Gmail and 1 tool",
+  );
+  // A different verb between them keeps each its own.
+  expect(
+    summarise([step("connector", "Gmail"), step("subtask"), step("tool")]),
+  ).toBe("Used Gmail, ran a subtask and used 1 tool");
+});
+
 test("the tools CopilotKit has a renderer for are the ones the app draws", () => {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <CopilotKitContext.Provider

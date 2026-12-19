@@ -175,6 +175,7 @@ export const getGetPreferencesResponseMock = (): Preferences => ({
   narration: null,
   skin: "openbot",
   proactive: "on",
+  modelPicker: null,
 });
 
 export const getUpdatePreferencesResponseMock = (): Preferences => ({
@@ -185,6 +186,7 @@ export const getUpdatePreferencesResponseMock = (): Preferences => ({
   narration: null,
   skin: "openbot",
   proactive: "on",
+  modelPicker: null,
 });
 
 export const getGetCompanySignInResponseMock = (): CompanySignIn => ({

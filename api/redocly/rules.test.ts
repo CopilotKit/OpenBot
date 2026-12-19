@@ -119,6 +119,8 @@ test("only the caller's own organizations, invitations and account deletion sit 
   expect(Object.keys(spec().paths)).toContain(
     "/api/v2/people/me/desktop-installations",
   );
+  // The caller opened the signed-in app, which is the person's.
+  expect(Object.keys(spec().paths)).toContain("/api/v2/people/me/app-opens");
   const broken = spec();
   // Nothing beside it is: not another of the person's own resources, and not the address under it.
   broken.paths["/api/v2/people/me/bots"] = broken.paths[BOTS];

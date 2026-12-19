@@ -1,10 +1,11 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, type LinkOptions, type LinkProps } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import {
   hasConnection,
   setupLink,
 } from "@/components/bot-profile/setup-fields";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageCard,
   PageRows,
@@ -21,12 +22,13 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
-import { profileUpdateInput } from "@/lib/agents/form";
+import { botChange } from "@/lib/agents/form";
 import {
   removeAgentKeyMutationOptions,
   updateAgentMutationOptions,
 } from "@/lib/agents/mutations";
 import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
+import { useWayOut } from "@/lib/history-trail";
 import {
   type Failure,
   failureOf,
@@ -104,7 +106,8 @@ export function BotKeyPage({ agentId }: { agentId: string }) {
 }
 
 function KeyForm({ agent }: { agent: AgentProfile }) {
-  const navigate = useNavigate();
+  // Back to Setup, or to the conversation whose notice opened this ("Add a key").
+  const out = useWayOut(setupLink(agent.id) as LinkOptions);
   const update = useMutation(updateAgentMutationOptions(queryClient));
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<Failure | null>(null);
@@ -124,9 +127,10 @@ function KeyForm({ agent }: { agent: AgentProfile }) {
     try {
       await update.mutateAsync({
         agentId: agent.id,
-        input: profileUpdateInput(agent, { authValue: value }),
+        // The key alone: every other field stays as the server has it.
+        input: botChange({ authValue: value }),
       });
-      await navigate(setupLink(agent.id));
+      await out.leave();
     } catch (failure) {
       refuse(failureOf(failure, "Couldn't save the key. Try again."));
     }
@@ -143,7 +147,16 @@ function KeyForm({ agent }: { agent: AgentProfile }) {
         footer={
           <>
             <Button
-              render={(props) => <Link {...props} {...setupLink(agent.id)} />}
+              render={(props) => (
+                <Link
+                  {...props}
+                  {...(out.link as LinkProps)}
+                  onClick={(event) => {
+                    out.onClick?.(event);
+                    props.onClick?.(event);
+                  }}
+                />
+              )}
               variant="outline"
             >
               Cancel
@@ -186,11 +199,12 @@ function KeyForm({ agent }: { agent: AgentProfile }) {
 
 /**
  * Removing the key, as an AI provider is disconnected on its page: a row saying what happens, and
- * the button beside it. A refusal is said under it.
+ * the button beside it, which asks first (ConfirmDialog). A refusal is said in the dialog.
  */
 function RemoveKey({ agent }: { agent: AgentProfile }) {
-  const navigate = useNavigate();
+  const out = useWayOut(setupLink(agent.id) as LinkOptions);
   const remove = useMutation(removeAgentKeyMutationOptions(queryClient));
+  const [asking, setAsking] = useState(false);
   return (
     <PageSection title="Remove">
       <PageRows>
@@ -205,13 +219,10 @@ function RemoveKey({ agent }: { agent: AgentProfile }) {
           <ItemActions>
             <Button
               disabled={remove.isPending}
-              onClick={() =>
-                remove
-                  .mutateAsync(agent.id)
-                  .then(() => navigate(setupLink(agent.id)))
-                  // Said under the row from remove.error.
-                  .catch(() => {})
-              }
+              onClick={() => {
+                remove.reset();
+                setAsking(true);
+              }}
               size="sm"
               variant="destructive"
             >
@@ -220,7 +231,31 @@ function RemoveKey({ agent }: { agent: AgentProfile }) {
           </ItemActions>
         </Item>
       </PageRows>
-      {remove.error ? (
+      <ConfirmDialog
+        action="Remove"
+        error={remove.error}
+        onConfirm={() =>
+          remove
+            .mutateAsync(agent.id)
+            .then(() => {
+              setAsking(false);
+              out.leave();
+            })
+            // Said in the dialog from remove.error.
+            .catch(() => {})
+        }
+        onOpenChange={setAsking}
+        open={asking}
+        pending={remove.isPending}
+        pendingAction="Removing…"
+        title="Remove this Bot's key?"
+      >
+        <p>
+          OpenBot stops sending it to the agent right away. If the agent needs a
+          key, this Bot stops working until you add one again.
+        </p>
+      </ConfirmDialog>
+      {!asking && remove.error ? (
         <p className="mt-3 text-destructive text-sm" role="alert">
           {failureSaid(remove.error)}
         </p>

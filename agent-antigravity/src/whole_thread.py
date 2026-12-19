@@ -31,6 +31,16 @@ holds, closes the session and starts again from the thread; see `_divergence`. T
 and the summary of granted tools are part of the session's identity too: when either changes, the
 session is rebuilt the same way, because the harness cannot change its instructions
 mid-conversation.
+
+THE MODEL'S REASONING STAYS INSIDE THE HARNESS. Every other OpenBot engine hands each step's
+reasoning back to the model on later steps and turns, carried on the step's message as AG-UI's
+`encryptedValue` (`shared/reasoning_carry.py`). Here the Go harness makes every model call and keeps
+its own trajectory, Gemini's thought signatures included, so a live session carries its reasoning
+itself, step to step and turn to turn. What it cannot do is take one back: the SDK's only way in is
+a user message (`conversation.send`), and a `Thought`'s signature is given out read-only. So a fresh
+session (a restart, another replica) starts from the thread as labelled text with no reasoning, and
+no `encryptedValue` in the thread is sent at all, this harness's or any other's
+(`_sealed_left_out`).
 """
 
 import contextvars
@@ -38,19 +48,26 @@ import hashlib
 import json
 import logging
 import math
+import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, List, Optional
 
+from ag_ui.core import RunErrorEvent
 from ag_ui_antigravity import AntigravityAgent
 from ag_ui_antigravity.agent import _message_prompt
 from ag_ui_antigravity.session_manager import SessionManager
 from ag_ui_antigravity.ui_bridge import UIBridge
 from google.antigravity.types import StepStatus
 
+# The modules every Python Bot shares: beside this Bot in the repository, at /shared in the image.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shared"))
+from app_note import is_app_note, is_person_message  # noqa: E402
+
 logger = logging.getLogger(__name__)
 
 # The ids the server gives the system messages it writes for a remote Bot: `standingRoleMessage`
-# and `holdingsMessageFor` in server/src/copilot.ts. The server drops every incoming message whose
+# and `holdingsMessageFor` in the server. The server drops every incoming message whose
 # id starts with one of these before it adds its own, so in a run only its own carry one. Other
 # system rows are conversation data: the browser inserts a skill's instructions as one, and the
 # server its personal-memory record, quoted as untrusted. Those are replayed labelled with their
@@ -191,9 +208,33 @@ def _tool_call_ids(message) -> list:
     return [call.id for call in getattr(message, "tool_calls", None) or [] if call.id]
 
 
+def _sealed_left_out(label: dict) -> dict:
+    """A message's fields without any provider's sealed reasoning.
+
+    An assistant message, and each of its calls, can carry an `encryptedValue`: the opaque reasoning
+    of whichever provider and engine answered that step (Anthropic's signed thinking, OpenAI's
+    encrypted reasoning items, Gemini's thought signature). AG-UI says a consumer "MUST NOT feed an
+    encryptedValue to anything but the producer that issued it"
+    (https://docs.ag-ui.com/spec/draft/events/reasoning), and the harness can take none of it back:
+    it is sent a user message, never a model's turn. Pasted into the replayed history, another
+    provider's sealed bytes were read by Gemini as conversation, and paid for as tokens.
+    """
+    label.pop("encryptedValue", None)
+    label.pop("encryptedValueType", None)
+    calls = label.get("toolCalls")
+    if isinstance(calls, list):
+        label["toolCalls"] = [
+            {key: value for key, value in call.items() if key not in ("encryptedValue", "encryptedValueType")}
+            if isinstance(call, dict)
+            else call
+            for call in calls
+        ]
+    return label
+
+
 def _entry_parts(message) -> list:
     """One message as labelled history: its fields as JSON, then any media it carried."""
-    label = message.model_dump(by_alias=True, exclude_none=True)
+    label = _sealed_left_out(message.model_dump(by_alias=True, exclude_none=True))
     content = label.pop("content", None)
     if isinstance(content, str) or content is None:
         return [json.dumps({**label, "content": content or ""})]
@@ -248,7 +289,8 @@ def replay_start(messages, costs, budget=None) -> int:
             called = called_at.get(getattr(message, "tool_call_id", None))
             if called is not None:
                 inside.update(range(called + 1, index + 1))
-    users = [i for i, message in enumerate(messages) if getattr(message, "role", None) == "user"]
+    # The person's latest message, never a note OpenBot added in their role (shared/app_note.py).
+    users = [i for i, message in enumerate(messages) if is_person_message(message)]
     start = users[-1] if users else len(messages) - 1
     while start > 0 and start in inside:
         start -= 1
@@ -343,6 +385,9 @@ class _Held:
     streamed: set = field(default_factory=set)
     #: The text messages among them: what the person was shown as this Bot's words.
     said: set = field(default_factory=set)
+    #: Notes OpenBot added in the person's role that runs carried (shared/app_note.py). The server
+    #: never keeps one in the conversation, so a thread without one it sent is still the same.
+    notes: set = field(default_factory=set)
 
 
 def _held(session) -> Optional[_Held]:
@@ -378,7 +423,8 @@ def _divergence(session, messages) -> Optional[str]:
     held = _held(session)
     holds = session.forwarded_prompts | held.seeded | held.streamed
     turns = _turns(messages)
-    users = [message for message in turns if message.role == "user"]
+    # The person's messages: a note OpenBot added in their role is no turn answered elsewhere.
+    users = [message for message in turns if is_person_message(message)]
     for message in users[:-1]:
         if message.id not in holds:
             return f"it was never sent user message {message.id}"
@@ -389,9 +435,27 @@ def _divergence(session, messages) -> Optional[str]:
             return f"it never saw assistant message {message.id}"
     present = {getattr(message, "id", None) for message in messages}
     for message_id in sorted(session.forwarded_prompts | held.seeded_users | held.said):
-        if message_id not in present:
+        if message_id not in present and message_id not in held.notes:
             return f"the thread no longer has message {message_id}"
     return None
+
+
+#: What a person reads when a run is sent a thread with no question in it to answer.
+NO_QUESTION_IN_THREAD = (
+    "The Bot was sent this conversation without your message, so it had nothing to answer. "
+    "Send your message again."
+)
+#: The RUN_ERROR's code for it.
+NO_QUESTION_CODE = "THREAD_HAS_NO_QUESTION"
+
+
+def _has_question(messages) -> bool:
+    """Whether the thread has a user message with something in it to answer."""
+    return any(
+        getattr(message, "role", None) == "user"
+        and _message_prompt(getattr(message, "content", None))
+        for message in messages or []
+    )
 
 
 def _record(event) -> None:
@@ -495,6 +559,34 @@ class OpenBotAntigravityAgent(AntigravityAgent):
             _record(event)
             yield event
 
+    async def _run_locked(self, session, input_data):
+        """The run, unless a session that holds nothing is sent a thread with nothing to answer.
+
+        A new session is seeded from the thread, and answers its newest user message. A thread with
+        no user message gives it nothing to send: upstream then ends the run with nothing in it and
+        no error ("Nothing to say and nothing to resume"), and the person sees their question go
+        unanswered. Found on OpenBot Desktop (issue 3627): a continuation that had lost the
+        person's message rebuilt the session from `[system, system, assistant(call), tool]` and the
+        run ended empty, logged only at INFO. So it ends here, with an error the person reads and
+        the server counts as a failed run.
+        """
+        if not _seeded(session) and not _has_question(input_data.messages):
+            logger.error(
+                "Not starting the Antigravity session for thread %s: the thread it was sent has "
+                "no user message to answer (%d messages: %s).",
+                input_data.thread_id,
+                len(input_data.messages or []),
+                ", ".join(str(getattr(m, "role", "?")) for m in input_data.messages or []),
+            )
+            yield RunErrorEvent(
+                message=NO_QUESTION_IN_THREAD,
+                code=NO_QUESTION_CODE,
+                metadata={"failureReason": "internal_error"},
+            )
+            return
+        async for event in super()._run_locked(session, input_data):
+            yield event
+
     async def _steps_with_bridge(self, session, bridge):
         """The harness's steps, less a call to a tool this Bot was never given.
 
@@ -529,6 +621,9 @@ class OpenBotAntigravityAgent(AntigravityAgent):
         held = _held(session)
         if held is None:
             return prompt, prompt_id
+        held.notes |= {
+            message.id for message in input_data.messages or [] if is_app_note(message)
+        }
         if held.sending and held.sending[0] in session.forwarded_prompts:
             held.rows |= held.sending[1]
         held.sending = None
@@ -542,7 +637,7 @@ class OpenBotAntigravityAgent(AntigravityAgent):
             held.seeded = {message.id for message in history} | {
                 call_id for message in history for call_id in _tool_call_ids(message)
             }
-            held.seeded_users = {message.id for message in history if message.role == "user"}
+            held.seeded_users = {message.id for message in history if is_person_message(message)}
             held.rows = {_row_key(row) for row in _rows(input_data.messages)}
             return history_prompt(input_data.messages), prompt_id
         # A live session that already holds everything before `prompt`, except any system row

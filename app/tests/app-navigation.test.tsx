@@ -29,8 +29,14 @@ import { isOrganizationAdmin } from "@/lib/auth/roles";
 import { botLifecycleKeys } from "@/lib/bot-lifecycle/queries";
 import { channelKeys } from "@/lib/channels/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
-import { isNavigationLink, NAVIGATION, navigationFor } from "@/lib/navigation";
+import {
+  isNavigationLink,
+  NAVIGATION,
+  navigationFor,
+  onTheStrip,
+} from "@/lib/navigation";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
+import { tasksListQueryOptions } from "@/lib/tasks-list/queries";
 import { Route as AdminRoute } from "@/routes/_authed/admin/route";
 import { ME_PATH, meResponse } from "./accounts-api";
 import { settleReactWork } from "./settle-react-work";
@@ -157,6 +163,39 @@ function renderSidebar(
     ],
     lastPingId: null,
   });
+  // The same question is the one thing under the Chief of Staff's Needs you: the Tasks list's count.
+  const list = tasksListQueryOptions();
+  queryClient.setQueryDefaults(list.queryKey, {
+    staleTime: Number.POSITIVE_INFINITY,
+    refetchInterval: false,
+  });
+  queryClient.setQueryData(list.queryKey, {
+    entries: [
+      {
+        id: "question:q1",
+        kind: "question",
+        sourceId: "q1",
+        title: "Which quarter should the forecast cover?",
+        state: "needs_you",
+        speed: "now",
+        rank: 1,
+        detail: null,
+        ask: "question",
+        bots: [],
+        taskId: null,
+        conversationId: null,
+        link: null,
+        sourceApp: null,
+        waitingOn: null,
+        looksDone: null,
+        returnedAt: null,
+        raisedAt: "2026-12-09T09:00:00Z",
+        updatedAt: "2026-12-09T09:00:00Z",
+        doneAt: null,
+      },
+    ],
+    counts: { needsYou: 1, beingHandled: 0, done: 0, now: 1 },
+  } as never);
   queryClient.setQueryData(channelKeys.list(), {
     pages: [{ channels: [], nextCursor: null }],
     pageParams: [""],
@@ -179,7 +218,7 @@ function renderSidebar(
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return { view, user: userEvent.setup({ document }) };
+  return { view, router, user: userEvent.setup({ document }) };
 }
 
 /** Label and address of every link in `root`, in document order. */
@@ -191,10 +230,15 @@ function links(root: HTMLElement) {
 }
 
 function expected(role: "admin" | "user", section: "primary" | "account") {
-  return navigationFor(role)
-    .filter(isNavigationLink)
-    .filter((item) => item.section === section)
-    .map((item) => ({ label: item.label, to: item.to }));
+  return (
+    navigationFor(role)
+      .filter(isNavigationLink)
+      .filter((item) => item.section === section)
+      // The Chief of Staff is listed for the command menu and the skins, but drawn as a row at the top
+      // of Conversations, not as an icon on the strip (`onTheStrip`).
+      .filter((item) => section !== "primary" || onTheStrip(item))
+      .map((item) => ({ label: item.label, to: item.to }))
+  );
 }
 
 test.each(["user", "admin"] as const)(
@@ -202,8 +246,8 @@ test.each(["user", "admin"] as const)(
   async (role) => {
     const { view, user } = renderSidebar(role);
     const footer = await view.findByRole("navigation", { name: "Sections" });
-    // Every destination in the shared list's order, after Conversations: a section with a panel
-    // (Bots) as a button that switches the panel, any other as a link to its page.
+    // Every destination in the shared list's order, after Conversations, the one button (it switches
+    // its panel): each a link to its page, Bots too, which also shows its panel beside the page.
     const names = [
       ...footer.querySelectorAll<HTMLElement>("a[href], button"),
     ].map(
@@ -216,17 +260,21 @@ test.each(["user", "admin"] as const)(
     ]);
     expect(names).toContain("Apps");
     expect(links(footer).map(({ to }) => to)).toEqual([
+      "/bots",
       "/routines",
       "/memory",
       "/skills",
       "/artifacts",
       "/connections",
     ]);
-    // Bots keeps its count of what waits on the person, and only Bots has one.
-    const badge = within(footer).getByRole("img", {
-      name: "1 thing needs you",
-    });
-    expect(badge.closest("button")?.textContent).toContain("Bots");
+    // No count on the strip: the sidebar's one count is on Needs you, at the top of Conversations,
+    // from the Tasks list's own count.
+    expect(
+      within(footer).queryAllByRole("img", { name: "1 thing needs you" }),
+    ).toEqual([]);
+    expect(
+      await view.findByRole("button", { name: "Needs you: 1 thing needs you" }),
+    ).toBeTruthy();
 
     await user.click(view.getByRole("button", { name: /Maya Chen/ }));
     const menu = await view.findByRole("menu");
@@ -234,15 +282,41 @@ test.each(["user", "admin"] as const)(
       .getAllByRole("menuitem")
       .map((item) => item.textContent?.trim());
     // The account's pages, then Help (which opens Get troubleshooting logs and the version), then
-    // Sign out.
+    // Sign out. Admin is not one of them for an admin either: Settings' switch opens it.
+    const accountPages = expected(role, "account").filter(
+      (item) => item.to !== "/admin",
+    );
     expect(items).toEqual([
-      ...expected(role, "account").map((item) => item.label),
+      ...accountPages.map((item) => item.label),
       "Help",
       "Sign out",
     ]);
-    expect(links(menu)).toEqual(expected(role, "account"));
+    expect(items).toEqual(["Settings", "Help", "Sign out"]);
+    expect(links(menu)).toEqual(accountPages);
   },
 );
+
+/*
+ * The Chief of Staff was four clicks deep (account menu, Settings, Notifications, its row). It is a
+ * fixed row at the top of Conversations now, not an icon on the strip: from Home, one click opens it.
+ */
+test("from Home, one click opens the Chief of Staff, from its row at the top of Conversations", async () => {
+  const { view, router, user } = renderSidebar("user");
+  const footer = await view.findByRole("navigation", { name: "Sections" });
+  expect(links(footer).map(({ to }) => to)).not.toContain("/chief-of-staff");
+  expect(router.state.location.pathname).toBe("/");
+  const row = await waitFor(() => {
+    const found = view.container.querySelector<HTMLElement>(
+      "[data-chief-of-staff-row]",
+    );
+    if (!found) throw new Error("no Chief of Staff row yet");
+    return found;
+  });
+  await user.click(row);
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/chief-of-staff"),
+  );
+});
 
 /** Open the account menu, then Help in it, and return Help's own menu. */
 async function openHelp(
@@ -296,10 +370,16 @@ test.each([
 test("Admin is in the list for admins only", () => {
   const ids = (role: string | undefined) =>
     navigationFor(role).map((item) => item.id);
-  expect(ids("admin")).toEqual(NAVIGATION.map((item) => item.id));
+  // Every entry, but Bot admin where it isn't offered (bot-admin-opens-tabs.test.ts).
+  expect(ids("admin")).toEqual(
+    NAVIGATION.filter(
+      (item) => item.kind === "dialog" || !item.botAdminOnly,
+    ).map((item) => item.id),
+  );
   expect(ids("user")).not.toContain("admin");
   expect(ids(undefined)).not.toContain("admin");
   expect(ids("user")).toEqual([
+    "chief-of-staff",
     "bots",
     "routines",
     "memory",
@@ -398,6 +478,7 @@ test("the personal edition has Admin, and the feature list beside it", () => {
   expect(dialogs.map((item) => item.id)).toEqual(["team-features"]);
   // Routines and Skills are in the main menu, as in the team edition. Memory isn't offered.
   expect(personal.map((item) => item.id)).toEqual([
+    "chief-of-staff",
     "bots",
     "routines",
     "skills",
@@ -409,6 +490,7 @@ test("the personal edition has Admin, and the feature list beside it", () => {
   ]);
   // Admin is still for an admin only, in this edition as in the other.
   expect(navigationFor("user", "personal").map((item) => item.id)).toEqual([
+    "chief-of-staff",
     "bots",
     "routines",
     "skills",
@@ -422,13 +504,16 @@ test("the personal edition has Admin, and the feature list beside it", () => {
   expect(navigationFor("admin").map((item) => item.id)).toContain("admin");
 });
 
-test("in the personal edition the menu opens Admin, and OpenBot for Business beside it", async () => {
+test("in the personal edition the menu opens Settings, which holds Admin, and OpenBot for Business beside it", async () => {
   const { view, user } = renderSidebar("admin", "personal");
   await user.click(await view.findByRole("button", { name: /Maya Chen/ }));
   const menu = await view.findByRole("menu");
   expect(
-    within(menu).getByRole("menuitem", { name: "Admin" }).getAttribute("href"),
-  ).toBe("/admin");
+    within(menu)
+      .getByRole("menuitem", { name: /^Settings/ })
+      .getAttribute("href"),
+  ).toBe("/settings");
+  expect(within(menu).queryByRole("menuitem", { name: "Admin" })).toBeNull();
   const entry = within(menu).getByRole("menuitem", {
     name: "OpenBot for Business",
   });

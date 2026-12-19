@@ -249,7 +249,9 @@ test("answered, the line says what the run did, and its steps stop running and n
   // Every step answered and the Bot speaking: the same line reads its words, and opened, its steps
   // have stopped running.
   view.rerender(transcript([...turn(true), SAID], true));
-  expect(await view.findByText(SAID.content as string)).toBeTruthy();
+  expect(
+    (await view.findAllByText(SAID.content as string)).length,
+  ).toBeGreaterThan(0);
   const after = view.getByRole("list", { name: "Tool steps" });
   expect(after.querySelector(".tool-line-running")).toBeNull();
   const last = after.querySelector(
@@ -419,59 +421,63 @@ for (const [shape, before, after] of [
   ["a call on a line of its own", 1, 1],
   ["a list of calls", 2, 2],
 ] as const)
-  test(`once the turn is folded, what the Bot said between app steps is inside the line, between them, in order: ${shape} each side`, async () => {
+  test(`what the Bot said between app steps stays in view, between a line of the steps before it and a line of those after: ${shape} each side`, async () => {
     const view = render(transcript(splitTurn(before, after), false));
-    const fold = await waitFor(() => {
-      const found = view.container.querySelector<HTMLDetailsElement>(
-        '[data-slot="worked-for"] details',
-      );
-      if (!found) throw new Error("Expected the turn's steps folded");
-      return found;
+    const folds = await waitFor(() => {
+      const found = [
+        ...view.container.querySelectorAll<HTMLDetailsElement>(
+          '[data-slot="worked-for"] details',
+        ),
+      ];
+      if (found.length !== 2) throw new Error("Expected two lines of steps");
+      return found as [HTMLDetailsElement, HTMLDetailsElement];
     });
-    fireEvent.click(fold.querySelector("summary") as HTMLElement);
-    // The apps added here are in: the line draws Google Calendar's own logo.
-    await waitFor(() =>
-      expect(fold.querySelector("summary img")?.getAttribute("src")).toBe(
-        APP.logo,
-      ),
-    );
-
-    // The line names the one app its logo shows, beside the logo and before what was done, which
-    // carries on from the name in lower case: "Google Calendar  worked through 2 steps".
-    const label = within(
-      fold.querySelector("summary") as HTMLElement,
-    ).getByText(`worked through ${before + after} steps`);
-    const named = label.previousElementSibling;
-    expect(named?.textContent).toBe(APP.title);
-    expect(
-      named?.previousElementSibling?.querySelector("img")?.getAttribute("src"),
-    ).toBe(APP.logo);
-    expect(label.nextElementSibling).toBeNull();
-
-    // Each call is a row of its own, drawn alike, a lone call included: what was done, beside its
-    // app's logo.
-    const lines = within(fold)
-      .getAllByText("List events")
-      .map((label) => label.parentElement as Element);
-    expect(lines).toHaveLength(before + after);
-    for (const line of lines) {
-      expect(line.textContent).toBe("List events");
-      expect(markOf(line).name).toBe(APP.title);
-      expect(line.closest('ol[aria-label="Tool steps"]')).not.toBeNull();
-    }
-
-    // The Bot's words fold with the steps they came between, and still split them: the rows before
-    // the words, the words, then the rows after, none drawn up across them.
-    const words = within(fold).getByText(BETWEEN);
-    expect(words.closest('[data-slot="worked-for"]')).not.toBeNull();
+    const words = view.getByText(BETWEEN);
+    // The Bot's words, in view: in no line, and under no closed fold.
+    expect(words.closest('[data-slot="worked-for"]')).toBeNull();
+    expect(words.closest("details")).toBeNull();
     const follows = (a: Node, b: Node) =>
       Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    const lastBefore = lines[before - 1];
-    const firstAfter = lines[before];
-    if (!lastBefore || !firstAfter) throw new Error("Expected rows each side");
-    expect(follows(lastBefore, words)).toBe(true);
-    expect(follows(words, firstAfter)).toBe(true);
-    expect(firstAfter.closest('[class*="-mt-"]')).toBeNull();
+    const [first, second] = folds;
+    expect(follows(first, words) && follows(words, second)).toBe(true);
+
+    for (const [fold, count] of [
+      [first, before],
+      [second, after],
+    ] as const) {
+      fireEvent.click(fold.querySelector("summary") as HTMLElement);
+      // The apps added here are in: the line draws Google Calendar's own logo.
+      await waitFor(() =>
+        expect(fold.querySelector("summary img")?.getAttribute("src")).toBe(
+          APP.logo,
+        ),
+      );
+      // The line names the one app its logo shows, beside the logo and before what was done, which
+      // carries on from the name in lower case: "Google Calendar  worked through 2 steps".
+      const label = within(
+        fold.querySelector("summary") as HTMLElement,
+      ).getByText(`worked through ${count} step${count === 1 ? "" : "s"}`);
+      const named = label.previousElementSibling;
+      expect(named?.textContent).toBe(APP.title);
+      expect(
+        named?.previousElementSibling
+          ?.querySelector("img")
+          ?.getAttribute("src"),
+      ).toBe(APP.logo);
+      expect(label.nextElementSibling).toBeNull();
+      // Each call is a row of its own, drawn alike, a lone call included: what was done, beside its
+      // app's logo.
+      const rows = within(fold)
+        .getAllByText("List events")
+        .map((label) => label.parentElement as Element);
+      expect(rows).toHaveLength(count);
+      for (const row of rows) {
+        expect(row.textContent).toBe("List events");
+        expect(markOf(row).name).toBe(APP.title);
+        expect(row.closest('ol[aria-label="Tool steps"]')).not.toBeNull();
+      }
+      expect(within(fold).queryByText(BETWEEN)).toBeNull();
+    }
   });
 
 test("a turn's line on several apps names none after what it did, and each logo names its app on hover", async () => {
@@ -480,7 +486,6 @@ test("a turn's line on several apps names none after what it did, and each logo 
       [
         ASKED,
         ...call("list-1", LIST_EVENTS, { timeMin: "2026-12-01" }, EVENTS),
-        { id: "between", role: "assistant", content: BETWEEN },
         ...call(
           "mail-1",
           "mcp__gmail__fetch_emails",

@@ -49,8 +49,17 @@ export function returnToFor(
   return phoneConnects(deployment) ? "mobile" : "connections";
 }
 
-/** What the address the browser came back to says: which app, and the server's code when it didn't go through. */
-export type Returned = { appId?: string; error?: string };
+/**
+ * What the address the browser came back to says: which app, and the server's code when it didn't go through. `reason`
+ * names the step that failed and `code` the app's own standard error code, beside `error` (see the web app's
+ * lib/connections/connect-failure.ts); a server before them sends neither.
+ */
+export type Returned = {
+  appId?: string;
+  error?: string;
+  reason?: string;
+  code?: string;
+};
 
 /**
  * The address the browser came back to, or null when it isn't {@link RETURN_ADDRESS}. Only the two parameters the
@@ -73,27 +82,96 @@ export function readReturn(returned: string): Returned | null {
   return fromParams({
     appId: url.searchParams.get("appId"),
     error: url.searchParams.get("error"),
+    reason: url.searchParams.get("reason"),
+    code: url.searchParams.get("code"),
   });
 }
 
-/** The same two, as a route's parameters hand them over (app/connections/returned.tsx). */
+/** The same, as a route's parameters hand them over (app/connections/returned.tsx). */
 export function fromParams(params: {
   appId?: unknown;
   error?: unknown;
+  reason?: unknown;
+  code?: unknown;
 }): Returned {
   const text = (value: unknown) =>
     typeof value === "string" && value.trim() ? value.trim() : undefined;
   const appId = text(params.appId);
   const error = text(params.error);
-  return { ...(appId ? { appId } : {}), ...(error ? { error } : {}) };
+  const reason = text(params.reason);
+  const code = text(params.code);
+  return {
+    ...(appId ? { appId } : {}),
+    ...(error ? { error } : {}),
+    ...(reason ? { reason } : {}),
+    ...(code ? { code } : {}),
+  };
 }
 
+/** What a failure with no step named, or one this build doesn't know, has always said. */
+export const CONNECT_FAILED =
+  "Couldn't connect that account. Nothing was saved. Try again.";
+
+/** The app said no, by the standard code it said it with. */
+const REFUSED = new Map<string, string>([
+  [
+    "access_denied",
+    "The app said no, so nothing was saved. If you didn't cancel the sign-in, the app only lets in apps it has approved, and OpenBot isn't one of them yet. Ask the app's owner to allow OpenBot.",
+  ],
+  [
+    "server_error",
+    "The app had a problem on its side, so nothing was saved. Connect again in a few minutes.",
+  ],
+  [
+    "temporarily_unavailable",
+    "The app is busy or down for now, so nothing was saved. Connect again in a few minutes.",
+  ],
+]);
+
+/** Every other step. */
+const STEPS = new Map<string, string>([
+  [
+    "refused",
+    "The app refused the sign-in, so nothing was saved. Connect again, and ask the app's owner if it keeps happening.",
+  ],
+  [
+    "expired",
+    "The sign-in took too long or was already used, so nothing was saved. Connect again.",
+  ],
+  [
+    "wrong-issuer",
+    "The app's sign-in came back from a different sign-in service, so OpenBot didn't trust it. Ask an admin to check the app.",
+  ],
+  [
+    "not-set-up",
+    "This app isn't set up for signing in, so nothing was saved. Ask an admin to set it up.",
+  ],
+  [
+    "not-redeemed",
+    "You signed in, but the app wouldn't give OpenBot access afterwards. Connect again, and ask the app's owner if it keeps happening.",
+  ],
+  [
+    "not-recorded",
+    "You signed in, but OpenBot couldn't save the connection. Connect again, or ask an admin if it keeps happening.",
+  ],
+  [
+    "failed",
+    "Something went wrong in OpenBot while finishing the sign-in, so nothing was saved. Connect again, or ask an admin if it keeps happening.",
+  ],
+]);
+
 /**
- * The sentence for a code the server sent back. It sends `failed`, and any code reads as that: the code comes from an
- * address anybody can write, so it is never shown.
+ * The sentence for what the server sent back. Only codes are read, each against this build's own list, and only its own
+ * words are ever shown: the address is anybody's to write. A code it doesn't know reads as the old sentence.
  */
-export function returnSentence(_error: string): string {
-  return "Couldn't connect that account. Nothing was saved. Try again.";
+export function returnSentence(
+  returned: Pick<Returned, "reason" | "code"> = {},
+): string {
+  if (returned.reason === "refused" && returned.code) {
+    const said = REFUSED.get(returned.code);
+    if (said) return said;
+  }
+  return (returned.reason && STEPS.get(returned.reason)) || CONNECT_FAILED;
 }
 
 /** What expo-web-browser's `openAuthSessionAsync` resolves to, as far as connecting reads it. */
@@ -196,7 +274,7 @@ export async function connectAccount(
   const returned =
     result.type === "success" && result.url ? readReturn(result.url) : null;
   if (returned?.error)
-    return { kind: "failed", message: returnSentence(returned.error) };
+    return { kind: "failed", message: returnSentence(returned) };
   const { connected } = await steps.confirm(appId);
   if (connected) return { kind: "connected" };
   return returned
@@ -464,7 +542,9 @@ export function directorySummary(
  * The server holds the same rule.
  */
 export function removableApps(
-  apps: readonly Pick<App, "id" | "addedBy">[],
+  apps: readonly (Pick<App, "id" | "addedBy"> & {
+    visibility?: App["visibility"];
+  })[],
   who: { personal: boolean; admin: boolean; open: boolean; email?: string },
 ): Set<string> {
   const email = who.email?.toLocaleLowerCase();
@@ -472,6 +552,8 @@ export function removableApps(
     apps
       .filter(
         (app) =>
+          // A server just for this person is listed to them alone, and always theirs to delete.
+          app.visibility === "private" ||
           who.personal ||
           who.admin ||
           (who.open &&

@@ -1,3 +1,4 @@
+import { formatDate } from "@openbot/shared/time-text";
 import {
   useInfiniteQuery,
   useMutation,
@@ -6,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { SharedConversationsSection } from "@/components/admin/controls/shared-conversations-section";
 import { TeamPage } from "@/components/edition/for-a-team";
 import { IconSearch, IconUsers } from "@/components/icons";
 import {
@@ -24,7 +26,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import {
   Item,
   ItemActions,
@@ -32,6 +33,7 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { SearchInput } from "@/components/ui/search-input";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
@@ -50,9 +52,9 @@ import {
 import { type Person, peopleListQueryOptions } from "@/lib/people/queries";
 import {
   createWindowsMachineMutationOptions,
-  type WindowsComputerMachine,
   windowsMachinesQueryOptions,
 } from "@/lib/windows-computer/machines";
+import { windowsMachineSaid } from "@/lib/windows-computer/words";
 import { queryClient } from "@/query-client";
 
 export const Route = createFileRoute("/_authed/admin/people")({
@@ -78,7 +80,7 @@ function describe(person: Person, organization: string | undefined): string {
     .map((provider) => PROVIDER_NAMES[provider] ?? provider)
     .join(", ");
   const when = person.lastSignedInAt
-    ? `last signed in ${new Date(person.lastSignedInAt).toLocaleDateString()}`
+    ? `last signed in ${formatDate(person.lastSignedInAt)}`
     : "never signed in";
 
   if (person.revoked)
@@ -109,26 +111,6 @@ function ownerHint(
   if (organization)
     return "Owners are always admins. An owner can change a member's role to Owner in Organization settings.";
   return "Owners are always admins.";
-}
-
-/** Where a person's Windows computer is, in the words a row says it in. */
-function windowsComputerSaid(machine: WindowsComputerMachine): string {
-  switch (machine.state) {
-    case "creating":
-      return "Creating…";
-    case "ready":
-      return "Ready";
-    case "failed":
-      return machine.error
-        ? `Couldn't create it. ${machine.error}`
-        : "Couldn't create it.";
-    case "removing":
-      return machine.error
-        ? `Couldn't remove it. ${machine.error}`
-        : "Removing…";
-    default:
-      return machine.state;
-  }
 }
 
 /** The organization the person is working in, where OpenBot offers organizations. */
@@ -259,7 +241,7 @@ function PeoplePage() {
           Server-side search. Filtering what already arrived would only search the first page, which
           is the opposite of what somebody looking for a colleague needs.
         */}
-        <Input
+        <SearchInput
           aria-label="Search people"
           className="mt-4"
           onChange={(event) => setSearch(event.target.value)}
@@ -313,9 +295,10 @@ function PeoplePage() {
                         {person.name ? `${person.email} · ` : ""}
                         {describe(person, organization)}
                       </ItemDescription>
+                      {/* A reason can be long, and an Azure id has no space to break at. */}
                       {machine ? (
-                        <ItemDescription>
-                          Windows computer: {windowsComputerSaid(machine)}
+                        <ItemDescription className="line-clamp-none [overflow-wrap:anywhere]">
+                          Windows computer: {windowsMachineSaid(machine)}
                         </ItemDescription>
                       ) : null}
                       {/* Why the owner's switch and Remove can't be used here. */}
@@ -441,6 +424,7 @@ function PeoplePage() {
           />
         ) : null}
       </PageSection>
+      <SharedConversationsSection />
     </PageShell>
   );
 }

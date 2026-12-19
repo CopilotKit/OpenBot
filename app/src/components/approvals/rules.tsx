@@ -1,3 +1,4 @@
+import { HOST_COMMANDS_LABELS } from "@openbot/shared/approval-settings-words";
 import { ruleTitle } from "@openbot/shared/tool-name";
 import {
   type UseMutationResult,
@@ -33,6 +34,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { GONE_BOT, useBotNames } from "@/lib/agents/bot-names";
+import { useAppTitleOf } from "@/lib/apps/app-titles";
 import {
   type ApprovalRuleInput,
   type ApprovalRuleRow,
@@ -55,11 +57,8 @@ import { failureSaid } from "@/lib/load-failure";
  */
 export const TOOL_PATTERN_EXAMPLE = "composio-gmail/*";
 
-export const HOST_LABELS: Record<HostCommandPolicy, string> = {
-  ask: "Ask every time",
-  allow: "Always allow",
-  never: "Never",
-};
+export const HOST_LABELS: Record<HostCommandPolicy, string> =
+  HOST_COMMANDS_LABELS;
 
 /**
  * Which rules have a write out, by id: a behaviour being changed, or the rule being removed. Each
@@ -87,6 +86,7 @@ export function useRuleWrites() {
 export function LabelSelect<T extends string>({
   id,
   label,
+  describedBy,
   labels,
   value,
   disabled,
@@ -96,6 +96,8 @@ export function LabelSelect<T extends string>({
   id?: string;
   /** The trigger's accessible name, where no visible label names it. */
   label?: string;
+  /** The id of the sentence beside it that says what the choices mean. */
+  describedBy?: string;
   labels: Record<T, string>;
   value: T;
   disabled?: boolean;
@@ -111,7 +113,12 @@ export function LabelSelect<T extends string>({
       }}
       value={value}
     >
-      <SelectTrigger aria-label={label} className={className} id={id}>
+      <SelectTrigger
+        aria-describedby={describedBy}
+        aria-label={label}
+        className={className}
+        id={id}
+      >
         <SelectValue>{labels[value]}</SelectValue>
       </SelectTrigger>
       <SelectContent>
@@ -133,13 +140,24 @@ const TEAM_BEHAVIOUR_LABELS = Object.fromEntries(
   ]),
 ) as Record<RuleBehaviour, string>;
 
-/** What kind of action a rule covers, in words. Any other kind is left unsaid. */
+/** What kind of action a rule covers, in words. */
 const EFFECT_WORDS: Record<string, string> = {
   read: "reading",
   write: "changes",
   destructive: "deleting",
   delegate: "handing off work",
 };
+
+/**
+ * A rule's kind of action, in words, or as saved where it has none, never left unsaid: a rule of a
+ * kind no action has matches nothing, and left unsaid it read as broader than it was ("Any action").
+ * The server's cards name it the same way (`ruleName`).
+ */
+function kindWords(effect: string): string | null {
+  const kind = effect.trim();
+  if (kind === "*") return null;
+  return EFFECT_WORDS[kind] ?? `kind "${kind}"`;
+}
 
 /** "for Expenses"; nothing until the names arrive, so a Bot is never named by its id. */
 function forBot(name: string): string | null {
@@ -196,7 +214,10 @@ export function RuleRow({
   // The action in its approval card's words is the title ("Click", "Any action on Gmail"); the rest
   // of what the rule matches is the line beneath, never clamped, since two rules for one action
   // differ only there. The title already names an app's rule's place.
-  const { title, place } = ruleTitle(rule);
+  const { title, place } = ruleTitle(
+    rule,
+    useAppTitleOf((lookup) => ruleTitle(rule, lookup)),
+  );
   const botName = useBotNames();
   const folderRule = rule.scope.startsWith(FOLDER_GRANT);
   const folders = useQuery({
@@ -205,7 +226,7 @@ export function RuleRow({
     enabled: folderRule,
   });
   const match = [
-    EFFECT_WORDS[rule.effect] ?? null,
+    kindWords(rule.effect),
     rule.scope === "*" || place
       ? null
       : folderRule

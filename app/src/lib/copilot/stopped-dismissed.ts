@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import { useCallback, useEffect, useState } from "react";
 
 /**
@@ -22,7 +23,7 @@ const KEY = "openbot:stopped-turn-dismissed:";
 
 function read(conversationId: string): string | null {
   try {
-    return localStorage.getItem(KEY + conversationId);
+    return localStore().getItem(KEY + conversationId);
   } catch {
     return null;
   }
@@ -30,7 +31,7 @@ function read(conversationId: string): string | null {
 
 function write(conversationId: string, turn: string): void {
   try {
-    localStorage.setItem(KEY + conversationId, turn);
+    localStore().setItem(KEY + conversationId, turn);
   } catch {
     // Kept on screen for now; shown again next time.
   }

@@ -317,19 +317,21 @@ export function approveBotAppMutationOptions(queryClient: QueryClient) {
 /**
  * Give one of your own apps to a Bot you own: its read-only actions, run on whoever is asking's own
  * account. A plain function as well as a mutation, because the New Bot sheet gives several in a row
- * right after the Bot is made, outside any one press.
+ * right after the Bot is made, outside any one press. `key` is the Idempotency-Key, the same on
+ * every try of one request.
  */
 export async function giveBotApp(variables: {
   agentId: string;
   app: string;
   /** The actions to give, for a Bot that holds the app and needs these too. */
   actions?: string[];
+  key?: string;
 }): Promise<{ granted: string[] }> {
   const given = await giveBotAppOperation(
     organizationId(),
     variables.agentId,
     variables.app,
-    { "Idempotency-Key": idempotencyKey() },
+    { "Idempotency-Key": variables.key ?? idempotencyKey() },
     actionsBody(variables.actions),
     { fallback: "Couldn't give that app to this Bot." },
   );
@@ -358,22 +360,33 @@ export function giveBotAppMutationOptions(queryClient: QueryClient) {
   });
 }
 
+/**
+ * Say no to one of your own apps on a Bot you own: what you gave it of the app is taken back, and
+ * the server keeps that as your decision, so OpenBot never gives the Bot that app again by itself
+ * from your connection, across runs and restarts. It answers the same on a Bot that holds none of
+ * the app, which is how the New Bot sheet keeps an app the person unticked off the Bot it makes. A
+ * plain function as well as a mutation, as {@link giveBotApp} is. `key` is the Idempotency-Key, the
+ * same on every try of one request.
+ */
+export async function takeBackBotAppFor(variables: {
+  agentId: string;
+  app: string;
+  key?: string;
+}): Promise<{ revoked: string[] }> {
+  const taken = await takeBackBotApp(
+    organizationId(),
+    variables.agentId,
+    variables.app,
+    { "Idempotency-Key": variables.key ?? idempotencyKey() },
+    { fallback: "Couldn't take that app back." },
+  );
+  return { revoked: taken.takenBack };
+}
+
 /** Take back what you gave a Bot you own. Anything an admin gave it stays. */
 export function takeBackBotAppMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
-    mutationFn: async (variables: {
-      agentId: string;
-      app: string;
-    }): Promise<{ revoked: string[] }> => {
-      const taken = await takeBackBotApp(
-        organizationId(),
-        variables.agentId,
-        variables.app,
-        { "Idempotency-Key": idempotencyKey() },
-        { fallback: "Couldn't take that app back." },
-      );
-      return { revoked: taken.takenBack };
-    },
+    mutationFn: takeBackBotAppFor,
     // Taken back once the server says so, as `giveBotAppMutationOptions` gives.
     onSuccess: async (_taken, { agentId, app }) => {
       heldOnList(queryClient, agentId, app, {

@@ -14,17 +14,21 @@ import {
   overviewResponse,
 } from "./admin-settings-api";
 import { answerAppsApi, type TodayServer } from "./apps-api";
+import { approvalInboxResponse, TODAY_INBOX } from "./approvals-api";
 import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { answerBotsList, BOTS_PATH } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { COMPONENTS_PATH, componentBody } from "./components-api";
 import { connectionPage, MY_CONNECTIONS_PATH } from "./connections-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { CHECK_IN_USAGE_PATH } from "./schedules-api";
 import { SKILLS_PATH, skillsResponse } from "./skills-api";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Admin's lists of every Bot in a real browser, each saying whose its Bot is: a skill's Bots, an
@@ -290,7 +294,7 @@ function answer(
     capabilities: [
       {
         capability: "proactive",
-        title: "Check-ins",
+        title: "Proactivity",
         description:
           "Bots check people's apps in the background and tell them when something needs them.",
         default: true,
@@ -314,12 +318,15 @@ function answer(
         provider: "composio",
         authorizesPerAction: false,
       },
-    ) ?? answerBotsList(url.href, { method }, { visible: BOTS, hidden: [] })
+    ) ??
+    answerBotsList(url.href, { method }, { visible: BOTS, hidden: [] }) ??
+    // An app's Tools list reads the person's approvals to offer each action's level.
+    approvalInboxResponse(url.href, TODAY_INBOX)
   );
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "bot-owner-lists-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -395,7 +402,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Step = (page: Page) => Promise<unknown>;
 type Screen = { name: string; path: string; steps: Step[] };
@@ -455,6 +462,30 @@ const SCREENS: Screen[] = [
     path: "/admin/proactive",
     steps: [...openCopies, (page) => copiesRow(page).scrollIntoViewIfNeeded()],
   },
+  {
+    /*
+     * Regression (dogfooding, Dec 8): Admin's entry and this page both read "Routines" and held
+     * only proactivity. The page is titled Proactivity, and so is the entry Admin's rail marks as
+     * the open page, under Routines.
+     */
+    name: "proactivity-top",
+    path: "/admin/proactive",
+    steps: [
+      (page) =>
+        page
+          .getByRole("heading", { level: 1, name: "Proactivity", exact: true })
+          .waitFor({ timeout: 15_000 }),
+      async (page) => {
+        if ((page.viewportSize()?.width ?? 0) < 768) return;
+        const current = page.locator(
+          '[data-sidebar="sidebar"] a[data-sidebar="menu-button"][aria-current="page"]',
+        );
+        await expectSettled(() => current.allTextContents()).toEqual([
+          "Proactivity",
+        ]);
+      },
+    ],
+  },
 ];
 
 /** Each stylesheet built so far, by the classes it was built for. */
@@ -496,7 +527,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   /** Each request to the API these routes had no answer for: a screen that would say it failed. */
   const unanswered: string[] = [];
   await page.route(`${ORIGIN}/**`, async (route) => {
@@ -505,7 +536,7 @@ async function open(
     const path = url.pathname;
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {

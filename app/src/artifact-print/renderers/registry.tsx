@@ -1,5 +1,4 @@
 import type { DashboardFilter } from "@openbot/shared/artifacts/kinds";
-import { IconFilter } from "@/components/icons";
 import type { ComponentType } from "react";
 import {
   ArtifactThemeScope,
@@ -10,7 +9,12 @@ import {
   SLIDE_WIDTH as IN_APP_SLIDE_WIDTH,
   SlideCanvas,
 } from "@/components/artifacts/kinds";
+import {
+  artifactTheme,
+  DefaultDesignContext,
+} from "@/components/artifacts/kinds/designs";
 import { HEADING_FONT } from "@/components/artifacts/kinds/theme";
+import { IconFilter } from "@/components/icons";
 import {
   DASHBOARD_WIDTH,
   type PrintableContentByKind,
@@ -37,34 +41,37 @@ export type PrintRendererProps<K extends PrintableKind> = {
 /** A deck: every slide the app's own slide, scaled to a 1280 x 720 section, one per printed page. */
 function PrintSlides({ content }: PrintRendererProps<"slides">) {
   const scale = SLIDE_WIDTH / IN_APP_SLIDE_WIDTH;
+  const { theme, inDefault } = artifactTheme(content.theme);
   return (
-    <div className="print-slides" data-print-page="slides">
-      {content.slides.map((slide, index) => (
-        <section
-          className="print-slide relative overflow-hidden"
-          data-layout={slide.layout}
-          data-print-slide={index}
-          key={slide.id ?? index}
-          style={{ width: SLIDE_WIDTH, height: SLIDE_HEIGHT }}
-        >
-          <div
-            style={{
-              width: IN_APP_SLIDE_WIDTH,
-              height: IN_APP_SLIDE_HEIGHT,
-              transform: `scale(${scale})`,
-              transformOrigin: "top left",
-            }}
+    <DefaultDesignContext.Provider value={inDefault}>
+      <div className="print-slides" data-print-page="slides">
+        {content.slides.map((slide, index) => (
+          <section
+            className="print-slide relative overflow-hidden"
+            data-layout={slide.layout}
+            data-print-slide={index}
+            key={slide.id ?? index}
+            style={{ width: SLIDE_WIDTH, height: SLIDE_HEIGHT }}
           >
-            <SlideCanvas
-              content={content}
-              index={index}
-              slide={slide}
-              theme={content.theme}
-            />
-          </div>
-        </section>
-      ))}
-    </div>
+            <div
+              style={{
+                width: IN_APP_SLIDE_WIDTH,
+                height: IN_APP_SLIDE_HEIGHT,
+                transform: `scale(${scale})`,
+                transformOrigin: "top left",
+              }}
+            >
+              <SlideCanvas
+                content={content}
+                index={index}
+                slide={slide}
+                theme={theme}
+              />
+            </div>
+          </section>
+        ))}
+      </div>
+    </DefaultDesignContext.Provider>
   );
 }
 
@@ -93,8 +100,8 @@ function PrintDashboard({ title, content }: PrintRendererProps<"dashboard">) {
   const filters = filterLine(content.filters);
   return (
     <ArtifactThemeScope
-      className="bg-background px-10 py-10"
-      theme={content.theme}
+      className="bg-card px-10 py-10 data-own-surface:bg-background"
+      theme={artifactTheme(content.theme).theme}
     >
       <div data-print-page="dashboard" style={{ width: DASHBOARD_WIDTH - 80 }}>
         <header className="mb-6">
@@ -137,7 +144,7 @@ function PrintDocument({ title, content }: PrintRendererProps<"document">) {
       style={{ width: A4_TEXT_WIDTH }}
     >
       {ownHeading ? null : (
-        <ArtifactThemeScope theme={content.theme}>
+        <ArtifactThemeScope theme={artifactTheme(content.theme).theme}>
           <h1
             className="mb-6 text-3xl font-semibold tracking-tight"
             style={HEADING_FONT}

@@ -81,4 +81,17 @@ describe("the clock's answer", () => {
     expect(CURRENT_TIME_TOOL_DESCRIPTION).toContain("On a long job");
     expect(CLOCK_LINE).toContain(CURRENT_TIME_TOOL);
   });
+
+  test("a question by the day goes by the date the Bot was told, not by a call to the clock", () => {
+    // Candidate 3 called the clock twice a task for "as of today" and "behind schedule" (PX-53, PX-57):
+    // the date on the person's message answers those, as ChatGPT's and Codex's date in context does.
+    const [, byTheDay, byTheTime] = CURRENT_TIME_TOOL_DESCRIPTION.split(
+      /(?<=\.) (?=The note|Call this)/,
+    );
+    expect(byTheDay).toContain("'as of today'");
+    expect(byTheDay).toContain("Don't call this for those.");
+    expect(byTheTime).toStartWith("Call this");
+    expect(byTheTime).not.toContain("'as of'");
+    expect(byTheTime).not.toContain("due");
+  });
 });

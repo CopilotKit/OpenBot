@@ -24,7 +24,9 @@ import { cn } from "@/lib/utils";
  * In OpenBot Desktop on macOS the window's close, minimise and zoom buttons sit over the strip's
  * top, about 21 to 37px down (`data-desktop-titlebar`, macOS only), so the strip then starts 32px lower,
  * below them, level with the panel beside it (`SectionPanel`), and the room it leaves above the orb
- * moves the window (`data-desktop-drag`). Windows has its own title bar, and a browser none.
+ * moves the window (`data-desktop-drag`). It is also wider there (styles.css), so it holds them over
+ * its middle, above the orb, and the cards beside it start clear of them. Windows has its own title
+ * bar, and a browser none.
  */
 export function Strip({
   header,
@@ -153,8 +155,15 @@ export function StripItem({
             >
               <ItemIcon aria-hidden="true" />
             </span>
+            {/*
+             * The whole name, always: one too long for the strip goes onto a second line, never
+             * "Chief of …". Material's navigation rail breaks a long label onto two lines rather than
+             * cut it, and Apple and Slack keep a label to a word or two, which `STRIP_NAMES` does for
+             * a long section name. Balanced, so the two lines are even; a single word too wide for
+             * the strip breaks with a hyphen rather than run past its edge.
+             */}
             <span
-              className="max-w-full truncate font-medium text-xs leading-none tracking-tight"
+              className="wrap-break-word max-w-full hyphens-auto text-balance text-center font-medium text-xs leading-tight tracking-tight"
               data-slot="strip-label"
             >
               {label}

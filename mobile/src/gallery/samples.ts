@@ -156,4 +156,34 @@ export const GALLERY_SAMPLES: DrawnComponent[] = [
     ],
     submitLabel: "Prepare my brief",
   }),
+  // A paused run, once for each thing its progress check can find.
+  {
+    ...sample("openbot_run_paused", {
+      reason: "step_limit",
+      verdict: "progressing",
+      summary: "Read 6 of the 9 dashboard pages and noted each total.",
+      steps: 120,
+    }),
+    toolCallId: "sample-openbot_run_paused-progressing",
+  },
+  {
+    ...sample("openbot_run_paused", {
+      reason: "cost_limit",
+      verdict: "found",
+      summary: "Has this week's revenue and sign-ups; churn is still missing.",
+      found: "- Revenue: $48,200\n- Sign-ups: 312",
+      steps: 96,
+    }),
+    toolCallId: "sample-openbot_run_paused-found",
+  },
+  {
+    ...sample("openbot_run_paused", {
+      reason: "step_limit",
+      verdict: "looping",
+      summary: "It kept opening the same page without getting further.",
+      repeated: "Clicked Next on the dashboard's last page, 40 times.",
+      steps: 120,
+    }),
+    toolCallId: "sample-openbot_run_paused-looping",
+  },
 ];

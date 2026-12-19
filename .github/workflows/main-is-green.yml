@@ -1,0 +1,109 @@
+name: Main is green
+
+# The check "main is green" on every pull request into main (scripts/main-is-green.ts): it fails
+# while main is red, unless the pull request is labelled `fixes-main-red` (the fix), and passes
+# otherwise. Red: a watched workflow's (CI, Desktop) newest finished push run on main failed, or the
+# newest decided `journeys on main` status on main's commits (the server's end-to-end journeys) is red.
+# Required by a ruleset on main with nobody on its bypass list, so not even an admin merge gets past
+# it. Main is green sweep (main-is-green-sweep.yml) runs it again on each open pull request when
+# main changes colour.
+#
+# It reads main's runs and the pull request's labels through the API, and runs only main's script.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, labeled, unlabeled, ready_for_review]
+  # By hand, on a branch with its pull request's number. A ruleset never counts a dispatched run: a
+  # bot's pull request gets this check by being opened with the CI App's token.
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: The pull request to check, by number
+        required: true
+        type: number
+
+permissions: {}
+
+# A newer push replaces the run before it. A label change waits for the run in progress instead,
+# then runs, so the latest answer is the one that stands.
+concurrency:
+  # A dispatch is never cancelled, in a group of its own. Only a newer push ends the run in
+  # progress; a label, a reopen, marking ready or the sweep's re-run on the same commit waits for it
+  # (scripts/workflow-concurrency.test.ts).
+  group: main-is-green-${{ github.event_name == 'pull_request' && 'pull' || 'dispatch' }}-${{ github.event.pull_request.number || inputs.pull_request }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
+
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: main is green
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
+    timeout-minutes: 5 # a few API reads
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      # To read the watched statuses on main's commits (WATCHED_STATUSES).
+      statuses: read
+    steps:
+      # The rule as it is on main now, never as the pull request's branch has it: a fix on main
+      # reaches every open pull request at its next run, a re-run included. Nothing of the pull
+      # request's is checked out. This file is the pull request's, though, and main moves: a list of
+      # files written here would be the pull request's list for main's scripts, and a script on main
+      # that imports a new file would die on "Cannot find module" in every pull request behind it
+      # (as a check did on 17 Dec 2026). So the list comes from main too, from the
+      # same commit as the files: .github/fetched-by-other-repos.json, the list other repositories
+      # read this check's files from (scripts/workflow-script-commit.test.ts).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        with: &check-checkout
+          ref: main
+          persist-credentials: false
+          sparse-checkout: .github/fetched-by-other-repos.json
+          sparse-checkout-cone-mode: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *check-checkout
+      # Added with git to the same checkout, so at the same commit. A sparse checkout is a partial
+      # clone: the files come from GitHub as they are added.
+      - name: The files main lists for the main is green check
+        run: |
+          set -euo pipefail
+          files=$(jq -r '.fetches[] | select(.name == "main-is-green") | .files[]' .github/fetched-by-other-repos.json)
+          if [ -z "$files" ]; then
+            echo "::error::.github/fetched-by-other-repos.json on main lists no files for main-is-green."
+            exit 1
+          fi
+          for try in 1 2 3; do
+            if printf '%s\n' "$files" | git sparse-checkout add --stdin; then break; fi
+            if [ "$try" = 3 ]; then exit 1; fi
+            echo "::warning::Fetching main's files failed (try $try of 3); trying again."
+            sleep $((RANDOM % (try * 5) + 1))
+          done
+          echo "main $(git rev-parse HEAD): $(tr '\n' ' ' <<< "$files")"
+      - uses: $/.github/actions/setup-bun
+      - name: Is main green, or is this its fix
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.pull_request.number || inputs.pull_request }}
+        run: bun scripts/main-is-green.ts check "$PULL"

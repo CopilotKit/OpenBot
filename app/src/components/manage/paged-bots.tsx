@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { IconSearch } from "@/components/icons";
 import { PageEmpty } from "@/components/layout/page-shell";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/search-input";
 import { grantSummary } from "@/lib/agents/grant-summary";
 import {
   type AgentProfile,
@@ -167,7 +167,7 @@ export function PagedBots({
     <>
       {/* Shown once there is a Bot to search, or something typed, as on Teams. */}
       {typed || query || bots.length > 0 || more ? (
-        <Input
+        <SearchInput
           aria-label={label}
           className={cn("mt-2", className)}
           maxLength={BOT_SEARCH_MAX}

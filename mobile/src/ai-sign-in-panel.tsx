@@ -1,17 +1,20 @@
 /**
  * A provider's sign-in on the phone (./ai-sign-in.ts): one button that opens the provider's page in the browser, and
- * then what the page asks for. ChatGPT and xAI show a code to check or enter there, and finish on their own once the
- * person approves; Claude shows a code once approved, which the person pastes here. Approved, it is connected as the
- * person's AI, and `onConnected` is told. An API key is the other way in, a tap away.
+ * then what the page asks for. ChatGPT and xAI give a code to enter or check there: it shows here first, and stays
+ * until the person presses "Copy code and continue", which copies it and opens the page (./ai-sign-in.ts
+ * `beginSignIn`); they finish on their own once the person approves. Claude shows a code once approved, which the
+ * person pastes here. Approved, it is connected as the person's AI, and `onConnected` is told. An API key is the other way in, a tap away.
  */
-import * as WebBrowser from "expo-web-browser";
+import * as Clipboard from "expo-clipboard";
 import { Input } from "heroui-native/input";
 import { TextField } from "heroui-native/text-field";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { useCSSVariable } from "uniwind";
 import {
+  beginSignIn,
   CHATGPT_NO_CODE,
+  copyAndContinue,
   SIGN_IN_DIDNT_FINISH,
   type SignInProvider,
   signedInConnection,
@@ -28,6 +31,8 @@ import {
   readAiSignIn,
   startAiSignIn,
 } from "./setup-api";
+import { OUTSIDE_STEPS } from "./shared-copy/outside-steps";
+import { closeSignIn, openSignIn } from "./sign-in-browser";
 
 const wait = (seconds: number) =>
   new Promise((resolve) => setTimeout(resolve, seconds * 1000));
@@ -49,6 +54,8 @@ export function AiSignInPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [code, setCode] = useState("");
+  // Whether the provider's page has been opened for the sign-in begun.
+  const [opened, setOpened] = useState(false);
   // A sign-in the person left (another provider, or the screen closed) stops being read.
   const run = useRef(0);
   useEffect(
@@ -58,10 +65,15 @@ export function AiSignInPanel({
     [],
   );
 
-  const open = (url: string) =>
-    void WebBrowser.openBrowserAsync(url, { createTask: false }).catch(
-      () => {},
-    );
+  // The browser's sign-in session (./sign-in-browser.ts): somebody signed in to the provider in their browser is
+  // signed in here too.
+  const open = (url: string) => {
+    setOpened(true);
+    void openSignIn(url).catch(() => {});
+  };
+  // The code is copied, then the page opens (./ai-sign-in.ts `copyAndContinue`).
+  const continueWith = (signIn: AiSignIn) =>
+    void copyAndContinue(signIn, { copy: Clipboard.setStringAsync, open });
 
   async function connected() {
     await connectAi("personal", signedInConnection(provider, model));
@@ -77,7 +89,8 @@ export function AiSignInPanel({
       const signIn = await startAiSignIn(signInStart(provider));
       if (mine !== run.current) return;
       setBegun(signIn);
-      open(signIn.url);
+      // A sign-in with a code waits for "Copy code and continue"; it is read meanwhile, as the code is good from now.
+      if (!beginSignIn(signIn, open)) setOpened(false);
       if (signIn.finish === "code") {
         setBusy(false);
         return;
@@ -89,7 +102,11 @@ export function AiSignInPanel({
         if (mine !== run.current) return;
         const status = await readAiSignIn(signIn.id);
         if (mine !== run.current) return;
-        if (status.status === "approved") break;
+        if (status.status === "approved") {
+          // Approved on the provider's page, which never comes back by itself: it closes, and the app goes on.
+          closeSignIn();
+          break;
+        }
         if (status.status === "failed" || status.status === "expired")
           throw new Error(status.detail ?? SIGN_IN_DIDNT_FINISH);
         interval = status.interval;
@@ -140,13 +157,16 @@ export function AiSignInPanel({
   return (
     <View className="gap-4">
       {begun && !pasting ? (
-        // The provider's page is open: the code it asks for, and the wait.
+        // The code the provider's page asks for, which stays until the person goes on with it, and then the wait.
         <View className="items-center gap-2 py-2">
           {begun.userCode ? (
             <>
               <Text tone="muted" className="text-center">
-                Enter this code on {provider === "openai" ? "OpenAI" : "xAI"}'s
-                page
+                {!opened
+                  ? "Copy this code, then enter it on the page that opens."
+                  : provider === "openai"
+                    ? OUTSIDE_STEPS.chatgptDeviceCodePage.says
+                    : "Enter this code on Grok's page"}
               </Text>
               <Text
                 selectable
@@ -156,10 +176,12 @@ export function AiSignInPanel({
               </Text>
             </>
           ) : null}
-          <View className="flex-row items-center gap-2">
-            <ActivityIndicator color={muted} />
-            <Text tone="muted">Waiting for you to approve</Text>
-          </View>
+          {opened ? (
+            <View className="flex-row items-center gap-2">
+              <ActivityIndicator color={muted} />
+              <Text tone="muted">Waiting for you to approve</Text>
+            </View>
+          ) : null}
         </View>
       ) : null}
       {pasting ? (
@@ -196,8 +218,17 @@ export function AiSignInPanel({
           </PrimaryButton>
           <TextLink onPress={() => open(begun.url)}>Open Claude again</TextLink>
         </>
+      ) : begun && !opened ? (
+        // Read meanwhile, so not held back by `busy`.
+        <PrimaryButton onPress={() => continueWith(begun)}>
+          Copy code and continue
+        </PrimaryButton>
       ) : begun ? (
-        <TextLink onPress={() => open(begun.url)}>Open the page again</TextLink>
+        <TextLink onPress={() => continueWith(begun)}>
+          {begun.userCode
+            ? "Copy code and open the page again"
+            : "Open the page again"}
+        </TextLink>
       ) : (
         <>
           <PrimaryButton disabled={busy} onPress={() => void start()}>

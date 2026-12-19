@@ -125,6 +125,27 @@ test("a change sends the stored profile with only what changed, and never the ad
   expect(botUpdate(bot(), { defaultModel: null }).defaultModel).toBeNull();
 });
 
+/*
+ * A lost update: a change sent every field, the untouched ones as this screen last read them, so a
+ * change made since in the web app or on another phone was written back over. A server that says
+ * partialBotChanges keeps every field a change leaves out, so there only what changed is sent.
+ */
+test("where the server takes it, a change sends only what changed", () => {
+  expect(botUpdate(bot(), { visibility: "public" }, true)).toEqual({
+    visibility: "public",
+  });
+  expect(botUpdate(bot(), { isolated: true }, true)).toEqual({
+    isolated: true,
+  });
+  // The form: judged against the form as it opened, never against the Bot read again since.
+  const opened = setupDraftOf(bot());
+  const since = bot({ roleDescription: "Changed in the web app." });
+  expect(
+    setupRequest(since, { ...opened, name: "Grace" }, { opened, partial: true })
+      .request,
+  ).toEqual({ name: "Grace" });
+});
+
 test("the form shows the starter's instructions and an outside Bot's address only where they exist", () => {
   expect(setupDraftOf(bot())).toEqual({
     name: "Ada",

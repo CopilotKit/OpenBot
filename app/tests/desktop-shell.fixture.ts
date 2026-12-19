@@ -44,6 +44,17 @@ export type DesktopShellOptions = {
   ) => Promise<OnePasswordFilled>;
   /** Deliver each pair of channel messages the wrong way round, as two evaluations may land. */
   reorder?: boolean;
+  /**
+   * What `connection` answers OpenBot's page (desktop_page.rs, `connection_now(app, false)`): where
+   * the OpenBot this window shows runs, serialised as `Connection` is, in camelCase, with no
+   * `signedIn`. Absent: null, as before the fixture answered it.
+   */
+  connection?: {
+    mode: "local" | "connected";
+    address: string | null;
+    organizationId: string | null;
+    moveToCloud?: boolean;
+  };
 };
 
 type Internals = { __TAURI_INTERNALS__?: ShellIpc };
@@ -129,6 +140,8 @@ export function installDesktopShell(options: DesktopShellOptions = {}) {
               `invalid args \`signInRequestId\` for command \`${name}\`: command ${name} missing required key signInRequestId`,
             );
           return options.fill(args);
+        case "connection":
+          return options.connection ?? null;
         default:
           return null;
       }

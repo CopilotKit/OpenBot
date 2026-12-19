@@ -4,16 +4,33 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page, Request } from "playwright-core";
 import { compile } from "tailwindcss";
 import { parse } from "yaml";
-import type { ServiceTerms } from "@/lib/api/generated/model";
+import type { AiConnection, ServiceTerms } from "@/lib/api/generated/model";
 import {
   AcceptServiceTermsBody,
   AcceptServiceTermsResponse,
   GetServiceTermsResponse,
 } from "@/lib/api/generated/people/people.zod";
+import { RecordOnboardingEventBody } from "@/lib/api/generated/product-events/product-events.zod";
 import { afterTerms } from "@/lib/service-terms/queries";
+import { expectSettled } from "../../tests/support/settled-read";
+import { endWaitsAfterAll, waitUntil } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
+import { approvalPreferencesBody, approvalSettingsBody } from "./approvals-api";
+import {
+  type AppsFixture,
+  appBody,
+  appDirectoryEntries,
+  appSetupBody,
+  popularCloudApps,
+} from "./apps-api";
+import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * The terms of service, on OpenBot Cloud and everywhere else.
@@ -103,7 +120,12 @@ class FakeServer {
   terms: ServiceTerms;
   onboarding: { step: number; completedAt: string | null };
   accepts: unknown[] = [];
+  onboardingEvents: ReturnType<typeof RecordOnboardingEventBody.parse>[] = [];
   termsReads = 0;
+  allowPersonalAi = false;
+  personalAiConnection: AiConnection | null = null;
+  apps: AppsFixture = {};
+  personImage: string | null = null;
   /** What reading the terms answers instead, while set: a failure, or a route an older OpenBot lacks. */
   termsAnswer: { status: number; json: unknown } | null = null;
 
@@ -128,6 +150,12 @@ class FakeServer {
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
+    if (path === `${ORGANIZATION}/onboarding-events` && method === "POST") {
+      this.onboardingEvents.push(
+        RecordOnboardingEventBody.parse(request.postDataJSON()),
+      );
+      return { status: 204, json: undefined };
+    }
     if (path === TERMS && method === "GET") {
       this.termsReads += 1;
       if (this.termsAnswer) return this.termsAnswer;
@@ -162,6 +190,7 @@ class FakeServer {
             id: "dana",
             name: "Dana Whitfield",
             email: "dana@example.com",
+            image: this.personImage,
             role: "admin",
             onboarding: this.onboarding,
           }),
@@ -173,6 +202,22 @@ class FakeServer {
       this.onboarding = { ...this.onboarding, step };
       return { status: 200, json: { onboarding: this.onboarding } };
     }
+    if (
+      this.allowPersonalAi &&
+      path === `${ME}/ai-connection` &&
+      method === "GET"
+    )
+      return {
+        status: 200,
+        json: {
+          connection: this.personalAiConnection,
+          organization: { ready: false, provider: null },
+          uses: this.personalAiConnection?.ready ? "personal" : "none",
+          required: true,
+          available: true,
+          signIns: [],
+        },
+      };
     if (path === `${ORGANIZATION}/deployment`)
       return {
         status: 200,
@@ -186,15 +231,47 @@ class FakeServer {
           ssoRequired: false,
         },
       };
-    if (path === `${ME}/approval-preferences`)
+    // What onboarding reads to decide its steps: this person's switches and the apps to offer.
+    if (path === `${ME}/capabilities`)
+      return {
+        status: 200,
+        json: { capabilities: { customRules: true }, enforced: true },
+      };
+    if (path === `${ORGANIZATION}/apps`)
       return {
         status: 200,
         json: {
-          enabled: false,
-          autoReview: false,
-          hostCommands: "ask",
-          effectiveHostCommands: "ask",
+          apps: (this.apps.servers ?? []).map(appBody),
+          nextCursor: null,
         },
+      };
+    if (path === `${ORGANIZATION}/app-setup`)
+      return { status: 200, json: appSetupBody(this.apps) };
+    if (path === `${ORGANIZATION}/app-directory`)
+      return {
+        status: 200,
+        json: {
+          entries: appDirectoryEntries(
+            this.apps,
+            url.searchParams.get("source") === "directory"
+              ? "directory"
+              : "catalogue",
+            url.searchParams.get("search") ?? "",
+          ),
+          nextCursor: null,
+        },
+      };
+    if (path === `${ME}/approval-preferences`)
+      return { status: 200, json: approvalPreferencesBody({}) };
+    if (path === `${ORGANIZATION}/approval-settings`)
+      return { status: 200, json: approvalSettingsBody({}) };
+    if (
+      path === `${ME}/approval-rules` ||
+      path === `${ORGANIZATION}/approval-rules`
+    )
+      return {
+        status: 200,
+        json: { approvalRules: [], nextCursor: null },
       };
     if (path === `${ME}/preferences`)
       return {
@@ -226,7 +303,7 @@ function marksModule(): string {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "service-terms.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -318,7 +395,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The page at `path`, its server answering from `server`. */
 async function open(
@@ -327,21 +404,22 @@ async function open(
   engine: string,
   theme: Theme,
   window: Window,
+  motion: "reduce" | "no-preference" = "reduce",
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({
     viewport: window,
     colorScheme: theme,
-    reducedMotion: "reduce",
+    reducedMotion: motion,
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const where = new URL(route.request().url()).pathname;
     if (where === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, where.split("/").pop() ?? "");
+    const font = join(inter, where.split("/").pop() ?? "");
     if (where.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (where.startsWith("/api/")) {
@@ -369,7 +447,7 @@ async function style(page: Page) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   await page.evaluate(() => document.fonts.ready);
   await still(page);
 }
@@ -439,33 +517,8 @@ async function measured(page: Page) {
 
 const FINE = { sideways: false, cut: [] };
 
-/**
- * On a phone, scrolled to the end, how far the step's last content reaches into the fade above the
- * pinned buttons, in px (0 when it is clear of it). The fade is the footer's `before:`, 32px tall,
- * which says there is more below while there is; at the end there is no more, so nothing belongs
- * under it. The carousel's dots sat there, half hidden.
- */
-async function underTheFade(page: Page): Promise<number> {
-  await style(page);
-  return page.evaluate(() => {
-    window.scrollTo(0, document.documentElement.scrollHeight);
-    const footer = document.querySelector("footer");
-    if (!footer) throw new Error("no footer");
-    const fadeTop =
-      footer.getBoundingClientRect().top -
-      Number.parseFloat(getComputedStyle(footer, "::before").height || "0");
-    const bottoms = [
-      ...document.querySelectorAll(
-        "[data-onboarding-demo] *, [data-onboarding-intro] *",
-      ),
-    ]
-      .map((element) => element.getBoundingClientRect())
-      .filter((rect) => rect.width > 0 && rect.height > 0)
-      .map((rect) => rect.bottom);
-    return Math.max(0, Math.round(Math.max(...bottoms) - fadeTop));
-  });
-}
-
+const getStarted = (page: Page) =>
+  page.getByRole("button", { name: "Get started" }).click();
 const primary = (page: Page) => page.locator("[data-onboarding-primary]");
 const agree = (page: Page) =>
   page.getByRole("checkbox", {
@@ -478,7 +531,8 @@ const heading = (page: Page, name: string) =>
   page.getByRole("heading", { level: 1, name }).waitFor();
 const at = (page: Page) => new URL(page.url()).pathname;
 
-describe("where agreeing to the terms goes on to", () => {
+describe.concurrent("where agreeing to the terms goes on to", () => {
+  endWaitsAfterAll();
   test("a page of this app, and nowhere else", () => {
     expect(afterTerms("/settings?tab=ai")).toBe("/settings?tab=ai");
     expect(afterTerms("/invitations/abc123")).toBe("/invitations/abc123");
@@ -490,29 +544,66 @@ describe("where agreeing to the terms goes on to", () => {
   });
 });
 
-describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
+describe.concurrent.skipIf(!asked)("The terms on OpenBot Cloud", () => {
+  endWaitsAfterAll();
+  for (const engine of engines)
+    test(`keyboard focus follows Welcome and the agreement, in ${engine}`, async () => {
+      const page = await open(
+        "/",
+        new FakeServer("toAgree"),
+        engine,
+        "dark",
+        PHONE,
+        "no-preference",
+      );
+      try {
+        await heading(page, "Welcome to OpenBot");
+        const start = page.getByRole("button", { name: "Get started" });
+        await start.focus();
+        await page.keyboard.press("Enter");
+        await expectSettled(() => page.locator(":focus").textContent()).toBe(
+          "Before you get started",
+        );
+        await page.keyboard.press("Tab");
+        await expectSettled(() =>
+          agree(page).evaluate((box) => box === document.activeElement),
+        ).toBe(true);
+        await page.getByRole("button", { name: "Back" }).focus();
+        await page.keyboard.press("Enter");
+        await expectSettled(() =>
+          start.evaluate((button) => button === document.activeElement),
+        ).toBe(true);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
   for (const engine of engines)
     test(`a new person agrees before anything else, then onboarding follows, in ${engine}`, async () => {
       const server = new FakeServer("toAgree");
       const page = await open("/settings", server, engine, "light", WIDE);
       try {
-        await heading(page, "Agree to the terms");
+        await heading(page, "Welcome to OpenBot");
         expect(at(page)).toBe("/terms");
         expect(new URL(page.url()).searchParams.get("next")).toBe("/settings");
-        // Unticked, and Continue waits for it. Sign out is the only other way.
-        expect(await agree(page).isChecked()).toBe(false);
-        expect(await primary(page).isDisabled()).toBe(true);
-        expect(
-          await page.locator("[data-onboarding-secondary]").textContent(),
+        await getStarted(page);
+        // The agreement starts unchecked and submission waits for consent.
+        await expectSettled(() => agree(page).isChecked()).toBe(false);
+        await expectSettled(() => primary(page).isDisabled()).toBe(true);
+        await expectSettled(() =>
+          page.locator("[data-onboarding-sign-out]").textContent(),
         ).toBe("Sign out");
+        await expectSettled(() =>
+          page.locator("[data-terms-card] [data-onboarding-sign-out]").count(),
+        ).toBe(0);
         // Both names link to their page, in a new tab.
         for (const [name, href] of [
           ["Terms of Service", "https://open.bot/legal/terms"],
           ["Acceptable Use Policy", "https://open.bot/legal/acceptable-use"],
         ]) {
           const link = page.getByRole("link", { name });
-          expect(await link.getAttribute("href")).toBe(href);
-          expect(await link.getAttribute("target")).toBe("_blank");
+          await expectSettled(() => link.getAttribute("href")).toBe(href);
+          await expectSettled(() => link.getAttribute("target")).toBe("_blank");
         }
         // Pressing Continue while unticked does nothing.
         await primary(page).click({ force: true });
@@ -520,26 +611,125 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
 
         // Onboarding and home are behind it too.
         await page.goto(`${ORIGIN}/onboarding`);
-        await heading(page, "Agree to the terms");
+        await heading(page, "Welcome to OpenBot");
         expect(at(page)).toBe("/terms");
         await page.goto(`${ORIGIN}/`);
-        await heading(page, "Agree to the terms");
+        await heading(page, "Welcome to OpenBot");
 
         // The sentence is the box's label.
+        await getStarted(page);
         await tick(page);
-        expect(await agree(page).isChecked()).toBe(true);
-        expect(await primary(page).isDisabled()).toBe(false);
+        await expectSettled(() => agree(page).isChecked()).toBe(true);
+        await expectSettled(() => primary(page).isDisabled()).toBe(false);
         await primary(page).click();
-        await heading(page, "Welcome to OpenBot");
-        expect(at(page)).toBe("/onboarding");
+        await page.waitForURL((url) => url.pathname === "/onboarding");
         expect(server.accepts).toEqual([{ version: "2026-11-21" }]);
         // Agreed: the terms screen sends them on.
         await page.goto(`${ORIGIN}/terms`);
-        await heading(page, "Welcome to OpenBot");
+        await page.waitForURL((url) => url.pathname === "/onboarding");
       } finally {
         await page.close();
       }
     }, 90_000);
+
+  /*
+   * The terms are onboarding's first screen, as in the prototype: agreeing fades them out and the
+   * first step comes in, with never a frame of empty page in between.
+   */
+  for (const engine of engines)
+    test(`agreeing hands over to onboarding's first step with no empty page between, in ${engine}`, async () => {
+      const server = new FakeServer("toAgree");
+      const page = await open(
+        "/",
+        server,
+        engine,
+        "light",
+        WIDE,
+        "no-preference",
+      );
+      try {
+        await heading(page, "Welcome to OpenBot");
+        await getStarted(page);
+        await tick(page);
+        await primary(page).waitFor();
+        // Every frame from the press on: is a heading on the page, and how visible is the terms'.
+        await page.evaluate(() => {
+          const frames: { heading: boolean; terms: number | null }[] = [];
+          (window as unknown as { frames_: typeof frames }).frames_ = frames;
+          const look = () => {
+            const terms = document.querySelector("[data-terms-card]");
+            frames.push({
+              heading: document.querySelector("h1") !== null,
+              terms: terms
+                ? Number(
+                    getComputedStyle(
+                      terms.closest("[data-terms-screen]") ?? terms,
+                    ).opacity,
+                  )
+                : null,
+            });
+            if (frames.length < 600) requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+        });
+        await primary(page).click();
+        await page
+          .getByRole("heading", { name: "Tell us about yourself." })
+          .waitFor();
+        const reports = () =>
+          server.onboardingEvents.filter(
+            (event) =>
+              (event.step === "terms" &&
+                ["shown", "left"].includes(event.action)) ||
+              (event.step === "about" && event.action === "shown"),
+          );
+        await expectSettled(() => reports().length).toBe(3);
+        const [shown, left, about] = reports();
+        const attempt = shown?.properties?.onboardingAttemptId;
+        expect(attempt).toEqual(expect.any(String));
+        expect(shown).toMatchObject({
+          step: "terms",
+          action: "shown",
+          properties: {
+            updated: false,
+            position: 1,
+            role: "admin",
+            edition: "team",
+            returning: false,
+            inDesktop: false,
+            onboardingVersion: "split_v1",
+          },
+        });
+        expect(left).toMatchObject({
+          step: "terms",
+          action: "left",
+          properties: {
+            way: "continue",
+            secondsOnStep: expect.any(Number),
+            onboardingAttemptId: attempt,
+          },
+        });
+        expect(about?.properties?.onboardingAttemptId).toBe(attempt);
+        const frames = await page.evaluate(
+          () =>
+            (
+              window as unknown as {
+                frames_: { heading: boolean; terms: number | null }[];
+              }
+            ).frames_,
+        );
+        expect(frames.filter((frame) => !frame.heading)).toEqual([]);
+        // The terms fade out rather than vanish.
+        expect(
+          frames.some(
+            (frame) =>
+              frame.terms !== null && frame.terms > 0 && frame.terms < 1,
+          ),
+        ).toBe(true);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 
   for (const engine of engines)
     test(`terms that changed are asked again, then the page they were headed to, in ${engine}`, async () => {
@@ -548,11 +738,24 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
       try {
         await heading(page, "The terms have changed");
         expect(at(page)).toBe("/terms");
-        expect(await agree(page).isChecked()).toBe(false);
+        await expectSettled(() => agree(page).isChecked()).toBe(false);
         await tick(page);
         await primary(page).click();
         await page.locator("[data-app-settings]").waitFor();
         expect(at(page)).toBe("/settings");
+        const termsReports = () =>
+          server.onboardingEvents.filter((event) => event.step === "terms");
+        await expectSettled(() =>
+          termsReports().some((event) => event.action === "left"),
+        ).toBe(true);
+        expect(
+          termsReports().find((event) => event.action === "shown")?.properties,
+        ).toMatchObject({
+          updated: true,
+          returning: true,
+          position: 1,
+          total: 1,
+        });
         expect(server.accepts).toEqual([{ version: "2027-03-01" }]);
       } finally {
         await page.close();
@@ -564,15 +767,29 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
       const server = new FakeServer("toAgree", true);
       const page = await open("/", server, engine, "light", WIDE);
       try {
-        await heading(page, "Agree to the terms");
+        await heading(page, "Welcome to OpenBot");
+        await getStarted(page);
         await tick(page);
         server.publish("2027-03-01");
         await primary(page).click();
         const alert = page.getByRole("alert");
         await alert.waitFor();
-        expect(await alert.textContent()).toBe(
+        await expectSettled(() => alert.textContent()).toBe(
           "The terms have changed since you opened them. Read the new version and agree again.",
         );
+        await expectSettled(() =>
+          server.onboardingEvents.some(
+            (event) =>
+              event.step === "terms" &&
+              event.action === "failed" &&
+              event.properties?.reason === "agree_failed",
+          ),
+        ).toBe(true);
+        expect(
+          server.onboardingEvents.filter(
+            (event) => event.step === "terms" && event.action === "left",
+          ),
+        ).toHaveLength(0);
         // The new version, unticked: the tick was for the one they saw.
         await page.waitForFunction(
           () =>
@@ -580,9 +797,9 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
               .querySelector("[data-terms-agree]")
               ?.getAttribute("aria-checked") === "false",
         );
-        expect(await primary(page).isDisabled()).toBe(true);
+        await expectSettled(() => primary(page).isDisabled()).toBe(true);
         await tick(page);
-        expect(await alert.count()).toBe(0);
+        await expectSettled(() => alert.count()).toBe(0);
         await primary(page).click();
         await page.locator("[data-app-home]").waitFor();
         expect(server.accepts).toEqual([
@@ -606,7 +823,8 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
           WIDE,
         );
         try {
-          await heading(page, "Agree to the terms");
+          await heading(page, "Welcome to OpenBot");
+          await getStarted(page);
           await tick(page);
           await primary(page).click();
           await page.locator("[data-app-home]").waitFor();
@@ -631,15 +849,16 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
       };
       const page = await open("/settings", server, engine, "light", WIDE);
       try {
-        await heading(page, "Agree to the terms");
+        await heading(page, "Before you get started");
         expect(at(page)).toBe("/terms");
         await page
           .getByText("Couldn't load the terms. Try again to continue.")
           .waitFor();
-        expect(await agree(page).count()).toBe(0);
-        expect(await primary(page).isDisabled()).toBe(true);
+        await expectSettled(() => agree(page).count()).toBe(0);
+        await expectSettled(() => primary(page).isDisabled()).toBe(true);
         server.termsAnswer = null;
         await page.getByRole("button", { name: "Try again" }).click();
+        await getStarted(page);
         await page.locator("label[for=terms-agree]").waitFor();
         await tick(page);
         await primary(page).click();
@@ -651,48 +870,226 @@ describe.skipIf(!asked)("The terms on OpenBot Cloud", () => {
     }, 60_000);
 });
 
-describe.skipIf(!asked)("A refusal is never read as no terms", () => {
-  /*
-   * Only the API's plain not found is an OpenBot older than the terms. Any other 404 is a refusal
-   * about this request, the organization it names included, and says nothing about whether the
-   * person has agreed: read as no terms, it let them past the terms on OpenBot Cloud.
-   */
-  for (const engine of engines)
-    test(`an organization not found holds the person at the terms, in ${engine}`, async () => {
-      const server = new FakeServer("toAgree", true);
-      server.termsAnswer = {
-        status: 404,
-        json: {
-          status: 404,
-          code: "ORGANIZATION_NOT_FOUND",
-          detail: "That organization wasn't found.",
-        },
-      };
-      const page = await open("/settings", server, engine, "light", WIDE);
-      try {
-        // Wherever the gate sends them, the first page they see is the terms.
-        const first = page.getByRole("heading", { level: 1 }).first();
-        await first.waitFor();
-        expect(await first.textContent()).toBe("Agree to the terms");
-        expect(at(page)).toBe("/terms");
-        // Once the read answers, the person agrees and goes on, as after any failed read.
-        server.termsAnswer = null;
-        await page.getByRole("button", { name: "Try again" }).click();
-        await tick(page);
-        await primary(page).click();
-        await page.locator("[data-app-settings]").waitFor();
-        expect(server.accepts).toEqual([{ version: "2026-11-21" }]);
-      } finally {
-        await page.close();
-      }
-    }, 60_000);
+/**
+ * What a page translator says for the screens' words, in Thai: a person on OpenBot Cloud with Chrome
+ * on iOS set to Thai hit the error screen on the terms, 8 December 2026. Anything not here is
+ * rewritten all the same, in its own words, so the router's error screen still reads as itself.
+ */
+const THAI: Record<string, string> = {
+  "Agree to the terms": "ยอมรับข้อกำหนด",
+  "Read the terms for using OpenBot, then agree to them to continue.":
+    "อ่านข้อกำหนดการใช้ OpenBot แล้วยอมรับเพื่อดำเนินการต่อ",
+  "I agree to the": "ฉันยอมรับ",
+  "Terms of Service": "ข้อกำหนดในการให้บริการ",
+  and: "และ",
+  "Acceptable Use Policy": "นโยบายการใช้งานที่ยอมรับได้",
+  "Agree and continue": "ยอมรับและดำเนินการต่อ",
+  "Sign out": "ออกจากระบบ",
+  "Welcome to OpenBot": "ยินดีต้อนรับสู่ OpenBot",
+  "Get started": "เริ่มต้นใช้งาน",
+};
+
+/**
+ * Translate the page as Google Translate does (Chrome's own translation, and Chrome on iOS): `<html>`
+ * marked `translated-ltr` in the new language, and every text node taken out of the page and put back
+ * as the translation in two `<font style="vertical-align: inherit">`, the original left detached;
+ * then whatever the page draws later, as it is drawn.
+ */
+async function translate(page: Page) {
+  await page.evaluate((thai) => {
+    const html = document.documentElement;
+    html.lang = "th";
+    html.classList.add("translated-ltr");
+    const rewrite = (text: Text) => {
+      const said = text.data.trim();
+      const parent = text.parentElement;
+      if (!said || !parent || parent.closest("font, script, style")) return;
+      const outer = document.createElement("font");
+      const inner = document.createElement("font");
+      outer.style.verticalAlign = "inherit";
+      inner.style.verticalAlign = "inherit";
+      inner.textContent = text.data.replace(said, thai[said] ?? said);
+      outer.append(inner);
+      text.replaceWith(outer);
+    };
+    const walk = (root: Node) => {
+      const found: Text[] = [];
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode())
+        found.push(node as Text);
+      for (const text of found) rewrite(text);
+    };
+    walk(document.body);
+    new MutationObserver((records) => {
+      for (const record of records)
+        for (const added of record.addedNodes)
+          if (added.nodeType === Node.TEXT_NODE) rewrite(added as Text);
+          else if (added.nodeType === Node.ELEMENT_NODE) walk(added);
+    }).observe(document.body, { childList: true, subtree: true });
+  }, THAI);
+}
+
+/** What React throws when a translator has moved its text: Chrome's and WebKit's words. */
+const TRANSLATOR_CRASH =
+  /NotFoundError|removeChild|insertBefore|object can not be found/i;
+/** The router's own error screen, which a page that throws shows. */
+const ERROR_SCREEN = "Something went wrong!";
+
+describe.concurrent("The app's start", () => {
+  endWaitsAfterAll();
+  test("is ready for a page translator before anything draws, as this fixture is", () => {
+    const main = readFileSync(join(APP, "src", "main.tsx"), "utf8");
+    const ready = main.indexOf("\nsurviveTranslators();");
+    expect(ready).toBeGreaterThan(0);
+    expect(ready).toBeLessThan(main.indexOf("createRoot(rootElement)"));
+    expect(ready).toBeLessThan(main.indexOf('import("./artifacts-host/boot")'));
+  });
 });
 
-describe.skipIf(!asked)("On a phone", () => {
+describe.concurrent.skipIf(!asked)("A page the browser translated", () => {
+  endWaitsAfterAll();
+  /*
+   * FOUND ON OPENBOT CLOUD, 8 December 2026. A new person, in Chrome on iOS set to Thai, had the page
+   * translated and got the error screen on the terms, so could not get into OpenBot: pressing
+   * Continue draws its spinner before the word "Continue", and the translator had taken that word's
+   * text out of the page, so the browser refused (NotFoundError) and React gave up on the screen.
+   * PostHog had the same from /terms, /onboarding, a channel, a Bot and /desktop-return, every one
+   * on a translated page. The translation stays: people need it. OpenBot survives it.
+   */
   for (const engine of engines)
-    test(`nothing at the end of the terms or of Welcome sits under the fade above the buttons, in ${engine}`, async () => {
-      const found: Record<string, number> = {};
-      // Welcome as it was before the terms, on an OpenBot with none.
+    for (const theme of THEMES)
+      for (const window of [WIDE, PHONE])
+        test(`the terms and onboarding go on, translated, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const server = new FakeServer("toAgree");
+          const page = await open("/", server, engine, theme, window);
+          const crashes: string[] = [];
+          const warnings: string[] = [];
+          page.on("pageerror", (error) => {
+            if (TRANSLATOR_CRASH.test(`${error.name} ${error.message}`))
+              crashes.push(error.message);
+          });
+          page.on("console", (message) => {
+            if (
+              message.type() === "error" &&
+              TRANSLATOR_CRASH.test(message.text())
+            )
+              crashes.push(message.text());
+            if (message.type() === "warning") warnings.push(message.text());
+          });
+          const shown = async () => ({
+            errorScreen: await page.getByText(ERROR_SCREEN).count(),
+            crashes,
+          });
+          try {
+            await heading(page, "Welcome to OpenBot");
+            await getStarted(page);
+            await shoot(page, "untranslated", engine, theme, window);
+            // Until a translator has been at the page, a node that isn't where it's said to be is
+            // still refused, as the browser refuses it: a bug of OpenBot's is never hidden.
+            expect(
+              await page.evaluate(() => {
+                try {
+                  document.body.removeChild(document.createElement("i"));
+                  return "removed";
+                } catch (error) {
+                  return (error as Error).name;
+                }
+              }),
+            ).toBe("NotFoundError");
+
+            await translate(page);
+            // Word by word now, so the button's own word is what shows it was translated.
+            await page
+              .getByText(THAI["Agree and continue"] ?? "")
+              .first()
+              .waitFor();
+            await shoot(page, "translated", engine, theme, window);
+
+            // Tick, and Continue: its spinner goes in beside the word the translator moved.
+            // The box's name is in Thai now: found by the mark the screen gives it.
+            await tick(page);
+            await expectSettled(() =>
+              page.locator("[data-terms-agree]").getAttribute("aria-checked"),
+            ).toBe("true");
+            await primary(page).click();
+            await page
+              .locator("[data-onboarding-step]")
+              .or(page.getByText(ERROR_SCREEN))
+              .first()
+              .waitFor();
+            await shoot(page, "translated-welcome", engine, theme, window);
+            expect(await shown()).toEqual({ errorScreen: 0, crashes: [] });
+            expect(at(page)).toBe("/onboarding");
+            expect(server.accepts).toEqual([{ version: "2026-11-21" }]);
+
+            // And into onboarding's first step, still translated, which saves where they are.
+            await waitUntil(
+              () => server.onboarding.step !== 0,
+              "the server to be told onboarding's first step",
+            );
+            await still(page);
+            await shoot(page, "translated-onboarding", engine, theme, window);
+            expect(server.onboarding.step).toBe(11);
+            expect(await shown()).toEqual({ errorScreen: 0, crashes: [] });
+            // Said at most once in the console, for whoever is looking, never once a change. The
+            // walk may not need it: nothing a translator moved is changed by React on the way.
+            expect(
+              warnings.filter((said) => said.includes("translat")).length,
+            ).toBeLessThanOrEqual(1);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+});
+
+describe.concurrent.skipIf(!asked)(
+  "A refusal is never read as no terms",
+  () => {
+    endWaitsAfterAll();
+    /*
+     * Only the API's plain not found is an OpenBot older than the terms. Any other 404 is a refusal
+     * about this request, the organization it names included, and says nothing about whether the
+     * person has agreed: read as no terms, it let them past the terms on OpenBot Cloud.
+     */
+    for (const engine of engines)
+      test(`an organization not found holds the person at the terms, in ${engine}`, async () => {
+        const server = new FakeServer("toAgree", true);
+        server.termsAnswer = {
+          status: 404,
+          json: {
+            status: 404,
+            code: "ORGANIZATION_NOT_FOUND",
+            detail: "That organization wasn't found.",
+          },
+        };
+        const page = await open("/settings", server, engine, "light", WIDE);
+        try {
+          // Wherever the gate sends them, the first page they see is the terms.
+          const first = page.getByRole("heading", { level: 1 }).first();
+          await first.waitFor();
+          await expectSettled(() => first.textContent()).toBe(
+            "Before you get started",
+          );
+          expect(at(page)).toBe("/terms");
+          // Once the read answers, the person agrees and goes on, as after any failed read.
+          server.termsAnswer = null;
+          await page.getByRole("button", { name: "Try again" }).click();
+          await getStarted(page);
+          await tick(page);
+          await primary(page).click();
+          await page.locator("[data-app-settings]").waitFor();
+          expect(server.accepts).toEqual([{ version: "2026-11-21" }]);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+  },
+);
+
+describe.concurrent.skipIf(!asked)("On a phone", () => {
+  endWaitsAfterAll();
+  for (const engine of engines)
+    test(`nothing on the terms or on Welcome runs off the side, in ${engine}`, async () => {
       const welcome = await open(
         "/",
         new FakeServer("none"),
@@ -702,7 +1099,8 @@ describe.skipIf(!asked)("On a phone", () => {
       );
       try {
         await heading(welcome, "Welcome to OpenBot");
-        found.welcome = await underTheFade(welcome);
+        await welcome.getByRole("button", { name: "Get started" }).waitFor();
+        expect(await measured(welcome)).toEqual(FINE);
       } finally {
         await welcome.close();
       }
@@ -714,17 +1112,375 @@ describe.skipIf(!asked)("On a phone", () => {
         PHONE,
       );
       try {
-        await heading(page, "Agree to the terms");
-        found.terms = await underTheFade(page);
-        await tick(page);
-        await primary(page).click();
         await heading(page, "Welcome to OpenBot");
-        found.welcomeAfterTerms = await underTheFade(page);
+        await getStarted(page);
+        await primary(page).waitFor();
+        expect(await measured(page)).toEqual(FINE);
       } finally {
         await page.close();
       }
-      expect(found).toEqual({ welcome: 0, terms: 0, welcomeAfterTerms: 0 });
     }, 60_000);
+});
+
+describe.skipIf(!asked)("Onboarding after accepting terms", () => {
+  for (const engine of engines) {
+    for (const window of [WIDE, PHONE]) {
+      test(`the ten Cloud apps and preferences fit at ${window.width}, in ${engine}`, async () => {
+        const server = new FakeServer("toAgree");
+        server.terms.acceptanceNeeded = false;
+        server.apps = { composioConfigured: true, directory: popularCloudApps };
+        const page = await open(
+          "/onboarding?step=apps",
+          server,
+          engine,
+          "light",
+          window,
+        );
+        try {
+          await heading(page, "Connect your apps");
+          await expectSettled(() =>
+            page.locator("[data-app]").allTextContents(),
+          ).toEqual(popularCloudApps.map(({ name }) => name));
+          expect((await measured(page)).sideways).toBe(false);
+          await shoot(page, "apps", engine, "light", window);
+          await page.getByRole("button", { name: "Continue" }).click();
+          await heading(page, "Your preferences");
+          await expectSettled(() =>
+            page.getByRole("combobox", { name: "Ask before" }).isEnabled(),
+          ).toBe(true);
+          expect((await measured(page)).sideways).toBe(false);
+          await shoot(page, "preferences", engine, "light", window);
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+    }
+    for (const window of [{ width: 1024, height: 640 }, PHONE]) {
+      test(`a tall Business calendar has one scroll area at ${window.width}, in ${engine}`, async () => {
+        const server = new FakeServer("toAgree");
+        server.terms.acceptanceNeeded = false;
+        const page = await open(
+          "/onboarding?step=business",
+          server,
+          engine,
+          "dark",
+          window,
+          "no-preference",
+        );
+        const resizeErrors: string[] = [];
+        page.on("pageerror", (error) => {
+          if (error.message.includes("ResizeObserver loop"))
+            resizeErrors.push(error.message);
+        });
+        try {
+          await page.route("https://calendly.com/**", (route) =>
+            route.fulfill({
+              contentType: "text/html",
+              body: '<body style="margin:0"><main style="height:1100px;padding:24px;box-sizing:border-box;background:#171719;color:white"><h2>Choose a time</h2><button style="margin-top:960px">Next</button></main></body>',
+            }),
+          );
+          const openCalendar = page.getByRole("button", {
+            name: "Book a demo",
+          });
+          await openCalendar.waitFor();
+          await style(page);
+          const left = page.locator("[data-business-offer]");
+          const before = await left.boundingBox();
+          const back = left.getByRole("button", { name: "Back" });
+          const frame = page.getByTitle("Booking calendar");
+          await openCalendar.click();
+          await back.press("Enter");
+          await expectSettled(() => frame.count()).toBe(0);
+          expect(
+            await openCalendar.evaluate(
+              (button) => button === document.activeElement,
+            ),
+          ).toBe(true);
+          await openCalendar.press("Enter");
+          const pane = page.locator("[data-booking-panel]");
+          const content = page.frameLocator('iframe[title="Booking calendar"]');
+          await content
+            .getByRole("heading", { name: "Choose a time" })
+            .evaluate((_, origin) => {
+              parent.postMessage(
+                { event: "calendly.page_height", payload: { height: 1100 } },
+                origin,
+              );
+            }, ORIGIN);
+          await expectSettled(() =>
+            pane.locator("[data-booking-calendar]").getAttribute("data-ready"),
+          ).toBe("");
+          await style(page);
+          const sizes = await pane.evaluate((element) => ({
+            documentHeight: document.documentElement.scrollHeight,
+            paneHeight: element.clientHeight,
+            paneContent: element.scrollHeight,
+            documentOverflowX:
+              document.documentElement.scrollWidth > innerWidth,
+          }));
+          expect(sizes.documentOverflowX).toBe(false);
+          const notNow = left.getByRole("button", { name: "Not now" });
+          await notNow.waitFor();
+          const actions = await notNow.boundingBox();
+          expect(actions).not.toBeNull();
+          expect(actions!.y + actions!.height).toBeLessThanOrEqual(
+            window.height,
+          );
+          if (window.width >= 1024) {
+            expect(sizes.documentHeight).toBe(window.height);
+            expect(sizes.paneContent).toBe(sizes.paneHeight);
+            const after = await left.boundingBox();
+            expect(after?.width).toBe(before?.width);
+            expect(after?.y).toBe(before?.y);
+            const nextTime = content.getByRole("button", { name: "Next" });
+            await nextTime.click();
+            expect(
+              await nextTime.evaluate(() => globalThis.scrollY),
+            ).toBeGreaterThan(0);
+            expect(await page.evaluate(() => scrollY)).toBe(0);
+            expect(await pane.evaluate((element) => element.scrollTop)).toBe(0);
+            await nextTime.evaluate(() => globalThis.scrollTo(0, 0));
+          } else {
+            expect(sizes.documentHeight).toBeGreaterThan(window.height);
+            expect(sizes.paneContent).toBe(sizes.paneHeight);
+            expect((await frame.boundingBox())?.height).toBe(1100);
+          }
+          expect((await frame.boundingBox())?.width).toBeGreaterThanOrEqual(
+            320,
+          );
+          await shoot(page, "business-booking", engine, "dark", window);
+          expect(resizeErrors).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+    }
+    for (const theme of THEMES) {
+      test(`the AI picker and workspace preview show their artwork in ${theme}, in ${engine}`, async () => {
+        const server = new FakeServer("toAgree");
+        server.terms.acceptanceNeeded = false;
+        server.allowPersonalAi = true;
+        const page = await open(
+          "/onboarding?step=ai",
+          server,
+          engine,
+          theme,
+          WIDE,
+        );
+        try {
+          const provider = (name: string) =>
+            page.getByRole("button", { name, exact: true });
+          await provider("ChatGPT").locator("img[data-mark]").waitFor();
+          await provider("Claude").locator("img[data-mark]").waitFor();
+          await provider("More providers").click();
+          await style(page);
+          // These three publish no mark we may show (shared/marks/README.md): their letter, as on
+          // every other screen, and no logo.
+          for (const name of ["Gemini", "Grok", "Amazon Bedrock"]) {
+            await expectSettled(() =>
+              provider(name).locator("[data-provider-letter]").count(),
+            ).toBe(1);
+            await expectSettled(() =>
+              provider(name).locator("img[data-mark]").count(),
+            ).toBe(0);
+          }
+          await provider("Any OpenAI-compatible endpoint")
+            .locator(".icon-cloud")
+            .waitFor();
+          const backdrop = await page
+            .locator("[data-workspace-preview]")
+            .evaluate((preview) => getComputedStyle(preview).backgroundImage);
+          expect(backdrop).toContain("radial-gradient");
+          await shoot(page, "ai-picker", engine, theme, WIDE);
+
+          server.personalAiConnection = {
+            provider: "google",
+            login: "endpoint",
+            model: null,
+            endpointHost: "generativelanguage.googleapis.com",
+            editable: true,
+            keySet: true,
+            ready: true,
+            saved: [],
+            source: "stored",
+            changedAt: null,
+          };
+          await page.goto(`${ORIGIN}/onboarding?step=about`);
+          const preview = page.locator("[data-workspace-preview]");
+          // Gemini is drawn by its letter in the preview too, never by a logo we may not use.
+          await expectSettled(() =>
+            preview.locator("[data-provider-letter]").count(),
+          ).toBe(2);
+          await expectSettled(() =>
+            preview.locator('img[data-mark="Google Gemini"]').count(),
+          ).toBe(0);
+          await shoot(page, "ai-connected-preview", engine, theme, WIDE);
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+    }
+    for (const [theme, window] of [
+      ["light", WIDE],
+      ["dark", { width: 1024, height: 640 }],
+      ["light", PHONE],
+    ] as const) {
+      test(`Business and first task fit in ${theme} at ${window.width}, in ${engine}`, async () => {
+        const server = new FakeServer("toAgree");
+        server.terms.acceptanceNeeded = false;
+        const page = await open(
+          "/onboarding?step=business",
+          server,
+          engine,
+          theme,
+          window,
+        );
+        try {
+          await heading(page, "Bring OpenBot to your organization");
+          await style(page);
+          const workspace = page.locator("[data-workspace-preview]");
+          await expectSettled(() => workspace.isVisible()).toBe(
+            window.width >= 1024,
+          );
+          await expectSettled(() =>
+            workspace.locator("[data-business-art] canvas").count(),
+          ).toBe(1);
+          expect(
+            await workspace.evaluate(
+              (element) => getComputedStyle(element).backgroundImage,
+            ),
+          ).toBe("none");
+          expect((await measured(page)).sideways).toBe(false);
+          await shoot(page, "business", engine, theme, window);
+          await page.getByRole("button", { name: "Not now" }).click();
+          await page.locator("[data-setup-recap]").waitFor();
+          await style(page);
+          expect((await measured(page)).sideways).toBe(false);
+          await expectSettled(() =>
+            page.locator("[data-first-task-box]").isVisible(),
+          ).toBe(true);
+          await expectSettled(() =>
+            page.locator("[data-business-art]").count(),
+          ).toBe(0);
+          await shoot(page, "first-task", engine, theme, window);
+        } finally {
+          await page.close();
+        }
+      }, 30_000);
+    }
+  }
+});
+
+/** OpenBot Desktop's script for its Mac window, whose title bar lies over the page. */
+const MAC_TITLE_BAR = (() => {
+  const source = readFileSync(
+    join(APP, "..", "desktop", "src-tauri", "src", "main.rs"),
+    "utf8",
+  );
+  const found = source.match(
+    /const OVERLAY_TITLE_BAR_PAGE: &str = r#"([\s\S]*?)"#;/,
+  );
+  if (!found?.[1]) throw new Error("OVERLAY_TITLE_BAR_PAGE is not in main.rs");
+  return found[1];
+})();
+
+describe.skipIf(!asked)("The page's Sign out", () => {
+  /*
+   * Small, at the top right of the terms and of every onboarding step: inside the window at every
+   * width, never over the heading, and pressed, not dragged, under the Mac's overlay title bar.
+   */
+  for (const engine of engines)
+    for (const theme of THEMES)
+      for (const window of [WIDE, PHONE])
+        for (const [where, start, path, name] of [
+          ["the terms", "toAgree", "/terms", "Welcome to OpenBot"],
+          [
+            "About you",
+            "toAgree",
+            "/onboarding?step=about",
+            "Tell us about yourself.",
+          ],
+        ] as const)
+          test(`sits clear of ${where}'s heading, ${theme} at ${window.width}, in ${engine}`, async () => {
+            const server = new FakeServer(start);
+            if (path.startsWith("/onboarding"))
+              server.terms.acceptanceNeeded = false;
+            if (where === "About you") {
+              const picture = readFileSync(
+                join(APP, "public", "apple-touch-icon.png"),
+              );
+              server.personImage = `data:image/png;base64,${picture.toString("base64")}`;
+            }
+            const page = await open(path, server, engine, theme, window);
+            try {
+              await heading(page, name);
+              const button = page.locator("[data-onboarding-sign-out]");
+              await button.waitFor();
+              await style(page);
+              const box = await button.boundingBox();
+              const title = await page
+                .getByRole("heading", { level: 1, name })
+                .boundingBox();
+              if (!box || !title) throw new Error("no Sign out or no heading");
+              await expectSettled(() => button.textContent()).toBe("Sign out");
+              expect(box.x).toBeGreaterThanOrEqual(0);
+              expect(box.y).toBeGreaterThanOrEqual(0);
+              expect(box.x + box.width).toBeLessThanOrEqual(window.width);
+              const apart =
+                box.y + box.height <= title.y ||
+                title.y + title.height <= box.y ||
+                box.x + box.width <= title.x ||
+                title.x + title.width <= box.x;
+              expect(apart).toBe(true);
+              if (where === "About you" && window.width === WIDE.width) {
+                const avatar = page.locator(
+                  '[data-workspace-preview] [data-slot="avatar-image"]',
+                );
+                await avatar.waitFor();
+                expect(
+                  await avatar.evaluate(
+                    (element: HTMLImageElement) => element.naturalWidth,
+                  ),
+                ).toBeGreaterThan(0);
+              }
+              await shoot(
+                page,
+                where === "About you" ? "about" : "welcome",
+                engine,
+                theme,
+                window,
+              );
+              // Under OpenBot Desktop's Mac title bar, a press there is the button's, not the strip's.
+              await page.evaluate(MAC_TITLE_BAR);
+              await page.evaluate(
+                () =>
+                  new Promise((done) =>
+                    requestAnimationFrame(() => requestAnimationFrame(done)),
+                  ),
+              );
+              const pressed = await button.evaluate((element) => {
+                const { x, y, width, height } = element.getBoundingClientRect();
+                const top = document.elementFromPoint(
+                  x + width / 2,
+                  y + height / 2,
+                );
+                return {
+                  overlay: document.documentElement.dataset.desktopTitlebar,
+                  mine: top !== null && element.contains(top),
+                  dragged:
+                    top?.closest("[data-tauri-drag-region]") !== null &&
+                    top?.closest("[data-tauri-drag-region]") !== undefined,
+                };
+              });
+              expect(pressed).toEqual({
+                overlay: "overlay",
+                mine: true,
+                dragged: false,
+              });
+            } finally {
+              await page.close();
+            }
+          }, 60_000);
 });
 
 describe.skipIf(!asked)("No terms to agree to", () => {
@@ -804,14 +1560,15 @@ test.skipIf(!asked || !shots)(
             window,
           );
           try {
-            await heading(page, "Agree to the terms");
+            await heading(page, "Welcome to OpenBot");
             expect(await measured(page)).toEqual(FINE);
             await shoot(page, "screen", engine, theme, window);
             await shootEnd(page, "screen", engine, theme, window);
+            await getStarted(page);
             await tick(page);
             await shoot(page, "screen-ticked", engine, theme, window);
             await primary(page).click();
-            await heading(page, "Welcome to OpenBot");
+            await page.waitForURL((url) => url.pathname === "/onboarding");
             await shoot(page, "after-welcome", engine, theme, window);
             await shootEnd(page, "after-welcome", engine, theme, window);
           } finally {

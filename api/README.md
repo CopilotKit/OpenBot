@@ -27,7 +27,11 @@ not touch the same lines:
 | `skills.yaml` | Skills |
 | `apps.yaml` | The apps added to OpenBot, the app directory, app setup and each app's account mode and OAuth client |
 | `connections.yaml` | A person's connections to apps and their accounts, and an app's shared connection |
+| `bot-admin-access.yaml` | Bot Admin's access model: a Bot's owner, the people and teams it is shared with as a User or a Bot admin, and checking someone's access |
+| `bot-admin-roles.yaml` | Bot Admin's roles: giving a Bot a new owner |
 | `bot-grants.yaml` | What a Bot was given: its grants and apps, giving and taking back an app, and app access requests |
+| `bot-admin-connectors.yaml` | Bot admin: a Bot's connectors, one level per action (Allowed, Ask first or Off), and adding an app to a Bot |
+| `bot-admin-app-requests.yaml` | Bot admin: the app access requests for a Bot, or for every Bot a person manages, grouped by app; approving and declining them, and telling everybody who asked |
 | `schedules.yaml` | Routines, check-ins and what they found, goals with their triggers and GitHub event sources, and a Bot's follow-ups |
 | `approvals.yaml` | Approvals and questions, approval rules and settings, reviewer guidance, boundaries, what-if, shared app accounts and folder access |
 | `organizations.yaml` | The organizations a person is a member of, and each one's members |
@@ -35,14 +39,32 @@ not touch the same lines:
 | `browsers.yaml` | A Bot's browser and a person's own OpenBot browser |
 | `passwords-and-recorder.yaml` | Sign-in requests, saved logins and the Recorder |
 | `learning.yaml` | OpenBot's side of Automatic learning: Learning settings, each person's spaces and sharing choices, sharing requests, and the skills delivered to Bots |
+| `bot-admin-learning.yaml` | Bot Admin's `learned/` folder: a Bot's own learned skills and each person's own, reading, editing and forgetting them |
 | `memory.yaml` | A person's memories and memory sources |
 | `agents.yaml` | The agents Bots hand work to (`bot-agents`), their callback tokens, and each Bot's delegation |
+| `bot-admin-support.yaml` | Bot Admin support sessions: an admin turning support access on and off, and the support session staff work in |
 | `management.yaml` | Connecting a self-hosted OpenBot to CopilotKit's management service: where it stands, starting and stopping it |
 | `moves.yaml` | Moving to OpenBot Cloud: exporting what a person has in an OpenBot on their own computer, importing it into a Cloud organization, and checking it all arrived |
 | `artifacts.yaml` | Artifacts: their records, the content of every version, saves, edits, JSON patches, restores, diffs, duplicates and the files they use |
 | `artifact-exports.yaml` | Turning a version of an artifact into a real file: PDF, Word, Markdown, PowerPoint, PNG, Excel, CSV, SVG or one HTML file, by kind |
 | `bug-reports.yaml` | Bug reports: making one with its files, a person's own reports and an admin's list of everybody's, and downloading a report's files |
 | `token-usage.yaml` | Token usage: how many tokens model calls used, by person, team, Bot or model and by day, week or month, and its CSV export |
+| `tasks.yaml` | The Tasks list: one ranked list of a person's items, approvals, questions, tasks and stalled hand-offs, each with its Bots, state and speed (now or today); saying a task isn't done yet; and the morning brief, its settings and each brief as posted |
+| `proactivity-events.yaml` | Event wake-ups: the app events that wake a Bot's check-in, each with an optional condition in plain words, testing a draft against recent events, the sources a person can pick from, and the record of every event checked |
+| `proactivity-activity.yaml` | Proactivity activity and usage: every look a person's Bots and Chief of Staff took, what woke it, what it read, how it ended and its cost; what the Chief of Staff held back, and Raise anyway; looks used by Bot and by what woke them |
+| `bot-admin-routines.yaml` | Bot Admin: one Bot's routines, goals, check-ins, goal triggers and event wake-ups, whoever set them up, with pause, resume and run history |
+| `bot-admin-folders.yaml` | Bot admin's folders: the Org library admins curate, each person's own My bots, the folders inside both, and where each Bot sits |
+| `bot-admin-routine-drafts.yaml` | Bot Admin: a routine for a Bot drafted from a description, paused; where its runs post (one conversation, a new one each run, or one per event key, with a title template); testing it with the output only to the tester, writes real or simulated; and changing it |
+| `bot-admin-usage.yaml` | Bot Admin usage: how much each Bot is used, and the organization's Bots together, over 7, 30 or 90 days beside the days before, with estimated spend |
+| `bot-admin-spend.yaml` | Bot Admin spend limit: a monthly spend limit on each Bot, its spend this month against it, and setting, changing or removing it (organization admins only) |
+| `bot-admin-audit.yaml` | Bot Admin audit log and traces: a Bot's conversation events and changes, each run's steps, the trace's exports (JSON, OpenTelemetry, transcript) and the Bot's compliance file, for admins, without what anybody wrote |
+| `bot-admin-folders.yaml` | Bot admin's folders: the Org library admins curate, each person's own My bots, the folders inside both, and where each Bot sits |
+| `bot-admin-routine-drafts.yaml` | Bot Admin: a routine for a Bot drafted from a description, paused; where its runs post (one conversation, a new one each run, or one per event key, with a title template); testing it with the output only to the tester, writes real or simulated; and changing it |
+| `bot-admin-usage.yaml` | Bot Admin usage: how much each Bot is used, and the organization's Bots together, over 7, 30 or 90 days beside the days before, with estimated spend |
+| `bot-admin-spend.yaml` | Bot Admin spend limit: a monthly spend limit on each Bot, its spend this month against it, and setting, changing or removing it (organization admins only) |
+| `bot-admin-audit.yaml` | Bot Admin audit log and traces: a Bot's conversation events and changes, each run's steps, the trace's exports (JSON, OpenTelemetry, transcript) and the Bot's compliance file, for admins, without what anybody wrote |
+| `bot-admin-routine-events.yaml` | Bot Admin: routines a Bot runs each time one of its connected apps sends an event; the events its apps can send, and making such a routine, paused |
+| `import-sync.yaml` | Enterprise history sync: an organization's Claude Enterprise or ChatGPT Enterprise history kept in step every hour with an admin's key; connecting, pausing, resuming, syncing now and disconnecting |
 
 An area file holds its operations under `paths`, and under `components` the schemas, parameters,
 responses and examples only it uses. Inside the file, refer to them as usual

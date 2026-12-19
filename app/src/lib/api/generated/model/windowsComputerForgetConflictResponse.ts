@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * OpenBot can delete the Windows computer's VM, so it is not forgotten: remove it instead. Nothing was done. Or the Idempotency-Key was already used for a different request.
+ * OpenBot can delete the Windows computer's VM, so it is not forgotten: remove it instead. Nothing was done. Or the Idempotency-Key was already used for a different request (IDEMPOTENCY_KEY_CONFLICT: use a new key), or the first request with it is still being answered (IDEMPOTENCY_IN_PROGRESS: send it again with the same key after Retry-After).
  */
 export type WindowsComputerForgetConflictResponse = Problem;

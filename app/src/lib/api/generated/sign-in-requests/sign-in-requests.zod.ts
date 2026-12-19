@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the sign-in requests a person's Bots are waiting on: the ones still open (pending, code_required or taken_over) and not yet expired, newest first. Never a credential. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the sign-in requests a person's Bots are waiting on: the ones still open (pending, code_required, approval_required or taken_over) and not yet expired, newest first. Never a credential. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's open sign-in requests
  */
 
@@ -81,7 +81,7 @@ export const ListSignInRequestsResponse = zod.object({
           status: zod
             .string()
             .describe(
-              "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. signed_in, failed, cancelled and expired are final.",
+              "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. approval_required: the site took the password and waits for the person to act outside the Bot's browser, by opening a link it emailed or approving the sign-in on their phone (challenge says which). signed_in, failed, cancelled and expired are final.",
             ),
           method: zod
             .union([
@@ -137,6 +137,31 @@ export const ListSignInRequestsResponse = zod.object({
             .boolean()
             .describe(
               "Whether the person may save a login and use a saved one.",
+            ),
+          challenge: zod
+            .union([
+              zod
+                .object({
+                  kind: zod
+                    .string()
+                    .describe(
+                      "code: a one-time code to type. link: a sign-in link sent by email, to open. approve: a request to approve on another device.",
+                    ),
+                  channel: zod
+                    .string()
+                    .nullable()
+                    .describe(
+                      "Where the site sent it, when the page says: email, a text message (sms), or an authenticator or the site's own app (app).",
+                    ),
+                })
+                .describe(
+                  "The extra step a site asked for after the password, read from the page itself. Never a code or a link.",
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              "While code_required or approval_required, the step the site asked for. Null otherwise, and absent from a server older than this.",
             ),
         })
         .describe(
@@ -249,7 +274,7 @@ export const CreateSignInRequestResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. signed_in, failed, cancelled and expired are final.",
+          "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. approval_required: the site took the password and waits for the person to act outside the Bot's browser, by opening a link it emailed or approving the sign-in on their phone (challenge says which). signed_in, failed, cancelled and expired are final.",
         ),
       method: zod
         .union([
@@ -304,6 +329,31 @@ export const CreateSignInRequestResponse = zod.object({
       passwordManager: zod
         .boolean()
         .describe("Whether the person may save a login and use a saved one."),
+      challenge: zod
+        .union([
+          zod
+            .object({
+              kind: zod
+                .string()
+                .describe(
+                  "code: a one-time code to type. link: a sign-in link sent by email, to open. approve: a request to approve on another device.",
+                ),
+              channel: zod
+                .string()
+                .nullable()
+                .describe(
+                  "Where the site sent it, when the page says: email, a text message (sms), or an authenticator or the site's own app (app).",
+                ),
+            })
+            .describe(
+              "The extra step a site asked for after the password, read from the page itself. Never a code or a link.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "While code_required or approval_required, the step the site asked for. Null otherwise, and absent from a server older than this.",
+        ),
     })
     .describe(
       "A Bot's request to be signed in to a website, as the private form shows it. Never a credential.",
@@ -362,7 +412,7 @@ export const GetSignInRequestResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. signed_in, failed, cancelled and expired are final.",
+          "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. approval_required: the site took the password and waits for the person to act outside the Bot's browser, by opening a link it emailed or approving the sign-in on their phone (challenge says which). signed_in, failed, cancelled and expired are final.",
         ),
       method: zod
         .union([
@@ -417,6 +467,31 @@ export const GetSignInRequestResponse = zod.object({
       passwordManager: zod
         .boolean()
         .describe("Whether the person may save a login and use a saved one."),
+      challenge: zod
+        .union([
+          zod
+            .object({
+              kind: zod
+                .string()
+                .describe(
+                  "code: a one-time code to type. link: a sign-in link sent by email, to open. approve: a request to approve on another device.",
+                ),
+              channel: zod
+                .string()
+                .nullable()
+                .describe(
+                  "Where the site sent it, when the page says: email, a text message (sms), or an authenticator or the site's own app (app).",
+                ),
+            })
+            .describe(
+              "The extra step a site asked for after the password, read from the page itself. Never a code or a link.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "While code_required or approval_required, the step the site asked for. Null otherwise, and absent from a server older than this.",
+        ),
     })
     .describe(
       "A Bot's request to be signed in to a website, as the private form shows it. Never a credential.",
@@ -506,7 +581,7 @@ export const SubmitSignInResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. signed_in, failed, cancelled and expired are final.",
+          "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. approval_required: the site took the password and waits for the person to act outside the Bot's browser, by opening a link it emailed or approving the sign-in on their phone (challenge says which). signed_in, failed, cancelled and expired are final.",
         ),
       method: zod
         .union([
@@ -561,6 +636,31 @@ export const SubmitSignInResponse = zod.object({
       passwordManager: zod
         .boolean()
         .describe("Whether the person may save a login and use a saved one."),
+      challenge: zod
+        .union([
+          zod
+            .object({
+              kind: zod
+                .string()
+                .describe(
+                  "code: a one-time code to type. link: a sign-in link sent by email, to open. approve: a request to approve on another device.",
+                ),
+              channel: zod
+                .string()
+                .nullable()
+                .describe(
+                  "Where the site sent it, when the page says: email, a text message (sms), or an authenticator or the site's own app (app).",
+                ),
+            })
+            .describe(
+              "The extra step a site asked for after the password, read from the page itself. Never a code or a link.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "While code_required or approval_required, the step the site asked for. Null otherwise, and absent from a server older than this.",
+        ),
     })
     .describe(
       "A Bot's request to be signed in to a website, as the private form shows it. Never a credential.",
@@ -643,7 +743,7 @@ export const SubmitSignInCodeResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. signed_in, failed, cancelled and expired are final.",
+          "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. approval_required: the site took the password and waits for the person to act outside the Bot's browser, by opening a link it emailed or approving the sign-in on their phone (challenge says which). signed_in, failed, cancelled and expired are final.",
         ),
       method: zod
         .union([
@@ -698,6 +798,194 @@ export const SubmitSignInCodeResponse = zod.object({
       passwordManager: zod
         .boolean()
         .describe("Whether the person may save a login and use a saved one."),
+      challenge: zod
+        .union([
+          zod
+            .object({
+              kind: zod
+                .string()
+                .describe(
+                  "code: a one-time code to type. link: a sign-in link sent by email, to open. approve: a request to approve on another device.",
+                ),
+              channel: zod
+                .string()
+                .nullable()
+                .describe(
+                  "Where the site sent it, when the page says: email, a text message (sms), or an authenticator or the site's own app (app).",
+                ),
+            })
+            .describe(
+              "The extra step a site asked for after the password, read from the page itself. Never a code or a link.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "While code_required or approval_required, the step the site asked for. Null otherwise, and absent from a server older than this.",
+        ),
+    })
+    .describe(
+      "A Bot's request to be signed in to a website, as the private form shows it. Never a credential.",
+    ),
+});
+
+/**
+ * Once the request is approval_required, read the Bot's page again: after the person approved the sign-in on their phone or opened the link the site emailed, the request moves on to signed_in, or to code_required if the site now asks for a code. With link, that link is opened in the Bot's browser first, only when it is on the site being signed in to. Still waiting leaves the request as it is.
+ * @summary Look again at a sign-in waiting on the person
+ */
+
+export const checkSignInPathPersonIdMax = 200;
+
+export const checkSignInPathPersonIdRegExp = new RegExp("\\S");
+export const checkSignInPathSignInRequestIdMax = 200;
+
+export const checkSignInPathSignInRequestIdRegExp = new RegExp("\\S");
+
+export const CheckSignInParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(checkSignInPathPersonIdMax)
+    .regex(checkSignInPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+  signInRequestId: zod
+    .string()
+    .min(1)
+    .max(checkSignInPathSignInRequestIdMax)
+    .regex(checkSignInPathSignInRequestIdRegExp)
+    .describe("The sign-in request's id."),
+});
+
+export const checkSignInHeaderIdempotencyKeyMax = 128;
+
+export const CheckSignInHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(checkSignInHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const checkSignInBodyLinkMax = 4096;
+
+export const CheckSignInBody = zod.object({
+  link: zod
+    .string()
+    .min(1)
+    .max(checkSignInBodyLinkMax)
+    .optional()
+    .describe(
+      "The sign-in link the site emailed, to open in the Bot's browser. Only a link on the site being signed in to is opened. Never saved.",
+    ),
+});
+
+export const CheckSignInResponse = zod.object({
+  signInRequest: zod
+    .object({
+      id: zod.string().describe("The request's id."),
+      botId: zod.string().describe("The Bot that asked."),
+      origin: zod
+        .string()
+        .describe(
+          "The site, as the origin a login belongs to, such as https://example.com.",
+        ),
+      reason: zod
+        .string()
+        .nullable()
+        .describe("Why the Bot asked, in its own words."),
+      status: zod
+        .string()
+        .describe(
+          "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. approval_required: the site took the password and waits for the person to act outside the Bot's browser, by opening a link it emailed or approving the sign-in on their phone (challenge says which). signed_in, failed, cancelled and expired are final.",
+        ),
+      method: zod
+        .union([
+          zod.literal("typed"),
+          zod.literal("saved"),
+          zod.literal("takeover"),
+          zod.literal(null),
+        ])
+        .nullable()
+        .describe("How the person answered, once they have."),
+      outcome: zod
+        .string()
+        .nullable()
+        .describe(
+          "The last thing that happened, such as why a typed login did not work.",
+        ),
+      threadId: zod
+        .string()
+        .nullable()
+        .describe("The conversation the Bot asked in."),
+      toolCallId: zod
+        .string()
+        .nullable()
+        .describe(
+          "The tool call that asked, so its card in the conversation can find this request.",
+        ),
+      controlRequestId: zod
+        .string()
+        .nullable()
+        .describe(
+          "The request that hands the person the Bot's browser, once they took over.",
+        ),
+      createdAt: zod.iso.datetime({ offset: true }),
+      expiresAt: zod.iso.datetime({ offset: true }),
+      resolvedAt: zod.iso.datetime({ offset: true }).nullable(),
+      fillingUntil: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe(
+          "While filling, when the attempt is given up on as abandoned.",
+        ),
+      savedLogins: zod
+        .array(
+          zod.object({
+            id: zod.string(),
+            username: zod.string(),
+          }),
+        )
+        .describe(
+          "The person's saved logins for this site, by username, while the password manager is on. Never a password.",
+        ),
+      passwordManager: zod
+        .boolean()
+        .describe("Whether the person may save a login and use a saved one."),
+      challenge: zod
+        .union([
+          zod
+            .object({
+              kind: zod
+                .string()
+                .describe(
+                  "code: a one-time code to type. link: a sign-in link sent by email, to open. approve: a request to approve on another device.",
+                ),
+              channel: zod
+                .string()
+                .nullable()
+                .describe(
+                  "Where the site sent it, when the page says: email, a text message (sms), or an authenticator or the site's own app (app).",
+                ),
+            })
+            .describe(
+              "The extra step a site asked for after the password, read from the page itself. Never a code or a link.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "While code_required or approval_required, the step the site asked for. Null otherwise, and absent from a server older than this.",
+        ),
     })
     .describe(
       "A Bot's request to be signed in to a website, as the private form shows it. Never a credential.",
@@ -778,7 +1066,7 @@ export const UseSavedLoginResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. signed_in, failed, cancelled and expired are final.",
+          "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. approval_required: the site took the password and waits for the person to act outside the Bot's browser, by opening a link it emailed or approving the sign-in on their phone (challenge says which). signed_in, failed, cancelled and expired are final.",
         ),
       method: zod
         .union([
@@ -833,6 +1121,31 @@ export const UseSavedLoginResponse = zod.object({
       passwordManager: zod
         .boolean()
         .describe("Whether the person may save a login and use a saved one."),
+      challenge: zod
+        .union([
+          zod
+            .object({
+              kind: zod
+                .string()
+                .describe(
+                  "code: a one-time code to type. link: a sign-in link sent by email, to open. approve: a request to approve on another device.",
+                ),
+              channel: zod
+                .string()
+                .nullable()
+                .describe(
+                  "Where the site sent it, when the page says: email, a text message (sms), or an authenticator or the site's own app (app).",
+                ),
+            })
+            .describe(
+              "The extra step a site asked for after the password, read from the page itself. Never a code or a link.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "While code_required or approval_required, the step the site asked for. Null otherwise, and absent from a server older than this.",
+        ),
     })
     .describe(
       "A Bot's request to be signed in to a website, as the private form shows it. Never a credential.",
@@ -840,7 +1153,7 @@ export const UseSavedLoginResponse = zod.object({
 });
 
 /**
- * Hand the person the Bot's browser so they sign in themselves, from a request that is pending or waiting on a verification code. The request becomes taken_over and names the control request that hands the browser over.
+ * Hand the person the Bot's browser so they sign in themselves, from a request that is pending, waiting on a verification code, or waiting on the person's approval. The request becomes taken_over and names the control request that hands the browser over.
  * @summary Sign in by hand instead
  */
 
@@ -903,7 +1216,7 @@ export const TakeOverSignInResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. signed_in, failed, cancelled and expired are final.",
+          "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. approval_required: the site took the password and waits for the person to act outside the Bot's browser, by opening a link it emailed or approving the sign-in on their phone (challenge says which). signed_in, failed, cancelled and expired are final.",
         ),
       method: zod
         .union([
@@ -958,6 +1271,31 @@ export const TakeOverSignInResponse = zod.object({
       passwordManager: zod
         .boolean()
         .describe("Whether the person may save a login and use a saved one."),
+      challenge: zod
+        .union([
+          zod
+            .object({
+              kind: zod
+                .string()
+                .describe(
+                  "code: a one-time code to type. link: a sign-in link sent by email, to open. approve: a request to approve on another device.",
+                ),
+              channel: zod
+                .string()
+                .nullable()
+                .describe(
+                  "Where the site sent it, when the page says: email, a text message (sms), or an authenticator or the site's own app (app).",
+                ),
+            })
+            .describe(
+              "The extra step a site asked for after the password, read from the page itself. Never a code or a link.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "While code_required or approval_required, the step the site asked for. Null otherwise, and absent from a server older than this.",
+        ),
     })
     .describe(
       "A Bot's request to be signed in to a website, as the private form shows it. Never a credential.",
@@ -1028,7 +1366,7 @@ export const FinishSignInResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. signed_in, failed, cancelled and expired are final.",
+          "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. approval_required: the site took the password and waits for the person to act outside the Bot's browser, by opening a link it emailed or approving the sign-in on their phone (challenge says which). signed_in, failed, cancelled and expired are final.",
         ),
       method: zod
         .union([
@@ -1083,6 +1421,181 @@ export const FinishSignInResponse = zod.object({
       passwordManager: zod
         .boolean()
         .describe("Whether the person may save a login and use a saved one."),
+      challenge: zod
+        .union([
+          zod
+            .object({
+              kind: zod
+                .string()
+                .describe(
+                  "code: a one-time code to type. link: a sign-in link sent by email, to open. approve: a request to approve on another device.",
+                ),
+              channel: zod
+                .string()
+                .nullable()
+                .describe(
+                  "Where the site sent it, when the page says: email, a text message (sms), or an authenticator or the site's own app (app).",
+                ),
+            })
+            .describe(
+              "The extra step a site asked for after the password, read from the page itself. Never a code or a link.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "While code_required or approval_required, the step the site asked for. Null otherwise, and absent from a server older than this.",
+        ),
+    })
+    .describe(
+      "A Bot's request to be signed in to a website, as the private form shows it. Never a credential.",
+    ),
+});
+
+/**
+ * Leave a take-over and answer the request in the private sign-in form again. The request goes back to the step it was taken over from (pending, code_required or approval_required), with its full time again, and the Bot's browser is taken back from the person: released if they took control, withdrawn if they never did. The Bot keeps waiting on the same request. Refused unless the request is taken_over.
+ * @summary Go back to the private sign-in
+ */
+
+export const backToSignInFormPathPersonIdMax = 200;
+
+export const backToSignInFormPathPersonIdRegExp = new RegExp("\\S");
+export const backToSignInFormPathSignInRequestIdMax = 200;
+
+export const backToSignInFormPathSignInRequestIdRegExp = new RegExp("\\S");
+
+export const BackToSignInFormParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(backToSignInFormPathPersonIdMax)
+    .regex(backToSignInFormPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+  signInRequestId: zod
+    .string()
+    .min(1)
+    .max(backToSignInFormPathSignInRequestIdMax)
+    .regex(backToSignInFormPathSignInRequestIdRegExp)
+    .describe("The sign-in request's id."),
+});
+
+export const backToSignInFormHeaderIdempotencyKeyMax = 128;
+
+export const BackToSignInFormHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(backToSignInFormHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const BackToSignInFormResponse = zod.object({
+  signInRequest: zod
+    .object({
+      id: zod.string().describe("The request's id."),
+      botId: zod.string().describe("The Bot that asked."),
+      origin: zod
+        .string()
+        .describe(
+          "The site, as the origin a login belongs to, such as https://example.com.",
+        ),
+      reason: zod
+        .string()
+        .nullable()
+        .describe("Why the Bot asked, in its own words."),
+      status: zod
+        .string()
+        .describe(
+          "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. approval_required: the site took the password and waits for the person to act outside the Bot's browser, by opening a link it emailed or approving the sign-in on their phone (challenge says which). signed_in, failed, cancelled and expired are final.",
+        ),
+      method: zod
+        .union([
+          zod.literal("typed"),
+          zod.literal("saved"),
+          zod.literal("takeover"),
+          zod.literal(null),
+        ])
+        .nullable()
+        .describe("How the person answered, once they have."),
+      outcome: zod
+        .string()
+        .nullable()
+        .describe(
+          "The last thing that happened, such as why a typed login did not work.",
+        ),
+      threadId: zod
+        .string()
+        .nullable()
+        .describe("The conversation the Bot asked in."),
+      toolCallId: zod
+        .string()
+        .nullable()
+        .describe(
+          "The tool call that asked, so its card in the conversation can find this request.",
+        ),
+      controlRequestId: zod
+        .string()
+        .nullable()
+        .describe(
+          "The request that hands the person the Bot's browser, once they took over.",
+        ),
+      createdAt: zod.iso.datetime({ offset: true }),
+      expiresAt: zod.iso.datetime({ offset: true }),
+      resolvedAt: zod.iso.datetime({ offset: true }).nullable(),
+      fillingUntil: zod.iso
+        .datetime({ offset: true })
+        .nullable()
+        .describe(
+          "While filling, when the attempt is given up on as abandoned.",
+        ),
+      savedLogins: zod
+        .array(
+          zod.object({
+            id: zod.string(),
+            username: zod.string(),
+          }),
+        )
+        .describe(
+          "The person's saved logins for this site, by username, while the password manager is on. Never a password.",
+        ),
+      passwordManager: zod
+        .boolean()
+        .describe("Whether the person may save a login and use a saved one."),
+      challenge: zod
+        .union([
+          zod
+            .object({
+              kind: zod
+                .string()
+                .describe(
+                  "code: a one-time code to type. link: a sign-in link sent by email, to open. approve: a request to approve on another device.",
+                ),
+              channel: zod
+                .string()
+                .nullable()
+                .describe(
+                  "Where the site sent it, when the page says: email, a text message (sms), or an authenticator or the site's own app (app).",
+                ),
+            })
+            .describe(
+              "The extra step a site asked for after the password, read from the page itself. Never a code or a link.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "While code_required or approval_required, the step the site asked for. Null otherwise, and absent from a server older than this.",
+        ),
     })
     .describe(
       "A Bot's request to be signed in to a website, as the private form shows it. Never a credential.",
@@ -1153,7 +1666,7 @@ export const CancelSignInResponse = zod.object({
       status: zod
         .string()
         .describe(
-          "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. signed_in, failed, cancelled and expired are final.",
+          "Where a sign-in request has got to. code_required: the site took the password and sent a verification code, and the form now asks for only that. approval_required: the site took the password and waits for the person to act outside the Bot's browser, by opening a link it emailed or approving the sign-in on their phone (challenge says which). signed_in, failed, cancelled and expired are final.",
         ),
       method: zod
         .union([
@@ -1208,6 +1721,31 @@ export const CancelSignInResponse = zod.object({
       passwordManager: zod
         .boolean()
         .describe("Whether the person may save a login and use a saved one."),
+      challenge: zod
+        .union([
+          zod
+            .object({
+              kind: zod
+                .string()
+                .describe(
+                  "code: a one-time code to type. link: a sign-in link sent by email, to open. approve: a request to approve on another device.",
+                ),
+              channel: zod
+                .string()
+                .nullable()
+                .describe(
+                  "Where the site sent it, when the page says: email, a text message (sms), or an authenticator or the site's own app (app).",
+                ),
+            })
+            .describe(
+              "The extra step a site asked for after the password, read from the page itself. Never a code or a link.",
+            ),
+          zod.null(),
+        ])
+        .optional()
+        .describe(
+          "While code_required or approval_required, the step the site asked for. Null otherwise, and absent from a server older than this.",
+        ),
     })
     .describe(
       "A Bot's request to be signed in to a website, as the private form shows it. Never a credential.",

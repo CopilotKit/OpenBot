@@ -6,6 +6,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { IconKeyboard } from "@/components/icons";
+import { Button } from "@/components/ui/button";
 import { readControl } from "@/lib/computers/control";
 import {
   connectScreen,
@@ -13,9 +15,21 @@ import {
   FRAME_RECEIVED,
   type ScreenSocket,
 } from "@/lib/computers/screen-connection";
-import { keyOf } from "@/lib/hotkeys/hotkeys";
+import { keyOf, pressedKey } from "@/lib/hotkeys/hotkeys";
 import { apiSocketPath, socketUrl } from "@/lib/socket-url";
 import { currentPageVisible } from "./preview-visibility";
+import {
+  fieldAt,
+  KEYBOARD_FILL,
+  KEYBOARD_KEYS,
+  KEYBOARD_MOST,
+  keyboardFor,
+  type PageBox,
+  type PageFields,
+  readFields,
+  touchDevice,
+  typedSince,
+} from "./screen-keyboard";
 import { pageCoordinates } from "./take-the-wheel";
 
 /**
@@ -96,6 +110,22 @@ function jpegBytes(base64: string): Uint8Array<ArrayBuffer> {
 
 /** How long a refused input is said on the screen. */
 const INPUT_PROBLEM_MS = 4_000;
+
+/**
+ * How long the paste field holds the keyboard for a paste that never comes, before it goes back to the screen. A paste
+ * comes in a moment; one that doesn't (a clipboard holding only a picture, a shortcut the browser kept) must not leave
+ * the next keys typed into a field nobody sees.
+ */
+const PASTE_WAIT_MS = 1_000;
+
+/**
+ * How long after a tap raised the phone's keyboard a report that no field has the focus is taken as one read before the
+ * tap reached the page, and not as the focus leaving: the report and the tap cross on the way.
+ */
+const KEYBOARD_SETTLE_MS = 1_500;
+
+/** What a touch-screen viewer sends once the computer's hello says it can tell where the page's fields are. */
+const FIELDS_WANTED = '{"type":"fields"}';
 
 /** How far one line of a wheel reported in lines scrolls. */
 const LINE_PIXELS = 40;
@@ -203,6 +233,11 @@ type Props = {
    * Input is mapped through the picture's box, so either is driven the same way.
    */
   fit?: "width" | "contain";
+  /**
+   * Told the page's shape, width over height, as its frames say it and whenever it changes: a window around the screen
+   * sized for its page (the full-size view's) is sized for this one, not the browser's usual 1280 by 800.
+   */
+  onPageRatio?: (ratio: number) => void;
   ref?: Ref<LiveScreenHandle>;
 };
 
@@ -233,9 +268,29 @@ export function LiveScreen({
   label = "The Bot's screen. You have control. Click and type here.",
   autoFocus = false,
   fit = "width",
+  onPageRatio,
   ref,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  /** The text field a paste lands in, for the browsers that make no paste on the screen itself (`onKeyDown`). */
+  const pasteRef = useRef<HTMLTextAreaElement | null>(null);
+  /**
+   * The text field that holds a phone's keyboard while the person types into the Bot's page (`screen-keyboard.ts`):
+   * laid over the field they tapped, so the phone shows that part of the screen above its keyboard.
+   */
+  const keyboardRef = useRef<HTMLInputElement | null>(null);
+  /** Where the page's text fields are, as the computer last said; null for a computer that doesn't say. */
+  const fieldsRef = useRef<PageFields | null>(null);
+  /** Told each report of the page's fields while the keyboard is being driven (the keyboard's effect sets it). */
+  const fieldsChanged = useRef<((fields: PageFields) => void) | null>(null);
+  /** The press on the screen came from a finger or a pen, not a mouse: see `onClick`. */
+  const touchPress = useRef(false);
+  /** Where on the Bot's page the last tap landed, where the Keyboard button lays the keyboard field when nothing has the focus. */
+  const lastTap = useRef<{ x: number; y: number } | null>(null);
+  /** A touch screen, which gets the Keyboard button while driving (`toggleKeyboard`). */
+  const [touch] = useState(touchDevice);
+  /** The phone's keyboard is up for the Bot's page: the Keyboard button shows it pressed. */
+  const [keyboardUp, setKeyboardUp] = useState(false);
   const socketRef = useRef<WebSocket | null>(null);
   /** Keys sent down to the remote browser, by code, whose release goes there too, wherever the focus is by then. */
   const keysDown = useRef(new Map<string, ReturnType<typeof remoteKey>>());
@@ -271,6 +326,9 @@ export function LiveScreen({
   const sizedByScreen = useRef(false);
   /** The page's shape, width over height: the canvas is laid out at it, whatever size its pixels are. */
   const [pageRatio, setPageRatio] = useState(1280 / 800);
+  useEffect(() => {
+    onPageRatio?.(pageRatio);
+  }, [onPageRatio, pageRatio]);
   /** Latest validated encoded frame. Hidden tabs keep only this, never decoded bitmaps. */
   const latestFrame = useRef<FrameMessage | null>(null);
   /** Monotonic guard so a slow older decode cannot replace a newer frame. */
@@ -567,6 +625,16 @@ export function LiveScreen({
         tellViewSize();
         if ((message as { lossless?: unknown }).lossless === true)
           socketRef.current?.send(LOSSLESS);
+        // A touch screen asks where the page's text fields are, so a tap on one can raise the phone's keyboard.
+        if ((message as { fields?: unknown }).fields === true && touchDevice())
+          socketRef.current?.send(FIELDS_WANTED);
+        return;
+      }
+      if (message.type === "fields") {
+        const fields = readFields(message);
+        if (!fields) return;
+        fieldsRef.current = fields;
+        fieldsChanged.current?.(fields);
         return;
       }
       if (message.type === "error") {
@@ -696,6 +764,7 @@ export function LiveScreen({
         frameSize.current = null;
         latestFrame.current = null;
         sizedByScreen.current = false;
+        fieldsRef.current = null;
         hiddenFrame = null;
         setCursor(null);
         latestFrameId.current++;
@@ -906,8 +975,13 @@ export function LiveScreen({
       (event: React.MouseEvent<HTMLCanvasElement>) => {
         // A press on the screen gives it the keyboard, as a press on any focusable element does, so typing into the
         // remote page after clicking a field on it needs no second click.
-        if (kind === "pressed")
-          event.currentTarget.focus({ preventScroll: true });
+        //
+        // Not a finger's: a phone's keyboard is held by the keyboard field, and the screen taking the focus would put
+        // it away, from under the field being typed into. Where the keyboard goes after a tap is `onTap`'s to say.
+        if (kind === "pressed") {
+          if (touchPress.current) event.preventDefault();
+          else event.currentTarget.focus({ preventScroll: true });
+        }
         const point = at(event);
         if (!point) return;
         if (kind === "pressed") pressedOnScreen.current = true;
@@ -968,6 +1042,163 @@ export function LiveScreen({
     [],
   );
 
+  /** When the keyboard field last took the keyboard, and whether the page has said a field has the focus since. */
+  const raisedAt = useRef(0);
+  const sawFocus = useRef(false);
+
+  /** Lay the keyboard field over `box` on the Bot's page, where the screen draws it. */
+  const placeKeyboard = useCallback((box: PageBox) => {
+    const keyboard = keyboardRef.current;
+    const canvas = canvasRef.current;
+    const size = frameSize.current;
+    if (!keyboard || !canvas || !size) return;
+    const across = canvas.clientWidth / size.width;
+    const down = canvas.clientHeight / size.height;
+    keyboard.style.left = `${canvas.offsetLeft + box.x * across}px`;
+    keyboard.style.top = `${canvas.offsetTop + box.y * down}px`;
+    keyboard.style.width = `${Math.max(1, box.width * across)}px`;
+    keyboard.style.height = `${Math.max(1, box.height * down)}px`;
+  }, []);
+
+  /** Show the phone's keyboard for the kind of field that has the focus on the Bot's page. */
+  const keyboardKind = useCallback(() => {
+    const keyboard = keyboardRef.current;
+    if (!keyboard) return;
+    const wanted = keyboardFor(fieldsRef.current?.focused?.kind ?? null);
+    if (keyboard.inputMode !== wanted.inputMode)
+      keyboard.inputMode = wanted.inputMode;
+    if (keyboard.enterKeyHint !== wanted.enterKeyHint)
+      keyboard.enterKeyHint = wanted.enterKeyHint;
+  }, []);
+
+  /**
+   * Give the keyboard field the focus, which raises the phone's keyboard. Only inside the tap itself: iOS raises no
+   * keyboard for a field focused later, after an answer from the computer.
+   *
+   * `over` says what the keyboard field lies over. `field`: a text field the computer named, so it takes a press there
+   * (a long press offers the phone's Paste) and a tap off every field puts the keyboard away. `free`: raised with the
+   * Keyboard button, for a place the computer can't see into (another site's frame, a computer that doesn't say where
+   * its fields are); it never takes a press, so every tap still reaches the Bot's page, and only the button, the
+   * phone's own Done or Escape puts it away.
+   */
+  const raiseKeyboard = useCallback(
+    (box: PageBox, over: "field" | "free") => {
+      const keyboard = keyboardRef.current;
+      if (!keyboard) return;
+      placeKeyboard(box);
+      keyboardKind();
+      raisedAt.current = Date.now();
+      sawFocus.current = false;
+      keyboard.dataset.raised = over;
+      setKeyboardUp(true);
+      if (document.activeElement !== keyboard) {
+        keyboard.value = KEYBOARD_FILL;
+        // Not `preventScroll`: the phone brings the field, laid over the one tapped, into view above its keyboard.
+        keyboard.focus();
+      }
+      const end = keyboard.value.length;
+      keyboard.setSelectionRange(end, end);
+    },
+    [placeKeyboard, keyboardKind],
+  );
+
+  /** Put the phone's keyboard away, as a tap outside a text field does on any page. */
+  const lowerKeyboard = useCallback(() => {
+    const keyboard = keyboardRef.current;
+    if (!keyboard) return;
+    delete keyboard.dataset.raised;
+    setKeyboardUp(false);
+    if (document.activeElement === keyboard) keyboard.blur();
+  }, []);
+
+  /**
+   * A tap with a finger: the keyboard comes up only when it lands on a text field the computer named, and a tap
+   * anywhere else is a plain click (a button, a captcha's box, a link), as on any page. In the tap's own `click`, the
+   * last of the events a tap makes, so nothing after it takes the focus back.
+   *
+   * Nothing else raises it on its own: not a tap on another site's frame, which may hold a captcha as well as a field,
+   * nor a tap on a computer that doesn't say where its fields are (one from before `fields`, a Windows computer). There
+   * the Keyboard button raises it, as noVNC's, Microsoft's Remote Desktop and Chrome Remote Desktop's do on a phone:
+   * raising it on every tap left a captcha that could not be pressed (Atai, 12 Dec 2026, an hCaptcha on a sign-up).
+   */
+  const onTap = useCallback(
+    (event: React.MouseEvent<HTMLCanvasElement>) => {
+      if (!touchPress.current) return;
+      touchPress.current = false;
+      const point = at(event);
+      if (!point) return;
+      lastTap.current = point;
+      const keyboard = keyboardRef.current;
+      // Raised with the button: it stays up while the person taps their way around a place the computer can't see.
+      if (keyboard?.dataset.raised === "free") return;
+      const fields = fieldsRef.current;
+      const field = fields ? fieldAt(fields, point) : null;
+      if (field) raiseKeyboard(field, "field");
+      else lowerKeyboard();
+    },
+    [at, raiseKeyboard, lowerKeyboard],
+  );
+
+  /**
+   * The Keyboard button: the phone's keyboard up, or away again, whatever the computer says of its fields. Over the
+   * text field the page says has the focus, else where the person last tapped, else the middle of the screen.
+   */
+  const toggleKeyboard = useCallback(() => {
+    if (keyboardRef.current?.dataset.raised) {
+      lowerKeyboard();
+      return;
+    }
+    const focused = fieldsRef.current?.focused;
+    if (focused && focused.kind !== "frame") {
+      raiseKeyboard(focused, "field");
+      return;
+    }
+    const size = frameSize.current;
+    const point =
+      lastTap.current ??
+      (size ? { x: size.width / 2, y: size.height / 2 } : { x: 0, y: 0 });
+    raiseKeyboard(
+      focused ?? { x: point.x, y: point.y - 20, width: 1, height: 40 },
+      "free",
+    );
+  }, [raiseKeyboard, lowerKeyboard]);
+
+  /*
+   * What the page says of its fields moves the keyboard with the focus: over the field that has it (Tab, or Next on
+   * the phone's keyboard, to the next field), and away once none has (the form sent with Enter). A report that no
+   * field has the focus, just after a tap raised the keyboard, can have been read before the tap reached the page, so
+   * it is waited out (`KEYBOARD_SETTLE_MS`) unless the page has since said a field has the focus.
+   *
+   * The focus gone into another site's frame (Tab into a card field) keeps the keyboard up, but lying free: the frame
+   * may hold anything, and a tap on it is the frame's. A keyboard raised with the button follows the focus the same
+   * way and goes only when the person says.
+   */
+  useEffect(() => {
+    if (!driving) return;
+    fieldsChanged.current = (fields) => {
+      const keyboard = keyboardRef.current;
+      const raised = keyboard?.dataset.raised;
+      if (!keyboard || !raised) return;
+      if (fields.focused) {
+        sawFocus.current = true;
+        placeKeyboard(fields.focused);
+        keyboardKind();
+        keyboard.dataset.raised =
+          fields.focused.kind === "frame" ? "free" : "field";
+        return;
+      }
+      if (raised === "free") return;
+      if (
+        sawFocus.current ||
+        Date.now() - raisedAt.current > KEYBOARD_SETTLE_MS
+      )
+        lowerKeyboard();
+    };
+    return () => {
+      fieldsChanged.current = null;
+    };
+  }, [driving, placeKeyboard, keyboardKind, lowerKeyboard]);
+
   /*
    * A view opened to drive the screen puts the keyboard on it, as a dialog puts focus inside itself: taking control
    * and typing needs no click on the page first, as it needed none before the screen took keys only with focus.
@@ -998,13 +1229,135 @@ export function LiveScreen({
     const canvas = canvasRef.current;
     if (!driving || !connected || !canvas) return;
     const held = keysDown.current;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.target !== canvas) return;
+    const catcher = pasteRef.current;
+    const keyboard = keyboardRef.current;
+    /** The keyboard is on the screen: the canvas, the text field a paste is on its way into, or a phone's keyboard field. */
+    const onScreen = (target: EventTarget | null) =>
+      target === canvas ||
+      (catcher !== null && target === catcher) ||
+      (keyboard !== null && target === keyboard);
+    /** A key pressed and let go at once on the Bot's page, as a phone's keyboard sends its Enter, Tab and Backspace. */
+    const tapKey = (key: string, code: string, modifiers = 0) => {
+      const windowsVirtualKeyCode = KEYBOARD_KEYS[key];
+      const named = {
+        key,
+        code: code || key,
+        ...(windowsVirtualKeyCode ? { windowsVirtualKeyCode } : {}),
+      };
+      send({ type: "key", event: "down", ...named, modifiers });
+      send({ type: "key", event: "up", ...named, modifiers });
+    };
+    /**
+     * What was typed into the keyboard field since the last look, sent on (`typedSince`): Backspace once for each
+     * character that went, then the text that came, as one insertion, as a paste is.
+     */
+    let typed = keyboard?.value ?? KEYBOARD_FILL;
+    const sendTyped = () => {
+      if (!keyboard) return;
+      const { deleted, inserted } = typedSince(typed, keyboard.value);
+      for (let i = 0; i < deleted; i += 1) tapKey("Backspace", "Backspace");
+      if (inserted) send({ type: "text", text: inserted });
+      // Filled afresh when the fill is gone or the field has grown long, so Backspace always has something to delete.
+      if (
+        !keyboard.value.startsWith(KEYBOARD_FILL) ||
+        keyboard.value.length > KEYBOARD_MOST
+      ) {
+        keyboard.value = KEYBOARD_FILL;
+        keyboard.setSelectionRange(KEYBOARD_FILL.length, KEYBOARD_FILL.length);
+      }
+      typed = keyboard.value;
+    };
+    const onKeyboardInput = (event: Event) => {
+      // A word still being composed (Japanese, Chinese, Korean) goes once it is chosen (`compositionend`).
+      if ((event as InputEvent).isComposing) return;
+      sendTyped();
+    };
+    const onKeyboardFocus = () => {
+      typed = keyboard?.value ?? KEYBOARD_FILL;
+    };
+    const onKeyboardBlur = () => {
+      // Put away by the phone (its Done, or a swipe): the next tap on a field, or the button, raises it again.
+      if (keyboard) delete keyboard.dataset.raised;
+      setKeyboardUp(false);
+    };
+    keyboard?.addEventListener("input", onKeyboardInput);
+    keyboard?.addEventListener("compositionend", sendTyped);
+    keyboard?.addEventListener("focus", onKeyboardFocus);
+    keyboard?.addEventListener("blur", onKeyboardBlur);
+    /**
+     * A key on the keyboard field. Characters, and Backspace, are the field's to take, and go on from its `input`
+     * (`sendTyped`): a phone's keyboard names most of its keys "Unidentified". The keys a phone's keyboard has that type
+     * nothing (Enter, Tab, and the arrows and Escape of a keyboard attached to it) are sent as keys, and a shortcut held
+     * with Control or Command as on the screen. None of them is this page's: the app's shortcuts never see them.
+     */
+    const onKeyboardKey = (event: KeyboardEvent) => {
+      event.stopPropagation();
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") {
-        canvas.blur();
+        lowerKeyboard();
         return;
       }
       if (isPasteShortcut(event)) return;
+      if (event.key === "Backspace" && !(event.ctrlKey || event.metaKey))
+        return;
+      if (event.key in KEYBOARD_KEYS) {
+        event.preventDefault();
+        tapKey(event.key, event.code, modifierBits(event));
+        return;
+      }
+      if (
+        (event.ctrlKey || event.metaKey || event.altKey) &&
+        !MODIFIER_KEYS.has(event.key)
+      ) {
+        event.preventDefault();
+        const key = remoteKey(event);
+        const modifiers = modifierBits(event);
+        send({ type: "key", event: "down", ...key, modifiers });
+        send({ type: "key", event: "up", ...key, modifiers });
+      }
+    };
+    /** How long the paste field may keep the keyboard when no paste comes (a clipboard holding only a picture). */
+    let pasteTimer: ReturnType<typeof setTimeout> | null = null;
+    const backToScreen = () => {
+      if (pasteTimer !== null) clearTimeout(pasteTimer);
+      pasteTimer = null;
+      if (catcher) catcher.value = "";
+      if (document.activeElement === catcher)
+        canvas.focus({ preventScroll: true });
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      // A browser's suggestion picked in a field sends a keydown no key made: nothing to send.
+      if (pressedKey(event) === null || !onScreen(event.target)) return;
+      if (keyboard !== null && event.target === keyboard) {
+        onKeyboardKey(event);
+        return;
+      }
+      if (event.key === "Escape") {
+        backToScreen();
+        canvas.blur();
+        return;
+      }
+      /*
+       * THE PASTE GOES THROUGH A TEXT FIELD. The shortcut is let through so the person's own browser pastes, which is
+       * how the clipboard's text arrives without asking for leave to read it, but WebKit (Safari, and OpenBot Desktop's
+       * Mac window) pastes only into something that can be typed in: with the keyboard on the screen its Paste is off,
+       * no paste event is made, and Command+V did nothing at all (WebKit bug 75891; reported from OpenBot Desktop 8 Dec
+       * 2026, a password that could not be pasted into a Google sign-in). So the keyboard goes to a hidden text field
+       * the moment the shortcut goes down, before the browser pastes, and the paste lands there, where every engine
+       * makes one; it comes straight back once the text is sent. A hidden text field is how editors drawn on a canvas
+       * take a paste in every browser (xterm.js, CodeMirror), and Guacamole's remote screen pastes through one too.
+       */
+      if (isPasteShortcut(event)) {
+        if (catcher && document.activeElement !== catcher) {
+          catcher.value = "";
+          catcher.focus({ preventScroll: true });
+          if (pasteTimer !== null) clearTimeout(pasteTimer);
+          pasteTimer = setTimeout(backToScreen, PASTE_WAIT_MS);
+        }
+        return;
+      }
+      // Any other key, the paste field's included, is the remote browser's, and the keyboard is the screen's again.
+      if (event.target === catcher) backToScreen();
       event.preventDefault();
       event.stopPropagation();
       // The first half of an accent typed in two keys. The browser reports the accented character on
@@ -1048,12 +1401,16 @@ export function LiveScreen({
             send({ type: "key", event: "up", ...key, modifiers: 0 });
           }
     };
-    /** Paste arrives as one block; CDP inserts it as text rather than key events. */
+    /**
+     * Paste arrives as one block; CDP inserts it as text rather than key events. On the screen itself (Chromium makes
+     * one there) or in the paste field (`onKeyDown`), and never left in the field: it goes to the Bot's page only.
+     */
     const onPaste = (event: ClipboardEvent) => {
-      if (event.target !== canvas) return;
-      const text = event.clipboardData?.getData("text");
-      if (!text) return;
+      if (!onScreen(event.target)) return;
       event.preventDefault();
+      const text = event.clipboardData?.getData("text");
+      backToScreen();
+      if (!text) return;
       send({ type: "text", text });
     };
 
@@ -1064,9 +1421,14 @@ export function LiveScreen({
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("paste", onPaste);
+      keyboard?.removeEventListener("input", onKeyboardInput);
+      keyboard?.removeEventListener("compositionend", sendTyped);
+      keyboard?.removeEventListener("focus", onKeyboardFocus);
+      keyboard?.removeEventListener("blur", onKeyboardBlur);
+      if (pasteTimer !== null) clearTimeout(pasteTimer);
       releaseKeys();
     };
-  }, [driving, connected, send, releaseKeys]);
+  }, [driving, connected, send, releaseKeys, lowerKeyboard]);
 
   /**
    * The wheel, forwarded while driving, from a listener that is allowed to stop it here.
@@ -1115,6 +1477,10 @@ export function LiveScreen({
         // the focus, which is what a screen reader is told by `application`.
         {...(driving
           ? {
+              onPointerDown: (event: React.PointerEvent) => {
+                touchPress.current = event.pointerType !== "mouse";
+              },
+              onClick: onTap,
               onMouseDown: onMouse("pressed"),
               onMouseUp: onMouse("released"),
               onMouseMove: onMouse("moved"),
@@ -1133,6 +1499,69 @@ export function LiveScreen({
         aria-label={driving ? label : "The Bot's screen, live"}
         data-connected={connected}
       />
+      {driving ? (
+        /*
+         * Where a paste lands on its way to the Bot's page (`onKeyDown`): a text field, because WebKit pastes only into
+         * one. Never seen, never reached with Tab or the pointer, and hidden from screen readers, which are told of the
+         * screen; it holds the keyboard only between the paste shortcut and its paste. `inputMode` none, so a phone's
+         * keyboard does not open for it.
+         */
+        <textarea
+          ref={pasteRef}
+          aria-hidden="true"
+          tabIndex={-1}
+          inputMode="none"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          data-slot="paste-catcher"
+          className="pointer-events-none absolute top-0 left-0 size-px resize-none overflow-hidden border-0 p-0 opacity-0"
+        />
+      ) : null}
+      {driving ? (
+        /*
+         * Where a phone's keyboard types (`screen-keyboard.ts`): a real text field, because a phone raises its keyboard
+         * for nothing else, laid over the field tapped on the Bot's page (`placeKeyboard`), so the phone shows that
+         * part of the screen above its keyboard. Never seen: its text, caret and selection are transparent, and what
+         * the Bot's page shows is the screen under it. 16 pixels, or iOS zooms the page in on it. Takes a press only
+         * while it has the keyboard over a text field the computer named, so a long press on the field offers the
+         * phone's Paste; never over anything else, where a press is the Bot's page's (a captcha in another site's frame).
+         */
+        <input
+          ref={keyboardRef}
+          type="text"
+          tabIndex={-1}
+          aria-label="Type into the Bot's page"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          defaultValue={KEYBOARD_FILL}
+          data-slot="screen-keyboard"
+          className="pointer-events-none absolute top-0 left-0 m-0 size-px resize-none appearance-none overflow-hidden rounded-none border-0 bg-transparent p-0 text-base text-transparent caret-transparent outline-none selection:bg-transparent data-[raised=field]:pointer-events-auto"
+        />
+      ) : null}
+      {driving && connected && touch ? (
+        /*
+         * The keyboard on demand, for a place the computer can't see into: another site's frame (a card field), or a
+         * computer that doesn't say where its fields are. A tap on a named text field raises it without this, and a
+         * tap anywhere else never does. Pressing it leaves the focus where it is (`onMouseDown`), as noVNC's keyboard
+         * button does, so pressing it again puts the keyboard away rather than raising it twice.
+         */
+        <Button
+          variant="outline"
+          size="icon"
+          aria-label="Keyboard"
+          aria-pressed={keyboardUp}
+          data-slot="screen-keyboard-button"
+          className="absolute right-2 bottom-2 rounded-full shadow-lg aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary/80"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={toggleKeyboard}
+        >
+          <IconKeyboard aria-hidden="true" />
+        </Button>
+      ) : null}
       {inputProblem ? (
         <span
           role="status"

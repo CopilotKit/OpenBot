@@ -1,3 +1,4 @@
+import { EventType } from "@ag-ui/core";
 import {
   type AbstractAgent,
   type CopilotKitCore,
@@ -8,11 +9,14 @@ import {
 import { LRUCache } from "lru-cache";
 import { useEffect, useRef, useState } from "react";
 import { type Observable, tap } from "rxjs";
+import { rebuildsReplayedMessages } from "@/lib/copilot/replay-rebuilds";
+import { snapshotsKeepNewer } from "@/lib/copilot/snapshot-removed";
 import { followLastRun } from "@/lib/copilot/stopped-turn";
 import {
   onOrganizationChange,
   useCurrentOrganizationId,
 } from "@/lib/organizations/current";
+import { keptByThePage } from "@/lib/page-memory";
 
 /**
  * One agent per conversation, kept while the person goes elsewhere, so coming back joins its thread
@@ -49,24 +53,30 @@ type Kept = {
   agentId: string;
   agent: AbstractAgent;
   story: RunStory;
-  /** Stops `startsOverOnFullReplay`. */
+  /** Stops `resumesFromWhatItHas` and `rebuildsReplayedMessages`. */
   stopGuard: () => void;
   unregister: () => void;
 };
 
-/** Where an event sits in its run, as the gateway numbers it: as the SDK reads it for its cursor. */
-function positionOf(event: unknown): { runId: string; seq: number } | null {
+/**
+ * Where an event sits in its run, as the gateway numbers it: as the SDK reads it for its cursor, and
+ * the id the store keeps it under, when it has one.
+ */
+function positionOf(
+  event: unknown,
+): { runId: string; seq: number; id: string | null } | null {
   if (typeof event !== "object" || event === null) return null;
   const fields = event as {
     run_id?: unknown;
     runId?: unknown;
-    metadata?: { cpki_event_seq?: unknown } | null;
+    metadata?: { cpki_event_seq?: unknown; cpki_event_id?: unknown } | null;
   };
   const runId = fields.run_id ?? fields.runId;
   const seq = fields.metadata?.cpki_event_seq;
+  const id = fields.metadata?.cpki_event_id;
   if (typeof runId !== "string" || runId === "") return null;
   if (typeof seq !== "number" || !Number.isFinite(seq)) return null;
-  return { runId, seq };
+  return { runId, seq, id: typeof id === "string" && id ? id : null };
 }
 
 /** Kept agents whose last join was told the gateway could not find where it left off. */
@@ -123,10 +133,18 @@ function hearsCursorLost(agent: AbstractAgent): void {
 }
 
 /**
- * `copilotkit.connectAgent` for a conversation's agent, started again from nothing when the gateway
- * could not find where a kept agent left off (`hearsCursorLost`): what it showed is dropped, its
- * place forgotten, and the thread joined as a new agent joins it, every event replayed. Never a
- * view kept that the gateway could not bring up to date.
+ * `copilotkit.connectAgent` for a conversation's agent, joined again from the thread's start when
+ * the gateway could not find where a kept agent left off (`hearsCursorLost`): its place forgotten,
+ * and every event replayed.
+ *
+ * WHAT IT SHOWS STAYS ON THE SCREEN WHILE THAT REPLAY COMES IN. It used to be emptied first and
+ * drawn again as the replay arrived, so the person watched the turn go back to where it was minutes
+ * earlier and catch up. FOUND ON CANDIDATE 5 (GD51-claude, 12 Dec 2026): right after six approvals,
+ * the page showed "plan 1 of 4" and "Read each transcript" in progress, the cards gone and
+ * "Thinking", for about twenty seconds while the posts were already landing in Slack. The store
+ * writes a run's events behind its live stream, so a place the page heard live may not be in it
+ * yet. Each replayed event the agent already heard is passed over (`resumesFromWhatItHas`), and the
+ * view is drawn again from the replay only when the thread was stored again under other ids.
  */
 export async function joinKept(
   copilotkit: {
@@ -140,8 +158,6 @@ export async function joinKept(
     const joined = await copilotkit.connectAgent({ agent });
     if (!cursorLost.has(agent)) return joined;
     cursorLost.delete(agent);
-    agent.setMessages([]);
-    agent.setState({});
     const forget = (agent as { clearReplayCursor?: unknown }).clearReplayCursor;
     if (typeof forget === "function" && agent.threadId)
       forget.call(agent, agent.threadId);
@@ -181,34 +197,77 @@ export function liveJoin(agent: AbstractAgent): boolean {
 }
 
 /**
- * A JOIN THAT REPLAYS FROM THE START IS DRAWN FROM THE START. A kept agent's join names where it left
- * off, and the gateway sends what came after. A gateway that does not know that place (one that
- * has forgotten it, or one older than resuming) replays the whole thread instead, and replayed onto
- * the messages the agent already holds, every reply it had came out twice. So when a join or run
- * opens with an event from before the last the agent heard of that run (numbered below it, the
- * numbering the SDK uses for its cursor), the agent's messages and state are emptied there, and the
- * replay builds the conversation again, as it did for a new agent. Not for the very event the join
- * resumed from, which a gateway may send again: that is where it left off, not the start.
+ * A JOIN RESUMES FROM THE NEWEST EVENT THE AGENT HAS, NEVER DRAWING OLDER STATE OVER NEWER.
+ *
+ * A kept agent's join names where it left off, and the gateway sends what came after. A gateway that
+ * does not know that place (one that has forgotten it, one older than resuming, or a store that has
+ * not yet written the event the page heard live) replays from further back instead. Replayed onto
+ * the messages the agent already holds, every reply it had came out twice; and emptied and built
+ * again from the replay, as it was until candidate 5, the person watched the turn go back minutes
+ * and catch up (`joinKept`).
+ *
+ * So every event the agent has heard is remembered by its run and its place in the run (the
+ * numbering the SDK uses for its cursor) with the id the store keeps it under, and a replayed event
+ * the agent already heard is passed over: what it drew is on the screen. Events the agent never
+ * heard are drawn as they come. As the AI SDK resumes a stream from where the client is
+ * (ai-sdk.dev/docs/ai-sdk-ui/chatbot-resume-streams), and as the SDK's own Intelligence agent drops an
+ * event its connection already delivered, across joins here.
+ *
+ * ONE KIND OF REPLAY IS DRAWN AGAIN FROM ITS START: a thread stored again under other ids (the store
+ * rewrote it while the person was away). The first replayed event at a place the agent heard under
+ * another id empties the agent there, and the replay builds the conversation again, as the thread
+ * holds it now.
  */
-function startsOverOnFullReplay(agent: AbstractAgent): () => void {
-  const heard = new Map<string, number>();
-  let opening = false;
+function resumesFromWhatItHas(agent: AbstractAgent): () => void {
+  /** By run, each place heard and the id it was heard under (null when it had none). */
+  const heard = new Map<string, Map<number, string | null>>();
+  /*
+   * A JOIN OVER PLAIN HTTP OPENS ON AN EMPTY HISTORY. The SDK's proxy starts each such join with an
+   * empty MESSAGES_SNAPSHOT and STATE_SNAPSHOT (`#connectViaHttp`), since that join replays the whole
+   * thread. Held back while the agent has a conversation: the replay that follows is passed over
+   * where the agent heard it, and only a replay of events it cannot place (a Bot's events with no
+   * numbering) empties it first and is drawn from the start, as before.
+   */
+  let emptied = false;
   const subscription = agent.subscribe({
-    onRunInitialized: () => {
-      opening = true;
-    },
-    onEvent: ({ event }) => {
-      const first = opening;
-      opening = false;
+    onEvent: ({ event, messages }) => {
       const at = positionOf(event);
-      if (at === null) return;
-      const before = heard.get(at.runId);
-      if (first && before !== undefined && at.seq < before) {
-        heard.clear();
-        heard.set(at.runId, at.seq);
+      if (at === null) {
+        const { type } = event as { type?: unknown };
+        if (
+          type === EventType.MESSAGES_SNAPSHOT &&
+          (event as { messages?: unknown[] }).messages?.length === 0 &&
+          messages.length > 0
+        ) {
+          emptied = true;
+          return { stopPropagation: true };
+        }
+        if (!emptied) return;
+        const snapshot = (event as { snapshot?: unknown }).snapshot;
+        if (
+          type === EventType.STATE_SNAPSHOT &&
+          snapshot &&
+          typeof snapshot === "object" &&
+          Object.keys(snapshot).length === 0
+        )
+          return { stopPropagation: true };
+        emptied = false;
         return { messages: [], state: {} };
       }
-      heard.set(at.runId, Math.max(before ?? at.seq, at.seq));
+      emptied = false;
+      const run = heard.get(at.runId);
+      if (run?.has(at.seq)) {
+        const was = run.get(at.seq) ?? null;
+        // Heard already: the screen has it.
+        if (was === at.id || was === null || at.id === null)
+          return { stopPropagation: true };
+        // The thread stored again under other ids: drawn again from here, as the store holds it.
+        heard.clear();
+        heard.set(at.runId, new Map([[at.seq, at.id]]));
+        return { messages: [], state: {} };
+      }
+      if (run) run.set(at.seq, at.id);
+      else heard.set(at.runId, new Map([[at.seq, at.id]]));
     },
   });
   return () => subscription.unsubscribe();
@@ -307,7 +366,15 @@ export function keptAgent(
   // Heard from before its first run or join, so it knows every run the agent ever heard.
   const story = followLastRun(agent);
   stories.set(agent, story);
-  const stopGuard = startsOverOnFullReplay(agent);
+  const stopFullReplay = resumesFromWhatItHas(agent);
+  // And a snapshot older than the screen never takes away what came after it (`snapshotOver`).
+  const stopOlderSnapshots = snapshotsKeepNewer(agent);
+  const stopRebuilds = rebuildsReplayedMessages(agent);
+  const stopGuard = () => {
+    stopFullReplay();
+    stopOlderSnapshots();
+    stopRebuilds();
+  };
   kept.set(id, { core, agentId, agent, story, stopGuard, unregister });
   return agent;
 }
@@ -395,7 +462,18 @@ export function useKeptAgent({
         runtimeAgentId,
       });
       agent.threadId = threadId;
-      held.current = { without, core: copilotkit, agent, release: unregister };
+      const stopRebuilds = rebuildsReplayedMessages(agent);
+      const stopOlderSnapshots = snapshotsKeepNewer(agent);
+      held.current = {
+        without,
+        core: copilotkit,
+        agent,
+        release: () => {
+          stopRebuilds();
+          stopOlderSnapshots();
+          unregister();
+        },
+      };
     } else {
       // Only as the conversation opens: an agent this screen is running is never swapped for another.
       const waiting = now === null ? kept.peek(id)?.agent : undefined;
@@ -422,6 +500,7 @@ export function forgetAgents(): void {
   keptFor = undefined;
   era += 1;
 }
+keptByThePage(forgetAgents);
 
 // Conversations belong to an organization; no agent is kept across a change of the one worked in.
 onOrganizationChange(() => forgetAgents());

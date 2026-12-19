@@ -20,7 +20,9 @@ import {
 } from "@/lib/api/generated/artifacts/artifacts.msw";
 import { pickAggregators } from "../workbench/api/handlers";
 import { DEFAULT_SESSION, sessionApi } from "../workbench/session";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * THE BUILT APP WORKS IN SAFARI 16.0, THE OLDEST BROWSER IT IS BUILT FOR.
@@ -271,6 +273,29 @@ function newerCallsIn(code: string): { call: string; at: number }[] {
   return found;
 }
 
+/**
+ * PDF.JS'S CALLS ARE PUT IN PLACE BEFORE IT RUNS. The file viewer draws a PDF with PDF.js's legacy
+ * build (components/channels/pdf-pages.tsx), made for older browsers. It carries core-js, which puts
+ * `Promise.try`, `URL.parse` and `Uint8Array.fromBase64` in place where the browser lacks them; the
+ * app puts `Promise.withResolvers` and `AbortSignal.any` in place before PDF.js loads
+ * (components/channels/pdf-shims.ts), in the page and in PDF.js's worker. A chunk is PDF.js's when it
+ * holds both core-js's store and PDF.js's worker handler. Proven where it counts:
+ * file-viewer-browser.test.tsx draws a PDF with every one of these taken away, in the page and in
+ * the worker.
+ */
+const PDFJS_POLYFILLED = [
+  "Promise.withResolvers",
+  "Promise.try",
+  "URL.parse",
+  "Uint8Array.fromBase64",
+  "AbortSignal.any",
+];
+function isPdfJsLegacy(code: string): boolean {
+  return (
+    code.includes("__core-js_shared__") && code.includes("WorkerMessageHandler")
+  );
+}
+
 /** Every call in the built app to a function Safari 16.0 doesn't have, but `DEPENDENCY_CALLS`. */
 export function newerCallsInBuild(dist: string): NewerCall[] {
   const calls: NewerCall[] = [];
@@ -279,7 +304,9 @@ export function newerCallsInBuild(dist: string): NewerCall[] {
     name.endsWith(".js"),
   )) {
     const code = readFileSync(join(assets, chunk), "utf8");
+    const pdfjs = isPdfJsLegacy(code);
     for (const { call, at } of newerCallsIn(code)) {
+      if (pdfjs && PDFJS_POLYFILLED.includes(call)) continue;
       const around = code.slice(Math.max(0, at - 400), at + 200);
       if (
         DEPENDENCY_CALLS.some(
@@ -479,7 +506,7 @@ afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   server?.stop(true);
   if (made) rmSync(made, { recursive: true, force: true });
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Opened = { page: Page; errors: string[] };
 
@@ -540,7 +567,7 @@ async function drawn(
   expect(text).toContain(shows);
 }
 
-describe.skipIf(!asked)("the built app in Safari 16.0", () => {
+describe.concurrent.skipIf(!asked)("the built app in Safari 16.0", () => {
   test("no regular expression in the build needs an engine newer than Safari 16.0's", () => {
     expect(refusedInBuild(dist)).toEqual([]);
   }, 120_000);
@@ -605,14 +632,16 @@ describe.skipIf(!asked)("the built app in Safari 16.0", () => {
       const opened = await open(engine, `/${DOCUMENT_ID}`);
       try {
         await drawn(opened, "Questions go to", "document", engine);
-        await expect(
+        await expectSettled(() =>
           opened.page.locator(`a[href="mailto:${EMAIL}"]`).count(),
-        ).resolves.toBe(1);
+        ).toBe(1);
         await opened.page
           .locator(".katex")
           .first()
           .waitFor({ timeout: 30_000 });
-        expect(await opened.page.locator(".katex").count()).toBe(2);
+        await expectSettled(() => opened.page.locator(".katex").count()).toBe(
+          2,
+        );
         expect(opened.errors).toEqual([]);
       } finally {
         await opened.page.context().close();

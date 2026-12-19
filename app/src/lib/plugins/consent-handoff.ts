@@ -1,9 +1,11 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   appSetupQueryOptions,
   appsQueryOptions,
   directorySlug,
 } from "@/lib/apps/queries";
+import { markConnectReturn } from "./connect-return";
 
 /**
  * The step OpenBot shows before it sends somebody to an app's sign-in through Composio, and the
@@ -36,6 +38,13 @@ export type ConsentHandoff = {
   logo?: string | null;
   /** The address the step sends the browser to: Composio's link for this connection. */
   url: string;
+  /**
+   * Where Connect was pressed, for the app's page the sign-in comes back to
+   * (lib/plugins/connect-return.ts). The step's page writes it into its own tab, which is the tab
+   * the sign-in runs in: a tab opened by hand, from a blocked pop-up's link, has no other way to
+   * know it.
+   */
+  back?: { app: string; path: string };
 };
 
 /*
@@ -225,7 +234,7 @@ export function storeConsentHandoff(handoff: ConsentHandoff): string {
     .join("");
   try {
     forgetStaleHandoffs();
-    localStorage.setItem(
+    localStore().setItem(
       `${STORAGE_PREFIX}${id}`,
       JSON.stringify({ ...handoff, at: Date.now() } satisfies StoredHandoff),
     );
@@ -247,7 +256,7 @@ export function consentHandoffAddress(id: string): string {
 /** The step left under `id`, or null where there is none, it expired, or it is not a web address. */
 export function readConsentHandoff(id: string): ConsentHandoff | null {
   try {
-    const raw = localStorage.getItem(`${STORAGE_PREFIX}${id}`);
+    const raw = localStore().getItem(`${STORAGE_PREFIX}${id}`);
     if (!raw) return null;
     const stored = JSON.parse(raw) as Partial<StoredHandoff>;
     if (
@@ -259,11 +268,20 @@ export function readConsentHandoff(id: string): ConsentHandoff | null {
       return null;
     const protocol = new URL(stored.url).protocol;
     if (protocol !== "https:" && protocol !== "http:") return null;
+    const back = stored.back;
     return {
       app: stored.app,
       signIn: typeof stored.signIn === "string" ? stored.signIn : null,
       logo: typeof stored.logo === "string" ? stored.logo : null,
       url: stored.url,
+      // Only one of OpenBot's own pages: never another site's.
+      ...(back &&
+      typeof back.app === "string" &&
+      typeof back.path === "string" &&
+      back.path.startsWith("/") &&
+      !back.path.startsWith("//")
+        ? { back: { app: back.app, path: back.path } }
+        : {}),
     };
   } catch {
     return null;
@@ -273,24 +291,34 @@ export function readConsentHandoff(id: string): ConsentHandoff | null {
 /** Forget a step once it has been used. */
 export function forgetConsentHandoff(id: string): void {
   try {
-    localStorage.removeItem(`${STORAGE_PREFIX}${id}`);
+    localStore().removeItem(`${STORAGE_PREFIX}${id}`);
   } catch {
     // Nothing to do: it expires on its own.
   }
 }
 
 function forgetStaleHandoffs(): void {
-  for (let index = localStorage.length - 1; index >= 0; index--) {
-    const key = localStorage.key(index);
+  for (let index = localStore().length - 1; index >= 0; index--) {
+    const key = localStore().key(index);
     if (!key?.startsWith(STORAGE_PREFIX)) continue;
     try {
       const at = (
-        JSON.parse(localStorage.getItem(key) ?? "{}") as { at?: unknown }
+        JSON.parse(localStore().getItem(key) ?? "{}") as { at?: unknown }
       ).at;
       if (typeof at !== "number" || Date.now() - at > HANDOFF_LIFETIME_MS)
-        localStorage.removeItem(key);
+        localStore().removeItem(key);
     } catch {
-      localStorage.removeItem(key);
+      localStore().removeItem(key);
     }
   }
+}
+
+/**
+ * Leave the step for its sign-in: forget it, note in this tab where Connect was pressed, and answer
+ * the address to go to.
+ */
+export function leaveConsentHandoff(id: string, step: ConsentHandoff): string {
+  forgetConsentHandoff(id);
+  if (step.back) markConnectReturn(window, step.back.app, step.back.path);
+  return step.url;
 }

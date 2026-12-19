@@ -2,9 +2,12 @@
  * Carrying on with the task an app card interrupted, once the app is ready, without the person typing their question
  * again: the web app's carry-on (app/src/lib/copilot/carry-on.ts and carry-on-group.ts), kept to the same rules.
  *
- * A MESSAGE RATHER THAN A HIDDEN RUN. What carries the task on is the next turn: one short message, as the person
- * ("Notion is ready now. Please carry on."), which shows in the conversation so nobody wonders why the Bot started
- * again, and reaches the Bot with the whole conversation behind it.
+ * STARTED BY THE SERVER, NOTHING IN THE PERSON'S NAME (David, 2026-12-08). What carries the task on is the next turn,
+ * which the server starts (carryOnConversation), telling the Bot in that turn's own message, never stored, that the apps
+ * are ready. The conversation adds nothing: the card already says so, and the Bot's words follow it, as Claude goes on
+ * after a connect from its card. It used to be a message as the person ("Notion is ready now. Please carry on."), which
+ * a person who typed nothing read as theirs (Jerel, dogfooding, 8 Dec). A server released before carryOnConversation
+ * still gets that message.
  *
  * ONCE, AND ONLY WHILE NOTHING ELSE HAS HAPPENED. A card joins only while it is the latest thing in its conversation:
  * nothing said or on its way since, and the Bot not working. A person who moved on is not dragged back to an older task.
@@ -18,6 +21,13 @@
  * ready (an admin approved overnight) offer Continue and leave it to the person.
  */
 import { carryOnMessage } from "./app-access";
+
+/**
+ * The server carrying the Bot on itself (carryOnConversation), with nothing sent as the person: the apps that are ready
+ * and the steps their cards were drawn for. True when it did; false when those cards were carried on already. It throws
+ * where the server can't (one before carryOnConversation), and the message is sent as before.
+ */
+export type Resume = (apps: string[], stepIds: string[]) => Promise<boolean>;
 
 export type CarryOnMember = {
   /** The step the card was drawn for: what "only once" is counted against. */
@@ -67,6 +77,7 @@ export class CarryOnGroup {
   private readonly listeners = new Set<() => void>();
   private version = 0;
   private ask: ((text: string) => void) | null = null;
+  private resume: Resume | null = null;
   private checking = false;
 
   subscribe = (listener: () => void): (() => void) => {
@@ -81,6 +92,11 @@ export class CarryOnGroup {
   /** How a message is sent as the person in this conversation. */
   setAsk(ask: ((text: string) => void) | null): void {
     this.ask = ask;
+  }
+
+  /** How the server carries the Bot on, with nothing sent as the person: see {@link Resume}. */
+  setResume(resume: Resume | null): void {
+    this.resume = resume;
   }
 
   set(key: string, member: CarryOnMember | null): void {
@@ -112,13 +128,24 @@ export class CarryOnGroup {
     const ask = this.ask;
     if (!ask) return;
     const { ready, waitedOn } = this.state();
-    const named = waitedOn
+    const carried = waitedOn
       .filter(([, member]) => markCarriedOn(member.stepId))
-      .map(([, member]) => member.app);
+      .map(([, member]) => member);
     // A ready card the Bot was not waiting on is settled too, so it is never offered on its own.
     for (const [, member] of ready) markCarriedOn(member.stepId);
     this.changed();
-    if (named.length > 0) ask(carryOnMessage(...named));
+    if (carried.length === 0) return;
+    const apps = carried.map((member) => member.app);
+    const resume = this.resume;
+    if (!resume) {
+      ask(carryOnMessage(...apps));
+      return;
+    }
+    // Refused (a server before carryOnConversation): as before. Answered false, it was carried on already elsewhere.
+    void resume(
+      apps,
+      carried.map((member) => member.stepId),
+    ).catch(() => ask(carryOnMessage(...apps)));
   }
 
   private state() {

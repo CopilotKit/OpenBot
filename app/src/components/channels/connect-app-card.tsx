@@ -47,6 +47,7 @@ export function ConnectAppCard({
     open: openTab,
     waiting,
     stopWaiting,
+    unfinished,
     needsKey,
     blockedUrl,
     pending,
@@ -134,6 +135,10 @@ export function ConnectAppCard({
           {waiting ? (
             <p className="text-muted-foreground text-sm" role="status">
               Finish in the tab that opened, then come back here.
+            </p>
+          ) : unfinished && !pending ? (
+            <p className="text-sm" data-sign-in-unfinished role="status">
+              The sign-in didn't finish, so {title} isn't connected.
             </p>
           ) : null}
           {blockedUrl ? (

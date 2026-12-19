@@ -2,8 +2,9 @@
  * The clock every Bot holds: `openbot_current_time`, the exact date and time now, on the person's
  * clock.
  *
- * A Bot is told the date and the hour once, as its run starts (`todayGuidance` in bot-prompt.ts),
- * and only to the hour so the prompt changes once an hour at most and stays cached. That is right
+ * A Bot is told the date and the hour once, as its turn starts (`todayGuidance` in bot-prompt.ts, in
+ * a note on the person's message that the deployment keeps, never in the system prompt), and only to
+ * the hour. That is right
  * for most turns and wrong for a long one: a routine, a walk-away job or a run carried on after an
  * approval can work for hours on a prompt that still says "between 08:00 and 09:00". Then "due in the
  * last hour", "today", "as of" times and how long until a deadline are all worked out from a time
@@ -17,8 +18,8 @@
  * Anthropic/claude-fable-5.2.md). Claude Code keeps its prompt still for the cache and hands a model
  * anything newer in the conversation instead ("Lessons from building Claude Code: prompt caching is
  * everything", claude.com/blog; code.claude.com/docs/en/prompt-caching). So the same here: the hour
- * stays in the prompt, unchanged, and the minute comes from a tool, whose answer sits in the
- * conversation where it costs the cache nothing.
+ * is said in the conversation, on the turn's first message, and never changes once said, and the
+ * minute comes from a tool, whose answer sits in the conversation where it costs the cache nothing.
  *
  * HELD BY EVERY BOT, CONNECTED ONES INCLUDED: the server answers it, and a Bot at its own address is
  * offered it over AG-UI with OpenBot's other tools, so a stock AG-UI agent calls it like any tool.
@@ -33,11 +34,25 @@
  */
 export const CURRENT_TIME_TOOL = "openbot_current_time";
 
-/** What the Bot is told on the tool itself: when to call it, as Claude's says, and why on a long run. */
+/**
+ * What the Bot is told on the tool itself: when to call it, and when the date it was already told is
+ * enough.
+ *
+ * FOUND IN THE SPEED BUILD (candidate 3, PX-53 and PX-57, 12 Dec 2026). Every run called the clock in
+ * its first step, beside its plan and its first search, and again a few minutes later: "is anything
+ * behind schedule as of today?" read as "an 'as of' time", and "what is due or late" as needing the
+ * time now, though the note on the person's message had said the day and the hour. Twice a task, for
+ * a date the Bot already held. The leaders give the date in the conversation and let it stand for
+ * "today": ChatGPT's instructions carry "Current date", Codex sends `<current_date>` in its
+ * environment context (openai/codex, `environment_context`), and claude.ai pairs the date in its
+ * prompt with a `current_time` tool for when the time itself matters (all read 12 Dec 2026). So the
+ * day-level questions go by the note, and the clock is for the time of day and for a run that has
+ * gone on long.
+ */
 export const CURRENT_TIME_TOOL_DESCRIPTION = [
   "Returns the exact date and time now, with its UTC offset, in the person's time zone (or in UTC when theirs is not known).",
-  "You have no clock of your own, and the time in your instructions is when this run began, to the hour.",
-  "So call this, rather than running a command, before any answer that depends on the time now: what is due, late or new, how long until or since something, a window such as 'the last hour' or 'this morning', or an 'as of' time. On a long job call it again, since time has passed.",
+  "You have no clock of your own. The note on the person's message gives today's date and the hour when this run began: use it for anything by the day, such as today, this week, 'as of today', a due date, or what is late or behind by date. Don't call this for those.",
+  "Call this, rather than running a command, when the answer turns on the time of day: a window such as 'the last hour' or 'this morning', or how many hours or minutes until or since something. On a long job (one that has run past the hour in the note, or carried on after a wait) call it before such an answer, since time has passed.",
 ].join(" ");
 
 /**

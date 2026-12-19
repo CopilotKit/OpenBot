@@ -1,3 +1,4 @@
+import { sessionStore } from "@openbot/shared/browser-storage";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -45,6 +46,7 @@ export function markConnectReturn(
 ): void {
   if (!tab) return;
   try {
+    // biome-ignore lint/plugin: another tab's own storage, which only that tab can read; refused, it throws here and is caught.
     tab.sessionStorage.setItem(KEY, JSON.stringify({ app, path }));
   } catch {
     // No storage: the tab stays where the sign-in lands, as it did before. See above.
@@ -59,18 +61,52 @@ export function markConnectReturn(
  */
 export function forgetConnectReturn(): void {
   try {
-    sessionStorage.removeItem(KEY);
+    sessionStore().removeItem(KEY);
   } catch {
     // No storage, so no note.
+  }
+}
+
+/**
+ * Where the press this tab's sign-in came from was made, without dropping the note: one of
+ * OpenBot's own pages, never another site's.
+ */
+export function heldConnectReturnPath(): string | null {
+  try {
+    const text = sessionStore().getItem(KEY);
+    if (text === null) return null;
+    const { path } = JSON.parse(text) as Partial<Note>;
+    return typeof path === "string" &&
+      path.startsWith("/") &&
+      !path.startsWith("//")
+      ? path
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The app this tab was opened for the sign-in of, without dropping the note: the onboarding gate
+ * asks it to let that app's page through while onboarding is open (`onboardingLetsThrough`).
+ */
+export function heldConnectReturn(): string | null {
+  try {
+    const text = sessionStore().getItem(KEY);
+    if (text === null) return null;
+    const note = JSON.parse(text) as Partial<Note>;
+    return typeof note.app === "string" ? note.app : null;
+  } catch {
+    return null;
   }
 }
 
 /** The note this tab was given, dropped as it is read so it can be acted on once. */
 function takeNote(): Note | null {
   try {
-    const text = sessionStorage.getItem(KEY);
+    const text = sessionStore().getItem(KEY);
     if (text === null) return null;
-    sessionStorage.removeItem(KEY);
+    sessionStore().removeItem(KEY);
     const note = JSON.parse(text) as Partial<Note>;
     return typeof note.app === "string" &&
       typeof note.path === "string" &&

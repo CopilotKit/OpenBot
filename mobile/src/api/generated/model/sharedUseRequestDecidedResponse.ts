@@ -4,6 +4,6 @@
 import type { Problem } from "./problem";
 
 /**
- * The request is not waiting for an answer: it was approved, declined or replaced already, or was never filed. Or the Idempotency-Key was used for a different request.
+ * The request is not waiting for an answer: it was approved, declined or replaced already. Or the Idempotency-Key was used for a different request.
  */
 export type SharedUseRequestDecidedResponse = Problem;

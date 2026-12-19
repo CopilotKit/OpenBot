@@ -1,10 +1,13 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { BotBrowserApiState } from "@openbot/shared/bot-browser";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
+import { test } from "./renderer-crash";
 
 /**
  * Record is on screen with the Bot's page, in a window of any width.
@@ -69,7 +72,7 @@ const HELD: BotBrowserApiState = {
 } as BotBrowserApiState;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "bot-screen-record-layout.fixture.tsx"),
     ],
@@ -139,13 +142,13 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The Bot's screen, opened full size in a window this size by a person who holds control. */
 async function open(window: { width: number; height: number }): Promise<Page> {
   const page = await browser.newPage({ viewport: window });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   // The live screen's socket connects and sends no frame: the page keeps its shape without one.
   await page.routeWebSocket(/.*/, () => {});
   await page.route(`${ORIGIN}/**`, (route) => {
@@ -157,7 +160,7 @@ async function open(window: { width: number; height: number }): Promise<Page> {
       });
     if (path === "/view.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // The Bot's computer in the API. Only these addresses answer, so a call that slipped back to

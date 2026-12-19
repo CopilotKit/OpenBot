@@ -65,7 +65,12 @@ export type FollowEvent =
   | { type: "jump" }
   | { type: "send" }
   /* A message parked under the conversation: they are looking at the end, so go there. */
-  | { type: "queued" };
+  | { type: "queued" }
+  /*
+   * The conversation opened on a row off the end (`opening-place.ts`) and, with nobody having moved,
+   * opens at the end after all: the answer it was for turned out not to need it.
+   */
+  | { type: "opened-at-end" };
 
 export type FollowStep = {
   state: FollowState;
@@ -171,6 +176,7 @@ export function nextFollow(state: FollowState, event: FollowEvent): FollowStep {
     case "send":
       return { state: FOLLOWING, scrollToEnd: null };
     case "queued":
+    case "opened-at-end":
       return { state: FOLLOWING, scrollToEnd: "auto" };
     default:
       return same;
@@ -227,8 +233,19 @@ export function useFollowIntent(
     setRequest(null);
   }
 
+  const previousTopRef = useRef(0);
   const dispatch = useCallback(
     (event: FollowEvent) => {
+      /*
+       * A JUMP'S OWN MOVE IS NOT THE PERSON SCROLLING. The view has already been moved when a jump
+       * is said, and its scroll is handled after: read as one more scroll, a move down that ended
+       * near the end was taken for the person coming back to it, and following picked up again at
+       * once. A conversation that opened on an answer only just taller than the view was carried
+       * straight back down past its start (`opening-place.ts`). So the jump's place is where the
+       * next scroll is measured from.
+       */
+      if (event.type === "jump" && viewportRef.current)
+        previousTopRef.current = viewportRef.current.scrollTop;
       const step = nextFollow(stateRef.current, event);
       if (step.state !== stateRef.current) {
         stateRef.current = step.state;
@@ -242,11 +259,10 @@ export function useFollowIntent(
         }));
       }
     },
-    [reducedMotion],
+    [reducedMotion, viewportRef],
   );
 
   const pointerDownRef = useRef(false);
-  const previousTopRef = useRef(0);
   const heldEndRef = useRef(true);
   const touchYRef = useRef<number | null>(null);
   /** When the conversation was last drawn again, or pressed: see `shown` on the scroll event. */

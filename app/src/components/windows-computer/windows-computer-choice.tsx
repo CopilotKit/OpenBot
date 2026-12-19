@@ -55,15 +55,10 @@ export function WindowsComputerChoice({ agentId }: { agentId: string }) {
               checked={onWindows}
               disabled={update.isPending || !profile.canManage}
               onCheckedChange={(checked: boolean) =>
+                // The computer alone: every other field stays as the server has it.
                 update.mutate({
                   agentId,
-                  input: {
-                    name: profile.name,
-                    title: profile.title,
-                    roleDescription: profile.roleDescription,
-                    visibility: profile.visibility,
-                    computer: checked ? "windows" : "browser",
-                  },
+                  input: { computer: checked ? "windows" : "browser" },
                 })
               }
             />

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -9,8 +9,21 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { browserTimingsFile, ENGINES, engineRecord } from "./browser-timings";
-import { WEBKIT_SHARDS } from "./ci-changes";
+import {
+  browserTimingsFile,
+  ENGINES,
+  engineRecord,
+  JOB_BUDGET_MINUTES,
+  LONG_BY_DESIGN,
+  longestShardMinutes,
+  MAX_FILE_MINUTES,
+  recordMinutes,
+} from "./browser-timings";
+import { browserFilesAt, discoveryLine } from "./browser-files";
+import { browserEngines, WEBKIT_SHARDS } from "./ci-changes";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (2 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -47,7 +60,7 @@ describe("refreshing an engine's record from a run", () => {
       // Another engine's shards are not this record's.
       "browser-timings-chromium-1": { "app/tests/a.test.tsx": 9 },
     });
-    expect(JSON.parse(engineRecord(at, "webkit"))).toEqual({
+    expect(JSON.parse(engineRecord(at, "webkit", 3))).toEqual({
       version: 1,
       files: {
         "app/tests/a.test.tsx": 1000,
@@ -63,8 +76,25 @@ describe("refreshing an engine's record from a run", () => {
       "browser-timings-chromium-1": { "app/tests/a.test.tsx": 1000 },
       "browser-timings-chromium-3": { "app/tests/c.test.tsx": 3000 },
     });
-    expect(() => engineRecord(at, "chromium")).toThrow(
-      `not one from each of its ${WEBKIT_SHARDS} shards`,
+    expect(() => engineRecord(at, "chromium", 3)).toThrow(
+      "not one from each of its 3 shards",
+    );
+  });
+
+  test("a run with as many shards as WEBKIT_SHARDS refreshes by default, and one with fewer is refused", () => {
+    const at = downloaded(
+      Object.fromEntries(
+        Array.from({ length: WEBKIT_SHARDS }, (_, index) => [
+          `browser-timings-chromium-${index + 1}`,
+          { [`app/tests/${index}.test.tsx`]: 1000 },
+        ]),
+      ),
+    );
+    expect(
+      Object.keys(JSON.parse(engineRecord(at, "chromium")).files),
+    ).toHaveLength(WEBKIT_SHARDS);
+    expect(() => engineRecord(at, "chromium", WEBKIT_SHARDS + 1)).toThrow(
+      `not one from each of its ${WEBKIT_SHARDS + 1} shards`,
     );
   });
 });
@@ -85,7 +115,9 @@ describe("ci.yml's cross-browser shards", () => {
   test("are cut by their engine's record, and each writes and keeps its own", () => {
     // Without the record, `--shard` deals the sorted list out in turn, and the slow files pile up
     // on one runner: on 4 December one WebKit shard took 15.6 minutes and another 9.4.
-    const list = job?.steps?.find((step) => step.run?.includes("files=("));
+    const list = job?.steps?.find((step) =>
+      step.run?.includes(discoveryLine("app-browser-webkit")),
+    );
     expect(list?.run).toContain(
       '--shard="$TEST_SHARD" --timings="scripts/browser-timings/$BROWSER_ENGINE.json" --update-timings',
     );
@@ -101,6 +133,102 @@ describe("ci.yml's cross-browser shards", () => {
     expect(upload?.with?.path).toBe(
       `scripts/browser-timings/${expression("env.BROWSER_ENGINE")}.json`,
     );
+  });
+
+  // The list as the job finds it in the tree (scripts/browser-files.ts).
+  const list = browserFilesAt("app-browser-webkit", ROOT);
+
+  test("the matrix runs shard 1 to WEBKIT_SHARDS of WEBKIT_SHARDS in each engine, so every file runs exactly once", () => {
+    // `bun test --shard=i/n` with one record splits the list into n runs that hold every file once,
+    // when every i from 1 to n runs and all of them name the same n.
+    const workflow = job as unknown as {
+      name: string;
+      strategy: { matrix: { engine: string; shard: number[] } };
+      env: Record<string, string>;
+    };
+    // The engines come from `changes` (scripts/ci-changes.ts, browserEngines): each of them runs
+    // every shard.
+    expect(workflow.strategy.matrix.engine).toBe(
+      expression("fromJSON(needs.changes.outputs.browser_engines)"),
+    );
+    expect(browserEngines(undefined)).toEqual(["Chromium", "WebKit"]);
+    expect(workflow.strategy.matrix.shard).toEqual(
+      Array.from({ length: WEBKIT_SHARDS }, (_, index) => index + 1),
+    );
+    expect(workflow.env.TEST_SHARD).toBe(
+      `${expression("matrix.shard")}/${WEBKIT_SHARDS}`,
+    );
+    expect(workflow.name).toEndWith(`of ${WEBKIT_SHARDS})`);
+    expect(list.length).toBeGreaterThan(100);
+    expect(new Set(list).size).toBe(list.length);
+    for (const file of list) expect(existsSync(join(ROOT, file))).toBe(true);
+  });
+
+  for (const engine of ENGINES)
+    test(`no ${engine} shard runs past the ${JOB_BUDGET_MINUTES}-minute job budget by its record`, () => {
+      // With three shards Chromium's took 9 to 10 minutes on CI (merge group run 48569718562).
+      const longest = longestShardMinutes(
+        list,
+        recordMinutes(engine, ROOT),
+        WEBKIT_SHARDS,
+      );
+      expect(longest).toBeLessThanOrEqual(JOB_BUDGET_MINUTES);
+    });
+
+  for (const engine of ENGINES)
+    test(`no file in ${engine}'s record takes longer than ${MAX_FILE_MINUTES} minutes`, () => {
+      // A shard ends no sooner than its longest file: on 11 December every shard was done in under
+      // three minutes but for one or two files of three to four, running on alone.
+      const record = recordMinutes(engine, ROOT);
+      const long = list
+        .filter((file) => (record.get(file) ?? 0) > MAX_FILE_MINUTES)
+        .filter((file) => !(file in LONG_BY_DESIGN))
+        .map((file) => `${file}: ${record.get(file)?.toFixed(1)} min`);
+      expect(long).toEqual([]);
+    });
+
+  test("every file long by design runs in a job of its own, not a shard, and is still long", () => {
+    // In a shard, the memory soak set that shard's length on its own, a minute and more past the
+    // rest. A file that is no longer long leaves LONG_BY_DESIGN, so it never hides a new long one.
+    const soakJob = (
+      Bun.YAML.parse(
+        readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8"),
+      ) as { jobs: Record<string, { steps?: Step[] }> }
+    ).jobs["app-browser-soak"];
+    expect(
+      soakJob?.steps?.some((step) =>
+        step.run?.includes(discoveryLine("app-browser-soak")),
+      ),
+    ).toBe(true);
+    const soak = browserFilesAt("app-browser-soak", ROOT);
+    expect(soak.length).toBeGreaterThan(0);
+    for (const file of Object.keys(LONG_BY_DESIGN)) {
+      expect(list).not.toContain(file);
+      expect(soak).toContain(file);
+      const longest = Math.max(
+        ...ENGINES.map((engine) => recordMinutes(engine, ROOT).get(file) ?? 0),
+      );
+      expect(longest).toBeGreaterThan(MAX_FILE_MINUTES);
+    }
+  });
+
+  for (const engine of ENGINES)
+    test(`${engine}'s record names at least nine in ten of the list's files`, () => {
+      // A file the record does not name is cut as the median, so a record that misses many cuts the
+      // shards by guesses and no prediction above holds: on 10 December it missed 99 of 242. Refresh
+      // it from a recent run: bun scripts/browser-timings.ts <run id>.
+      const record = recordMinutes(engine, ROOT);
+      const missing = list.filter((file) => !record.has(file));
+      expect(missing.length).toBeLessThanOrEqual(Math.floor(list.length / 10));
+    });
+
+  test("the prediction errs long against what CI measured with six shards", () => {
+    // Run 48866454335 (11 December), six shards, a long file's tests side by side: WebKit's
+    // longest job took 2.8 minutes, start to end. A prediction under what CI took would let a
+    // shard cut pass here and run over its budget there.
+    expect(
+      longestShardMinutes(list, recordMinutes("webkit", ROOT), 6),
+    ).toBeGreaterThanOrEqual(2.8);
   });
 
   for (const engine of ENGINES)
@@ -119,4 +247,18 @@ describe("ci.yml's cross-browser shards", () => {
         ),
       ).toBe(true);
     });
+});
+
+test("a browser file whose tests run side by side adds its stylesheet without a handle", () => {
+  // page.addStyleTag hands back a handle that Playwright updates on its own a moment later, and with
+  // a file's tests side by side its client threw on such an update outside any test, failing the run
+  // (app/tests/page-style.ts). addStyle there adds the same stylesheet with nothing coming back.
+  const glob = new Bun.Glob("{app/tests,desktop/src}/**/*.{ts,tsx}");
+  const offenders = [...glob.scanSync({ cwd: ROOT })].filter((file) => {
+    const text = readFileSync(join(ROOT, file), "utf8");
+    return (
+      text.includes("describe.concurrent") && text.includes(".addStyleTag(")
+    );
+  });
+  expect(offenders).toEqual([]);
 });

@@ -33,6 +33,7 @@ export function useBotContext(enabled: boolean): BotContext {
             offers: {
               isolatedBots: deployment.isolatedBots,
               hostedSignIn: deployment.hostedSignIn,
+              partialBotChanges: deployment.partialBotChanges === true,
             },
           }
         : {}),

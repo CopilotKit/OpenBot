@@ -4,11 +4,20 @@ import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { CopilotKitProvider, useCopilotKit } from "@copilotkit/react-core/v2";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { taskReportMessageId } from "@openbot/shared/orchestration";
-import { type InfiniteData, QueryClientProvider } from "@tanstack/react-query";
+import {
+  focusManager,
+  type InfiniteData,
+  onlineManager,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { z } from "zod";
-import { ChannelChat } from "@/components/channels/channel-chat";
+import {
+  ChannelChat,
+  NEWS_RETRY_DELAYS_MS,
+} from "@/components/channels/channel-chat";
+import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import {
   type AgentChannel,
   type ChannelPage,
@@ -79,6 +88,10 @@ let runEvents: (input: RunAgentInput) => unknown[];
 /** A run's response as it streams, when a test holds part of it back. */
 let runStream: ((input: RunAgentInput) => Response) | null = null;
 let core: ReturnType<typeof useCopilotKit>["copilotkit"] | undefined;
+/** When the conversation's own read says it was last spoken in. */
+let saidAt: string | null = channel.lastMessageAt;
+/** How many times the conversation's own read was asked. */
+let conversationReads = 0;
 
 function CoreProbe() {
   core = useCopilotKit().copilotkit;
@@ -168,6 +181,17 @@ beforeAll(() => {
         )
       )
         return NativeResponse.json({ sessions: [], nextCursor: null });
+      // The conversation's own read, which says when it was last spoken in (`catch-up.ts`).
+      if (
+        url.pathname ===
+        `/api/v2/organizations/default/conversations/${channel.id}`
+      ) {
+        conversationReads += 1;
+        const { agentIds, ...rest } = channel;
+        return NativeResponse.json({
+          conversation: { ...rest, botIds: agentIds, lastMessageAt: saidAt },
+        });
+      }
       const match = url.pathname.match(/\/threads\/([^/]+)\/messages$/);
       if (match) {
         const threadId = match[1];
@@ -189,6 +213,10 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   core = undefined;
+  saidAt = channel.lastMessageAt;
+  conversationReads = 0;
+  focusManager.setFocused(undefined);
+  onlineManager.setOnline(true);
 });
 afterAll(() => {
   globalThis.fetch = originalFetch;
@@ -237,6 +265,8 @@ function mounting(
   snapshot: readonly Message[] = [],
   cachedActivity: ActivityFixture | null = null,
   generativeUi = false,
+  /** False: the conversation list hasn't loaded when the conversation opens, as on a reload. */
+  listed = true,
 ) {
   historyReads = [];
   historyAsked = [];
@@ -249,7 +279,7 @@ function mounting(
     { type: "RUN_FINISHED", threadId: input.threadId, runId: input.runId },
   ];
   history = read;
-  cacheChannel(channel, cachedActivity);
+  if (listed) cacheChannel(channel, cachedActivity);
   return render(tree(channel, generativeUi));
 }
 async function mounted() {
@@ -316,6 +346,25 @@ function tripForm(version: string) {
     },
   } satisfies Message;
 }
+
+test("the onboarding seed sends the run ID reserved for its first message", async () => {
+  const run = {
+    runId: "4c50498e-fa83-4d97-8573-2979ec41318d",
+    onboardingAttemptId: "8ed526aa-3c6e-4932-929f-82ebdd655072",
+    onboardingVersion: "split_v1",
+  };
+  stashFirstMessage(channel.id, "Plan my week", [], undefined, run);
+  mounting(async () => stored([]));
+  await waitFor(() => expect(runRequests).toHaveLength(1));
+  expect(runRequests[0]?.input).toMatchObject({
+    runId: run.runId,
+    threadId: channel.threadId,
+    forwardedProps: { openbotOnboarding: run },
+    messages: [
+      expect.objectContaining({ role: "user", content: "Plan my week" }),
+    ],
+  });
+});
 
 test("generated UI actions run the actual channel agent and thread with edited values", async () => {
   const activity = tripForm("1.0");
@@ -1268,19 +1317,75 @@ test("mixed history, exhausted failure, and recovery update the notice without d
   const beforeFailure = historyReads.length;
   history = async () => new NativeResponse("failed", { status: 500 });
   await announce(2);
-  await view.findByText(unavailable, {}, { timeout: 4000 });
-  expect(historyReads.length - beforeFailure).toBe(3);
-  expect(view.queryByText(oneHole)).toBeNull();
+  // What's new couldn't be read, tried again by itself first: said as that, not as history lost.
+  await view.findByRole("button", { name: "Try again" }, { timeout: 12_000 });
+  expect(historyReads.length - beforeFailure).toBe(
+    1 + NEWS_RETRY_DELAYS_MS.length,
+  );
+  expect(view.queryByText(unavailable)).toBeNull();
+  expect(view.getByText(oneHole)).toBeTruthy();
   history = async () => stored([initial, fresh]);
   await announce(3);
-  await waitFor(() => expect(view.queryByText(unavailable)).toBeNull());
-  expect(view.queryByText(oneHole)).toBeNull();
+  await waitFor(() =>
+    expect(view.queryByRole("button", { name: "Try again" })).toBeNull(),
+  );
+  await waitFor(() => expect(view.queryByText(oneHole)).toBeNull());
+  expect(view.queryByText(unavailable)).toBeNull();
   expect(currentAgent().messages.map((message) => message.id)).toEqual([
     "initial",
     "local",
     "fresh",
   ]);
-}, 10000);
+}, 20_000);
+
+/*
+ * A REPLY FROM ANOTHER TAB COMES IN EVEN WHEN THE STORE CAN'T GIVE IT AT FIRST. Found on a
+ * 3,300-message conversation: a reply sent from another tab shows here only through the read of
+ * what's new, the store was busy, the read failed, and the conversation said "Couldn't load earlier
+ * messages" under a working history and never asked again, so the reply never showed. A read of
+ * what's new is tried again by itself, waiting longer each time, as a query is and as Claude Code
+ * retries a dropped request; only when every try fails is it said, in its own words, with Try again.
+ */
+test("a reply sent from another tab comes in by itself when the store fails the first reads of what's new", async () => {
+  const view = await mounted();
+  const before = historyReads.length;
+  let reads = 0;
+  history = async () => {
+    reads += 1;
+    return reads <= 3
+      ? new NativeResponse("busy", { status: 503 })
+      : stored([initial, fresh]);
+  };
+  await announce(1, channel, { text: fresh.content });
+  await view.findByText(fresh.content, {}, { timeout: 12_000 });
+  expect(historyReads.length - before).toBe(4);
+  // Nothing said: the reads tried again by themselves did the job.
+  expect(view.queryByText(unavailable)).toBeNull();
+  expect(view.queryByRole("button", { name: "Try again" })).toBeNull();
+}, 20_000);
+
+test("a read of what's new that fails every try says so with Try again, and Try again brings the reply in", async () => {
+  const view = await mounted();
+  history = async () => new NativeResponse("busy", { status: 503 });
+  await announce(1, channel, { text: fresh.content });
+  const tryAgain = await view.findByRole(
+    "button",
+    { name: "Try again" },
+    { timeout: 12_000 },
+  );
+  // Over the view, not in the column above the box, where it took room and moved the rows.
+  expect(tryAgain.closest("[data-newer-messages]")).not.toBeNull();
+  expect(tryAgain.closest("[data-slot=message-scroller]")).not.toBeNull();
+  // The history on screen is all there: nothing says it isn't.
+  expect(view.queryByText(unavailable)).toBeNull();
+  expect(view.getByText(initial.content)).toBeTruthy();
+
+  history = async () => stored([initial, fresh]);
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.click(tryAgain);
+  await view.findByText(fresh.content);
+  expect(view.queryByRole("button", { name: "Try again" })).toBeNull();
+}, 20_000);
 
 test("a slower refresh cannot replace a newer notice or append obsolete history", async () => {
   const view = await mounted();
@@ -1334,6 +1439,11 @@ test.each(["unavailable", "unreadable", "readable"])(
     const view = mounting(() => old.promise);
     await waitFor(() => expect(historyReads).toHaveLength(1));
     history = async () => stored([fresh, broken]);
+    /*
+     * Once the opening is over, its read still out: what's heard before then is the opening's to
+     * bring in (see the reload test below), and asked for meanwhile it was a second copy of it.
+     */
+    await act(() => new Promise((resolve) => setTimeout(resolve, 3_500)));
     await announce(1);
     await waitFor(() =>
       expect(currentAgent().messages.map((message) => message.id)).toEqual([
@@ -1357,6 +1467,7 @@ test.each(["unavailable", "unreadable", "readable"])(
       "fresh",
     ]);
   },
+  15_000,
 );
 
 test.each([false, true])(
@@ -1573,6 +1684,48 @@ test("a conversation never opened shows nothing of its history before the histor
   expect(opened.closest(".history-arrive")).not.toBeNull();
 });
 
+/*
+ * A RELOAD OF A LONG CONVERSATION READS ITS HISTORY ONCE, AND SHOWS IT LOADING UNTIL IT IS IN. Found
+ * on a 3,300-message conversation whose store took seconds to answer: the conversation list loaded a
+ * moment after the conversation opened, its Bot's last line was taken for news, and a second read of
+ * the same newest page went out beside the opening's. That read also took the history over from the
+ * opening, which then dropped its loading state with nothing to show: an empty conversation for
+ * seconds, then the history. The list's line is the opening's to bring in, as it is when the list is
+ * there first.
+ */
+test("a reload whose conversation list loads after it opens reads the history once, and shows it loading until it is in", async () => {
+  const view = mounting(
+    () =>
+      new Promise<Response>((resolve) =>
+        setTimeout(() => resolve(stored([initial, fresh])), 4_000),
+      ),
+    [],
+    null,
+    false,
+    false,
+  );
+  // The list lands a moment later, with the Bot's last line, as the sidebar's read does.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  await act(async () =>
+    cacheChannel(channel, {
+      text: fresh.content,
+      at: "2026-09-09T00:00:00.000Z",
+    }),
+  );
+  // Every moment until the history is in, the conversation says it is loading: never empty.
+  const loading = () =>
+    view.queryByRole("status", { name: "Loading this conversation" });
+  for (let waited = 0; !view.queryByText(fresh.content); waited += 100) {
+    if (waited > 8_000) throw new Error("the history never came in");
+    expect(loading()).not.toBeNull();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  }
+  expect(loading()).toBeNull();
+  // One read of the history, and none after it for the list's line it already holds.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 2_500)));
+  expect(historyReads).toEqual([channel.threadId]);
+}, 20_000);
+
 /**
  * A conversation opened again reads only what is new: it asks after the message before its newest
  * turn, and shows what it kept up to there with what the server sent after it.
@@ -1649,4 +1802,71 @@ test("a conversation with an unreadable message still says so when it is opened 
   expect(await view.findByText("Fresh stored reply")).toBeTruthy();
   expect(await view.findByText(oneHole)).toBeTruthy();
   expect(historyAsked[0]?.searchParams.has("after")).toBe(false);
+});
+
+/*
+ * A CONVERSATION THAT HEARD NOTHING CATCHES UP BY ITSELF. Found in dogfooding (14 Dec 2026): a Chief
+ * of Staff conversation left open since Friday still showed Friday's morning brief on Monday. The
+ * socket that announces news had gone quiet without closing, so the list never announced Monday's
+ * brief and the conversation never read it; the header above, read on its own, was current. Here the
+ * list says nothing at all (no `announce`): only the conversation's own read knows it was spoken in
+ * since. Seen again, or back online, the conversation asks that read, and reads what's new.
+ */
+test.each([
+  [
+    "seen again",
+    () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    },
+  ],
+  [
+    "back online",
+    () => {
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+    },
+  ],
+])(
+  "a conversation whose news the socket never brought shows it once the page is %s",
+  async (_moment, comeBack) => {
+    const view = await mounted();
+    await waitFor(() => expect(conversationReads).toBeGreaterThan(0));
+    const before = historyReads.length;
+
+    // Said while the page heard nothing: the store and the conversation's own read have it.
+    history = async () => stored([initial, fresh]);
+    saidAt = "2026-09-14T15:27:08.000Z";
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    expect(view.queryByText("Fresh stored reply")).toBeNull();
+
+    await act(async () => comeBack());
+    expect(
+      await view.findByText("Fresh stored reply", {}, { timeout: 5_000 }),
+    ).toBeTruthy();
+    expect(historyReads.length - before).toBe(1);
+    expect(currentAgent().messages.map((message) => message.id)).toEqual([
+      "initial",
+      "fresh",
+    ]);
+  },
+  10_000,
+);
+
+test("a conversation seen again with nothing said since reads its history no more", async () => {
+  await mounted();
+  await waitFor(() => expect(conversationReads).toBeGreaterThan(0));
+  const reads = conversationReads;
+  const before = historyReads.length;
+  await act(async () => {
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+  });
+  await waitFor(() => expect(conversationReads).toBe(reads + 1));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  });
+  expect(historyReads.length).toBe(before);
 });

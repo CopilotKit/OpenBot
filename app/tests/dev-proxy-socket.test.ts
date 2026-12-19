@@ -9,9 +9,13 @@
 // The real dev server, started the way `bun run dev` starts it, in front of a real WebSocket server
 // standing in for OpenBot's. What is pinned is what the browser's Phoenix client depends on: the
 // path and query arrive as sent, text stays text and binary stays binary, on both loopbacks.
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test, setDefaultTimeout } from "bun:test";
 import { join } from "node:path";
 import { reservePort } from "../../tests/support/reserved-port";
+import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (9 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const SOCKET = "/api/intelligence/client/websocket?vsn=2.0.0&join_token=jt-123";
 
@@ -61,18 +65,18 @@ beforeAll(async () => {
     stdout: "ignore",
     stderr: "ignore",
   });
-  const deadline = Date.now() + 60_000;
-  for (;;) {
-    try {
-      const answer = await fetch(`http://127.0.0.1:${appPort}/api/ready`);
-      if (answer.ok) break;
-    } catch {
-      // Not listening yet.
-    }
-    if (Date.now() > deadline)
-      throw new Error("The dev server never answered.");
-    await Bun.sleep(200);
-  }
+  await waitUntil(
+    async () => {
+      try {
+        return (await fetch(`http://127.0.0.1:${appPort}/api/ready`)).ok;
+      } catch {
+        return false; // Not listening yet.
+      }
+    },
+    "the dev server to answer",
+    // Vite's first start on a cold CI runner: most of the hook's 90 s.
+    { every: 200, within: 80_000 },
+  );
 }, 90_000);
 
 afterAll(async () => {
@@ -81,15 +85,16 @@ afterAll(async () => {
   server?.stop(true);
 });
 
-function throughTheDevServer(host: string, frames: (string | Uint8Array)[]) {
+function throughTheDevServer(
+  host: string,
+  frames: (string | Uint8Array<ArrayBuffer>)[],
+) {
   const socket = new WebSocket(`ws://${host}:${appPort}${SOCKET}`);
   socket.binaryType = "arraybuffer";
+  // No clock of its own: a socket that never answers meets the test's own limit, and is closed then.
+  atTestEnd(() => socket.close());
   return new Promise<(string | Uint8Array)[]>((resolve, reject) => {
     const received: (string | Uint8Array)[] = [];
-    const timer = setTimeout(
-      () => reject(new Error(`No answer through ${host}.`)),
-      10_000,
-    );
     socket.onopen = () => {
       for (const frame of frames) socket.send(frame);
     };
@@ -100,12 +105,10 @@ function throughTheDevServer(host: string, frames: (string | Uint8Array)[]) {
           : new Uint8Array(event.data as ArrayBuffer),
       );
       if (received.length < frames.length) return;
-      clearTimeout(timer);
       socket.close();
       resolve(received);
     };
     socket.onerror = () => {
-      clearTimeout(timer);
       reject(new Error(`The socket through ${host} failed.`));
     };
   });

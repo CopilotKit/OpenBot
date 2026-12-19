@@ -12,14 +12,17 @@ import {
   SETUP_CHECKLIST_PATH,
   setupChecklistResponse,
 } from "./admin-settings-api";
+import { APPS_PATH, appBody } from "./apps-api";
 import { approvalInboxResponse, type TestInbox } from "./approvals-api";
 import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { answerBotsList, BOTS_PATH, botResponse } from "./bots-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Every list of approval rules in a real browser: Admin → Approvals' organization rules, Settings →
@@ -182,6 +185,22 @@ function answer(method: string, url: URL): Response | undefined {
   if (path === `${ORGANIZATION}/shared-use-requests`)
     return json({ sharedUseRequests: [], nextCursor: null });
   if (path === APP_ACCESS_REQUESTS_PATH) return appAccessRequestsResponse([]);
+  // The deployment's apps, which a rule naming an app reads its name from (OpenBot's own Firecrawl
+  // keeps its own name whatever the list says).
+  if (path === APPS_PATH)
+    return json({
+      apps: [
+        appBody({
+          id: "firecrawl",
+          title:
+            "Firecrawl web scraping for the Northwind finance research desk",
+          url: "https://mcp.firecrawl.example/mcp",
+          provenance: "custom",
+          tools: [{ name: "firecrawl_scrape" }],
+        }),
+      ],
+      nextCursor: null,
+    });
   // Settings' sidebar: Setup with nothing left to do, and the one organization.
   if (path === SETUP_CHECKLIST_PATH)
     return setupChecklistResponse({ audience: "admin", rows: [] });
@@ -228,7 +247,7 @@ function answer(method: string, url: URL): Response | undefined {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "approval-rules-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -304,7 +323,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Screen = {
   name: string;
@@ -392,7 +411,7 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   /** Each request to the API these routes had no answer for: a screen that would say it failed. */
   const unanswered: string[] = [];
   await page.route(`${ORIGIN}/**`, async (route) => {
@@ -401,7 +420,7 @@ async function open(
     const path = url.pathname;
     if (path === "/screens.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {

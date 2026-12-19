@@ -321,6 +321,70 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Components]
+      operationId: updateComponentDraft
+      summary: Change part of a component's draft
+      description: >-
+        Change only the parts of a component's draft that are sent, and keep
+        every part left out as it is, so an app sends only what the person
+        changed: a new description never writes back a title or source
+        another admin saved since. The source, when sent, replaces the
+        draft's source whole. Nothing a Bot sees changes until the component
+        is published. For a component that comes with OpenBot only the
+        description can change; a title or source that differs from what it
+        has is refused. A component that doesn't exist is not found: make a
+        Playground component with replaceComponentDraft. Recorded on the
+        audit trail. Only an admin may change a draft. getDeployment says
+        partialComponentDraftChanges where this is served.
+      security:
+        - webSession: []
+        - appOAuth: [components:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComponentDraftChange'
+            examples:
+              description:
+                summary: Only the description changes; the title and source stay.
+                value:
+                  description: Show today's weather for one city, in Celsius.
+      responses:
+        '200':
+          description: The component, with its draft as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Component'
+              examples:
+                saved:
+                  $ref: '#/components/examples/ComponentExample'
+        '400':
+          $ref: '#/components/responses/InvalidComponent'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: '#/components/responses/ComponentNotFound'
+        '409':
+          $ref: '#/components/responses/ComponentConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/components/{componentId}/publish:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -1086,6 +1150,29 @@ components:
           oneOf:
             - $ref: '#/components/schemas/PlaygroundDraftSource'
             - type: 'null'
+    ComponentDraftChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        What changes about a component's draft: only the parts to change. A
+        part left out keeps the value it has.
+      properties:
+        title:
+          type: string
+          minLength: 1
+          pattern: \S
+          description: Trimmed. Only a Playground component's can change.
+        description:
+          type: string
+          description: >-
+            Trimmed. A component that comes with OpenBot needs one; a
+            Playground draft may leave it empty until it is published.
+        source:
+          description: >-
+            A Playground component's whole source, which replaces the draft's.
+          allOf:
+            - $ref: '#/components/schemas/PlaygroundDraftSource'
     ComponentPage:
       type: object
       required: [components, nextCursor]

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Keeps one `flaky-test` issue per flaky test, after each run of a watched workflow
- * (.github/workflows/flaky-tests.yml). An open issue this opened, reopened or took on carries its
+ * (scripts/ci-sweep.ts, for each push's run of CI and Desktop). An open issue this opened, reopened or took on carries its
  * state block, and sets its test aside (scripts/flaky-tests.ts): the test still runs, and its
  * failure does not fail CI. An open issue without the block (ci-watch.ts's, or one from before this)
  * sets nothing aside until a run records its test failing and then passing: then this takes it on.
@@ -22,7 +22,7 @@
  * Each run is counted once per issue (its id is kept in the issue), so a run read twice changes
  * nothing. The repository's token is shared by every workflow (a sweep that scanned hours of runs
  * spent it and held up a deploy on 5 December), so one watch reads only its own run, makes at most
- * MAX_REQUESTS requests, stops when the token's hour runs low (LEAVE_FOR_OTHERS), and never fails:
+ * MAX_REQUESTS requests, stops when the token's hour runs low (RESERVE_PERCENT), and never fails:
  * a rate limit or an API error is a warning, and the watch ends green.
  *
  * Runs from forks are left alone. Env: GITHUB_REPOSITORY, GITHUB_EVENT_PATH (a workflow_run event),
@@ -31,9 +31,22 @@
  * the event's; `--dry-run` says what it would do and does nothing.
  */
 import { appendFileSync, readFileSync } from "node:fs";
+import { prefetched } from "./ci-tick";
 import {
+  belowReserve,
+  fetchWithRetry,
+  type Quota,
+  quotaOf,
+  RESERVE_PERCENT,
+  rateLimited,
+  reserveText,
+} from "./fetch-retry";
+import {
+  BROKEN_AFTER,
   LABEL,
+  MOST_PAGES,
   NOTE_TITLE,
+  nextPage,
   type Observation,
   type Outcome,
   parseNote,
@@ -57,6 +70,11 @@ export type State = {
   streak: number;
   /** Runs it failed in (and then passed, or failed while set aside), since it was set aside. */
   failures: number;
+  /**
+   * Runs in a row in which it passed no attempt, first go or retry. At BROKEN_AFTER it is broken,
+   * not flaky, and released. Missing in a state from before this was kept.
+   */
+  dry?: number;
   /** The last run it failed in. */
   last?: { run: number; url: string; outcome: Outcome };
   /** The runs already counted, newest last. */
@@ -67,6 +85,8 @@ export type State = {
 
 export type Issue = {
   number: number;
+  /** Its GraphQL id, which the issues API gives as `node_id`: what a batched write names. */
+  node_id?: string;
   title: string;
   state: "open" | "closed";
   body: string | null;
@@ -91,6 +111,8 @@ export type Action =
   | {
       kind: "update";
       number: number;
+      /** The issue's GraphQL id, when the list gave it: the update then goes in a batch. */
+      node?: string;
       title: string;
       body: string;
       state?: "open" | "closed";
@@ -131,15 +153,20 @@ export function renderBody(state: State): string {
     ? `, last in [run ${state.last.run}](${state.last.url})`
     : "";
   return [
-    "A test that failed and then passed with no change to the code. While this issue is open the test is **set aside**: it still runs in CI and its results are counted here, but its failures do not fail a pull request or the merge queue (scripts/flaky-tests.ts).",
+    "A test that failed and then passed with no change to the code. While this issue is open the test is **set aside**: it still runs in CI and its results are counted here, but its failures do not fail a pull request or main (scripts/flaky-tests.ts).",
     "",
     `- **Owner:** ${owner}`,
     `- **Set aside since:** ${state.since}`,
     `- **Review by:** ${state.review}`,
     `- **Runs it failed in since then:** ${state.failures}${last}`,
     `- **Runs in a row it passed first time:** ${state.streak} of ${RELEASE_AFTER}`,
+    ...(state.dry
+      ? [
+          `- **Runs in a row it passed no attempt at all:** ${state.dry} of ${BROKEN_AFTER}`,
+        ]
+      : []),
     "",
-    `It is released by itself, and this issue closed, once it passes ${RELEASE_AFTER} runs in a row first time. Closing this by hand releases it too. It reopens if the test fails that way again.`,
+    `It is released by itself, and this issue closed, once it passes ${RELEASE_AFTER} runs in a row first time, or once it passes no attempt, first go or retry, in ${BROKEN_AFTER} runs in a row: then it is broken, not flaky, and its failures count. Closing this by hand releases it too. It reopens if the test fails and then passes again.`,
     "",
     `<!-- ${STATE_MARK} ${JSON.stringify(state)} -->`,
   ].join("\n");
@@ -211,8 +238,19 @@ export function plan(
     since,
     streak: 0,
     failures: 0,
+    dry: 0,
     runs: [],
   });
+  /**
+   * Its runs in a row with no pass before this one. A state from before `dry` was kept: none, when
+   * it shows a pass since its last failure (a run in a row passed first time, or a last failure that
+   * passed on its retry); else one, its last run, which is all that is known, as the list counts
+   * it (scripts/flaky-tests.ts, recordOf()). Counted as BROKEN_AFTER, a test that fails one run in
+   * ten was released the first time both its goes failed.
+   */
+  const dryOf = (state: State): number =>
+    state.dry ??
+    (state.streak > 0 || state.last?.outcome !== "quarantined-failed" ? 0 : 1);
 
   /**
    * An open issue this did not write yet (ci-watch.ts opens them too, for a job that failed and then
@@ -263,6 +301,7 @@ export function plan(
         // Released, then reopened by hand or by ci-watch.ts: set aside again, counted afresh.
         if (w.state.streak >= RELEASE_AFTER) w.state.streak = 0;
         w.state.streak += 1;
+        w.state.dry = 0;
         w.state.runs = [...w.state.runs, run.id].slice(-KEEP_RUNS);
         w.changed = true;
         if (w.state.streak >= RELEASE_AFTER) {
@@ -278,8 +317,13 @@ export function plan(
       const said =
         observation.outcome === "flaky"
           ? "failed, then passed on its retry"
-          : "failed while set aside";
+          : observation.outcome === "teardown"
+            ? "ran out of time closing down after every test in it passed"
+            : "failed while set aside";
       if (!open) {
+        // Failed every attempt, set aside by a list read before its issue closed: no pass, so
+        // nothing to set aside again (a broken test stays released).
+        if (observation.outcome === "quarantined-failed") continue;
         const wasClosed = w.issue !== undefined;
         w.state = {
           ...fresh(observation.file, today),
@@ -300,10 +344,20 @@ export function plan(
         );
       } else {
         // Only a fail-then-pass takes an issue on: a test it never set aside cannot fail set aside.
-        if (!w.state && observation.outcome !== "flaky") continue;
+        if (
+          !w.state &&
+          observation.outcome !== "flaky" &&
+          observation.outcome !== "teardown"
+        )
+          continue;
         adopt(w, observation, run);
       }
       if (!w.state) continue;
+      // Failed every attempt while set aside: one more run with no pass. Passed on its retry (or
+      // every test passed, its teardown alone ran out of time): a pass.
+      const dry =
+        observation.outcome === "quarantined-failed" ? dryOf(w.state) + 1 : 0;
+      w.state.dry = dry;
       w.state.streak = 0;
       w.state.failures += 1;
       w.state.last = {
@@ -313,6 +367,15 @@ export function plan(
       };
       w.state.runs = [...w.state.runs, run.id].slice(-KEEP_RUNS);
       w.changed = true;
+      if (dry >= BROKEN_AFTER) {
+        // Broken, not flaky: released, so its failures count, as Trunk leaves a Broken test out of
+        // quarantine. A fail-then-pass reopens it.
+        w.close = true;
+        w.reopen = false;
+        w.comments.push(
+          `Passed no attempt, first go or retry, in ${dry} runs in a row, the last of them [run ${run.id}](${run.url}). That is broken, not flaky: released, so its failures fail CI${w.state.owner ? `; @${w.state.owner}, please fix it` : ""}. This reopens if it fails and then passes again.`,
+        );
+      }
     }
   }
 
@@ -349,6 +412,7 @@ export function plan(
     actions.push({
       kind: "update",
       number: w.issue.number,
+      ...(w.issue.node_id ? { node: w.issue.node_id } : {}),
       title: w.title,
       body,
       ...(w.close ? { state: "closed" as const } : {}),
@@ -368,28 +432,65 @@ export const MAX_REQUESTS = 25;
 const MAX_JOBS = 12;
 const MAX_OWNERS = 3;
 /**
- * When the token's hour has fewer requests left than this, the watch stops and says so: the
- * repository's token is shared by every workflow, and a deploy needs it more than this does.
+ * The repository's token is shared by every workflow, and the checks people wait on need it more
+ * than this does: when an answer says fewer than RESERVE_PERCENT of the hour's limit is left
+ * (scripts/fetch-retry.ts, the one reserve rule the CI sweep keeps too), the watch stops and says so.
  */
-export const LEAVE_FOR_OTHERS = 300;
+export { RESERVE_PERCENT };
 
-/** Thrown when a watch has made all the requests it may. */
-class Spent extends Error {}
+/** Thrown when a watch has made all the requests it may, or reached the token's reserve. */
+export class Spent extends Error {}
 
-/** GitHub's REST API, counted: never more than MAX_REQUESTS requests, nor below LEAVE_FOR_OTHERS. */
+/** GitHub's REST API, counted: never more than MAX_REQUESTS requests, nor into the reserve. */
 export class GitHub {
   requests = 0;
+  /** The token's count, as GitHub's last answer gave it. */
+  quota: Quota | undefined;
   constructor(
     private readonly api: string,
     private readonly token: string,
   ) {}
 
   async call<T>(method: string, path: string, body?: unknown): Promise<T> {
+    return (await this.send<T>(method, path, body)).body;
+  }
+
+  /**
+   * Every page of a list, following GitHub's `Link: rel="next"` (docs.github.com, "Using
+   * pagination in the REST API"), each page one request. More than `most` pages is an error, never
+   * the pages read so far alone.
+   */
+  async list<T>(path: string, most = MOST_PAGES): Promise<T[]> {
+    const all: T[] = [];
+    let next: string | undefined = path;
+    for (let page = 1; next; page++) {
+      if (page > most)
+        throw new Error(`${path.split("?")[0]} runs past ${most} pages`);
+      const answer: { body: T[]; next?: string } = await this.send<T[]>(
+        "GET",
+        next,
+      );
+      all.push(...answer.body);
+      next = answer.next;
+    }
+    return all;
+  }
+
+  private async send<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<{ body: T; next?: string }> {
     if (this.requests >= MAX_REQUESTS) {
       throw new Spent(`it made the ${MAX_REQUESTS} requests one watch may`);
     }
+    if (belowReserve(this.quota)) {
+      throw new Spent(reserveText(this.quota as Quota));
+    }
     this.requests += 1;
-    const response = await fetch(`${this.api}/${path}`, {
+    // A Link header's next page is a whole address; anything else is a path under the API.
+    const url = /^https?:\/\//.test(path) ? path : `${this.api}/${path}`;
+    const init: RequestInit = {
       method,
       headers: {
         Authorization: `Bearer ${this.token}`,
@@ -397,22 +498,135 @@ export class GitHub {
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(15_000),
-    });
-    const remaining = Number(response.headers.get("x-ratelimit-remaining"));
+    };
+    // A read is tried again through a blip (scripts/fetch-retry.ts).
+    const response =
+      method === "GET"
+        ? // Low priority: a rate limit stops the watch, never holds it waiting.
+          await fetchWithRetry(url, init, {
+            timeoutMs: 15_000,
+            maxRateLimitWaitMs: 0,
+          })
+        : // not a download: a write is sent once, so an issue is never filed or edited twice.
+          await fetch(url, { ...init, signal: AbortSignal.timeout(15_000) });
+    this.quota = quotaOf(response.headers) ?? this.quota;
     if (!response.ok) {
       throw new Error(
-        `${method} ${path}: HTTP ${response.status}${remaining === 0 ? " (rate limit)" : ""}`,
+        `${method} ${path}: HTTP ${response.status}${(await rateLimited(response)) ? " (rate limit)" : ""}`,
       );
     }
-    const result = (await response.json()) as T;
-    if (Number.isFinite(remaining) && remaining < LEAVE_FOR_OTHERS) {
-      throw new Spent(
-        `the token has ${remaining} requests left this hour, kept for other workflows`,
-      );
-    }
-    return result;
+    const next = nextPage(response.headers.get("link"));
+    return {
+      body: (await response.json()) as T,
+      ...(next ? { next } : {}),
+    };
   }
+
+  /** GraphQL's count, kept apart: its hour is its own, not the REST hour's. */
+  graphqlQuota: Quota | undefined;
+
+  /**
+   * One GraphQL request, counted like a REST one against MAX_REQUESTS, and held to the reserve of
+   * GraphQL's own hour. Sent once (it carries writes); an error in its answer is thrown.
+   */
+  async graphql<T>(
+    query: string,
+    variables: Record<string, unknown>,
+  ): Promise<T> {
+    if (this.requests >= MAX_REQUESTS) {
+      throw new Spent(`it made the ${MAX_REQUESTS} requests one watch may`);
+    }
+    if (belowReserve(this.graphqlQuota)) {
+      throw new Spent(reserveText(this.graphqlQuota as Quota));
+    }
+    this.requests += 1;
+    // not a download: it carries writes, sent once, so an issue is never edited or commented twice.
+    const response = await fetch(`${this.api}/graphql`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    this.graphqlQuota = quotaOf(response.headers) ?? this.graphqlQuota;
+    if (!response.ok) {
+      throw new Error(
+        `POST graphql: HTTP ${response.status}${(await rateLimited(response)) ? " (rate limit)" : ""}`,
+      );
+    }
+    const answer = (await response.json()) as {
+      data?: T;
+      errors?: { message: string }[];
+    };
+    if (answer.errors?.length) {
+      throw new Error(
+        `POST graphql: ${answer.errors.map((e) => e.message).join("; ")}`,
+      );
+    }
+    return answer.data as T;
+  }
+}
+
+/**
+ * The most issue writes one GraphQL request carries. A run of CI with every test set aside passing
+ * updates each test's issue (its count of clean runs), one write each: 36 on 12 Dec 2026 (run
+ * 48942081467), past the 25 requests a watch may when each was a REST call. A request's
+ * mutations run one after another, in order (the GraphQL spec, "Normal and Serial Execution"), so
+ * an issue's comment follows its update as with REST. The writes still count one each toward
+ * GitHub's content limits; the request count, and the REST hour, are what this saves.
+ */
+export const WRITES_PER_REQUEST = 25;
+
+/**
+ * Updates without a change of assignee, in GraphQL requests of WRITES_PER_REQUEST: each issue's body
+ * and state (`updateIssue`), then its comment (`addComment`). Returns a line for each.
+ */
+async function applyBatched(
+  github: GitHub,
+  actions: Extract<Action, { kind: "update" }>[],
+): Promise<string[]> {
+  const said: string[] = [];
+  for (let at = 0; at < actions.length; at += WRITES_PER_REQUEST) {
+    const batch = actions.slice(at, at + WRITES_PER_REQUEST);
+    const declared: string[] = [];
+    const fields: string[] = [];
+    const variables: Record<string, unknown> = {};
+    batch.forEach((action, i) => {
+      declared.push(`$id${i}: ID!`, `$body${i}: String!`);
+      variables[`id${i}`] = action.node;
+      variables[`body${i}`] = action.body;
+      const state = action.state
+        ? `, state: ${action.state === "closed" ? "CLOSED" : "OPEN"}`
+        : "";
+      fields.push(
+        `u${i}: updateIssue(input: {id: $id${i}, body: $body${i}${state}}) { issue { number } }`,
+      );
+      if (action.comment) {
+        declared.push(`$comment${i}: String!`);
+        variables[`comment${i}`] = action.comment;
+        fields.push(
+          `c${i}: addComment(input: {subjectId: $id${i}, body: $comment${i}}) { clientMutationId }`,
+        );
+      }
+    });
+    await github.graphql(
+      `mutation(${declared.join(", ")}) {\n${fields.join("\n")}\n}`,
+      variables,
+    );
+    for (const action of batch)
+      said.push(`${did(action)} #${action.number}: ${action.title}`);
+  }
+  return said;
+}
+
+function did(action: Extract<Action, { kind: "update" }>): string {
+  return action.state === "closed"
+    ? "released (closed)"
+    : action.state === "open"
+      ? "reopened"
+      : "updated";
 }
 
 /** The run that finished, as the workflow_run event names it. */
@@ -421,6 +635,7 @@ export type FinishedRun = {
   html_url: string;
   check_suite_id: number;
   event: string;
+  run_attempt?: number;
   head_repository?: { full_name: string } | null;
 };
 
@@ -440,6 +655,17 @@ export async function notesOf(
     name: string;
     output: { annotations_count: number };
   };
+  // A sweep's tick read every test job's notes up front, in a GraphQL query of many runs
+  // (scripts/ci-tick.ts): no request here.
+  const held = prefetched(run.id, run.run_attempt)?.checks;
+  if (held) {
+    const observations: Observation[] = [];
+    for (const check of held.filter((c) => jobs.test(c.name)))
+      for (const annotation of check.annotations)
+        if (annotation.title === NOTE_TITLE)
+          observations.push(...parseNote(annotation.message));
+    return observations;
+  }
   const checks: Check[] = [];
   for (let page = 1; page <= 2; page++) {
     const listed = await github.call<{
@@ -507,18 +733,12 @@ async function apply(
       { body: action.comment },
     );
   }
-  const did =
-    action.state === "closed"
-      ? "released (closed)"
-      : action.state === "open"
-        ? "reopened"
-        : "updated";
-  return `${did} #${action.number}: ${action.title}`;
+  return `${did(action)} #${action.number}: ${action.title}`;
 }
 
 /**
- * Watches one finished run: reads its notes, and when it has any, the flaky-test issues (one
- * request), the owners of new tests' files (at most MAX_OWNERS), and writes what plan() says.
+ * Watches one finished run: reads its notes, and when it has any, the flaky-test issues (every page
+ * of the open ones, and the hundred closed most lately), the owners of new tests' files (at most MAX_OWNERS), and writes what plan() says.
  * Within MAX_REQUESTS in all. Returns what it did, a line each.
  */
 export async function watchRun(
@@ -537,12 +757,17 @@ export async function watchRun(
   const said = [
     `[Run ${run.id}](${run.html_url}) left ${observations.length} note(s).`,
   ];
-  const issues = (
-    await github.call<(Issue & { pull_request?: unknown })[]>(
+  // Every open issue, every page: one past the first hundred, missed, was opened again as a second
+  // issue of the same test. And the hundred closed most lately, which a fail-then-pass reopens.
+  const issues = [
+    ...(await github.list<Issue & { pull_request?: unknown }>(
+      `repos/${repository}/issues?labels=${LABEL}&state=open&per_page=100`,
+    )),
+    ...(await github.call<(Issue & { pull_request?: unknown })[]>(
       "GET",
-      `repos/${repository}/issues?labels=${LABEL}&state=all&sort=updated&direction=desc&per_page=100`,
-    )
-  ).filter((issue) => !issue.pull_request);
+      `repos/${repository}/issues?labels=${LABEL}&state=closed&sort=updated&direction=desc&per_page=100`,
+    )),
+  ].filter((issue) => !issue.pull_request);
   const known = new Set(issues.map((issue) => issue.title));
   const owners = new Map<string, string | null>();
   const unowned = [
@@ -569,12 +794,22 @@ export async function watchRun(
     owners,
     options.now,
   );
-  for (const action of actions) {
-    said.push(
-      options.dryRun
-        ? `would ${action.kind === "open" ? "open" : `change #${action.number}`}: ${action.title}`
-        : await apply(github, repository, action),
+  if (options.dryRun) {
+    for (const action of actions)
+      said.push(
+        `would ${action.kind === "open" ? "open" : `change #${action.number}`}: ${action.title}`,
+      );
+  } else {
+    // An update that names its issue's GraphQL id and changes no assignee goes in a batch; an
+    // opening or an assignment (rare: a new test, or an owner found) is a REST call of its own.
+    const batched = actions.filter(
+      (a): a is Extract<Action, { kind: "update" }> =>
+        a.kind === "update" && a.node !== undefined && !a.assignees?.length,
     );
+    for (const action of actions)
+      if (!batched.includes(action as (typeof batched)[number]))
+        said.push(await apply(github, repository, action));
+    said.push(...(await applyBatched(github, batched)));
   }
   if (!actions.length) said.push("No issue to change.");
   return said;

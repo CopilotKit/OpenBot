@@ -64,9 +64,14 @@ function setup(response: PageStateResponse) {
     sent.push(message);
     return message.type === "page.state" ? response : { ok: true };
   };
-  const view = render(<Options deps={{ ask: ask as never }} />);
+  const view = render(
+    <Options deps={{ ask: ask as never, watchBotBrowser }} />,
+  );
   return { sent, ...view };
 }
+
+/** chrome.storage is the background's: here nothing changes underneath the page. */
+const watchBotBrowser = () => () => {};
 
 test("shows the address, the person and how it connected", async () => {
   const { findByText, getByText } = setup(stateResponse());
@@ -200,7 +205,7 @@ test("a refused disconnect shows the server's sentence and stays connected", asy
       ? stateResponse()
       : { ok: false, error: "OpenBot did not answer." };
   const { findAllByRole, findByText } = render(
-    <Options deps={{ ask: ask as never }} />,
+    <Options deps={{ ask: ask as never, watchBotBrowser }} />,
   );
   fireEvent.click((await findAllByRole("button", { name: "Disconnect" }))[0]);
   const buttons = await findAllByRole("button", { name: "Disconnect" });
@@ -254,4 +259,35 @@ test("narration shows the person's choice and changes it", async () => {
   await waitFor(() =>
     expect(sent).toContainEqual({ type: "page.narration", on: true }),
   );
+});
+
+test("Your Bots in this browser: off until the person turns it on, and Stop ends the Bot using it", async () => {
+  const sent: PageToBackground[] = [];
+  let allowed = false;
+  let sessions = [{ sessionId: "s-1", botName: "Research Bot", tabs: 2 }];
+  const ask = async (message: PageToBackground): Promise<PageResponse> => {
+    sent.push(message);
+    if (message.type === "page.state") return stateResponse();
+    if (message.type === "page.browser.allow") allowed = message.on;
+    if (message.type === "page.browser.stop") sessions = [];
+    if (message.type === "page.browser")
+      return { ok: true, browser: { allowed, sessions } };
+    return { ok: true };
+  };
+  const { findByRole, queryByRole } = render(
+    <Options deps={{ ask: ask as never, watchBotBrowser }} />,
+  );
+  const toggle = await findByRole("switch", {
+    name: "Let your Bots use this browser",
+  });
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(toggle);
+  await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
+  expect(sent).toContainEqual({ type: "page.browser.allow", on: true });
+
+  fireEvent.click(await findByRole("button", { name: "Stop Research Bot" }));
+  await waitFor(() =>
+    expect(queryByRole("button", { name: "Stop Research Bot" })).toBeNull(),
+  );
+  expect(sent).toContainEqual({ type: "page.browser.stop", sessionId: "s-1" });
 });

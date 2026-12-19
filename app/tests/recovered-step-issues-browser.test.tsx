@@ -3,13 +3,17 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { still } from "./page-still";
 import {
   DRAFTS_DONE,
   EMAIL_DONE,
   EMAIL_GAVE_UP,
+  MISSING_FILE_DONE,
 } from "./recovered-step-issues.data";
-import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A step that didn't work and that the Bot got past in the same turn, in a real browser.
@@ -41,15 +45,16 @@ const ORIGIN = "http://openbot.test";
 const WIDTHS = [390, 1000] as const;
 const THEMES = ["light", "dark"] as const;
 const ISSUES = /^\d+ issues?$/;
-type Turn = "email" | "stopped" | "drafts";
+type Turn = "email" | "stopped" | "drafts" | "missing";
 const LAST_WORDS: Record<Turn, string> = {
   email: EMAIL_DONE,
   stopped: EMAIL_GAVE_UP,
   drafts: DRAFTS_DONE,
+  missing: MISSING_FILE_DONE,
 };
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "recovered-step-issues-browser.fixture.tsx"),
     ],
@@ -141,7 +146,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page, as the app's build styles it. */
 async function style(page: Page) {
@@ -170,12 +175,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/transcript.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/"))
@@ -220,20 +225,20 @@ describe.skipIf(!asked)("a step the Bot got past in its turn", () => {
             const page = await open(engine, theme, width, turn);
             try {
               await shoot(page, `recovered-${turn}-${name}`);
-              expect(await page.getByText(ISSUES).count()).toBe(0);
+              await expectSettled(() => page.getByText(ISSUES).count()).toBe(0);
               expect(await overflows(page)).toBe(false);
 
               // Opened, the step that didn't work is still a row, marked, inside the column.
               const line =
                 turn === "email"
                   ? page.getByText(/^Used /).first()
-                  : page.getByText(/ran a command and used Googlesheets$/);
+                  : page.getByText(/ran a command and used Google Sheets$/i);
               await line.click();
               const steps = page.getByRole("list", { name: "Tool steps" });
               await steps.waitFor();
               const failed = steps.getByText("Didn't work", { exact: true });
-              expect(await failed.count()).toBe(1);
-              expect(await failed.isVisible()).toBe(true);
+              await expectSettled(() => failed.count()).toBe(1);
+              await expectSettled(() => failed.isVisible()).toBe(true);
               await shoot(page, `recovered-${turn}-opened-${name}`);
               const widest = await steps.evaluate(
                 (list) => list.scrollWidth - list.clientWidth,
@@ -245,13 +250,37 @@ describe.skipIf(!asked)("a step the Bot got past in its turn", () => {
             }
           }, 60_000);
 
+        // Staging, 16 Dec: "Read 2 files and saved a file", though the first read found no file.
+        test(`a read that found no file is not counted as a file read, in ${engine}, ${theme}, at ${width}px`, async () => {
+          const page = await open(engine, theme, width, "missing");
+          try {
+            await shoot(page, `recovered-missing-${name}`);
+            const line = page.locator("details.tool-line > summary").first();
+            await expectSettled(() => line.textContent()).toMatch(
+              /^Read 1 file and saved a file$/,
+            );
+            await expectSettled(() => page.getByText(ISSUES).count()).toBe(0);
+            expect(await overflows(page)).toBe(false);
+            await line.click();
+            const steps = page.getByRole("list", { name: "Tool steps" });
+            await steps.waitFor();
+            await expectSettled(() => steps.getByRole("listitem").count()).toBe(
+              3,
+            );
+            await shoot(page, `recovered-missing-opened-${name}`);
+            expect(await overflows(page)).toBe(false);
+          } finally {
+            await page.close();
+          }
+        }, 60_000);
+
         test(`a step the Bot stopped at is still counted, in ${engine}, ${theme}, at ${width}px`, async () => {
           const page = await open(engine, theme, width, "stopped");
           try {
             await shoot(page, `recovered-stopped-${name}`);
             const issue = page.getByText("1 issue", { exact: true });
-            expect(await issue.count()).toBe(1);
-            expect(await issue.isVisible()).toBe(true);
+            await expectSettled(() => issue.count()).toBe(1);
+            await expectSettled(() => issue.isVisible()).toBe(true);
             expect(await overflows(page)).toBe(false);
           } finally {
             await page.close();

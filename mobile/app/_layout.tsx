@@ -12,7 +12,7 @@ import { useEffect, useRef } from "react";
 import { Platform, StatusBar, useColorScheme, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import { setSignedInPerson } from "../src/api";
+import { chooseOrganization, setSignedInPerson } from "../src/api";
 import { authClient } from "../src/auth";
 import { useCriticalUpdate } from "../src/critical-update-gate";
 import { DeletionGate, useDeletionGate } from "../src/deletion-gate";
@@ -24,15 +24,21 @@ import {
   useLaunchExpectsOrb,
   useLaunchSettled,
 } from "../src/launch";
-import { notificationDestination } from "../src/links";
+import {
+  type NotificationDestination,
+  notificationDestination,
+  notificationOrganization,
+} from "../src/links";
 import { startLiveUpdates } from "../src/live-updates";
 import { keepPushRegistered } from "../src/notifications";
 import { aboutShownConversation } from "../src/on-screen";
+import { whereDeps } from "../src/open-in-organization";
 import { OrbFlightProvider } from "../src/orb-flight";
 import { forgetEverything, queryClient } from "../src/query-client";
 import { onSessionRefused } from "../src/session-refused";
 import { SetupGate, useSetupGate } from "../src/setup-gate";
 import { useVersionVerdict, VersionGate } from "../src/version-gate";
+import { organizationToOpenIn } from "../src/where-it-lives";
 
 Notifications.setNotificationHandler({
   // One about the conversation on screen shows nothing: the screen has it, and refreshes to show it.
@@ -46,6 +52,29 @@ Notifications.setNotificationHandler({
     };
   },
 });
+
+/**
+ * A tapped notification opens what it is about, in the organization it is from (../src/where-it-lives.ts): switched to
+ * first when it is another of the person's, with everything the last one had open put away, as the switcher on Home
+ * does. Not knowing where it lives (offline) opens it where the person is, and its screen says what it finds.
+ */
+async function openInItsOrganization(notification: {
+  destination: NotificationDestination;
+  organizationId: string | null;
+}): Promise<void> {
+  const move = await organizationToOpenIn(notification, whereDeps).catch(
+    () => null,
+  );
+  if (move) {
+    try {
+      await chooseOrganization(move);
+      if (router.canDismiss()) router.dismissAll();
+    } catch {
+      // Not switched (they left it on the way): opened where they are, which says it isn't there.
+    }
+  }
+  router.push(notification.destination);
+}
 
 /**
  * How a sheet opens. iOS: the system's page sheet, with its grabber and swipe to put it away (iOS's
@@ -111,10 +140,15 @@ function Layout() {
       if (handled.current === id) return;
       pending.current = response.notification.request.content.data;
       if (session) {
-        const destination = notificationDestination(pending.current);
-        if (destination) router.push(destination);
+        const data = pending.current;
         handled.current = id;
         pending.current = null;
+        const destination = notificationDestination(data);
+        if (destination)
+          void openInItsOrganization({
+            destination,
+            organizationId: notificationOrganization(data),
+          });
       }
     };
     const last = Notifications.getLastNotificationResponse();
@@ -184,6 +218,15 @@ function Layout() {
                 sheetAllowedDetents: [0.6, SHEET_FULL],
               }}
             />
+            {/* A shared conversation's people and Bots, from its header, as the web app's dialog from its top bar. */}
+            <Stack.Screen
+              name="conversation-people"
+              options={{
+                title: "People in this conversation",
+                ...SHEET,
+                sheetAllowedDetents: [SHEET_FULL],
+              }}
+            />
             <Stack.Screen
               name="routine-form"
               options={{
@@ -204,10 +247,7 @@ function Layout() {
                 sheetAllowedDetents: [SHEET_FULL],
               }}
             />
-            <Stack.Screen
-              name="approvals"
-              options={{ title: "Notifications" }}
-            />
+            <Stack.Screen name="approvals" options={{ title: "Tasks" }} />
             <Stack.Screen name="computer" options={{ title: "Computer" }} />
             <Stack.Screen name="routines" options={{ title: "Routines" }} />
             <Stack.Screen name="memory" options={{ title: "Memory" }} />
@@ -281,6 +321,36 @@ function Layout() {
               options={{ title: "Reaching you" }}
             />
             <Stack.Screen
+              name="bot-proactivity"
+              options={{ title: "Proactivity" }}
+            />
+            <Stack.Screen
+              name="chief-of-staff"
+              options={{ title: "Chief of Staff" }}
+            />
+            <Stack.Screen
+              name="chief-of-staff-instructions"
+              options={{ title: "Instructions" }}
+            />
+            {/* Only the way to the Chief of Staff's conversation, from a brief's notification or the Tasks tab. */}
+            <Stack.Screen
+              name="chief-of-staff-chat"
+              options={{ title: "Chief of Staff" }}
+            />
+            <Stack.Screen
+              name="learned-note"
+              options={{ title: "What it has learned" }}
+            />
+            <Stack.Screen name="check-in-item" options={{ title: "" }} />
+            <Stack.Screen
+              name="item-feedback"
+              options={{
+                title: "Not useful",
+                ...SHEET,
+                sheetAllowedDetents: [0.7, SHEET_FULL],
+              }}
+            />
+            <Stack.Screen
               name="setup/ai"
               options={{ title: "Connect your AI" }}
             />
@@ -295,13 +365,10 @@ function Layout() {
             name="oauth/callback"
             options={{ headerShown: false, animation: "none" }}
           />
-          {/*
-           * A deleted account's receipt (app/deletion-receipt.tsx), signed in or not: the account, and the sign-in
-           * with it, is gone by the time it shows.
-           */}
+          {/* Only the way back to Home after a sign-out ended the browser's session there (Android). */}
           <Stack.Screen
-            name="deletion-receipt"
-            options={{ title: "Receipt" }}
+            name="signed-out"
+            options={{ headerShown: false, animation: "none" }}
           />
           {/* The component gallery, in development builds only (app/gallery.tsx). */}
           <Stack.Screen name="gallery" options={{ title: "Components" }} />

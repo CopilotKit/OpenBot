@@ -727,9 +727,9 @@ langchain-google-genai==4.4.3 \
     --hash=sha256:171ca3a9a7707359def977004b99a84a963193e70e8b2c420ad2109e02ddc8ae \
     --hash=sha256:a3906f1813aee36e9e67e384b6d7bf6cacd6cd44610beef35ec1ae4fb23dd2a2
     # via -r requirements.in
-langchain-openai==1.8.1 \
-    --hash=sha256:6de3738d7ce756912a97151e67e338c1cf4ecf67df922ecac91e9433868a274b \
-    --hash=sha256:d046911c1cd88e36005090ae47dbd5883deb2991657376ee9c1a9f69fa1f0bac
+langchain-openai==1.8.3 \
+    --hash=sha256:3cac299d8df107a9b106d8e28ea35791be1e7836dcaf4d857ea3510b027f1b36 \
+    --hash=sha256:e383c2c2f53ec2b4985fb90504f56005310df1d56a758387fe6459b7775fafbf
     # via -r requirements.in
 langchain-protocol==0.0.22 \
     --hash=sha256:61267bc9f478c9df35ccdafd9fdf556b2698435232d59def54b3809bb02585bb \

@@ -62,6 +62,8 @@ function serve(answer: (path: string, body: unknown) => unknown) {
 afterEach(() => {
   requests.length = 0;
   fetchSpy.mockRestore();
+  // Each test is a tab of its own: what one left waiting in the tab's storage is not the next one's,
+  // which tests/support/each-test-starts-clean.ts sees to for every test.
 });
 
 test("exact request completion takes a fresh snapshot before returning", async () => {

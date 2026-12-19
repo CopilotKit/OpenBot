@@ -114,6 +114,17 @@ const HTML_CONFIG: Config = {
 const GONE_WITH_CONTENT =
   "form, button, select, textarea, iframe, object, embed, audio, video, script, noscript";
 
+/**
+ * A slide's `html` block, safe and self-contained, as nodes to put on the page: DOMPurify builds
+ * them, so no string is ever handed to `innerHTML` (biome-plugins/no-markup-sinks.grit).
+ */
+export function sanitizedHtmlFragment(html: string): DocumentFragment {
+  return ours().sanitize(sanitizeHtml(html), {
+    ...HTML_CONFIG,
+    RETURN_DOM_FRAGMENT: true,
+  }) as unknown as DocumentFragment;
+}
+
 /** A slide's `html` block, safe and self-contained. */
 export function sanitizeHtml(html: string): string {
   const parsed = new DOMParser().parseFromString(html, "text/html");

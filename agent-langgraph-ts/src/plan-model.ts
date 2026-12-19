@@ -15,7 +15,7 @@
  * LangChain's Python `_ChatOpenAICodex`, which agent-langgraph-agui already runs, token store and
  * refresh included. So this engine runs the graph and every model call goes to that harness, the
  * same way the server's built-in Bots on a ChatGPT plan reach it (`PlanModel` in
- * server/src/agents/plan-model.ts): one AG-UI run per model call, at the harness's root.
+ * the server): one AG-UI run per model call, at the harness's root.
  *
  * THE REQUEST, AS plan-model.ts SENDS IT. The conversation without its system turns; the system
  * turns as `context` ("Built-in Bot instructions"), which the harness puts back in front of the
@@ -23,7 +23,7 @@
  * back instead of running it; `forwardedProps.openbotModelOnly`, `openbotBotId`, and
  * `openbotModel` when a model was chosen; a fresh thread id per call, since the harness keeps no
  * state between runs; the deployment's token in `x-openbot-agent-token`. On a call bound with
- * `tool_choice: "none"` no tools go, and `openbotAnswerOnly` says so.
+ * `tool_choice: "none"` the same tools go, and `openbotToolChoice: "none"` says so (`runInput`).
  *
  * THE ANSWER. Only the text and tool-call events are read, as plan-model.ts reads them; a snapshot
  * of the harness's own state is not this run's. A RUN_ERROR ends the call with the harness's words,
@@ -297,14 +297,23 @@ export class PlanHarnessChatModel extends BaseChatModel<PlanHarnessCallOptions> 
     messages: BaseMessage[],
     options: PlanHarnessCallOptions,
   ): RunAgentInput {
-    const answerOnly = options.tool_choice === "none";
+    /*
+     * TOOLS OFF KEEP THE TOOL LIST. A step sent `tool_choice: "none"` (a step whose tools its caller
+     * turned off, on a route that turns them off that way: shared/model-call-policy.json
+     * `tools.off_step`) goes with the same tools as the step before and `openbotToolChoice: "none"`,
+     * which the plan's harness sends on as the provider's own tool_choice. Dropped, the tool list
+     * rewrote the whole prompt and the step read nothing from cache: 15% of the uncached input on
+     * candidate 2 (12 Dec 2026). OpenAI's caching guide: set tool_choice "none" instead of removing
+     * the tool definitions.
+     */
+    const choiceNone = options.tool_choice === "none";
     const { messages: conversation, context } = planRequest(messages);
     const { model, effort, botId } = this.fields;
     return {
       threadId: this.query ?? `plan-${randomUUID()}`,
       runId: randomUUID(),
       messages: conversation,
-      tools: answerOnly ? [] : (options.tools ?? []),
+      tools: options.tools ?? [],
       context,
       state: null,
       forwardedProps: {
@@ -318,7 +327,7 @@ export class PlanHarnessChatModel extends BaseChatModel<PlanHarnessCallOptions> 
               },
             }
           : {}),
-        ...(answerOnly ? { openbotAnswerOnly: true } : {}),
+        ...(choiceNone ? { openbotToolChoice: "none" } : {}),
       },
     } as RunAgentInput;
   }

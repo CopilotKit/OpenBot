@@ -1,6 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /*
  * Guard: a browser test waits for the page to be still, never for a fixed time.
@@ -23,6 +26,18 @@ const TESTS = import.meta.dir;
 
 /** File, under app/tests: the most fixed waits it may hold, and why they are fixed. */
 const ALLOWED: Record<string, { most: number; why: string }> = {
+  "run-state-follows-server-browser.test.tsx": {
+    most: 1,
+    why: "proves a run going quietly on a socket that answers is never said as reconnecting through three of the client's quiet periods",
+  },
+  "sign-in-steps-layout.test.tsx": {
+    most: 1,
+    why: "proves the approval step stops looking at the Bot's page once the sign-in has moved on",
+  },
+  "admin-history-sync-layout.test.tsx": {
+    most: 1,
+    why: "proves the key and workspace filled the way a browser's autofill fills them send nothing until Connect is pressed",
+  },
   "approval-answer-carries-on-browser.test.tsx": {
     most: 1,
     why: "lets the conversation stay unchanged for longer than the follow rule's quiet second, as a card waiting on a person does",
@@ -31,13 +46,21 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 1,
     why: "lets the socket's retry clock run, to prove an address that isn't there is not asked again",
   },
+  "back-navigation.test.tsx": {
+    most: 1,
+    why: "proves Back on the window's first page stays in OpenBot and does not go to the page before it",
+  },
+  "type-to-focus.test.tsx": {
+    most: 1,
+    why: "proves a key that isn't typing (Enter, Escape, Space, ⌘A, a key in a dialog or menu, a key an input method composes) does not go to the message box, and Shift+N does not start a new conversation",
+  },
   "bots-panel-start-conversation.test.tsx": {
     most: 1,
     why: "paces the panel's recording (OPENBOT_APP_VIDEOS) as a person presses, so its moves can be watched",
   },
   "carry-on-carried-turn-browser.test.tsx": {
     most: 1,
-    why: "proves a queued Carry on goes once when the turn ends, and no second run follows",
+    why: "proves a queued Continue goes once when the turn ends, and no second run follows",
   },
   "chunk-recovery.test.tsx": {
     most: 1,
@@ -46,6 +69,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
   "composer-keeps-draft-browser.test.tsx": {
     most: 1,
     why: "gives the browser's storage its write before the page reloads",
+  },
+  "composer-long-paste-browser.test.tsx": {
+    most: 1,
+    why: "gives the browser's storage its write of Home's held paste before the page reloads",
   },
   "composer-touch-return.test.tsx": {
     most: 1,
@@ -56,8 +83,8 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     why: "proves the Computer does not open itself, and stays open, over a stretch of time",
   },
   "connect-your-ai.test.tsx": {
-    most: 3,
-    why: "polls the fake provider for the tab the app opened, and proves a left sign-in is not read again",
+    most: 8,
+    why: "polls the fake provider for the tab the app opened, and proves a left sign-in is not read again; samples onboarding's steps and words as they fade, frame by frame; proves the Business card's light moves over time, and that the first task's pieces stay put once they arrive",
   },
   "consent-handoff.test.tsx": {
     most: 14,
@@ -68,8 +95,8 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     why: "lets three seconds of the access read's clock go by",
   },
   "desktop-window-sign-in.test.tsx": {
-    most: 2,
-    why: "polls the fake OpenBot for the installation report the page sends without waiting, then proves no second one follows",
+    most: 3,
+    why: "polls the fake OpenBot for the installation report the page sends without waiting, then proves no second one follows; and proves the window holds, not moving on, while Desktop has not answered window_signed_in",
   },
   "first-message-thinking.test.tsx": {
     most: 2,
@@ -95,9 +122,21 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     most: 7,
     why: "holds the organization out of reach for the time a send takes, and lets a stopped turn's notice land",
   },
+  "conversation-kept-device-browser.test.tsx": {
+    most: 3,
+    why: "proves a conversation's copy is NOT written a second time after a turn, NOT written over an idle stretch, and an older conversation NOT drawn from a copy while its read is held",
+  },
+  "kept-reads-writes-browser.test.tsx": {
+    most: 3,
+    why: "proves the kept lists are NOT written to storage over a whole idle minute while other reads poll, and are written only once after one changes, past the persister's one-second wait each time",
+  },
   "people-lists.test.tsx": {
     most: 2,
     why: "lets a typeahead's search, which waits for typing to stop, be asked and answered",
+  },
+  "picker-at-once-browser.test.tsx": {
+    most: 2,
+    why: "proves the model picker is NOT drawn from another person's kept list, or after Sign out, while the catalogue is held",
   },
   "queued-send-busy-browser.test.tsx": {
     most: 4,
@@ -122,6 +161,10 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
   "sidebar-current-row.test.tsx": {
     most: 1,
     why: "lets the browser work out what is under a pointer that has not moved, which it does on a timer",
+  },
+  "sign-in-take-over-layout.test.tsx": {
+    most: 1,
+    why: "lets the sign-in form's own poll of the request run, to prove the refusal is never drawn a second time",
   },
   "stay-signed-in-browser.test.tsx": {
     most: 1,

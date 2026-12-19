@@ -1,3 +1,4 @@
+import { keptByThePage } from "@/lib/page-memory";
 /**
  * THE APP'S LAST FAILED REQUESTS, FOR A BUG REPORT.
  *
@@ -95,3 +96,4 @@ export function recentFailures(): RecentFailure[] {
 export function forgetRecentFailures(): void {
   ring = [];
 }
+keptByThePage(forgetRecentFailures);

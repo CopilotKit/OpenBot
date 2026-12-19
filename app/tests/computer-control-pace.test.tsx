@@ -252,23 +252,30 @@ test("a minimised window asks nothing, from the view of the computer or the conv
 
 test("a wheel nobody touches is asked about less and less often, and a change brings the pace back", async () => {
   jest.useFakeTimers();
-  serve();
-  render(<Probe computerId="settled-wheel" />);
+  // Each wait is spread at random, three quarters of it to all of it (poll-pace.ts). Drawn at the top
+  // here, so the pace this test counts is the one written down.
+  const draw = jest.spyOn(Math, "random").mockReturnValue(0.9999999);
+  try {
+    serve();
+    render(<Probe computerId="settled-wheel" />);
 
-  // Thirty seconds of the same answer: about eight reads, where it used to be thirty-one.
-  const settled = await readsIn(30_000);
-  expect(settled).toBeGreaterThanOrEqual(6);
-  expect(settled).toBeLessThanOrEqual(9);
-  // At the slowest, one read every ten seconds.
-  expect(await readsIn(20_000)).toBe(2);
+    // Thirty seconds of the same answer: about eight reads, where it used to be thirty-one.
+    const settled = await readsIn(30_000);
+    expect(settled).toBeGreaterThanOrEqual(6);
+    expect(settled).toBeLessThanOrEqual(9);
+    // At the slowest, one read every ten seconds.
+    expect(await readsIn(20_000)).toBe(2);
 
-  // The Bot takes the wheel: the next read sees it, and the reads are a second apart again.
-  holder = "bot";
-  const before = reads;
-  for (let waited = 0; reads === before && waited < 11_000; waited += 100)
-    await pass(100);
-  expect(reads).toBe(before + 1);
-  expect(await readsIn(3_000)).toBe(3);
+    // The Bot takes the wheel: the next read sees it, and the reads are a second apart again.
+    holder = "bot";
+    const before = reads;
+    for (let waited = 0; reads === before && waited < 11_000; waited += 100)
+      await pass(100);
+    expect(reads).toBe(before + 1);
+    expect(await readsIn(3_000)).toBe(3);
+  } finally {
+    draw.mockRestore();
+  }
 }, 60_000);
 
 test("anything the person presses brings the pace back", async () => {

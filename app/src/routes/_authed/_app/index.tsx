@@ -1,4 +1,8 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   createFileRoute,
   Link,
@@ -17,26 +21,36 @@ import {
 } from "@/components/channels/composer";
 import { heldFileOf } from "@/components/channels/composer/attachments";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
+import {
+  handDraftOn,
+  takeDraft,
+} from "@/components/channels/composer/saved-draft";
 import { WorkingNow } from "@/components/channels/working-now";
 import { BusinessLink } from "@/components/edition/business-link";
 import { HomeField, useHomeIntro } from "@/components/home/home-field";
 import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
+import { buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { CHIEF_OF_STAFF_LINK, linkedBot } from "@/lib/agents/linked-bot";
 import { agentListQueryOptions, isSharedWithYou } from "@/lib/agents/queries";
-import { firstConversationGreeting } from "@/lib/auth/greeting";
+import { firstConversationGreeting, wroteInAny } from "@/lib/auth/greeting";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { addressedByName } from "@/lib/channels/addressed-by-name";
 import {
   beginPendingStart,
   endPendingStart,
+  notePendingStartBot,
   onFailedStart,
   pendingStartPath,
+  startDraftKey,
   stashFailedStart,
   takeFailedStart,
 } from "@/lib/channels/pending-start";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { fallbackBot, useStartChannel } from "@/lib/channels/start";
+import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import {
   deploymentCapabilitiesQueryOptions,
   useAttachmentLimits,
@@ -51,9 +65,13 @@ import {
   loadFailure,
   unavailableSaid,
 } from "@/lib/load-failure";
-import { modelCatalogueQueryOptions } from "@/lib/models/queries";
-import { usePickedBotModel } from "@/lib/models/run-model";
+import { usePickedBotModel, usePickerCatalogue } from "@/lib/models/run-model";
 import { newId } from "@/lib/new-id";
+import {
+  type FirstTaskRun,
+  type FirstTaskState,
+  useFirstTaskHandOff,
+} from "@/lib/onboarding/first-task";
 import { takeInvitationLink } from "@/lib/organizations/invitation-link";
 import { useAnyBotSkillCommands } from "@/lib/plugins/skill-commands";
 import { loadFirstScreen } from "@/lib/route-data";
@@ -84,7 +102,7 @@ function Greeting() {
   const choose = () =>
     firstConversationGreeting(
       user,
-      channels.isSuccess && channels.data.length === 0,
+      channels.isSuccess && !wroteInAny(channels.data),
     );
   // Whether the list was still on its way when the page drew, so the line has to be kept for it.
   const [waits] = useState(() => channels.isPending);
@@ -135,6 +153,11 @@ export const Route = createFileRoute("/_authed/_app/")({
    *
    * `bot`: the Bot the box sends to, for good, as pressing a Bot in the Bots panel opens it. Its chip can't be taken out
    * of the box, and nothing else is offered for `@`. A Bot the person can't see is ignored, and the box is home's own.
+   * A link that can't know the person's own Bot's id names it the same way for everyone (`linkedBot`):
+   * `chief-of-staff` is their Chief of Staff, a built-in's install id (`general-assistant`) their own copy of it.
+   *
+   * Words in `ask` that speak to a Bot by name ("Chief of Staff, plan my week") go to that Bot when sent, with no
+   * `@` (`pickBotFor`), as emails already sent rely on.
    */
   validateSearch: z.object({
     ask: z.string().max(2000).optional(),
@@ -142,14 +165,18 @@ export const Route = createFileRoute("/_authed/_app/")({
   }),
   // The edition decides whether there is an Explore section at all, so it is read before the page draws: the
   // personal edition would otherwise show Explore's skeleton and then take it away.
-  beforeLoad: async ({ context, preload }) => {
+  beforeLoad: async ({ context, preload, location }) => {
     /*
      * Somebody who opened an invitation's link before signing in lands here once they have, and
-     * is handed on to the invitation they came for (lib/organizations/invitation-link.ts).
+     * is handed on to the invitation they came for (lib/organizations/invitation-link.ts). Not while
+     * home is handed onboarding's first task: going on would drop the task, so the invitation is
+     * kept for the next visit.
      */
     // A hover must change nothing, and the visit takes the invitation: taking it here would spend the
     // link before anybody has been taken to it.
-    const invitationId = preload ? undefined : takeInvitationLink();
+    const handed = (location.state as FirstTaskState).firstTask;
+    const holding = typeof handed === "string" && handed.trim() !== "";
+    const invitationId = preload || holding ? undefined : takeInvitationLink();
     if (invitationId)
       throw redirect({
         to: "/invitations/$invitationId",
@@ -184,8 +211,28 @@ function RouteComponent() {
    */
   const personal = capabilities.data?.edition === "personal";
   const { ask, bot } = useSearch({ strict: false });
+  /*
+   * The person's own Chief of Staff, for a link that names it (`?bot=chief-of-staff`, or words that
+   * speak to it). Read only then; the sidebar reads it anyway. Reading it makes it when the person has
+   * none yet, so a Bots list read before that doesn't hold it: it is read again once.
+   */
+  const queryClient = useQueryClient();
+  const chiefOfStaff = useQuery({
+    ...chiefOfStaffQueryOptions(),
+    enabled: bot === CHIEF_OF_STAFF_LINK || ask !== undefined,
+  });
+  const chiefOfStaffBotId = chiefOfStaff.data?.chiefOfStaff?.botId;
+  const rosterReadAgain = useRef(false);
+  useEffect(() => {
+    if (!chiefOfStaffBotId || !agents || rosterReadAgain.current) return;
+    if (agents.some((agent) => agent.id === chiefOfStaffBotId)) return;
+    rosterReadAgain.current = true;
+    void queryClient.invalidateQueries({
+      queryKey: agentListQueryOptions().queryKey,
+    });
+  }, [agents, chiefOfStaffBotId, queryClient]);
   /** The Bot the box is locked to (`?bot=`), from the person's own roster: a stale id is no Bot. */
-  const lockedBot = bot ? agents?.find((agent) => agent.id === bot) : undefined;
+  const lockedBot = linkedBot(bot, agents, chiefOfStaffBotId);
   /*
    * Where the box keeps its unsent words: home's own, and each locked Bot's box its own. One key for
    * the box and for the start that sends from it, so a sent message's words are let go: the start
@@ -219,6 +266,8 @@ function RouteComponent() {
   const typed = useRef(false);
   /* The message box's area, which the orb's field behind the page follows. */
   const area = useRef<HTMLDivElement>(null);
+  /* All of Home, where a file let go anywhere goes to the box. */
+  const page = useRef<HTMLDivElement>(null);
   const intro = useHomeIntro();
   /*
    * The placeholder's code, fetched while home is open, so Send draws it at once. It is split into
@@ -245,22 +294,40 @@ function RouteComponent() {
   );
 
   /*
-   * Every skill any of the person's Bots offers. The Bot is not known until it is chosen with `@` or
-   * routed to after sending, so the menu offers them all and sending picks a Bot that has the one
-   * used. Without this the box fell back to a placeholder command no Bot has.
+   * Every skill any of the person's Bots offers. The menu offers them all, and sending one with no
+   * `@` goes to the default Bot when it has it, else the first Bot that does (`pickBotFor`).
+   * Without this the box fell back to a placeholder command no Bot has.
    */
-  const { commands: skillCommands } = useAnyBotSkillCommands(
+  const { commands: skillCommands, botsFor } = useAnyBotSkillCommands(
     agents?.map((agent) => agent.id) ?? [],
   );
-  /** Default recipient when the composer draft has no mention. */
+  /** The default Bot: who a message with no `@` goes to. */
   const fallback = fallbackBot(agents);
+  /** The Bot the box's words speak to by name, which a send with no `@` goes to (`pickBotFor`). */
+  const namedByWords = (text: string) => {
+    const named = addressedByName(text, agents);
+    return named.kind === "one" ? named.bot.id : null;
+  };
   /*
    * The model and thinking effort to run on, picked before OpenBot has picked the Bot. It starts on
-   * the catalogue's default and is saved with the conversation the Bot answers in, before the first
+   * the catalogue's default, or on the Bot's own when the box already names one, and is saved with the conversation the Bot answers in, before the first
    * message runs, as `/channel/new` saves it.
    */
-  const models = useQuery(modelCatalogueQueryOptions());
-  const draftModel = usePickedBotModel(models.data, agents);
+  /**
+   * The Bot named in the box before sending, with `@` or by name in its words: null while it goes to
+   * the default Bot.
+   */
+  const [mentioned, setMentioned] = useState<string | null>(null);
+  /*
+   * The Bot the first message goes to when the box already says: locked to it, or named with `@`.
+   * The picker shows that Bot's default, which is what the first message runs on, and only the
+   * models it allows, where Bot Admin narrows it.
+   */
+  const addressed =
+    lockedBot ??
+    (mentioned ? agents?.find((agent) => agent.id === mentioned) : undefined);
+  const models = usePickerCatalogue({ botId: addressed?.id });
+  const draftModel = usePickedBotModel(models.data, agents, addressed);
   const { pickFor } = draftModel;
 
   /**
@@ -268,8 +335,7 @@ function RouteComponent() {
    *
    * A channel is pinned to one coworker for the life of its thread, so the coworker is chosen now,
    * before it is created. An `@` is an explicit choice and is honoured as-is. With no `@`, the
-   * message is routed to the coworker it is for; if that routing cannot run, it falls back to the
-   * same default the composer used to always use.
+   * message goes to the default Bot the hint names, with no request and no model call first.
    *
    * Runs on after this page has unmounted, which is the point. A failure goes back to the home
    * composer with the words and the reason, and the person is taken there only if they are still
@@ -282,10 +348,11 @@ function RouteComponent() {
     pendingId: string,
     draft: ComposerDraft,
     starter = false,
+    firstTaskRun?: FirstTaskRun,
   ) => {
     const { startChosen, startPicked } = starter ? suggested : typedStart;
     // A `/` skill stays at the start of the words, where the server finds it and gives the Bot its
-    // instructions, only if the Bot holds it (server/src/plugins/picked-skill.ts).
+    // instructions, only if the Bot holds it (the server).
     try {
       if (draft.agentId) {
         // Recorded and started as one sequence, shared with `/channel/new`: the person already
@@ -297,20 +364,33 @@ function RouteComponent() {
           pick,
           pendingId,
           draft.attachments,
+          firstTaskRun,
         );
         notUsed?.();
         return;
       }
-      // OpenBot picks, as it does for a new conversation started with nobody in To:.
+      // The default Bot, as for a new conversation started with nobody in To:.
       await startPicked({
         text: draft.text,
         skills: draft.commandIds,
         roster: agents,
+        botsFor,
         files: draft.attachments,
         pendingId,
         pickFor,
+        // The placeholder shows the Bot from here, while the conversation is still being made.
+        onPicked: (agentId) => notePendingStartBot(pendingId, agentId),
       });
     } catch (caught) {
+      /*
+       * What was typed in the placeholder's box while the Bot was picked comes back too: after the
+       * message it followed, or, for a starter task (whose words were never in the box), into the
+       * box's own draft, after whatever the person had written there.
+       */
+      if (starter) handDraftOn(startDraftKey(pendingId), draftKey);
+      const after = starter
+        ? { text: "", files: [] }
+        : await takeDraft(startDraftKey(pendingId));
       stashFailedStart(
         starter
           ? {
@@ -318,14 +398,17 @@ function RouteComponent() {
               error: failureOf(caught, "Couldn't start that task. Try again."),
             }
           : {
-              text: draft.text,
+              text: [draft.text, after.text].filter(Boolean).join("\n\n"),
               error: failureOf(
                 caught,
                 "Couldn't start the conversation. Try again.",
               ),
-              files: draft.attachments
-                .map(heldFileOf)
-                .filter((file) => file !== undefined),
+              files: [
+                ...draft.attachments
+                  .map(heldFileOf)
+                  .filter((file) => file !== undefined),
+                ...after.files,
+              ],
             },
       );
       if (router.state.location.pathname === pendingStartPath(pendingId))
@@ -340,7 +423,11 @@ function RouteComponent() {
    * the Bot is picked and the channel made behind it; see `pending-start.ts`. Waiting here for both
    * is what kept send looking dead for seconds.
    */
-  const send = async (draft: ComposerDraft, starter = false) => {
+  const send = async (
+    draft: ComposerDraft,
+    starter = false,
+    firstTaskRun?: FirstTaskRun,
+  ) => {
     setError(null);
     const pendingId = newId();
     beginPendingStart(pendingId, {
@@ -351,11 +438,34 @@ function RouteComponent() {
       params: { startId: pendingId },
       to: "/start/$startId",
     });
-    void startBehind(pendingId, draft, starter);
+    void startBehind(pendingId, draft, starter, firstTaskRun);
   };
 
+  /*
+   * The words onboarding's last step handed over in router state (`useFirstTaskHandOff`): sent once,
+   * to the Bot the starter tasks are offered for, as words typed in the box are. So a start that
+   * fails puts them back in the box with the reason, as the spec has it, where a starter task's
+   * failure puts back only its reason.
+   */
+  const starterBot = lockedBot ?? fallback;
+  useFirstTaskHandOff((text, run) => {
+    if (!starterBot) return;
+    void send(
+      {
+        text,
+        commandIds: [],
+        attachments: [],
+        agentId: starterBot.id,
+        isEmpty: false,
+      },
+      false,
+      run,
+    );
+  }, starterBot !== undefined);
+
   return (
-    <div className="relative flex flex-1 min-h-0 w-full flex-col">
+    // All of Home takes a dropped file, as the box does (`dropArea`).
+    <div className="relative flex flex-1 min-h-0 w-full flex-col" ref={page}>
       {/*
        * The toggle bar floats over the top of the scrolling area rather than above it, so the
        * orb's field runs to the pane's top edge. Drawn above it, the field stopped 80px down
@@ -371,11 +481,14 @@ function RouteComponent() {
        * both sides from the first paint: where a scrollbar takes width (Windows, OpenBot Desktop's
        * WebView2), one that appears once a list arrives would otherwise nudge the centred heading
        * and box sideways. The top padding is the bar's 48px, the 32px gap that was under it and
-       * the 16px the other sides have, so the page sits where it did.
+       * the 16px the other sides have. The bottom padding is the top's plus what stands above the
+       * box, the heading's line and the hint's with the gaps around them (32 + 8 + 20 + 48px), so
+       * the box itself sits in the middle of the page. Explore Bots hangs in that room below it, so
+       * nothing that arrives there can move the heading or the box.
        */}
       <div
         className={cn(
-          "relative isolate flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable_both-edges] flex flex-col items-center w-full px-4 pb-4 pt-24",
+          "relative isolate flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable_both-edges] flex flex-col items-center w-full px-4 pb-51 pt-24",
           intro && "home-intro",
         )}
       >
@@ -384,94 +497,137 @@ function RouteComponent() {
         <HomeField area={area} intro={intro} />
         {/* No product-name label above the greeting: the sidebar already names the product, and a
             second heading over the first made the page open on a word that says nothing. */}
-        {/* Only the heading and the box are centred in the column, by auto margins rather than
-            justify-content: safe, which older WebKit drops. What arrives later, the hint, the
-            error lines and Explore Bots, hangs below the box without taking part in the
-            centring, so none of it can move them. When the window is shorter than this group the
-            margins collapse to nothing and the heading stays reachable. */}
+        {/* Only the heading, the hint and the box are centred in the column, by auto margins rather
+            than justify-content: safe, which older WebKit drops. The hint keeps its line from the
+            first paint. What arrives later, the error lines and Explore Bots, hangs below the box
+            without taking part in the centring, so none of it can move them. When the window is
+            shorter than this group the margins collapse to nothing and the heading stays
+            reachable. */}
         <div className="relative my-auto flex w-full flex-col items-center">
           <div className="flex flex-col items-center" data-intro="heading">
             <Greeting />
           </div>
-          <div
-            className="mt-8 w-full flex flex-col items-center"
-            data-intro="box"
-            ref={area}
-            onKeyDownCapture={() => {
-              typed.current = true;
-            }}
-            onPasteCapture={() => {
-              typed.current = true;
-            }}
-          >
-            <StarterSuggestions
-              bot={lockedBot ?? fallback}
-              disabled={pending || suggested.pending}
-              onSelect={async (message) => {
-                const to = lockedBot ?? fallback;
-                if (!to) return;
-                // Sent as a message written in the box is, to the Bot the tasks are offered for.
-                await send(
-                  {
-                    text: message,
-                    commandIds: [],
-                    attachments: [],
-                    agentId: to.id,
-                    isEmpty: false,
-                  },
-                  true,
-                );
+          {/*
+           * The hint is the heading's second line, and rises in with the box it is about: one element
+           * with it, so on a first visit it can never show before the box does.
+           */}
+          <div className="mt-2 flex w-full max-w-3xl flex-col" data-intro="box">
+            {/* Short enough for one line on a phone in Inter (308px of the 328px a 390px window leaves
+                it), so the face arriving can't wrap it and move the heading. */}
+            {/*
+             * In the page from the first paint and invisible until there is a Bot to send to, so its
+             * arrival moves nothing. Said out loud: a message that silently reaches somebody you did
+             * not choose is the kind of surprise that costs trust the first time it happens. It
+             * names the default Bot, who a message with no `@` goes to. One line, cut short rather
+             * than wrapped, so a long name can't move the heading. Not said with a Bot in the box
+             * for good: that Bot answers everything there. Words that speak to a Bot by name, or
+             * its `@`, change who it names: the Bot the message will go to.
+             */}
+            <p
+              className={cn(
+                "w-full truncate text-sm font-light text-muted-foreground text-center",
+                (!fallback || lockedBot) && "invisible",
+              )}
+              data-answers={(addressed ?? fallback)?.id}
+            >
+              {(addressed ?? fallback)?.name ?? "Your Bot"} answers. Type @ to
+              choose.
+            </p>
+            {/* The starter tasks start at the box's left edge, over its first word. */}
+            <div
+              className="mt-12 flex flex-col"
+              ref={area}
+              onKeyDownCapture={() => {
+                typed.current = true;
               }}
-            />
-            <Composer
-              // Locked to a Bot, `@` offers that Bot alone: it is who every message here goes to.
-              agents={toAgentOptions(lockedBot ? [lockedBot] : agents)}
-              lockedAgent={
-                lockedBot ? toAgentOptions([lockedBot])[0] : undefined
-              }
-              // Pressing a Bot in the Bots panel opens this box for it to write to: the caret is in
-              // it, after the Bot's chip, as a conversation's box has it when the conversation opens.
-              autoFocus={lockedBot !== undefined}
-              commands={skillCommands}
-              className="w-full max-w-2xl"
-              disabled={!fallback}
-              // The box reads its words once, when it mounts; a start that fails while this page is
-              // open is a new box with them in it, and so is a box for another Bot.
-              key={`${restores}:${lockedBot?.id ?? ""}`}
-              // Files wait in the box until the message has a conversation to go to; see `startBehind`.
-              holdsFilesUntilSent
-              // An unsent first message stays in the box when somebody looks elsewhere: each Bot's
-              // box keeps its own.
-              draftKey={draftKey}
-              attachmentLimits={attachmentLimits}
-              modelPicker={
-                <ModelPicker
-                  catalogue={models.data}
-                  disabled={!fallback}
-                  onChange={draftModel.choose}
-                  value={draftModel.value}
-                />
-              }
-              {...(restored
-                ? {
-                    initialValue: restored.text,
-                    ...(restored.files ? { initialFiles: restored.files } : {}),
-                  }
-                : asked
-                  ? { initialValue: asked, autoFocus: true }
-                  : {})}
-              onSubmit={(draft) => send(draft)}
-            />
+              onPasteCapture={() => {
+                typed.current = true;
+              }}
+            >
+              <StarterSuggestions
+                bot={lockedBot ?? fallback}
+                disabled={pending || suggested.pending}
+                onSelect={async (message) => {
+                  const to = lockedBot ?? fallback;
+                  if (!to) return;
+                  // Sent as a message written in the box is, to the Bot the tasks are offered for.
+                  await send(
+                    {
+                      text: message,
+                      commandIds: [],
+                      attachments: [],
+                      agentId: to.id,
+                      isEmpty: false,
+                    },
+                    true,
+                  );
+                }}
+              />
+              <Composer
+                // Locked to a Bot, `@` offers that Bot alone: it is who every message here goes to.
+                agents={toAgentOptions(lockedBot ? [lockedBot] : agents)}
+                lockedAgent={
+                  lockedBot ? toAgentOptions([lockedBot])[0] : undefined
+                }
+                // Pressing a Bot in the Bots panel opens this box for it to write to: the caret is in
+                // it, after the Bot's chip, as a conversation's box has it when the conversation opens.
+                autoFocus={lockedBot !== undefined}
+                // Typing anywhere on Home writes here, as on ChatGPT's home.
+                takesPageTyping
+                commands={skillCommands}
+                // As wide as a conversation's box (`transcriptColumn`), so it keeps its width once sent.
+                className="w-full max-w-3xl"
+                disabled={!fallback}
+                // The box reads its words once, when it mounts; a start that fails while this page is
+                // open is a new box with them in it, and so is a box for another Bot.
+                key={`${restores}:${lockedBot?.id ?? ""}`}
+                // Files wait in the box until the message has a conversation to go to; see `startBehind`.
+                holdsFilesUntilSent
+                dropArea={page}
+                // An unsent first message stays in the box when somebody looks elsewhere: each Bot's
+                // box keeps its own.
+                draftKey={draftKey}
+                attachmentLimits={attachmentLimits}
+                onAddressedChange={setMentioned}
+                {...(lockedBot ? {} : { addressedByWords: namedByWords })}
+                modelPicker={
+                  <ModelPicker
+                    // A Bot connected from outside OpenBot picks its own model: nothing to pick here.
+                    catalogue={
+                      addressed?.runsOnOpenBotModel === false
+                        ? undefined
+                        : models.data
+                    }
+                    defaultModel={draftModel.defaultModel}
+                    defaultPick={draftModel.defaultPick}
+                    disabled={!fallback}
+                    onChange={draftModel.choose}
+                    value={draftModel.value}
+                  />
+                }
+                {...(restored
+                  ? {
+                      initialValue: restored.text,
+                      ...(restored.files
+                        ? { initialFiles: restored.files }
+                        : {}),
+                    }
+                  : asked
+                    ? { initialValue: asked, autoFocus: true }
+                    : {})}
+                onSubmit={(draft) => send(draft)}
+              />
+            </div>
           </div>
           <div className="absolute inset-x-0 top-full flex flex-col items-center pb-8">
-            {/* The hint rises in with the box on a first visit; Explore below carries its own rise. */}
+            {/* What went wrong rises in with the box it is about; Explore below carries its own rise. */}
             <div
               className="flex w-full flex-col items-center"
               data-intro="hint"
             >
               {error ? (
                 <p
-                  className="mt-2 w-full max-w-2xl text-sm text-destructive"
+                  className="mt-2 w-full max-w-3xl text-sm text-destructive"
                   role="alert"
                 >
                   {failureSaid(error)}
@@ -485,7 +641,7 @@ function RouteComponent() {
                 // true when the query has never once returned successfully, so this alert can only
                 // ever claim a load failure while that is actually what happened.
                 <p
-                  className="mt-2 w-full max-w-2xl text-sm text-destructive"
+                  className="mt-2 w-full max-w-3xl text-sm text-destructive"
                   role="alert"
                 >
                   {loadFailure(
@@ -493,56 +649,52 @@ function RouteComponent() {
                     "Couldn't load your Bots, so there's no one to send this to. Try again in a moment.",
                   )}
                 </p>
-              ) : (
-                // In the page from the first paint and invisible until there is a Bot to send to, so
-                // its arrival moves nothing. Said out loud: a message that silently reaches somebody
-                // you did not choose is the kind of surprise that costs trust the first time it happens.
-                // Not said with a Bot in the box for good: OpenBot picks nobody there.
-                <p
-                  className={cn(
-                    "mt-2 w-full max-w-2xl text-xs text-muted-foreground text-center",
-                    (!fallback || lockedBot) && "invisible",
-                  )}
-                >
-                  OpenBot picks the right Bot. Type <code>@</code> to choose
-                  one.
-                </p>
-              )}
+              ) : null}
             </div>
             {/*
-             * Up to four Bots, two to a row, as compact cards that fill the column. A teaser under the
-             * composer, not the place to browse: the rest are one "All Bots" away. Explore hangs below
-             * the centred heading and box, so none of its states can move them. Each state takes at least
-             * h-36, the room two rows of cards need, so a skeleton gives way to a list no shorter than it.
+             * Up to four Bots, as cards that fill the column: two to a row where the column has room
+             * for two, measured on the column itself, since a skin's column can be a phone's width on
+             * a wide window. A teaser under the composer, not the place to browse: the rest are one
+             * "All Bots" away. Explore hangs below the centred heading and box, so none of its states
+             * can move them. The cards are 8px apart, as neighbouring cards are everywhere. The
+             * skeleton and the list take at least h-58, the room two rows of cards and the gap between
+             * them need, so a skeleton gives way to a list no shorter than it.
              */}
-            <div className="mt-10 w-full max-w-2xl" data-intro="explore">
+            <div
+              className="@container mt-12 w-full max-w-3xl"
+              data-intro="explore"
+            >
               {!personal && (loading || capabilities.isPending) ? (
                 <>
-                  <h2 className="font-semibold text-base">Explore Bots</h2>
-                  <Skeleton className="mt-4 h-36" />
+                  <h2 className="font-semibold text-xl">Explore Bots</h2>
+                  <Skeleton className="mt-5 h-58" />
                 </>
               ) : explore?.length ? (
                 // Wins over `failed`: a failed background refetch does not clear TanStack Query's
                 // cached `data`, so a stale list here beats an error card claiming there is
                 // nothing to explore, which would be false while this list is still populated.
                 <section aria-labelledby="explore-agents-heading">
-                  <div className="flex flex-row items-center justify-between gap-4">
+                  <div className="flex flex-row items-baseline justify-between gap-4">
                     <h2
                       id="explore-agents-heading"
-                      className="font-semibold text-base"
+                      className="font-semibold text-xl"
                     >
                       Explore Bots
                     </h2>
                     {explore.length > EXPLORE_SHOWN ? (
+                      // A link drawn as the link button: a `Button` would make it `role="button"`.
                       <Link
-                        className="text-muted-foreground text-sm hover:text-foreground"
+                        className={cn(
+                          buttonVariants({ variant: "link" }),
+                          "h-auto px-0",
+                        )}
                         to="/bots"
                       >
                         All Bots
                       </Link>
                     ) : null}
                   </div>
-                  <ul className="mt-4 grid min-h-36 grid-cols-1 content-start gap-3 sm:grid-cols-2">
+                  <ul className="mt-5 grid min-h-58 grid-cols-1 content-start gap-2 @xl:grid-cols-2">
                     {explore.slice(0, EXPLORE_SHOWN).map((agent) => (
                       <li className="min-w-0" key={agent.id}>
                         <Link search={{ agent: agent.id }} to="/channel/new">
@@ -560,8 +712,8 @@ function RouteComponent() {
                 // the list fills in by itself when it is back (lib/load-failure.tsx). Saying the same
                 // sentence here again read as two things wrong.
                 <>
-                  <h2 className="font-semibold text-base">Explore Bots</h2>
-                  <Skeleton className="mt-4 h-36" />
+                  <h2 className="font-semibold text-xl">Explore Bots</h2>
+                  <Skeleton className="mt-5 h-58" />
                 </>
               ) : failed && agents === undefined ? (
                 // `agents === undefined` narrows this to "the query has never once returned
@@ -573,13 +725,13 @@ function RouteComponent() {
                 // card there would say the opposite of what a populated composer beside it (still
                 // working off that same, successfully loaded `agents`) proves.
                 <>
-                  <h2 className="font-semibold text-base">Explore Bots</h2>
+                  <h2 className="font-semibold text-xl">Explore Bots</h2>
                   <Empty
                     className={
                       // OpenBot holding off for now is not a failure (lib/load-failure.tsx).
                       unavailableSaid(agentsError)
-                        ? "mt-4 h-36 border border-dashed"
-                        : "mt-4 h-36 border border-dashed border-destructive"
+                        ? "mt-5 h-58 border border-dashed"
+                        : "mt-5 h-58 border border-dashed border-destructive"
                     }
                   >
                     <EmptyHeader>
@@ -601,17 +753,11 @@ function RouteComponent() {
               ) : (
                 // Reached both when the query never failed and `explore` is genuinely empty, and
                 // when it failed but `agents` is defined — a loaded, empty slice either way. Same
-                // plain copy for both: an empty roster is a fact, not an error.
-                <>
-                  <h2 className="font-semibold text-base">Explore Bots</h2>
-                  <Empty className="mt-4 h-36 border border-dashed">
-                    <EmptyHeader>
-                      <EmptyTitle className="text-muted-foreground">
-                        Nobody has shared a Bot with you yet.
-                      </EmptyTitle>
-                    </EmptyHeader>
-                  </Empty>
-                </>
+                // plain copy for both: an empty roster is a fact, not an error. One line under the
+                // box, with no heading and no frame: there is nothing to explore yet.
+                <p className="text-center text-sm text-muted-foreground">
+                  Nobody has shared a Bot with you yet.
+                </p>
               )}
             </div>
           </div>

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect } from "bun:test";
 import type { Browser } from "playwright-core";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -36,7 +37,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 test("crashes once", async () => {
   if (go("crashes once") === 1) await crashRenderer();
@@ -120,6 +121,37 @@ test.each(["one"])("fails without a crash, through each (%s)", async (row) => {
   go(`fails without a crash, through each (${row})`);
   const page = await browser.newPage();
   expect(await page.evaluate(() => 1 + 1)).toBe(3);
+});
+
+// The forms chained, as files write them: `test.skipIf(!asked).each(rows)` and the rest.
+test.skipIf(false).each(["one"])(
+  "crashes once, chained skipIf and each (%s)",
+  async (row) => {
+    if (go(`crashes once, chained skipIf and each (${row})`) === 1)
+      await crashRenderer();
+  },
+);
+
+test.serial.if(true)("crashes once, chained serial and if", async () => {
+  if (go("crashes once, chained serial and if") === 1) await crashRenderer();
+});
+
+/*
+ * A test that leaves the whole browser closed (as a crash of the browser, or a test's own timeout
+ * closing it, does), and the test after it, which must get a browser that works: the same `browser`
+ * the file launched.
+ */
+test("takes the browser down", async () => {
+  go("takes the browser down");
+  await browser.close();
+  expect(browser.isConnected()).toBe(false);
+});
+
+test("runs after the browser went down", async () => {
+  go("runs after the browser went down");
+  const page = await browser.newPage();
+  expect(await page.evaluate(() => 1 + 1)).toBe(2);
+  await page.close();
 });
 
 // The rest of bun's `test` is bun's own, and a file using it still loads.

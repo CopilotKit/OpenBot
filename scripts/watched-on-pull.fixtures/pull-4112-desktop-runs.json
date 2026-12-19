@@ -1,0 +1,18 @@
+{
+  "total_count": 1,
+  "workflow_runs": [
+    {
+      "conclusion": "failure",
+      "created_at": "2026-12-16T04:29:05Z",
+      "event": "pull_request",
+      "head_branch": "desktop-download-cause",
+      "head_sha": "27ff786f9e685a3deb5cb4d64d498ee0386bee2c",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/49718586565",
+      "id": 49718586565,
+      "name": "Desktop",
+      "path": ".github/workflows/desktop.yml",
+      "run_attempt": 1,
+      "status": "completed"
+    }
+  ]
+}

@@ -3,17 +3,21 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
- * "Reconnecting…" on a turn's live line, in a real browser.
+ * The retry countdown on a turn's live line, in a real browser.
  *
- * A Bot whose model connection drops tries again by itself, and its run says so
- * (`openbot.reconnecting`, then `openbot.reconnected`). The live line says "Reconnecting…" while it
- * waits: the line that said "Thinking", in the same place, size, colour and shimmer, and nothing
- * else on the page changes. Mid-turn it comes back under what the Bot already said, and goes when
- * the Bot carries on. reconnecting-line.test.tsx holds the behaviour; this is how it looks, in the
- * app's stylesheet, in a wide window and a phone-width one.
+ * A Bot whose model call doesn't get through tries again by itself, and its run says so
+ * (`openbot.reconnecting`, then `openbot.reconnected`). The live line counts the wait down while it
+ * waits, "Retrying in 8s · attempt 2/10": the line that said "Thinking", in the same place, size,
+ * colour and shimmer, on one line even in the narrowest phone, and nothing else on the page
+ * changes. Mid-turn it comes back under what the Bot already said, and goes when the Bot carries
+ * on. reconnecting-line.test.tsx holds the behaviour; this is how it looks, in the app's
+ * stylesheet, in a wide window and phone-width ones.
  *
  *   OPENBOT_APP_BROWSER=1 bun test app/tests/reconnecting-line-layout.test.tsx
  *
@@ -38,7 +42,7 @@ const SAID =
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "reconnecting-line-layout.fixture.tsx"),
     ],
@@ -129,7 +133,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -141,11 +145,25 @@ async function style(page: Page) {
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
 }
 
+/**
+ * Ten this morning, where the page's clock is held for a wait that names its time: a reset 165
+ * minutes away is later today, and one 23 hours away is tomorrow, whatever the hour the test runs.
+ * Run from 21:15 on, the page's own clock put "later today" past midnight, so it named the day and
+ * the test failed every evening.
+ */
+function thisMorning(): Date {
+  const at = new Date();
+  at.setHours(10, 0, 0, 0);
+  return at;
+}
+
 /** The conversation, the Bot thinking about the person's message. */
 async function open(
   engine: string,
   theme: "light" | "dark",
   window: { width: number; height: number },
+  /** Where the page's clock is held, for a wait that names its time (see {@link thisMorning}). */
+  at?: Date,
 ): Promise<Page> {
   const browser = browsers.get(engine);
   if (!browser) throw new Error(`no ${engine}`);
@@ -155,12 +173,12 @@ async function open(
     reducedMotion: "reduce",
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/conversation.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     // Nothing on the side reaches a server here.
@@ -170,6 +188,7 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/conversation.js"></script></body></html>`,
     });
   });
+  if (at) await page.clock.setFixedTime(at);
   await page.goto(`${ORIGIN}/?theme=${theme}`);
   await page.getByText(ASKED).waitFor({ timeout: 15_000 });
   await page.getByText("Thinking", { exact: true }).waitFor();
@@ -178,7 +197,17 @@ async function open(
   return page;
 }
 
-type Step = "dropped" | "back" | "words" | "more" | "finished";
+type Step =
+  | "dropped"
+  | "outage"
+  | "limited"
+  | "limited-tomorrow"
+  | "back"
+  | "words"
+  | "more"
+  | "step"
+  | "finished"
+  | "resumes";
 const say = (page: Page, step: Step) =>
   page.evaluate(
     (next) =>
@@ -221,7 +250,7 @@ function liveLine(page: Page): Promise<LiveLine> {
     const look = getComputedStyle(line);
     return {
       count: lines.length,
-      text: line.textContent,
+      text: (line.querySelector('[aria-hidden="true"]') ?? line).textContent,
       left: Math.round(box.left),
       top: Math.round(box.top),
       height: Math.round(box.height),
@@ -240,14 +269,18 @@ const wordsBottom = (page: Page) =>
     .getByText(SAID)
     .evaluate((element) => Math.round(element.getBoundingClientRect().bottom));
 
-describe.skipIf(!asked)("Reconnecting… on the live line", () => {
+/** The countdown the fixture's wait shows, at whatever second it is on. */
+const RETRYING = /^Retrying (in [1-8]s|now) · attempt 2\/10$/;
+
+describe.skipIf(!asked)("The retry countdown on the live line", () => {
   for (const engine of engines)
     for (const theme of ["light", "dark"] as const)
       for (const window of [
         { width: 1000, height: 760 },
-        { width: 390, height: 760 },
+        { width: 360, height: 760 },
+        { width: 320, height: 640 },
       ])
-        test(`says Reconnecting… where it said Thinking, and goes when the Bot carries on, in ${engine}, ${theme}, ${window.width}px`, async () => {
+        test(`counts the wait down where it said Thinking, and goes when the Bot carries on, in ${engine}, ${theme}, ${window.width}px`, async () => {
           const page = await open(engine, theme, window);
           const name = `${engine}-${theme}-${window.width}`;
           try {
@@ -255,17 +288,43 @@ describe.skipIf(!asked)("Reconnecting… on the live line", () => {
             expect(thinking).toMatchObject({ count: 1, text: "Thinking" });
             await shoot(page, "1-thinking", name);
 
-            // The model's connection dropped: the same line, drawn the same, says so.
+            // The model call didn't get through: the same line, drawn the same, counts it down.
             await say(page, "dropped");
-            await page.getByText("Reconnecting…").waitFor();
+            await page.getByText(RETRYING).waitFor();
             await style(page);
             const waiting = await liveLine(page);
-            await shoot(page, "2-reconnecting", name);
-            expect(waiting).toEqual({
-              ...thinking,
-              text: "Reconnecting…",
-            });
+            await shoot(page, "2-retrying", name);
+            expect(waiting.text).toMatch(RETRYING);
+            expect(waiting).toEqual({ ...thinking, text: waiting.text });
             expect(waiting).toMatchObject({ oneLine: true, sideways: false });
+
+            // A second later it has counted down, and nothing else moved: even figures.
+            const width = (at: Page) =>
+              at
+                .locator('[role="status"].tool-line-running')
+                .evaluate((line) => {
+                  const range = document.createRange();
+                  range.selectNodeContents(line);
+                  return range.getBoundingClientRect().width;
+                });
+            const before = { text: waiting.text, width: await width(page) };
+            await page.waitForFunction((was) => {
+              const line = document.querySelector(
+                '[role="status"].tool-line-running',
+              );
+              return (
+                (line?.querySelector('[aria-hidden="true"]') ?? line)
+                  ?.textContent !== was
+              );
+            }, before.text);
+            const after = await liveLine(page);
+            expect(after.text).toMatch(RETRYING);
+            expect(after).toEqual({ ...waiting, text: after.text });
+            if (
+              /in [1-9]s/.test(before.text ?? "") &&
+              /in [1-9]s/.test(after.text ?? "")
+            )
+              expect(await width(page)).toBeCloseTo(before.width, 0);
 
             // Back: Thinking again, in the same place.
             await say(page, "back");
@@ -281,13 +340,13 @@ describe.skipIf(!asked)("Reconnecting… on the live line", () => {
 
             // Its next model call drops: the line comes back under its words.
             await say(page, "dropped");
-            await page.getByText("Reconnecting…").waitFor();
+            await page.getByText(RETRYING).waitFor();
             await style(page);
             const midTurn = await liveLine(page);
-            await shoot(page, "4-reconnecting-mid-turn", name);
+            await shoot(page, "4-retrying-mid-turn", name);
+            expect(midTurn.text).toMatch(RETRYING);
             expect(midTurn).toMatchObject({
               count: 1,
-              text: "Reconnecting…",
               left: thinking.left,
               size: thinking.size,
               color: thinking.color,
@@ -302,9 +361,7 @@ describe.skipIf(!asked)("Reconnecting… on the live line", () => {
             // It carries on: the line is gone, and the turn ends.
             await say(page, "more");
             await page.getByText("Costs held flat.").waitFor();
-            await page
-              .getByText("Reconnecting…")
-              .waitFor({ state: "detached" });
+            await page.getByText(RETRYING).waitFor({ state: "detached" });
             await style(page);
             expect(await liveLine(page)).toEqual({ count: 0 });
             // The new words finish fading in before they are shot.
@@ -319,4 +376,175 @@ describe.skipIf(!asked)("Reconnecting… on the live line", () => {
             await page.close();
           }
         }, 90_000);
+
+  /*
+   * A WAIT BOUNDED BY TIME, as any Bot may send one over `openbot.reconnecting`: minutes for an
+   * outage, and a plan's usage limit until it resets, which says when the Bot continues. The same line, drawn the same as Thinking,
+   * on one line at the narrowest width.
+   */
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const window of [
+        { width: 1000, height: 760 },
+        { width: 360, height: 760 },
+        { width: 320, height: 640 },
+      ])
+        test(`a long wait counts in minutes, and a usage limit says when it continues, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const page = await open(engine, theme, window, thisMorning());
+          const name = `${engine}-${theme}-${window.width}`;
+          try {
+            const thinking = await liveLine(page);
+            for (const [step, words] of [
+              ["outage", /^Retrying in 4m \d+s$/],
+              ["limited", /^Usage limit · continuing at \d/],
+              // A reset tomorrow names the day, the longest the line gets.
+              [
+                "limited-tomorrow",
+                /^Usage limit · continuing at [A-Z][a-z]{2},?\s/,
+              ],
+            ] as const) {
+              await say(page, step);
+              await page.getByText(words).waitFor();
+              await style(page);
+              const waiting = await liveLine(page);
+              await shoot(page, `8-${step}`, name);
+              expect(waiting.text).toMatch(words);
+              expect(waiting).toEqual({ ...thinking, text: waiting.text });
+              expect(waiting).toMatchObject({ oneLine: true, sideways: false });
+              await say(page, "back");
+              await page.getByText("Thinking", { exact: true }).waitFor();
+            }
+            await say(page, "finished");
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+  /*
+   * A USAGE LIMIT THAT SAYS WHEN IT RESETS ENDS THE RUN, AND THE TURN GOES ON BY ITSELF THEN. The
+   * turn's notice says when, in the app's own notice row: a clock in muted ink, the time, and Stop,
+   * with no warning and no Carry on; at a phone's width Stop drops to a line of its own and nothing
+   * runs off the side. Stop says the turn was stopped.
+   */
+  for (const engine of engines)
+    for (const theme of ["light", "dark"] as const)
+      for (const window of [
+        { width: 1000, height: 760 },
+        { width: 360, height: 760 },
+        { width: 320, height: 640 },
+      ])
+        test(`a usage limit that ends the run says when the turn goes on, with Stop, in ${engine}, ${theme}, ${window.width}px`, async () => {
+          const page = await open(engine, theme, window, thisMorning());
+          const name = `${engine}-${theme}-${window.width}`;
+          try {
+            await say(page, "resumes");
+            const row = page.getByRole("group", { name: "How the turn ended" });
+            await row.and(page.locator('[data-ending="resumes"]')).waitFor();
+            await style(page);
+            await shoot(page, "9-resumes", name);
+            const drawn = await row.evaluate((element) => {
+              const status = element.querySelector('[role="status"]');
+              const stop = [...element.querySelectorAll("button")].find(
+                (button) => button.textContent === "Stop",
+              );
+              const box = (node: Element | null | undefined) =>
+                node?.getBoundingClientRect();
+              const said = box(status);
+              const look = status ? getComputedStyle(status) : null;
+              return {
+                text: status?.textContent ?? null,
+                alerts: element.querySelectorAll('[role="alert"]').length,
+                carryOn: [...element.querySelectorAll("button")].some(
+                  (button) => button.textContent === "Carry on",
+                ),
+                stop: Boolean(stop),
+                stopInside:
+                  !!stop &&
+                  (box(stop)?.right ?? Infinity) <=
+                    element.getBoundingClientRect().right + 0.5,
+                oneLine:
+                  !!said &&
+                  !!look &&
+                  said.height < Number.parseFloat(look.lineHeight) * 1.5,
+                sideways: document.documentElement.scrollWidth > innerWidth,
+              };
+            });
+            expect(drawn).toMatchObject({
+              alerts: 0,
+              carryOn: false,
+              stop: true,
+              stopInside: true,
+              // One line from a phone's width up; at 320 px it wraps inside its card, as every ended turn's notice does.
+              oneLine: window.width >= 360 ? true : expect.any(Boolean),
+              sideways: false,
+            });
+            expect(drawn.text).toMatch(/^Usage limit · continuing at \d/);
+
+            await row.getByRole("button", { name: "Stop" }).click();
+            await row.and(page.locator('[data-ending="stopped"]')).waitFor();
+            await style(page);
+            await shoot(page, "10-resume-stopped", name);
+          } finally {
+            await page.close();
+          }
+        }, 90_000);
+
+  /*
+   * After a step, the turn is one folded work line that says "Thinking" between steps, and no line
+   * is drawn under it: the countdown is said on that line, its icons kept, on one line.
+   */
+  for (const engine of engines)
+    for (const window of [
+      { width: 1000, height: 760 },
+      { width: 360, height: 760 },
+      { width: 320, height: 640 },
+    ])
+      test(`counts the wait down on the turn's work line after a step, in ${engine}, ${window.width}px`, async () => {
+        const page = await open(engine, "light", window);
+        const name = `${engine}-light-${window.width}`;
+        const status = page.locator('[data-slot="worked-for"] [role="status"]');
+        try {
+          await say(page, "step");
+          await page.waitForFunction(
+            () =>
+              document.querySelector('[data-slot="worked-for"] [role="status"]')
+                ?.textContent === "Thinking",
+          );
+          await style(page);
+          const box = () =>
+            status.evaluate((line) => {
+              const at = line.getBoundingClientRect();
+              const look = getComputedStyle(line);
+              return {
+                top: Math.round(at.top),
+                left: Math.round(at.left),
+                oneLine: at.height < Number.parseFloat(look.lineHeight) * 1.5,
+                fits: at.right <= innerWidth,
+                sideways: document.documentElement.scrollWidth > innerWidth,
+              };
+            });
+          const thinking = await box();
+          await shoot(page, "6-step-thinking", name);
+
+          await say(page, "dropped");
+          await page.getByText(RETRYING).waitFor();
+          await style(page);
+          await expectSettled(() => status.count()).toBe(1);
+          await expectSettled(() => status.textContent()).toMatch(RETRYING);
+          expect(await box()).toEqual({
+            ...thinking,
+            oneLine: true,
+            fits: true,
+            sideways: false,
+          });
+          await shoot(page, "7-step-retrying", name);
+
+          await say(page, "back");
+          await page.getByText(RETRYING).waitFor({ state: "detached" });
+          await expectSettled(() => status.textContent()).toBe("Thinking");
+          await say(page, "finished");
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
 });

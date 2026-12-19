@@ -113,8 +113,8 @@ fn installation_defines(folder: &Path, service: &str) -> bool {
 
 /// The services Start raises for the installation in `root`: [`SERVICES`], the artifacts store
 /// where its Compose file defines one (`OBJECT_STORAGE`), the `worker` its own Compose file uses,
-/// if it does (`installation_uses`), the Bot the person picked, and the engine of the plan the
-/// installation runs on, if it does (`plan_engine`).
+/// if it does (`installation_uses`), and the Bot the person picked. No plan runs a service of its
+/// own: the server carries a plan's model calls.
 pub fn selected_services(root: &Path, harness: bool) -> Vec<&'static str> {
     let mut services = SERVICES.to_vec();
     if installation_defines(root, OBJECT_STORAGE) {
@@ -126,33 +126,7 @@ pub fn selected_services(root: &Path, harness: bool) -> Vec<&'static str> {
     if harness {
         services.push("agent-harness");
     }
-    if let Some(plan) = plan_engine(root) {
-        services.push(plan.service);
-    }
     services
-}
-
-/**
-The engine of the plan the installation in `root` runs on: the Claude plan's, or the ChatGPT plan's,
-which holds the plan's model transport for the Bot and the server's own Bots. None on any other
-connection, so every other installation runs one Bot image, not two.
-
-Read from the connection recorded beside the installation, which Start records before Compose runs
-and a change in the app records too (`saved_intent`), so every path that raises the stack (Start, a
-restart, an update's start) asks the same question and gets the same answer. Only where the
-installation's own Compose file defines the service: an update that rolled back may have a file
-that does not, and Compose refuses a name its file does not define.
-*/
-pub fn plan_engine(root: &Path) -> Option<Alone> {
-    let plan = crate::ai_connection::Plan::of(crate::saved_intent::SavedIntent::read(root).model?)?;
-    let alone = plan.alone();
-    std::fs::read_to_string(root.join("docker-compose.yml"))
-        .is_ok_and(|text| {
-            compose_service_names(&text)
-                .iter()
-                .any(|name| name == alone.service)
-        })
-        .then_some(alone)
 }
 
 /// [`selected_services`] and the one-shot services, `migrate` where the file uses it and the
@@ -171,7 +145,9 @@ fn services_with_images(folder: &Path, harness: bool) -> Vec<&'static str> {
 
 /**
 Remove this installation's containers for `migrate` and `worker` once its Compose file no longer
-uses them (`installation_uses`), and say which services had one.
+uses them (`installation_uses`), and for a plan's own engine once its file no longer defines it
+(`plan::RETIRED_CHATGPT_PLAN_SERVICE`, `plan::RETIRED_CLAUDE_PLAN_SERVICE`), and say which services
+had one.
 
 An update from a release that ran them leaves their containers behind when the stack was not taken
 down under the old file first. Nothing this app does under the new file touches them: it never
@@ -190,10 +166,21 @@ fn remove_retired_containers(engine: &Address, root: &Path) -> Result<Vec<&'stat
     if !root.join("docker-compose.yml").is_file() {
         return Ok(Vec::new());
     }
-    let retired: Vec<&'static str> = [MIGRATE, WORKER]
+    let mut retired: Vec<&'static str> = [MIGRATE, WORKER]
         .into_iter()
         .filter(|service| !installation_uses(root, service))
         .collect();
+    // A plan's own engine, which an earlier release started on that plan. The server carries a
+    // plan's model calls now, and Compose only warns about a container its file does not define,
+    // so it would keep running with the plan's record mounted or its token in its environment.
+    for plan_engine in [
+        crate::plan::RETIRED_CHATGPT_PLAN_SERVICE,
+        crate::plan::RETIRED_CLAUDE_PLAN_SERVICE,
+    ] {
+        if !installation_defines(root, plan_engine) {
+            retired.push(plan_engine);
+        }
+    }
     if retired.is_empty() {
         return Ok(retired);
     }
@@ -239,7 +226,7 @@ fn remove_retired_containers(engine: &Address, root: &Path) -> Result<Vec<&'stat
             ));
         }
         log::info!(
-            "[compose] removed the {service} container an earlier release left; this release's server does that work"
+            "[compose] removed the {service} container an earlier release left; this release's server does its work"
         );
         removed.push(service);
     }
@@ -556,7 +543,7 @@ fn inspect_local_volume(
 }
 
 /// A Bot's profile or workspace volume, created by the supervisor in this namespace.
-/// Matches `supervisor/src/names.ts` names and `labelsFor` in `supervisor/src/docker.ts`;
+/// Matches the supervisor names and `labelsFor` in the supervisor;
 /// all three labels are required, so an older or foreign volume is never claimed.
 fn owned_supervisor_volume(
     engine: &Address,
@@ -580,7 +567,7 @@ fn owned_supervisor_volume(
     .then(|| name.to_owned()))
 }
 
-/// The namespace the selected supervisor will run with, as `supervisor/src/names.ts` reads it.
+/// The namespace the selected supervisor will run with, as the supervisor reads it.
 /// No supervisor, or a namespace it would refuse, owns no volumes.
 fn supervisor_namespace(config: &serde_json::Value) -> Option<String> {
     let supervisor = config["services"]["supervisor"].as_object()?;
@@ -594,7 +581,7 @@ fn supervisor_namespace(config: &serde_json::Value) -> Option<String> {
     resolve_namespace(configured).map(str::to_owned)
 }
 
-/// Match supervisor/src/names.ts: trim, default only an empty value, then the same 64-character
+/// Match the supervisor: trim, default only an empty value, then the same 64-character
 /// ASCII identifier grammar.
 fn resolve_namespace(configured: &str) -> Option<&str> {
     let namespace = match configured.trim() {
@@ -753,7 +740,7 @@ fn owned_container(
     let labels = &container["Config"]["Labels"];
     let compose_owned = project
         .is_some_and(|project| labels["com.docker.compose.project"].as_str() == Some(project));
-    // Matches `namesFor` in supervisor/src/names.ts and `labelsFor` in supervisor/src/docker.ts.
+    // Matches `namesFor` in the supervisor and `labelsFor` in the supervisor.
     let supervisor_owned = namespace.is_some_and(|namespace| {
         labels["openbot.supervisor"].as_str() == Some("true")
             && labels["openbot.namespace"].as_str() == Some(namespace)
@@ -1694,53 +1681,87 @@ pub fn up(
     })
 }
 
-/// A service behind a profile of its own, which OpenBot starts and stops alone: a plan's engine.
+/// A service behind a profile of its own, which OpenBot starts and stops alone: the picked Bot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Alone {
     pub profile: &'static str,
     pub service: &'static str,
 }
 
-/**
-Start one service alone, and wait until it answers its health check, while everything else keeps
-running: the server, the database and every other Bot keep their containers. A service already
-running with the same settings is left as it is; one whose settings changed (a new plan token) is
-recreated. `--no-deps`, so nothing it might depend on is touched either.
+/// How long [`recreate_harness`] waits for the service's health check, in seconds. A Bot answers
+/// in seconds once its image is on the computer.
+const ALONE_PATIENCE: &str = "180";
 
-How a plan's engine starts the moment somebody signs in to the plan in the app.
+/// The picked Bot's own service, which [`recreate_harness`] starts alone.
+pub const PICKED_HARNESS: Alone = Alone {
+    profile: "harness",
+    service: "agent-harness",
+};
+
+/**
+The image `alone` runs, as the start command resolves it with the settings in `.env` now: what
+[`recreate_harness`] is about to start with `--pull never`.
 */
-pub fn start_alone(
+pub fn image_of(
     engine: &Address,
     root: &Path,
-    alone: Alone,
     secrets: &Secrets,
-) -> Result<(), Problem> {
-    crate::logging::timed("compose up one service", || {
-        // The start command, with the overlays Start's own `up` uses, so the service is made with the
-        // configuration the next full Start compares it to and is not made again then.
-        let output = compose_start_command(engine, root, secrets, std::env::consts::OS)?
-            .args(["--profile", alone.profile])
-            .args(["up", "-d", "--no-deps", "--no-build", "--pull", "never"])
-            .args(["--wait", "--wait-timeout", ALONE_PATIENCE])
-            .arg(alone.service)
-            .output()
-            .map_err(|error| {
-                Problem::with(
-                    "OpenBot couldn't start your plan. Try again.",
-                    format!("could not run {} compose: {error}", engine.engine.binary()),
-                )
-            })?;
-        if output.status.success() {
-            return Ok(());
-        }
-        let raw = command_said(&output.stderr);
-        Err(Problem::with(crate::problem::said_about(&raw), raw))
-    })
+    alone: Alone,
+) -> Result<Vec<String>, Problem> {
+    let mut command = compose_start_command(engine, root, secrets, std::env::consts::OS)?;
+    let output = command
+        .args(["--profile", alone.profile])
+        .args(["config", "--images", alone.service])
+        .output()
+        .map_err(|error| {
+            Problem::with(
+                "OpenBot could not check which software to download.",
+                format!("could not run {} compose: {error}", engine.engine.binary()),
+            )
+        })?;
+    if !output.status.success() {
+        return Err(Problem::with(
+            "OpenBot could not check which software to download.",
+            command_said(&output.stderr),
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect())
 }
 
-/// How long [`start_alone`] and [`recreate_harness`] wait for the service's health check, in
-/// seconds. A plan's engine answers in seconds once its image is on the computer.
-const ALONE_PATIENCE: &str = "180";
+/**
+Download the image `alone` runs when the engine does not have it, before an `up` that never pulls.
+
+What a service OpenBot starts on demand runs is not always on the computer: Install and an update
+pull a plan's engine only for an installation already on that plan, and a Bot the app switches to
+may be one Install never pulled. `up --pull never` then fails with "No such image" (1.2.20: an
+update, then a sign-in to a ChatGPT plan). So every on-demand start fetches what is missing first,
+the way Compose's own `missing` pull policy and Kubernetes' `IfNotPresent` do, through the same
+pull Install uses (`pull_metrics::pull_image`: OpenBot's mirror first, every engine). An image
+already here costs one `image inspect`.
+*/
+fn download_missing_for(
+    engine: &Address,
+    root: &Path,
+    secrets: &Secrets,
+    alone: Alone,
+) -> Result<(), Problem> {
+    for image in image_of(engine, root, secrets, alone)? {
+        if crate::preparation::image_present(engine, &image)? {
+            continue;
+        }
+        log::info!(
+            "[images] downloading {image} for {}, which the engine does not have",
+            alone.service
+        );
+        crate::pull_metrics::pull_image(engine, &image, |_| {}, |_| {})?;
+    }
+    Ok(())
+}
 
 /**
 Recreate the picked harness alone, with the settings now in `.env`, and nothing else: a harness that
@@ -1748,6 +1769,7 @@ fixes its provider when it starts has to start again to speak the new connection
 harness port overlay `up` uses, so it keeps its port.
 */
 pub fn recreate_harness(engine: &Address, root: &Path, secrets: &Secrets) -> Result<(), Problem> {
+    download_missing_for(engine, root, secrets, PICKED_HARNESS)?;
     crate::logging::timed("compose recreate the picked Bot", || {
         let mut command = compose_start_command(engine, root, secrets, std::env::consts::OS)?;
         let output = command
@@ -1807,15 +1829,25 @@ Compose's bind mount does not create it, because Docker would make it as root on
 could then not write a sign-in into it. Installation makes it, minutes before the first Start, and
 Start makes it again in case it went since: a folder made a moment before `up` was refused by Docker
 Desktop's file sharing on a Mac (`folder_not_shared_yet`).
+
+And the folder of a ChatGPT plan's Sign in with ChatGPT record (`env::CHATGPT_STORE_FILE`), which
+Compose also bind-mounts into the server, for the same reason: made as the person, never by the
+engine as root, whether or not anybody signed in to the plan.
 */
 pub fn make_sign_in_folder(root: &Path) -> Result<PathBuf, crate::problem::Problem> {
     let folder = root.join(".openbot");
-    std::fs::create_dir_all(&folder).map_err(|error| {
-        crate::problem::Problem::with(
-            "OpenBot couldn't prepare its sign-in folder. Try again.",
-            format!("{}: {error}", folder.display()),
-        )
-    })?;
+    let chatgpt = root.join(crate::env::CHATGPT_STORE_FILE);
+    for made in [Some(folder.as_path()), chatgpt.parent()]
+        .into_iter()
+        .flatten()
+    {
+        std::fs::create_dir_all(made).map_err(|error| {
+            crate::problem::Problem::with(
+                "OpenBot couldn't prepare its sign-in folder. Try again.",
+                format!("{}: {error}", made.display()),
+            )
+        })?;
+    }
     Ok(folder)
 }
 
@@ -2038,6 +2070,7 @@ fn up_retrying(
                     "[compose up] the engine cannot see a folder it mounts yet; trying again in {}s",
                     wait.as_secs()
                 );
+                // exact-wait: waits for this machine's engine to see folders.
                 std::thread::sleep(*wait);
             }
             answer => return answer,
@@ -2058,13 +2091,10 @@ fn up_now(
      * it: its image comes from `.env`, and with nothing picked it is a stand-in docker-compose.yml
      * names so older Compose will read the file at all. The flag comes before
      * `up`, because `--profile` is an option of `compose` itself and not of the subcommand.
-     *
-     * A plan's engine the same way, behind its own profile.
      */
     let requested = selected_services(root, harness);
-    let plan = plan_engine(root);
-    // Before anything is raised: a routines sweep an earlier release left must not run beside a
-    // server that does that work itself.
+    // Before anything is raised: a routines sweep or a plan's engine an earlier release left must
+    // not run beside a server that does that work itself.
     remove_retired_containers(engine, root).map_err(|detail| {
         crate::problem::Problem::with(
             "OpenBot couldn't clear what an earlier version left running. Try again.",
@@ -2074,9 +2104,6 @@ fn up_now(
     let mut command = compose_start_command(engine, root, secrets, std::env::consts::OS)?;
     if harness {
         command.args(["--profile", "harness"]);
-    }
-    if let Some(plan) = plan {
-        command.args(["--profile", plan.profile]);
     }
     let output = command
         .args(["up", "-d", "--no-build", "--pull", "never"])
@@ -2286,8 +2313,8 @@ pub fn down(engine: &Address, root: &Path) -> Result<(), String> {
          * defines one, and a Stop that left them running would leave the app answering a window
          * that says OpenBot is stopped.
          *
-         * A `worker` or `migrate` container an earlier release left, under a file that no
-         * longer uses the service, is removed first: where the file does not define it, it is not
+         * A `worker`, `migrate` or ChatGPT plan engine container an earlier release left, under a
+         * file that no longer uses the service, is removed first: where the file does not define it, it is not
          * Compose's to take down, and while one is attached the project's network stays. A
          * failure there is logged and the rest is still stopped.
          */
@@ -3046,6 +3073,7 @@ where
         if remaining.is_zero() {
             return Err(unresolved());
         }
+        // exact-wait: polls a host process on this machine stopping.
         std::thread::sleep(remaining.min(std::time::Duration::from_millis(25)));
     }
 }
@@ -3104,6 +3132,7 @@ fn wait_for_verified_unix_exit(
         if remaining.is_zero() {
             return Ok(false);
         }
+        // exact-wait: polls a host process on this machine exiting.
         std::thread::sleep(remaining.min(std::time::Duration::from_millis(25)));
     }
 }
@@ -4115,15 +4144,65 @@ pub fn server_container(
     root: &Path,
     limit: std::time::Duration,
 ) -> Result<ServerContainer, ServerContainerUnknown> {
+    Ok(service_containers(engine, root, limit, &["server"])?
+        .into_iter()
+        .find(|container| container.service == "server")
+        .map_or(ServerContainer::Missing, |container| container.state))
+}
+
+/// One Compose service's container, as the engine says it (`service_containers`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceContainer {
+    /// Its Compose service, such as `postgres`.
+    pub service: String,
+    /// Running, restarting by its policy, or stopped with its code and whether the engine killed
+    /// it for memory.
+    pub state: ServerContainer,
+    /// Created and never started: Compose made it, and something before it stopped the start.
+    pub never_started: bool,
+    /// Its health check's last word (`healthy`, `unhealthy`, `starting`), where it has one.
+    pub health: Option<String>,
+    /// Whether the engine killed a process in it for memory (`State.OOMKilled`), whatever its state.
+    pub oom_killed: bool,
+    /// How often the engine started it again by its restart policy (`RestartCount`).
+    pub restarts: u64,
+}
+
+/**
+The engine's word on every container of `root`'s Compose project, or only on `services` when any
+are named, within `limit` for each question it asks. One `compose ps -a`, then one `inspect` of each
+container for what only `inspect` says: whether the engine killed it for memory, and how often it
+restarted it. Not knowing that is not knowing: the listing still says how each one stands.
+
+What the window reads when OpenBot stops answering (`server_container`), what a failed Start, install
+or update reports as its reason (`telemetry::ContainerReport::most_telling`), and what the database's
+health check reads of Postgres (`database_health`). The engine may be stalled, so every question has
+a limit (see `server_container`).
+*/
+pub fn service_containers(
+    engine: &Address,
+    root: &Path,
+    limit: std::time::Duration,
+    services: &[&str],
+) -> Result<Vec<ServiceContainer>, ServerContainerUnknown> {
     let operation = format!(
-        "{} compose ps -a --format json server",
-        engine.engine.binary()
-    );
+        "{} compose ps -a --format json {}",
+        engine.engine.binary(),
+        services.join(" ")
+    )
+    .trim_end()
+    .to_owned();
     // As the project the installation recorded, never decided here: deciding asks the engine with
     // no time limit (`service_log_by` gives the same reason).
     let project = saved_project(root).unwrap_or_else(desktop_project);
     let mut listing = compose_command_as(engine, root, &Secrets::new(), &project);
-    listing.args(["ps", "-a", "--format", "json", "server"]);
+    // Every profile's services too when none is named: the server and a Bot behind their profiles
+    // are as much this installation's, and Compose lists only the services it was given.
+    if services.is_empty() {
+        listing.args(["--profile", "harness", "--profile", OPENBOT_PROFILE]);
+    }
+    listing.args(["ps", "-a", "--format", "json"]);
+    listing.args(services);
     let output = match crate::quiet::output_within(&mut listing, limit) {
         Ok(output) => output,
         Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
@@ -4152,24 +4231,61 @@ pub fn server_container(
         }
         return Err(ServerContainerUnknown::Unreachable(said));
     }
-    let Some((state, id)) = server_container_in(&String::from_utf8_lossy(&output.stdout)) else {
-        return Ok(ServerContainer::Missing);
-    };
-    let ServerContainer::Exited { code, .. } = state else {
-        return Ok(state);
-    };
-    // Whether the engine killed it for memory, which only `inspect` says. Not knowing is not
-    // knowing: the exit code still says how it ended.
-    let mut inspect = engine.command();
-    inspect.args(["inspect", "--format", "{{.State.OOMKilled}}", &id]);
-    let out_of_memory = crate::quiet::output_within(&mut inspect, limit)
-        .ok()
-        .filter(|output| output.status.success())
-        .is_some_and(|output| String::from_utf8_lossy(&output.stdout).trim() == "true");
-    Ok(ServerContainer::Exited {
-        code,
-        out_of_memory,
-    })
+    let mut containers = Vec::new();
+    for (mut container, id) in service_containers_in(&String::from_utf8_lossy(&output.stdout)) {
+        // Whether the engine killed it for memory and how often it restarted it, which only
+        // `inspect` says. Not knowing is not knowing: the listing still says how it stands.
+        let mut inspect = engine.command();
+        inspect.args([
+            "inspect",
+            "--format",
+            "{{.State.OOMKilled}} {{.RestartCount}}",
+            &id,
+        ]);
+        if let Some(said) = crate::quiet::output_within(&mut inspect, limit)
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        {
+            let mut words = said.split_whitespace();
+            container.oom_killed = words.next() == Some("true");
+            container.restarts = words.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+        }
+        if let ServerContainer::Exited { out_of_memory, .. } = &mut container.state {
+            *out_of_memory = container.oom_killed;
+        }
+        containers.push(container);
+    }
+    Ok(containers)
+}
+
+/// `service`'s log since `since` (RFC 3339), each line with the engine's own time stamp
+/// (`--timestamps`), within `limit`. `None` when the engine did not answer in time or refused.
+pub fn service_log_since(
+    engine: &Address,
+    root: &Path,
+    service: &str,
+    since: &str,
+    limit: std::time::Duration,
+) -> Option<String> {
+    let project = saved_project(root).unwrap_or_else(desktop_project);
+    let mut logs = compose_command_as(engine, root, &Secrets::new(), &project);
+    logs.args([
+        "logs",
+        "--no-color",
+        "--timestamps",
+        "--since",
+        since,
+        service,
+    ]);
+    let output = crate::quiet::output_within(&mut logs, limit).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    // Postgres writes its log to standard error; Compose passes both on.
+    let mut said = String::from_utf8_lossy(&output.stdout).into_owned();
+    said.push_str(&String::from_utf8_lossy(&output.stderr));
+    Some(said)
 }
 
 /// Whether the Podman machine behind `engine` says it is running, or does not say within `limit`.
@@ -4201,14 +4317,21 @@ fn machine_running_or_slow(engine: &Address, limit: std::time::Duration) -> bool
     }
 }
 
-/// The `server` container's state and id, from `compose ps -a --format json server`: one object a
-/// line, or one array from an older Compose. `None` when there is no `server` container.
-///
-/// MEASURED: while Docker restarts a container, Compose reports its `ExitCode` as 0 and the real
-/// code only in `Status` ("Restarting (78) 1 second ago"). An exited container has both.
+/// The `server` container's state and id, from `compose ps -a --format json server`. `None` when
+/// there is no `server` container.
+#[cfg(test)]
 fn server_container_in(listing: &str) -> Option<(ServerContainer, String)> {
+    service_containers_in(listing)
+        .into_iter()
+        .find(|(container, _)| container.service == "server")
+        .map(|(container, id)| (container.state, id))
+}
+
+/// Every container in a `compose ps -a --format json` listing, with its id: one object a line, or
+/// one array from an older Compose.
+fn service_containers_in(listing: &str) -> Vec<(ServiceContainer, String)> {
     let rows: Vec<serde_json::Value> = if listing.trim_start().starts_with('[') {
-        serde_json::from_str(listing).ok()?
+        serde_json::from_str(listing).unwrap_or_default()
     } else {
         listing
             .lines()
@@ -4216,9 +4339,39 @@ fn server_container_in(listing: &str) -> Option<(ServerContainer, String)> {
             .filter_map(|line| serde_json::from_str(line).ok())
             .collect()
     };
-    let row = rows
-        .into_iter()
-        .find(|row| row["Service"].as_str() == Some("server"))?;
+    rows.into_iter()
+        .filter_map(|row| {
+            let service = row["Service"].as_str()?.to_owned();
+            let state = row["State"]
+                .as_str()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let health = row["Health"]
+                .as_str()
+                .map(str::trim)
+                .filter(|health| !health.is_empty())
+                .map(str::to_ascii_lowercase);
+            let (container, id) = container_row(&row);
+            Some((
+                ServiceContainer {
+                    service,
+                    state: container,
+                    never_started: state == "created",
+                    health,
+                    oom_killed: false,
+                    restarts: 0,
+                },
+                id,
+            ))
+        })
+        .collect()
+}
+
+/// One row's state and id.
+///
+/// MEASURED: while Docker restarts a container, Compose reports its `ExitCode` as 0 and the real
+/// code only in `Status` ("Restarting (78) 1 second ago"). An exited container has both.
+fn container_row(row: &serde_json::Value) -> (ServerContainer, String) {
     let id = row["ID"].as_str().unwrap_or_default().to_owned();
     let state = row["State"]
         .as_str()
@@ -4245,7 +4398,7 @@ fn server_container_in(listing: &str) -> Option<(ServerContainer, String)> {
             out_of_memory: false,
         },
     };
-    Some((container, id))
+    (container, id)
 }
 
 /// Which Compose services are not running, and the last thing each said.
@@ -5008,6 +5161,7 @@ pub fn wait_for_ports_to_clear(ports: &[u16], patience: std::time::Duration) {
         if ports.iter().all(|port| !something_answers(*port)) {
             return;
         }
+        // exact-wait: waits for this machine's loopback ports to free.
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
 }
@@ -5096,9 +5250,30 @@ pub fn answering_within(port: u16, path: &str, patience: std::time::Duration) ->
     })
 }
 
-/// Where the app is answering, for the window to be pointed at.
+/**
+Where the app is answering, for the window to be pointed at: `http://127.0.0.1:<port>` whenever it
+answers there, and `http://[::1]:<port>` only when it still doesn't.
+
+WHY. The window's origin is this address, and what the webview keeps for the app (`localStorage`,
+IndexedDB, cookies) is kept by origin: `[::1]` is another origin than `127.0.0.1` at the same port.
+The app is published on both loopbacks (docker-compose.yml), so one late or failed answer at
+`127.0.0.1` (the first page of a server just started) put the window on `[::1]` for that run, with
+none of what the app had kept. When only `[::1]` answered, `127.0.0.1` is asked once more first.
+*/
 pub fn app_url(port: u16) -> Option<String> {
-    answering_at(port, "/")
+    let found = answering_at(port, "/")?;
+    if found.starts_with(&format!("http://{}:", LOOPBACKS[0])) {
+        return Some(found);
+    }
+    let first = format!("http://{}:{port}", LOOPBACKS[0]);
+    let answers_now = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(3))
+        .default_headers(crate::client_version::headers())
+        .build()
+        .ok()
+        .and_then(|client| client.get(format!("{first}/")).send().ok())
+        .is_some_and(|response| response.status().is_success());
+    Some(if answers_now { first } else { found })
 }
 
 /// Wait until the server container answers its health check on both host ports, or say which
@@ -5130,14 +5305,68 @@ pub fn wait_until_healthy(
 pub enum NotReady {
     /// It refused to start (`SERVER_REFUSED_TO_START`), and this is the sentence it said.
     Refused(String),
-    /// It did not answer before the wait ended: which port was not answering.
-    NotAnswering(String),
+    /// It did not answer before the wait ended: which port was not answering, and what its last
+    /// health check got, by kind.
+    NotAnswering(String, ServerWait),
+}
+
+impl NotReady {
+    /// What the wait last got, by kind only: the usage data's reason a Start's server never got
+    /// ready, where the words stay on this computer.
+    pub fn server_wait(&self) -> ServerWait {
+        match self {
+            NotReady::Refused(_) => ServerWait::Refused,
+            NotReady::NotAnswering(_, wait) => *wait,
+        }
+    }
 }
 
 impl std::fmt::Display for NotReady {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            NotReady::Refused(said) | NotReady::NotAnswering(said) => f.write_str(said),
+            NotReady::Refused(said) | NotReady::NotAnswering(said, _) => f.write_str(said),
+        }
+    }
+}
+
+/**
+What a Start's wait for OpenBot's server last got, from a closed list: whether anything listened on
+the API's port, whether it answered, and with what. The server's log, which says why, stays on the
+computer. Seen on Windows: a server that never got healthy after OpenBot's Podman machine restarted
+reached the usage data as "timed out" and nothing more, which cannot tell a server that never
+listened from one that answered "not ready" for three minutes.
+*/
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerWait {
+    /// Nothing listened on the API's port: the server was not up, or kept restarting.
+    NotListening,
+    /// Something listened and did not answer in time.
+    NoAnswer,
+    /// The server answered its health check with an error status: up, and not ready.
+    ErrorStatus,
+    /// The API answered and the app did not.
+    AppNotAnswering,
+    /// The server refused to start (`SERVER_REFUSED_TO_START`).
+    Refused,
+}
+
+impl ServerWait {
+    pub const ALL: [Self; 5] = [
+        Self::NotListening,
+        Self::NoAnswer,
+        Self::ErrorStatus,
+        Self::AppNotAnswering,
+        Self::Refused,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NotListening => "not_listening",
+            Self::NoAnswer => "no_answer",
+            Self::ErrorStatus => "error_status",
+            Self::AppNotAnswering => "app_not_answering",
+            Self::Refused => "refused",
         }
     }
 }
@@ -5166,14 +5395,22 @@ pub fn wait_until_healthy_saying(
         .default_headers(crate::client_version::headers())
         .build()
         .map_err(|error| {
-            NotReady::NotAnswering(format!("could not ask OpenBot's services: {error}"))
+            NotReady::NotAnswering(
+                format!("could not ask OpenBot's services: {error}"),
+                ServerWait::NoAnswer,
+            )
         })?;
     let mut api_up = false;
+    // Until the API is first asked, nothing is known to listen.
+    let mut api_got = ServerWait::NotListening;
 
     while std::time::Instant::now() < deadline && keep_going() {
         // An earlier API success is no longer sufficient when the app becomes ready later.
         let api = health_answer(&client, ready.api, "/health");
         api_up = api.is_ok();
+        if let Err((_, got)) = &api {
+            api_got = *got;
+        }
         let app = api_up.then(|| health_answer(&client, ready.app, "/health"));
         let answer = format!(
             "API {}; app {}",
@@ -5200,6 +5437,7 @@ pub fn wait_until_healthy_saying(
             }
         }
 
+        // exact-wait: polls this machine's own OpenBot health ports.
         std::thread::sleep(std::time::Duration::from_millis(750));
     }
 
@@ -5217,34 +5455,76 @@ pub fn wait_until_healthy_saying(
         "stopped by Stop or Quit".to_string()
     };
     say(waited.ended(std::time::Instant::now(), &why));
-    Err(NotReady::NotAnswering(failed))
+    let got = if api_up {
+        ServerWait::AppNotAnswering
+    } else {
+        api_got
+    };
+    Err(NotReady::NotAnswering(failed, got))
 }
 
 /// What `port` answered at `path` on either loopback: the address that answered, or what each
-/// one said instead (its HTTP status, or the error that kept it from answering).
+/// one said instead (its HTTP status, or the error that kept it from answering), with the most
+/// telling of those by kind: an answer, then something listening, then nothing.
 fn health_answer(
     client: &reqwest::blocking::Client,
     port: u16,
     path: &str,
-) -> Result<String, String> {
+) -> Result<String, (String, ServerWait)> {
     let mut said = Vec::new();
+    let mut got = ServerWait::NotListening;
+    let telling = |kind: ServerWait| match kind {
+        ServerWait::ErrorStatus => 2,
+        ServerWait::NoAnswer => 1,
+        _ => 0,
+    };
     for host in LOOPBACKS {
         let url = format!("http://{host}:{port}{path}");
-        match client.get(&url).send() {
+        let (line, kind) = match client.get(&url).send() {
             Ok(response) if response.status().is_success() => {
                 return Ok(format!("http://{host}:{port}"))
             }
-            Ok(response) => said.push(format!("{url} answered {}", response.status())),
-            Err(error) => said.push(format!("{url}: {}", deepest_cause(&error))),
+            Ok(response) => (
+                format!("{url} answered {}", response.status()),
+                ServerWait::ErrorStatus,
+            ),
+            Err(error) => (
+                format!("{url}: {}", deepest_cause(&error)),
+                if connection_refused(&error) {
+                    ServerWait::NotListening
+                } else {
+                    ServerWait::NoAnswer
+                },
+            ),
+        };
+        said.push(line);
+        if telling(kind) > telling(got) {
+            got = kind;
         }
     }
-    Err(said.join(", "))
+    Err((said.join(", "), got))
 }
 
-fn answer_said(answer: &Result<String, String>) -> String {
+/// Whether nothing listened: the connection was refused, as the system says it, anywhere in the
+/// error's causes.
+fn connection_refused(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(now) = cause {
+        if now
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.kind() == std::io::ErrorKind::ConnectionRefused)
+        {
+            return true;
+        }
+        cause = now.source();
+    }
+    false
+}
+
+fn answer_said(answer: &Result<String, (String, ServerWait)>) -> String {
     match answer {
         Ok(base) => format!("answering on {base}"),
-        Err(said) => format!("not answering ({said})"),
+        Err((said, _)) => format!("not answering ({said})"),
     }
 }
 
@@ -5575,7 +5855,7 @@ logins, is `<bot>`. The personal edition runs no supervisor: every Bot is on the
 profile in `<person>~<bot>` (agent-computer's `seatIdFor`). An installation that moved to it found
 its Bots with no files and signed out of everything. Nothing was lost; it was in the old volumes.
 
-WHAT. The supervisor's own carry-over (`supervisor/src/docker.ts`, `carryOverProfile`) is the rule:
+WHAT. The supervisor's own carry-over (the supervisor, `carryOverProfile`) is the rule:
 copied, never moved, and the old volumes are left exactly as they are; a profile the shared computer
 already has for that Bot wins, whole, because two Chromium profiles cannot be merged; and the copy is
 done by a short-lived container that mounts the volumes, Docker's own way to copy between volumes,
@@ -5836,6 +6116,11 @@ if [ -n "${FROM_PROFILES:-}" ]; then
   fi
 fi
 "#;
+
+/// The database's health check on a real engine, while the database is stalled. See the file.
+#[cfg(test)]
+#[path = "health_check_tests.rs"]
+mod real_health_check;
 
 #[cfg(test)]
 mod tests {
@@ -8285,6 +8570,15 @@ fn main() {
         if actual == ["compose", "config", "--environment"] {
             return;
         }
+        // The image a service started alone runs, and the engine has it: nothing to download.
+        if actual.first().map(String::as_str) == Some("compose") && actual.iter().any(|arg| arg == "--images") {
+            println!("fixture/plan-engine:1");
+            return;
+        }
+        if actual == ["image", "inspect", "fixture/plan-engine:1"] {
+            println!("[{{}}]");
+            return;
+        }
         if actual.first().map(String::as_str) == Some("compose") && actual.iter().any(|arg| arg == "up") {
             for pair in actual.windows(2).filter(|pair| pair[0] == "-f") {
                 if !std::path::Path::new(&pair[1]).is_file() {
@@ -10259,50 +10553,47 @@ fn main() {
     }
 
     /**
-    Each plan raises its own engine with the stack, and nothing else does.
+    No plan raises a model service of its own with the stack.
 
-    A ChatGPT plan's Bot is the TypeScript engine, which sends the plan's model calls to the ChatGPT
-    plan's engine (`crate::plan::CHATGPT_PLAN_SERVICE`); a Claude plan's Bot is the Claude plan's
-    engine. Read from the connection recorded beside the installation, so a key raises one Bot
-    image and not two, and a change made in the app is what the next start raises.
+    The Bot runs in its own container on every connection, a plan included, and a plan's model calls
+    go through the server, which runs no engine of the plan's own. So whatever the connection
+    recorded beside the installation, the stack raises the same services, and this release's
+    Compose file defines neither plan's retired engine.
     */
     #[test]
-    fn each_plan_raises_its_own_engine_and_nothing_else_does() {
+    fn no_plan_raises_a_model_service_with_the_stack() {
         use crate::saved_intent::ModelIntent;
         let root = temp_root("plan-engine-services");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("docker-compose.yml"), THIS_RELEASES_COMPOSE).unwrap();
-        let claude = "agent-claude-plan";
-        let chatgpt = crate::plan::CHATGPT_PLAN_SERVICE;
-        for (intent, raised) in [
-            (ModelIntent::ChatGptPlan, Some(chatgpt)),
-            (ModelIntent::ClaudePlan, Some(claude)),
-            (ModelIntent::OpenAiApiKey, None),
-            (ModelIntent::AnthropicApiKey, None),
-            (ModelIntent::CompatibleEndpoint, None),
-            (ModelIntent::GoogleOauth, None),
+        let retired = [
+            crate::plan::RETIRED_CHATGPT_PLAN_SERVICE,
+            crate::plan::RETIRED_CLAUDE_PLAN_SERVICE,
+        ];
+        for service in retired {
+            assert!(
+                !compose_service_names(THIS_RELEASES_COMPOSE).contains(&service.to_string()),
+                "the Compose file still defines {service}"
+            );
+        }
+        crate::saved_intent::record_settled(&root, ModelIntent::OpenAiApiKey).unwrap();
+        let on_a_key = [true, false].map(|harness| selected_services(&root, harness));
+        for intent in [
+            ModelIntent::ChatGptPlan,
+            ModelIntent::ClaudePlan,
+            ModelIntent::AnthropicApiKey,
+            ModelIntent::CompatibleEndpoint,
+            ModelIntent::GoogleOauth,
         ] {
             crate::saved_intent::record_settled(&root, intent).unwrap();
-            for harness in [true, false] {
+            for (index, harness) in [true, false].into_iter().enumerate() {
                 let services = selected_services(&root, harness);
-                assert_eq!(
-                    services.contains(&chatgpt),
-                    raised == Some(chatgpt),
-                    "{intent:?} {services:?}"
-                );
-                assert_eq!(
-                    services.contains(&claude),
-                    raised == Some(claude),
-                    "{intent:?} {services:?}"
-                );
+                assert_eq!(services, on_a_key[index], "{intent:?}");
+                for service in retired {
+                    assert!(!services.contains(&service), "{intent:?} {services:?}");
+                }
             }
-            assert_eq!(plan_engine(&root).map(|alone| alone.service), raised);
         }
-        // An installation whose Compose file has no such service is never asked to raise it.
-        std::fs::write(root.join("docker-compose.yml"), RELEASED_COMPOSE_1_0_2).unwrap();
-        crate::saved_intent::record_settled(&root, ModelIntent::ChatGptPlan).unwrap();
-        assert!(!selected_services(&root, true).contains(&chatgpt));
-        assert_eq!(plan_engine(&root), None);
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -10361,6 +10652,58 @@ fn main() {
             vec![("object-storage".to_string(), "last reason".to_string())]
         );
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /**
+    Every service the published Compose file puts behind a profile has a way onto the computer
+    before an `up --pull never` starts it: OpenBot's own (`openbot`), in Install's pull set; one kept
+    for older apps, never started; or one Desktop starts alone (the picked Bot), which
+    `recreate_harness` downloads first when it is missing. A new profiled
+    service that is none of these fails here, before it can fail with "No such image" on a computer.
+    */
+    #[test]
+    fn every_profiled_service_desktop_starts_has_its_image_downloaded_first() {
+        let file = include_str!("../../../docker-compose.yml");
+        let profiles: std::collections::BTreeSet<String> = file
+            .lines()
+            .filter_map(|line| line.strip_prefix("    profiles:"))
+            .flat_map(|value| {
+                value
+                    .split(['[', ']', ',', '"', '\'', ' '])
+                    .filter(|p| !p.is_empty())
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let alone = [PICKED_HARNESS];
+        let mut profiled = std::collections::BTreeSet::new();
+        for profile in &profiles {
+            for service in compose_services_behind(file, profile) {
+                profiled.insert(service.clone());
+                // OpenBot's own services are in every Install's and update's pull set
+                // (`services_with_images`).
+                let covered = profile == OLDER_APPS_PROFILE
+                    || (profile == OPENBOT_PROFILE
+                        && (SERVICES.contains(&service.as_str())
+                            || [WORKER, MIGRATE].contains(&service.as_str())))
+                    || alone.iter().any(|a| a.service == service);
+                assert!(
+                    covered,
+                    "{service} (profile {profile}) is started by nothing that downloads its image first"
+                );
+            }
+        }
+        // And each service Desktop starts alone is behind the profile it is started with, so
+        // `config --images` and `up` both find it.
+        for a in &alone {
+            assert!(
+                compose_services_behind(file, a.profile).contains(&a.service.to_owned()),
+                "{} is not behind profile {}",
+                a.service,
+                a.profile
+            );
+            assert!(profiled.contains(a.service));
+        }
     }
 
     /// Stop has to name both profiles, or what sits behind them keeps running: the one Bot the
@@ -10817,22 +11160,13 @@ fn main() {
                 assert_eq!(args, ["compose"], "{said:?}");
                 assert!(!root.join(HEALTHCHECKS_FILE).exists(), "{said:?}");
             }
-            // A plan's engine, started alone the moment somebody signs in to the plan.
-            start_alone(
-                &docker,
-                &root,
-                Alone {
-                    profile: "claude-plan",
-                    service: "agent-claude-plan",
-                },
-                &Secrets::new(),
-            )
-            .unwrap();
+            // The picked Bot, started again alone when the connection changes its wire.
+            recreate_harness(&docker, &root, &Secrets::new()).unwrap();
             let asked = std::fs::read_to_string(&record).unwrap();
             let up = asked
                 .lines()
                 .find(|line| line.contains(" up "))
-                .expect("the plan's engine was started");
+                .expect("the picked Bot was started");
             assert_eq!(
                 up.contains(&format!("-f {HEALTHCHECKS_FILE}")),
                 laid,
@@ -12114,8 +12448,14 @@ fn main() {
                 "{log}"
             );
             // Its `migrate` and `worker` containers are Compose's own under this file: never looked
-            // for, never removed.
-            assert!(!log.contains("\tps --all --quiet "), "{log}");
+            // for, never removed. (A ChatGPT plan's own engine, which this file does not define
+            // either, is looked for, and there is none.)
+            for service in [MIGRATE, WORKER] {
+                assert!(
+                    !log.contains(&format!("label=com.docker.compose.service={service}\n")),
+                    "{log}"
+                );
+            }
             assert!(!log.contains("\trm "), "{log}");
             assert_eq!(
                 std::fs::read_to_string(root.join(".fixture-containers")).unwrap(),
@@ -12222,16 +12562,19 @@ fn main() {
             Some(previous_start),
             "{listing}"
         );
-        // The update's own Stop, under this release's file, is the last to look for left-overs;
-        // the previous version's Start, under its own file, does not.
+        // The update's own Stop, under this release's file, is the last to look for a `migrate` or
+        // `worker` left over; the previous version's Start, under its own file, does not.
         let last_down = commands
             .iter()
             .rposition(|command| command.ends_with(" down"))
             .unwrap();
         assert!(
-            !commands[last_down..]
-                .iter()
-                .any(|command| command.starts_with("ps --all --quiet")),
+            !commands[last_down..].iter().any(|command| {
+                command.starts_with("ps --all --quiet")
+                    && [MIGRATE, WORKER].iter().any(|service| {
+                        command.ends_with(&format!("label=com.docker.compose.service={service}"))
+                    })
+            }),
             "{listing}"
         );
         assert!(
@@ -12279,7 +12622,7 @@ fn main() {
                 dies_starting: false,
             };
             let ran = crate::upgrade::run(&root, &mut steps);
-            assert!(matches!(ran, crate::upgrade::Ran::Kept(_)), "{ran:?}");
+            assert!(matches!(ran, crate::upgrade::Ran::Kept { .. }), "{ran:?}");
 
             // The new version was tried under its own file: asked for no `migrate` or `worker`,
             // and for the artifacts store its file defines.
@@ -12359,9 +12702,10 @@ fn main() {
 
     /// The update from 1.0.2 or 1.0.3: once this release's Compose file is in place, the `worker`
     /// and `migrate` containers that release made belong to no service, and Compose leaves such a container
-    /// running. Start removes them before it raises anything, and only them: found by this
-    /// installation's project and those two services, removed without touching a volume. A
-    /// `worker` of another Compose project and this installation's other containers stay.
+    /// running. So does each plan's own engine an earlier release ran on that plan. Start
+    /// removes them before it raises anything, and only them: found by this installation's project
+    /// and those services, removed without touching a volume. A `worker` of another Compose
+    /// project and this installation's other containers stay.
     #[test]
     fn the_update_removes_the_worker_and_migrate_containers_the_previous_release_left() {
         if crate::test_support::isolated_process(
@@ -12374,6 +12718,8 @@ fn main() {
         for (release, compose) in RELEASED_COMPOSES {
             let containers = "migrate-1\topenbot-desktop\tmigrate\n\
                           worker-1\topenbot-desktop\tworker\n\
+                          chatgpt-plan-1\topenbot-desktop\tagent-chatgpt-plan\n\
+                          claude-plan-1\topenbot-desktop\tagent-claude-plan\n\
                           server-1\topenbot-desktop\tserver\n\
                           postgres-1\topenbot-desktop\tpostgres\n\
                           elsewhere-worker-1\tanother-project\tworker\n";
@@ -12407,6 +12753,10 @@ fn main() {
                 "rm --force migrate-1",
                 "ps --all --quiet --filter label=com.docker.compose.project=openbot-desktop --filter label=com.docker.compose.service=worker",
                 "rm --force worker-1",
+                "ps --all --quiet --filter label=com.docker.compose.project=openbot-desktop --filter label=com.docker.compose.service=agent-chatgpt-plan",
+                "rm --force chatgpt-plan-1",
+                "ps --all --quiet --filter label=com.docker.compose.project=openbot-desktop --filter label=com.docker.compose.service=agent-claude-plan",
+                "rm --force claude-plan-1",
                 // Whether the engine runs the health checks' start interval. This fake's answer is
                 // not in the template's shape, so it is asked again next time and the timing is left.
                 "version --format {{.Server.APIVersion}}|{{range .Server.Components}}{{.Name}},{{end}}",
@@ -12457,7 +12807,24 @@ fn main() {
 
     /// The database image an earlier release's Compose file named, which this release's does not.
     const EARLIER_DATABASE: &str = "pgvector/pgvector:pg16";
-    const THIS_DATABASE: &str = "pgvector/pgvector:pg17";
+    /// The database 1.0.3's Compose file named, as it was published: by a tag.
+    const DATABASE_1_0_3: &str = "pgvector/pgvector:pg17";
+
+    /// The database this tree's Compose file runs, as that file names it (by digest since OpenBot
+    /// #3622), read from the file rather than kept here a second time.
+    fn this_database() -> String {
+        let mut in_postgres = false;
+        for line in THIS_RELEASES_COMPOSE.lines() {
+            if line.starts_with("  ") && !line.starts_with("   ") {
+                in_postgres = line.trim_end() == "  postgres:";
+            } else if in_postgres {
+                if let Some(image) = line.trim().strip_prefix("image: ") {
+                    return image.trim().to_string();
+                }
+            }
+        }
+        panic!("this tree's docker-compose.yml names no postgres image");
+    }
 
     /// 1.0.3 as it was published: a server image and a computer image of their own. Its database
     /// is named here by a tag this release's file has moved on from, so an image an earlier
@@ -12465,7 +12832,7 @@ fn main() {
     fn earlier_release() -> Release {
         Release {
             version: "v1.0.3",
-            compose: RELEASED_COMPOSE_1_0_3.replace(THIS_DATABASE, EARLIER_DATABASE),
+            compose: RELEASED_COMPOSE_1_0_3.replace(DATABASE_1_0_3, EARLIER_DATABASE),
             images: image_list(
                 "v1.0.3",
                 &[
@@ -12486,7 +12853,8 @@ fn main() {
     }
 
     /// A release with this tree's Compose file: the server and the computer run from the one
-    /// OpenBot image, at `digest`. Its first sign-in image is the one 1.0.3 published, unchanged.
+    /// OpenBot image, at `digest`. Its Claude plan image is the one 1.0.3 published, unchanged, and
+    /// it publishes no ChatGPT plan engine: the server carries that plan.
     fn release_with_this_file(version: &'static str, digest: char) -> Release {
         Release {
             version,
@@ -12500,10 +12868,6 @@ fn main() {
                     (
                         "agent-claude-sdk",
                         published("openbot-agent-claude-sdk", 'c'),
-                    ),
-                    (
-                        "agent-openai-agents",
-                        published("openbot-agent-openai-agents", digest),
                     ),
                 ],
             ),
@@ -12603,7 +12967,16 @@ fn main() {
         engine: &Address,
         label: &str,
     ) -> (PathBuf, PathBuf) {
-        let earlier = earlier_release();
+        running_release_with_images(path, engine, label, &earlier_release())
+    }
+
+    /// `earlier` installed and running on an engine that also holds images that are not OpenBot's.
+    fn running_release_with_images(
+        path: &PathFixture,
+        engine: &Address,
+        label: &str,
+        earlier: &Release,
+    ) -> (PathBuf, PathBuf) {
         let (root, record) = installed_services_root(path, label, &earlier.compose, "");
         std::fs::write(root.join(".fixture-compose-containers"), "").unwrap();
         let others: String = NOT_OPENBOTS
@@ -12611,19 +12984,27 @@ fn main() {
             .map(|image| format!("{image}\t\n"))
             .collect();
         std::fs::write(root.join(".fixture-images"), others).unwrap();
-        // A `.env` that names both plans' images (`preparation::plan_images`), so each release's
-        // install pulls both, as every install did before: one a later release replaces under the
-        // same name, and one both releases share.
+        // A `.env` that names the Claude Agent SDK as the picked Bot (`preparation::plan_images`), so each
+        // release's install pulls it: an image both releases share.
         std::fs::write(
             root.join(".env"),
             format!(
-                "PICKED_HARNESS_IMAGE={}\nCHATGPT_AUTH_FILE=/root/.langchain/chatgpt-auth.json\n",
+                "PICKED_HARNESS_IMAGE={}\n",
                 published("openbot-agent-claude-sdk", 'c')
             ),
         )
         .unwrap();
-        lay_out_release(&root, &earlier);
+        lay_out_release(&root, earlier);
         install_release(engine, &root).unwrap();
+        // And the ChatGPT plan's own engine, which an earlier app pulled for every install and no
+        // later release publishes: an image the update leaves behind.
+        let retired = published("openbot-agent-openai-agents", 'a');
+        let mut images = crate::preparation::installed_images(&root).unwrap();
+        images.push(retired.clone());
+        let mut store = std::fs::read_to_string(root.join(".fixture-images")).unwrap();
+        store.push_str(&format!("{retired}\t\n"));
+        std::fs::write(root.join(".fixture-images"), store).unwrap();
+        crate::preparation::complete(&root, None, images, engine).unwrap();
         up(engine, &root, false, &Secrets::new()).unwrap();
         std::fs::remove_file(&record).unwrap();
         (root, record)
@@ -12736,9 +13117,8 @@ fn main() {
                 NOT_OPENBOTS.iter().map(|image| image.to_string()).collect();
             expected.extend([
                 EARLIER_DATABASE.to_string(),
-                THIS_DATABASE.to_string(),
+                this_database(),
                 published("openbot", 'b'),
-                published("openbot-agent-openai-agents", 'b'),
                 shared,
             ]);
             expected.sort();
@@ -12752,6 +13132,72 @@ fn main() {
             up(&engine, &root, false, &Secrets::new()).unwrap();
             assert_eq!(crate::superseded_images::remove(&engine, &root), [""; 0]);
             assert_eq!(image_commands(&record), [""; 0], "{name}");
+        }
+    }
+
+    /// FOUND 11 December 2026: the database is pinned by digest now (OpenBot #3622), so a release
+    /// that moves it pulls a new database image, and the earlier one (400 MB and more) stayed on the
+    /// engine for good, because only OpenBot's published images were ever removed. A database the
+    /// earlier release pinned by digest is its own: once the new release has started it is removed
+    /// with the earlier server and computer. One both releases pin stays, and one an earlier release
+    /// named only by a tag (`an_update_removes_the_previous_releases_images…`) stays too. On Docker
+    /// and on Podman.
+    #[test]
+    fn an_update_removes_the_database_image_the_previous_release_pinned_by_digest() {
+        if crate::test_support::isolated_process(
+            "stack::tests::an_update_removes_the_database_image_the_previous_release_pinned_by_digest",
+        ) {
+            return;
+        }
+        let pinned_before = format!(
+            "pgvector/pgvector:0.8.7-pg17-trixie@sha256:{}",
+            "d".repeat(64)
+        );
+        assert_ne!(pinned_before, this_database());
+        let path = PathFixture::with_fake_engine("installed-services");
+        for (name, engine) in ["docker", "podman"]
+            .into_iter()
+            .zip(computer_stop_addresses(&path))
+        {
+            let mut earlier = earlier_release();
+            earlier.compose = RELEASED_COMPOSE_1_0_3.replace(DATABASE_1_0_3, &pinned_before);
+            let (root, record) = running_release_with_images(
+                &path,
+                &engine,
+                &format!("pinned-database-{name}"),
+                &earlier,
+            );
+            assert!(engine_images(&root).contains(&pinned_before), "{name}");
+
+            let this = release_with_this_file("v1.0.4", 'b');
+            let mut steps = UpdateToRelease {
+                engine: &engine,
+                root: &root,
+                to: &this,
+            };
+            let ran = crate::upgrade::run(&root, &mut steps);
+            assert!(matches!(ran, crate::upgrade::Ran::Moved), "{name}: {ran:?}");
+            assert_eq!(asked_to_remove(&record), [""; 0], "{name}");
+
+            let removed = crate::superseded_images::remove(&engine, &root);
+            let mut expected_removed = vec![
+                published("openbot-agent-computer", 'a'),
+                published("openbot-agent-openai-agents", 'a'),
+                published("openbot-server", 'a'),
+                pinned_before.clone(),
+            ];
+            expected_removed.sort();
+            assert_eq!(removed, expected_removed, "{name}");
+            let left = engine_images(&root);
+            assert!(!left.contains(&pinned_before), "{name}");
+            assert!(left.contains(&this_database()), "{name}");
+            for other in NOT_OPENBOTS {
+                assert!(left.iter().any(|image| image == other), "{name}: {other}");
+            }
+            assert!(
+                !root.join(crate::superseded_images::FILE).exists(),
+                "{name}"
+            );
         }
     }
 
@@ -12778,7 +13224,7 @@ fn main() {
             to: &this,
         };
         let ran = crate::upgrade::run(&root, &mut steps);
-        assert!(matches!(ran, crate::upgrade::Ran::Kept(_)), "{ran:?}");
+        assert!(matches!(ran, crate::upgrade::Ran::Kept { .. }), "{ran:?}");
         assert_eq!(
             crate::deployment::installed(&root).unwrap().version,
             "v1.0.3"
@@ -13074,24 +13520,24 @@ fn main() {
                 assert_eq!(listed_for_removal(&root).len(), 4);
             }
         }
-        // What 1.0.3 and 1.0.4 pulled, without what 1.0.5 runs.
-        assert_eq!(
-            listed_for_removal(&root),
-            [
-                published("openbot-agent-claude-sdk", 'c'),
-                published("openbot-agent-computer", 'a'),
-                published("openbot-agent-openai-agents", 'a'),
-                published("openbot-agent-openai-agents", 'b'),
-                published("openbot-server", 'a'),
-                published("openbot", 'b'),
-            ]
-        );
+        // What 1.0.3 and 1.0.4 pulled of their own: their published images and the database 1.0.4
+        // pinned by digest. What 1.0.5 runs too (the Claude plan's image, that database) comes off
+        // the list when the removal finds it needed, below, and stays on the engine.
+        let mut expected = vec![
+            published("openbot-agent-claude-sdk", 'c'),
+            published("openbot-agent-computer", 'a'),
+            published("openbot-agent-openai-agents", 'a'),
+            published("openbot-server", 'a'),
+            published("openbot", 'b'),
+            this_database(),
+        ];
+        expected.sort();
+        assert_eq!(listed_for_removal(&root), expected);
         assert_eq!(
             crate::superseded_images::remove(&docker, &root),
             [
                 published("openbot-agent-computer", 'a'),
                 published("openbot-agent-openai-agents", 'a'),
-                published("openbot-agent-openai-agents", 'b'),
                 published("openbot", 'b'),
             ]
         );
@@ -13100,8 +13546,8 @@ fn main() {
         for image in [
             server,
             published("openbot", 'd'),
-            published("openbot-agent-openai-agents", 'd'),
             published("openbot-agent-claude-sdk", 'c'),
+            this_database(),
         ] {
             assert!(left.contains(&image), "{image} is gone");
         }
@@ -13658,9 +14104,13 @@ fn main() {
             &mut || None,
             &mut |line| lines.push(line),
         );
+        // The server answered, with an error: up, and not ready, which is what the usage data says.
         assert_eq!(
             result.unwrap_err(),
-            NotReady::NotAnswering(format!("the API is not answering on port {port}."))
+            NotReady::NotAnswering(
+                format!("the API is not answering on port {port}."),
+                ServerWait::ErrorStatus
+            )
         );
         let what = format!("[wait] OpenBot's services, GET /health on port {port} (API)");
         let first = &lines[0];
@@ -13814,10 +14264,12 @@ fn main() {
             &mut refusal(SERVER_RESTARTING_1),
             &mut |_| {},
         );
+        // Nothing listens on port 1: the usage data says so, not merely that the wait ran out.
         assert_eq!(
             result,
             Err(NotReady::NotAnswering(
-                "the API is not answering on port 1.".to_owned()
+                "the API is not answering on port 1.".to_owned(),
+                ServerWait::NotListening
             ))
         );
         assert!(started.elapsed() >= std::time::Duration::from_secs(2));
@@ -13953,7 +14405,8 @@ fn main() {
             assert_eq!(
                 result,
                 Err(NotReady::NotAnswering(
-                    "the API is not answering on port 1.".to_owned()
+                    "the API is not answering on port 1.".to_owned(),
+                    ServerWait::NotListening
                 )),
                 "{address:?}"
             );
@@ -14713,6 +15166,66 @@ fn main() {
         // Port 1 needs privilege to bind, so this asks about a port that cannot quietly be
         // somebody else's server.
         assert_eq!(answering_at(1, "/"), None);
+    }
+
+    /// Answer every request on `listener`: `first` to the first, then 200.
+    fn serve_pages(listener: std::net::TcpListener, first: &'static str) {
+        use std::io::{Read, Write};
+        std::thread::spawn(move || {
+            let mut answered = 0;
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut request = Vec::new();
+                let mut byte = [0u8; 1];
+                while !request.ends_with(b"\r\n\r\n")
+                    && stream.read(&mut byte).is_ok_and(|n| n == 1)
+                {
+                    request.push(byte[0]);
+                }
+                let status = if answered == 0 { first } else { "200 OK" };
+                answered += 1;
+                let _ = stream.write_all(
+                    format!(
+                        "HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+                    )
+                    .as_bytes(),
+                );
+            }
+        });
+    }
+
+    /**
+    The app is published on both loopbacks. One that fails its first page at `127.0.0.1` (a server
+    just started) and answers at `[::1]` still has the window at `127.0.0.1`: another loopback is
+    another origin, without what the webview kept for the app. Before, the window went to `[::1]`.
+    */
+    #[test]
+    fn the_window_stays_on_127_0_0_1_when_it_answers_late_and_the_other_loopback_answered() {
+        let _ports = crate::test_support::hold_ports();
+        let pair = (0..20).find_map(|_| {
+            let ipv4 = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+            let port = ipv4.local_addr().ok()?.port();
+            let ipv6 = std::net::TcpListener::bind(("::1", port)).ok()?;
+            Some((ipv4, ipv6, port))
+        });
+        let Some((ipv4, ipv6, port)) = pair else {
+            return; // no IPv6 loopback on this machine
+        };
+        serve_pages(ipv4, "503 Service Unavailable");
+        serve_pages(ipv6, "200 OK");
+        assert_eq!(app_url(port), Some(format!("http://127.0.0.1:{port}")));
+    }
+
+    /// An app that answers at `[::1]` alone is shown there: nothing at `127.0.0.1` to keep.
+    #[test]
+    fn the_window_goes_to_the_other_loopback_when_127_0_0_1_never_answers() {
+        let _ports = crate::test_support::hold_ports();
+        let Ok(ipv6) = std::net::TcpListener::bind("[::1]:0") else {
+            return; // no IPv6 loopback on this machine
+        };
+        let port = ipv6.local_addr().unwrap().port();
+        serve_pages(ipv6, "200 OK");
+        assert_eq!(app_url(port), Some(format!("http://[::1]:{port}")));
     }
 
     #[test]

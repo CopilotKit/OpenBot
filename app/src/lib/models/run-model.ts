@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "@/components/ui/toast";
 import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
@@ -20,9 +20,24 @@ import {
   type ModelCatalogue,
   type ModelExposure,
   modelCatalogueQueryOptions,
+  type PickerFor,
 } from "./queries";
 
 const SAVE_FAILED_TOAST = "conversation-model-save";
+
+/**
+ * The models a picker offers, for its conversation or the Bot chosen before it exists: every
+ * picker of what a Bot runs on reads its list here (`modelCatalogueQueryOptions`), so Bot Admin's
+ * narrowing holds in each alike. While a newly chosen Bot's list is read, the picker keeps the list
+ * it had rather than vanishing.
+ */
+export function usePickerCatalogue(picker: PickerFor, enabled = true) {
+  return useQuery({
+    ...modelCatalogueQueryOptions(picker),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
 
 /**
  * What the composer says when the model a person picked for a conversation stopped being offered
@@ -45,6 +60,30 @@ export function withdrawnModelNotice(
  */
 export function unverifiedModelNotice(picked: string, now: string): string {
   return `${picked} doesn't work with this Bot yet, so this conversation uses ${now}. Pick another model to change it.`;
+}
+
+/**
+ * The pick as the picker shows it: on the model the conversation moved to after its own model
+ * declined a message (`fallback`), while it stays there.
+ *
+ * Claude Code keeps its fallback model for the rest of the session once a refusal forces it, and the
+ * way back is to pick a model with `/model`
+ * (https://code.claude.com/docs/en/model-config#automatic-model-fallback). OpenBot's server keeps it
+ * for the rest of the conversation the same way, so the picker shows the model the next message
+ * really uses, and picking any model, the one that declined included, is a change that puts the
+ * conversation back on it. A fallback model the list doesn't offer is shown as the pick was.
+ */
+export function onFallback(
+  saved: ConversationModel | undefined,
+  catalogue: ModelCatalogue | undefined,
+): ConversationModel | undefined {
+  const to = saved?.fallback?.to;
+  if (!saved || !to || !catalogue) return saved;
+  const bare = (id: string) => id.split("/").at(-1) ?? id;
+  const offered = everyModel(catalogue).find(
+    (option) => option.id === to || bare(option.id) === bare(to),
+  );
+  return offered ? { ...saved, model: offered.id } : saved;
 }
 
 /**
@@ -76,7 +115,9 @@ export function useConversationModel(
   const botDefault = offeredBotDefault(saved.data?.defaultModel, catalogue);
   const save = useMutation(setConversationModelMutationOptions(queryClient));
   const pendingSave = useRef<Promise<ConversationModel> | null>(null);
-  const picked = save.isPending ? save.variables.pick : saved.data;
+  const picked = save.isPending
+    ? save.variables.pick
+    : onFallback(saved.data, catalogue);
 
   const [withdrawn, setWithdrawn] = useState<{
     channelId: string;
@@ -115,7 +156,11 @@ export function useConversationModel(
     if (!before) return Promise.resolve();
     return (
       queryClient
-        .fetchQuery({ ...modelCatalogueQueryOptions(), staleTime: 0 })
+        // This conversation's list, as its picker reads it: a model its Bot stopped allowing is said.
+        .fetchQuery({
+          ...modelCatalogueQueryOptions({ conversationId: channelId }),
+          staleTime: 0,
+        })
         .then((fresh) => {
           if (everyModel(fresh).some((option) => option.id === before)) return;
           const defaultModel =
@@ -280,7 +325,7 @@ function sayModelNotUsed(bot: AgentProfile) {
 }
 
 /**
- * The pick for a first message whose Bot is not known yet: OpenBot picks it when the message is
+ * The pick for a first message whose Bot is not chosen yet: the default Bot takes it when the message is
  * sent, or the person names one with `@`. Home and a new conversation with nobody in To: both
  * offer it, and both save it the same way.
  *
@@ -294,8 +339,21 @@ function sayModelNotUsed(bot: AgentProfile) {
 export function usePickedBotModel(
   catalogue: ModelCatalogue | undefined,
   roster: readonly AgentProfile[] | undefined,
+  /**
+   * The Bot the message already goes to, when the box knows it before sending: the Bot the box is
+   * locked to (`/?bot=`), or one named with `@`. Undefined while OpenBot is still to pick.
+   */
+  addressed?: AgentProfile,
 ) {
-  const draft = useDraftModel(catalogue);
+  /*
+   * THE ADDRESSED BOT'S OWN DEFAULT, BEFORE THE FIRST MESSAGE. With a Bot already in the box, the
+   * picker shows that Bot's default, as ChatGPT starts a GPT's conversation on the GPT's recommended
+   * model, because that is what the first message runs on. It used to show the catalogue's default
+   * whatever Bot was in the box (Atai, 1.2.14: Sales Assistant set to GPT-6.2 Astra at High, the
+   * box read GPT-6.2 Sol at Low), and a hand pick of the catalogue default was then saved as
+   * "the default" and ran on the Bot's.
+   */
+  const draft = useDraftModel(catalogue, addressed?.defaultModel);
   const pickFor = async (
     agentId: string,
   ): Promise<{ pick: ConversationModelInput | null; notUsed?: () => void }> => {

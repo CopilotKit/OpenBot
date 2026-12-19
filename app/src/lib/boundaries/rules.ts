@@ -1,8 +1,8 @@
 import type {
   Boundaries,
   BoundariesDraft,
-  BoundariesInput,
   BoundaryRule,
+  BoundaryRuleChange,
   BoundaryRuleInput,
 } from "@/lib/api/generated/model";
 import type { RuleLabel } from "@/lib/computers/queries";
@@ -295,67 +295,38 @@ export function textInput(text: string): { cedar: string } | { cel: string } {
   return isCedar(text) ? { cedar: text } : { cel: text };
 }
 
-/** The whole boundary as a save sends it: the mode, and every rule as it is. */
-export function boundariesInput(
-  policy: Boundaries,
-  rules: BoundaryRuleInput[] = rulesOf(policy).map(ruleInputOf),
-): BoundariesInput {
-  return { mode: policy.mode, rules };
-}
-
 /**
- * The boundary with one rule rewritten in place, keeping its id, its position and its name. A rule
- * shown by a template's name takes that name with it: edited, it no longer reads as the template.
- * `english` is the sentence the new text was written from; without one, the rule keeps none.
+ * One rule's new text as a change sends it, and nothing else of the rule or the boundary: the
+ * server keeps its id, its place and every other rule as they are in force. A rule shown by a
+ * template's name takes that name with it: edited, it no longer reads as the template. `english`
+ * is the sentence the new text was written from; without one, the rule's English is left as it is.
  */
-export function withRuleReplaced(
-  policy: Boundaries,
+export function ruleChangeOf(
   rule: BoundaryRule,
   next: string,
   english: string | null,
-): BoundariesInput {
+): BoundaryRuleChange {
   const template = rule.name ? undefined : templateOf(rule);
-  return boundariesInput(
-    policy,
-    rulesOf(policy).map((one) => {
-      if (one !== rule) return ruleInputOf(one);
-      const {
-        cedar: _cedar,
-        cel: _cel,
-        english: _english,
-        ...kept
-      } = ruleInputOf(one);
-      return {
-        ...kept,
-        ...(template
-          ? { name: template.name, description: template.description }
-          : {}),
-        ...textInput(next),
-        ...(english ? { english } : {}),
-      };
-    }),
-  );
+  return {
+    ...textInput(next),
+    ...(template
+      ? { name: template.name, description: template.description }
+      : {}),
+    ...(english ? { english } : {}),
+  };
 }
 
-/** The boundary without one rule. */
+/** The boundary without one rule, as a replay tests it. */
 export function withoutRule(
   policy: Boundaries,
   rule: BoundaryRule,
-): BoundariesInput {
-  return boundariesInput(
-    policy,
-    rulesOf(policy)
+): BoundariesDraft {
+  return {
+    mode: policy.mode,
+    rules: rulesOf(policy)
       .filter((one) => one !== rule)
       .map(ruleInputOf),
-  );
-}
-
-/** The boundary with one rule added at the end of the list. */
-export function withRuleAdded(
-  policy: Boundaries,
-  added: BoundaryRuleInput,
-): BoundariesInput {
-  return boundariesInput(policy, [...rulesOf(policy).map(ruleInputOf), added]);
+  };
 }
 
 /**

@@ -1,6 +1,12 @@
+import { formatDateTime } from "@openbot/shared/time-text";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute, useParams } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  useLocation,
+  useParams,
+} from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { ConnectRefusedNotice } from "@/components/connections/connect-refused-notice";
 import { IdentityConnectionPage } from "@/components/connections/identity-connection-page";
 import {
   IconAppsOff,
@@ -10,12 +16,15 @@ import {
   IconPlugOff,
   IconUsers,
 } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { AddedServerRows } from "@/components/manage/added-server-rows";
+import { AppToolRows } from "@/components/manage/app-tool-rows";
 import { OrganizationAppSwitch } from "@/components/manage/organization-app-switch";
 import { PluginPage } from "@/components/manage/plugin-page";
 import {
@@ -41,6 +50,8 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
+import { addedByMe } from "@/lib/apps/added-server";
+import { refreshPluginServerMutationOptions } from "@/lib/apps/mutations";
 import {
   appSetupQueryOptions,
   appsQueryOptions,
@@ -48,10 +59,15 @@ import {
 } from "@/lib/apps/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
-import { useDropBrokerReturn } from "@/lib/connections/broker-return";
+import {
+  BROKER_SIGN_IN_FAILED,
+  brokerReportedFailure,
+  useBrokerCameBackFailed,
+  useDropBrokerReturn,
+} from "@/lib/connections/broker-return";
 import { useConnectApp } from "@/lib/connections/connect-app";
 import { disconnectedHere } from "@/lib/connections/disconnected-here";
-import { ALWAYS_ON_APP } from "@/lib/connections/rows";
+import { ALWAYS_ON_APP, failing } from "@/lib/connections/rows";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { useAppsOpen } from "@/lib/enterprise/apps-open";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
@@ -61,6 +77,7 @@ import { withAdmins, yourAdmins } from "@/lib/organizations/admin-names";
 import { useOrganizationAdmins } from "@/lib/organizations/queries";
 import { useBackAfterConnect } from "@/lib/plugins/connect-return";
 import { useConnectionEnding } from "@/lib/plugins/connection-ending";
+import { useConsentTab } from "@/lib/plugins/consent-tab";
 import { signsInForDirectory } from "@/lib/plugins/directory-state";
 import {
   connectAccountMutationOptions,
@@ -77,7 +94,6 @@ import {
   type PluginServer,
   personalConnections,
 } from "@/lib/plugins/queries";
-import { useConsentTab } from "@/lib/plugins/consent-tab";
 import { searchTextEntry } from "@/lib/search-text";
 
 /**
@@ -99,20 +115,9 @@ export function brokeredFor(server: PluginServer | undefined): boolean {
   );
 }
 
-/**
- * Whether the signed-in person is who added an app: OpenBot records the adder's email address, and
- * compares it the way the server does, without regard to case or surrounding spaces.
- */
-export function addedByMe(
-  addedBy: string | null | undefined,
-  email: string | null | undefined,
-): boolean {
-  if (!addedBy || !email) return false;
-  return addedBy.trim().toLowerCase() === email.trim().toLowerCase();
-}
-
+// Whether the signed-in person is who added an app, as the server compares it.
 // The sentence after a disconnect the app couldn't be asked to carry out, shared with the app's page.
-export { disconnectedHere };
+export { addedByMe, disconnectedHere };
 
 /** The longest action name this page will repeat back. Real ones are far shorter. */
 const MAX_LANDED_ACTION = 200;
@@ -246,7 +251,7 @@ function AppConnectionPage({
   /*
    * `?action=` IS READ ONCE HERE AND DROPPED FROM THE URL BELOW, BUT IT FEEDS TWO THINGS.
    *
-   * Its only sender is the per-action verifier's redirect (`server/src/plugins/routes.ts`), so it is
+   * Its only sender is the per-action verifier's redirect (the server), so it is
    * a report of a consent that has just completed — news exactly once. Left in the address bar it is
    * read again on every reload and back-navigation, and "You just authorized X" is redrawn about a
    * consent that may be hours old. That is the omission the Connections list closed for its own
@@ -282,7 +287,13 @@ function AppConnectionPage({
   const setup = useQuery(appSetupQueryOptions());
   const connections = useQuery(connectionsQueryOptions());
   // A refusal is kept whole, not as its words, so a hold is drawn calmly (`failureSaid`).
-  const [notice, setNotice] = useState<Failure | null>(null);
+  // An app's broker that sent the person back saying the sign-in failed is said here too.
+  const { searchStr } = useLocation();
+  const [notice, setNotice] = useState<Failure | null>(() =>
+    brokerReportedFailure(searchStr)
+      ? { message: BROKER_SIGN_IN_FAILED }
+      : null,
+  );
 
   // Embedded in another app's page, the sign-in opens in a tab of its own (lib/plugins/consent-tab.ts).
   const consent = useConsentTab();
@@ -334,6 +345,7 @@ function AppConnectionPage({
     ...disconnectBrokeredMutationOptions(queryClient),
     onError: (thrown: Error) => setNotice(thrown),
   });
+  const [disconnecting, setDisconnecting] = useState(false);
 
   const entry = catalogue.data?.find((item) => item.key === key);
   const server = (plugins.data ?? []).find((s) => s.id === key);
@@ -434,8 +446,10 @@ function AppConnectionPage({
     member && (noticeNamesAdmin || notSetUp || (notOn && !open)),
   );
   /* The server's refusal as it said it, and beside it who the admins are where it names one. */
-  const shownNotice: Failure | null =
-    notice !== null && noticeNamesAdmin && yourAdmins(admins)
+  const shownNotice: Failure | null = disconnecting
+    ? // A refused disconnect is said in the dialog that asked, while it is open.
+      null
+    : notice !== null && noticeNamesAdmin && yourAdmins(admins)
       ? { message: `${notice.message} ${yourAdmins(admins)}` }
       : notice;
   /*
@@ -462,23 +476,33 @@ function AppConnectionPage({
       ? { to: "/connections/$key", params: { key: app } }
       : paths.plugin(app),
   );
+  /*
+   * A SERVER ADDED BY ITS ADDRESS HAS NO SWITCH: who it is for, shown to everyone who sees it and
+   * changed by whoever the server lets, and Delete, which asks first (`AddedServerRows`). Its switch
+   * deleted it when turned off, and read as a choice of who it was for.
+   */
+  const organizationRows =
+    paths.edition === "team" && server?.source === "address" ? (
+      <AddedServerRows
+        onDeleted={() => navigate({ to: "/connections" })}
+        server={server}
+      />
+    ) : removable && server ? (
+      <OrganizationAppSwitch appId={server.id} title={server.title} />
+    ) : null;
   /* In the card under the row above it, where the page has one. */
-  const switchRow =
-    removable && server ? (
-      <>
-        <Separator />
-        <OrganizationAppSwitch appId={server.id} title={server.title} />
-      </>
-    ) : null;
+  const switchRow = organizationRows ? (
+    <>
+      <Separator />
+      {organizationRows}
+    </>
+  ) : null;
   /* As a card of its own, where the page says what it is without one. */
-  const switchSection =
-    removable && server ? (
-      <PageSection>
-        <PageRows className="mt-0">
-          <OrganizationAppSwitch appId={server.id} title={server.title} />
-        </PageRows>
-      </PageSection>
-    ) : null;
+  const switchSection = organizationRows ? (
+    <PageSection>
+      <PageRows className="mt-0">{organizationRows}</PageRows>
+    </PageSection>
+  ) : null;
 
   /*
    * THE SIGN-IN ON ARRIVAL, for an app OpenBot signs in to itself: one added by its address that
@@ -509,6 +533,27 @@ function AppConnectionPage({
     startSignIn(key);
   }, [signInOnArrival, startSignIn, key]);
 
+  /*
+   * A SERVER ADDED BY ITS ADDRESS THAT COULDN'T BE REACHED, with no account behind it: it is kept,
+   * and Try again asks it for its tools again. Pressed on its tile (`startConnect`), it is asked once
+   * on arrival, the same one press as Reconnect's.
+   */
+  const unreachable =
+    server?.source === "address" && !server.signIn && failing(server);
+  const retry = useMutation({
+    ...refreshPluginServerMutationOptions(queryClient),
+    onError: (thrown: Error) => setNotice(thrown),
+  });
+  const retryStarted = useRef(false);
+  const { mutate: retryNow } = retry;
+  useEffect(() => {
+    if (!startConnect || !unreachable || retryStarted.current) return;
+    retryStarted.current = true;
+    retryNow(key);
+  }, [startConnect, unreachable, retryNow, key]);
+
+  /* A broker's sign-in that came back failed: said above the row, with Connect again. */
+  const brokerFailed = useBrokerCameBackFailed();
   /* Everything the brokered row below reads and does. See `brokered-account-row.tsx`. */
   const brokeredAccount = useBrokeredAccount({
     connectsWith: server?.connectsWith ?? null,
@@ -548,6 +593,15 @@ function AppConnectionPage({
      */
     checkable: connection?.checkable ?? false,
   });
+  /*
+   * The broker's failed return said with Connect again, only while the directory says the account
+   * isn't live, so the address can never make the page claim something the directory doesn't. A
+   * key-entry app has no sign-in to start again; it keeps the plain sentence.
+   */
+  const brokerSaysAgain =
+    brokerFailed &&
+    !brokeredAccount.connected &&
+    brokeredAccount.kind !== "fields";
 
   /*
    * BOTH READS ARE WAITED FOR, BECAUSE EVERY FACT THE BROKERED ROW BELOW DRAWS COMES FROM THE SECOND
@@ -702,6 +756,7 @@ function AppConnectionPage({
             shared
           />
         ) : null}
+        <YourActions appId={key} server={server} />
       </PageShell>
     );
   }
@@ -753,10 +808,23 @@ function AppConnectionPage({
         description="Bots use this as you, and see only what you can see."
         title={server.title}
       >
-        {shownNotice ? (
+        {shownNotice &&
+        !(
+          shownNotice.message === BROKER_SIGN_IN_FAILED &&
+          (brokerSaysAgain || brokeredAccount.connected)
+        ) ? (
           <p className="break-words text-destructive text-sm" role="alert">
             {failureSaid(shownNotice)}
           </p>
+        ) : null}
+
+        {brokerSaysAgain ? (
+          <ConnectRefusedNotice
+            appKey={key}
+            onConnect={brokeredAccount.connect}
+            pending={brokeredAccount.connecting}
+            text={BROKER_SIGN_IN_FAILED}
+          />
         ) : null}
 
         {landedAction ? (
@@ -815,6 +883,7 @@ function AppConnectionPage({
             serverId={key}
           />
         ) : null}
+        <YourActions appId={key} server={server} />
       </PageShell>
     );
   }
@@ -842,10 +911,36 @@ function AppConnectionPage({
   if (app && server?.source === "address" && app.auth !== "user-oauth") {
     return (
       <PageShell backButton={back} title={app.title}>
-        <PageEmpty icon={IconPlug} title="No account needed">
-          {`Bots use ${app.title} as it is, the same for everybody. It's at ${app.vendor}.`}
-        </PageEmpty>
+        {shownNotice ? (
+          <p className="break-words text-destructive text-sm" role="alert">
+            {failureSaid(shownNotice)}
+          </p>
+        ) : null}
+        {unreachable && server ? (
+          <PageEmpty
+            icon={IconPlug}
+            title={`Couldn't reach ${app.title}`}
+            action={
+              <Button
+                disabled={retry.isPending}
+                onClick={() => retry.mutate(key)}
+                variant="outline"
+              >
+                {retry.isPending ? "Trying again…" : "Try again"}
+              </Button>
+            }
+          >
+            {`${server.lastError} No Bot can use it until it answers at ${app.vendor}.`}
+          </PageEmpty>
+        ) : (
+          <PageEmpty icon={IconPlug} title="No account needed">
+            {server?.visibility === "private"
+              ? `Your Bots use ${app.title} as it is. It's at ${app.vendor}.`
+              : `Bots use ${app.title} as it is, the same for everybody. It's at ${app.vendor}.`}
+          </PageEmpty>
+        )}
         {switchSection}
+        <YourActions appId={key} server={server} />
       </PageShell>
     );
   }
@@ -965,7 +1060,8 @@ function AppConnectionPage({
                       disabled={disconnect.isPending}
                       onClick={() => {
                         setNotice(null);
-                        disconnect.mutate(key);
+                        disconnect.reset();
+                        setDisconnecting(true);
                       }}
                       className="whitespace-nowrap"
                       variant="destructive"
@@ -1009,6 +1105,23 @@ function AppConnectionPage({
         </PageRows>
       </PageSection>
 
+      <ConfirmDialog
+        action="Disconnect"
+        error={disconnect.error}
+        onConfirm={() =>
+          disconnect.mutate(key, { onSuccess: () => setDisconnecting(false) })
+        }
+        onOpenChange={setDisconnecting}
+        open={disconnecting}
+        pending={disconnect.isPending}
+        pendingAction="Disconnecting…"
+        title={`Disconnect your ${app.title} account?`}
+      >
+        <p>
+          Bots can't use {app.title} as you anymore. You can connect it again.
+        </p>
+      </ConfirmDialog>
+
       {connection && !withdrawn ? (
         <PageSection
           description={`Review the permissions recorded by ${app.vendor}. They may include fewer permissions than OpenBot requested.`}
@@ -1030,14 +1143,37 @@ function AppConnectionPage({
               </ItemContent>
               <ItemActions>
                 <span className="text-muted-foreground text-xs">
-                  {new Date(connection.connectedAt).toLocaleString()}
+                  {formatDateTime(connection.connectedAt)}
                 </span>
               </ItemActions>
             </Item>
           </PageRows>
         </PageSection>
       ) : null}
+      <YourActions appId={key} server={server} />
     </PageShell>
+  );
+}
+
+/**
+ * The app's actions, each with what the person set it to for every one of their Bots: Always allow,
+ * Needs approval, Always ask or Blocked. An action an admin set for everybody shows the admin's level,
+ * locked and named as theirs. As Claude's connectors list each tool for a member, within what an
+ * Owner allows on Team and Enterprise plans (claude.com/docs, Personal connectors, read 15 Dec 2026).
+ * Before, only the personal edition and the admin page had this list, so a member couldn't set one.
+ */
+function YourActions({
+  appId,
+  server,
+}: {
+  appId: string;
+  server: PluginServer | undefined;
+}) {
+  if (!server || server.tools.length === 0) return null;
+  return (
+    <PageSection title="Actions">
+      <AppToolRows appId={appId} levelsFor="me" listed={[]} personal={false} />
+    </PageSection>
   );
 }
 

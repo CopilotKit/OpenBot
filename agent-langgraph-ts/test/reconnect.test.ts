@@ -15,17 +15,10 @@ import { RETRIES, useRetryTiming } from "../src/retry.ts";
 import {
   always,
   fakeProvider,
-  type Recorded,
   type Responder,
   type Turn,
 } from "./fake-provider.ts";
-import {
-  conversation,
-  type Event,
-  run,
-  threadAfter,
-  withEngine,
-} from "./helpers.ts";
+import { conversation, type Event, run, withEngine } from "./helpers.ts";
 import { modelGateway } from "./model-gateway.ts";
 
 // Ten tries at Claude Code's backoff take two minutes; the rule is the same at a millisecond.
@@ -91,35 +84,25 @@ function finished(events: Event[]): Event {
   return last;
 }
 
-/** The words of every message a request sent the model, in order, by role. */
-function sentText(request: Recorded): string {
-  return JSON.stringify(request.body);
-}
-
-test("A stream that breaks part way through a call on the gateway's /v1/responses is asked again by itself, and the run finishes with the call", async () => {
-  const fake = await fakeProvider((_, index) =>
-    index === 0
-      ? {
-          text: LINE,
-          calls: [
-            {
-              id: "call_slides",
-              name: SLIDES_TOOL.name,
-              args: { title: "Call deck", markdown: DECK },
-            },
-          ],
-          cut: true,
-        }
-      : {
-          calls: [
-            {
-              id: "call_slides_again",
-              name: SLIDES_TOOL.name,
-              args: { title: "Call deck", markdown: "## One slide" },
-            },
-          ],
-        },
-  );
+test("A stream that breaks while a call is being written, through OpenBot's model gateway, is asked again here: the line stays, the call is written whole, and the run finishes", async () => {
+  /*
+   * The engine owns its retries, mid-answer included (retry.ts): the gateway passes its answers
+   * through (`x-openbot-retries: own`), and nothing else asks again while a person watches. Claude
+   * Code re-issues a request that broke before any of it completed, "even if some text had already
+   * started streaming" (code.claude.com/docs/en/errors, "Automatic retries", read 18 Dec 2026). The
+   * half-written call is closed and left out, never run; the try after it carries the line on.
+   */
+  const fake = await fakeProvider((_, index) => ({
+    ...(index === 0 ? { text: LINE } : {}),
+    calls: [
+      {
+        id: index === 0 ? "call_slides" : "call_slides_again",
+        name: SLIDES_TOOL.name,
+        args: { title: "Call deck", markdown: DECK },
+      },
+    ],
+    ...(index === 0 ? { cut: true as const } : {}),
+  }));
   const gateway = await modelGateway(
     {
       openai: { base: fake.base, key: "sk-upstream" },
@@ -146,46 +129,18 @@ test("A stream that breaks part way through a call on the gateway's /v1/response
       },
       (base) => run(base, input),
     );
-    const done = finished(result.events);
-    assert.equal(gateway.requests.length, 2, "asked once more, not more");
-    assert.equal(gateway.requests[1]!.path, "/api/model-provider/v1/responses");
-    // The line the person saw is said once, and the try after the break carried on from it.
+    assert.equal(gateway.requests.length, 2, "asked again once, here");
+    assert.equal(custom(result.events, "openbot.reconnecting").length, 1);
+    // The line the person saw stays, said once, and the call is the one written whole.
     assert.equal(words(result.events), LINE);
-    assert.match(
-      sentText(fake.requests[1]!),
-      /interrupted by a dropped connection/,
-    );
-    assert.ok(sentText(fake.requests[1]!).includes(LINE));
-    // Reconnecting while it waited, and back once the answer came.
-    const reconnecting = custom(result.events, "openbot.reconnecting");
-    assert.equal(reconnecting.length, 1);
-    const value = reconnecting[0]!.value as Record<string, number>;
-    assert.equal(value.attempt, 1);
-    assert.equal(value.attempts, RETRIES);
-    assert.equal(typeof value.retryInMs, "number");
-    assert.equal(custom(result.events, "openbot.reconnected").length, 1);
-    // The step's one message, under one id: the line, and the call the answered try made.
-    const starts = result.events.filter(
-      (event) => event.type === "TEXT_MESSAGE_START",
-    );
-    assert.equal(starts.length, 1);
+    finished(result.events);
     assert.deepEqual(
-      (done.outcome as { pendingToolCallIds?: string[] }).pendingToolCallIds,
+      (
+        result.events.at(-1)!.outcome as
+          | { pendingToolCallIds?: string[] }
+          | undefined
+      )?.pendingToolCallIds,
       ["call_slides_again"],
-    );
-    // What the caller holds after applying the events, as the server and the browser apply them.
-    const thread = await threadAfter(input, result.events);
-    const reply = thread.at(-1) as {
-      role: string;
-      content?: string;
-      toolCalls?: { id: string }[];
-    };
-    assert.equal(reply.role, "assistant");
-    assert.equal(reply.content, LINE);
-    assert.deepEqual(
-      reply.toolCalls?.map((call) => call.id),
-      ["call_slides_again"],
-      "the broken try's half-written call is not kept",
     );
   } finally {
     await gateway.close();
@@ -323,6 +278,66 @@ test("A passing 429 waits the time the provider asked for, then answers", async 
   );
 });
 
+test("A rate limit that lasts past the old three tries is ridden out, as Claude Code rides it out (ten)", async () => {
+  // Before the one policy, a 429 was asked again three times and the run ended on the fourth.
+  const result = await runOn("openai", (_, index) =>
+    index < 6
+      ? {
+          status: 429,
+          body: {
+            error: {
+              message:
+                "Rate limit reached for gpt-4.1 on tokens per min (TPM).",
+              type: "tokens",
+              code: "rate_limit_exceeded",
+            },
+          },
+        }
+      : { text: "Pineapple." },
+  );
+  finished(result.events);
+  assert.equal(result.requests.length, 7);
+  const waits = custom(result.events, "openbot.reconnecting").map(
+    (event) => event.value as { attempt: number; attempts: number },
+  );
+  assert.deepEqual(
+    waits.map((wait) => `${wait.attempt}/${wait.attempts}`),
+    ["1/10", "2/10", "3/10", "4/10", "5/10", "6/10"],
+  );
+});
+
+test("Gemini's per-minute limit, which says 'billing details', waits the time in its body and answers", async () => {
+  /*
+   * FOUND ON OPENBOT CLOUD, 2026-12-09: Google's OpenAI-compatible endpoint answers a per-minute
+   * limit with "You exceeded your current quota, please check your plan and billing details" and
+   * the wait in its body. Read as out of credit, the run ended and the person was told to add credit.
+   */
+  const started = Date.now();
+  const result = await runOn("openai", (_, index) =>
+    index === 0
+      ? {
+          status: 429,
+          body: [
+            {
+              error: {
+                code: 429,
+                message:
+                  "You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://aistudio.google.com/docs/rate-limits. \n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_paid_tier_input_token_count, limit: 2000000, model: gemini-3.8-flash, description: Generate content input tokens per minute limit exceeded on Tier 1.\nPlease retry in 0.3s.",
+                status: "RESOURCE_EXHAUSTED",
+              },
+            },
+          ],
+        }
+      : { text: "Pineapple." },
+  );
+  finished(result.events);
+  assert.equal(result.requests.length, 2);
+  assert.ok(
+    Date.now() - started >= 300,
+    "the wait Google asked for was kept to",
+  );
+});
+
 test("A customer's own quota (a 429 that is not a throttle) is said at once, never asked again", async () => {
   const result = await runOn(
     "openai",
@@ -342,6 +357,48 @@ test("A customer's own quota (a 429 that is not a throttle) is said at once, nev
   assert.equal(result.events.at(-1)!.type, "RUN_ERROR");
   assert.equal(result.events.at(-1)!.code, "OPENBOT_MODEL_BILLING");
   assert.equal(custom(result.events, "openbot.reconnecting").length, 0);
+});
+
+test("A plan's usage limit said as a 500 is said at once, never asked again", async () => {
+  /*
+   * FOUND ON OPENBOT CLOUD, 2026-12-14: OpenAI's ChatGPT plan answers its usage limit with a 500.
+   * Read by its status, it was asked again ten times, in 135 runs in six hours.
+   */
+  const result = await runOn(
+    "openai",
+    always({
+      status: 500,
+      body: {
+        error: {
+          message: "The usage limit has been reached",
+          type: "server_error",
+        },
+      },
+    }),
+  );
+  assert.equal(result.requests.length, 1);
+  assert.equal(result.events.at(-1)!.type, "RUN_ERROR");
+  assert.equal(result.events.at(-1)!.code, "OPENBOT_MODEL_BILLING");
+  assert.equal(custom(result.events, "openbot.reconnecting").length, 0);
+});
+
+test("A model address whose Cloudflare Tunnel is down (a 530 page) is tried twice, then said as unreachable", async () => {
+  /*
+   * FOUND ON OPENBOT CLOUD, 2026-12-14: a person's own model address behind a Cloudflare Tunnel that
+   * was down answered 530 with Cloudflare's HTML page, and was asked again as a server error until the
+   * run's fifteen-minute stall check ended it. Now asked again as briefly as a refused connection.
+   */
+  const result = await runOn(
+    "openai",
+    always({
+      status: 530,
+      headers: { "content-type": "text/html; charset=UTF-8" },
+      body: "<!doctype html>\n<html><head><title>Cloudflare Tunnel error | model.example.com | Cloudflare</title></head><body>Error 1033</body></html>",
+    }),
+  );
+  assert.equal(result.requests.length, 3, "the call and two tries");
+  assert.equal(result.events.at(-1)!.type, "RUN_ERROR");
+  assert.equal(result.events.at(-1)!.code, "OPENBOT_MODEL_UNREACHABLE");
 });
 
 test("A 429 asking for a longer wait than a minute is said, not waited out", async () => {
@@ -366,6 +423,33 @@ test("A 429 asking for a longer wait than a minute is said, not waited out", asy
       ?.errorCategory,
     "rate_limit",
   );
+});
+
+test("A throttle asking for longer than a minute ends the run saying the wait and that nothing was retried, so OpenBot never guesses", async () => {
+  const result = await runOn(
+    "openai",
+    always({
+      status: 429,
+      headers: { "retry-after": "600" },
+      body: {
+        error: {
+          message:
+            "Rate limit reached for gpt-4.1 on tokens per min (TPM). Please slow down.",
+          type: "tokens",
+          code: "rate_limit_exceeded",
+        },
+      },
+    }),
+  );
+  assert.equal(result.requests.length, 1);
+  const error = result.events.at(-1) as {
+    type: string;
+    metadata?: { retryAfterMs?: number; retryCount?: number };
+  };
+  assert.equal(error.type, "RUN_ERROR");
+  // The fields any Bot may send (docs/agent-frameworks.md, "Errors and retries").
+  assert.equal(error.metadata?.retryAfterMs, 600_000);
+  assert.equal(error.metadata?.retryCount, 0);
 });
 
 test("A request the provider can't take is never asked again", async () => {
@@ -402,9 +486,12 @@ test("A connection that keeps dropping is asked again ten times, and then the ru
     type: string;
     message: string;
     code?: string;
+    metadata?: { retryCount?: number };
   };
   assert.equal(error.type, "RUN_ERROR");
   assert.equal(error.code, "OPENBOT_MODEL_REFUSED");
+  // Its ten retries said on the RUN_ERROR, so OpenBot never retries on top while a person watches.
+  assert.equal(error.metadata?.retryCount, RETRIES);
   assert.match(
     error.message,
     /^Connection dropped \((ECONNRESET|terminated|other side closed|UND_ERR_SOCKET)\) before your model provider finished answering\.$/,

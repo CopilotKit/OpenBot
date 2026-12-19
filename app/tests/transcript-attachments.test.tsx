@@ -662,7 +662,7 @@ test("an image is not probed, its own load already answers", async () => {
  * ONLY 404 MEANS THE FILE IS GONE, AND THE PROBE USED TO READ EVERY OTHER FAILURE AS ONE.
  *
  * `!response.ok` is every status outside 200-299, and exactly one of them says what the tile then
- * says. The route this asks (`server/src/channels/attachments.ts`) deliberately collapses "no such
+ * says. The route this asks (the server) deliberately collapses "no such
  * row", "channel deleted" and "not yours" into 404 so that probing ids learns nothing — that is the
  * status, and the only status, that means "there is no file here for you".
  *

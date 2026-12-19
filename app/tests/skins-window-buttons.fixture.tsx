@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -16,6 +16,7 @@ import { ME_PATH, meBody, PREFERENCES_PATH } from "./accounts-api";
 import { DEPLOYMENT_PATH } from "./admin-settings-api";
 import { answerBotAttention, answerBotsList, attentionOf } from "./bots-api";
 import { CONVERSATIONS_PATH, conversationPage } from "./conversations-api";
+import { WatchedQueryClient } from "./watched-query-client";
 
 /**
  * A skin's frame around a page, as `_authed/_app` draws it, as a page of its own for
@@ -182,7 +183,7 @@ const router = createRouter({
   ]),
   history: createMemoryHistory({ initialEntries: [path] }),
 });
-const client = new QueryClient({
+const client = new WatchedQueryClient({
   defaultOptions: { queries: { retry: false } },
 });
 

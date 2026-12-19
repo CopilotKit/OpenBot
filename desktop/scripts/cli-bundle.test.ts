@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -24,6 +24,9 @@ import {
   resolveCliSource,
   shasumFor,
 } from "./cli-bundle";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (12 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 // Every temp folder a test makes, removed after each test.
 const temps: string[] = [];

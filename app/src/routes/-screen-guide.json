@@ -1,0 +1,633 @@
+{
+  "why": "Every route file under app/src/routes, and how a Bot's \"how do I...\" guide covers it: a screen in the screen guide served by the server (screen: its topic), a page of one (partOf: that screen's topic, and why), an old address that only redirects (oldAddress), or no screen anybody is sent to for a job (notAScreen: why). app/tests/screen-guide-routes.test.ts fails a route that is missing here, so a new screen names its guide topic in the same pull request, and the server's change that adds the guide entry lands with the pin move that brings the route in. The server's guide test reads this list.",
+  "routes": {
+    "__root.tsx": {
+      "notAScreen": "The app's root, which every page is drawn inside."
+    },
+    "_authed.tsx": {
+      "notAScreen": "The signed-in gate, which sends anybody not signed in to sign in."
+    },
+    "_authed/_app.tsx": {
+      "notAScreen": "The frame every page with the sidebar is drawn in."
+    },
+    "_authed/_app/agents/index.tsx": {
+      "oldAddress": true
+    },
+    "_authed/_app/approvals.tsx": {
+      "oldAddress": true
+    },
+    "_authed/_app/artifacts.tsx": {
+      "screen": "artifacts"
+    },
+    "_authed/_app/artifacts_.$artifactId.tsx": {
+      "partOf": "artifacts",
+      "why": "One artifact full size, opened from Artifacts or a conversation's card."
+    },
+    "_authed/_app/bot-admin.$botId.activity.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "The Activity tab of a Bot in Bot admin: what it is doing and has finished."
+    },
+    "_authed/_app/bot-admin.$botId.connectors.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "The Connectors tab of a Bot in Bot admin: its apps and when it asks first."
+    },
+    "_authed/_app/bot-admin.$botId.connectors_.new.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "Add connector, opened from a Bot's Connectors tab in Bot admin: one app put on the Bot."
+    },
+    "_authed/_app/bot-admin.$botId.index.tsx": {
+      "screen": "bot_admin_bot"
+    },
+    "_authed/_app/bot-admin.$botId.routines.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "The Routines & triggers tab of a Bot in Bot admin: its routines and proactivity."
+    },
+    "_authed/_app/bot-admin.$botId.sharing.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "The Sharing tab of a Bot in Bot admin: who can use it."
+    },
+    "_authed/_app/bot-admin.$botId.skills.tsx": {
+      "partOf": "bot_admin_bot",
+      "why": "The Instructions & skills tab of a Bot in Bot admin."
+    },
+    "_authed/_app/bot-admin.$botId.tsx": {
+      "notAScreen": "The frame a Bot's Bot admin tabs are drawn in, which opens the Bot's own page for anybody who doesn't set it up."
+    },
+    "_authed/_app/bot-admin.index.tsx": {
+      "screen": "bot_admin"
+    },
+    "_authed/_app/bot-admin.tsx": {
+      "notAScreen": "The frame Bot admin's pages and its sidebar are drawn in, only where Bot admin is offered."
+    },
+    "_authed/_app/bot.tsx": {
+      "partOf": "conversation",
+      "why": "A Bot's own conversation, where a sign-in card and older links open its screen."
+    },
+    "_authed/_app/bots.$agentId.access.tsx": {
+      "oldAddress": true
+    },
+    "_authed/_app/bots.$agentId.activity.tsx": {
+      "screen": "bot_activity"
+    },
+    "_authed/_app/bots.$agentId.agents.tsx": {
+      "oldAddress": true
+    },
+    "_authed/_app/bots.$agentId.approvals.tsx": {
+      "screen": "bot_approvals"
+    },
+    "_authed/_app/bots.$agentId.apps.tsx": {
+      "screen": "bot_apps"
+    },
+    "_authed/_app/bots.$agentId.computer.tsx": {
+      "screen": "bot_computer"
+    },
+    "_authed/_app/bots.$agentId.connectors.tsx": {
+      "screen": "bot_connectors"
+    },
+    "_authed/_app/bots.$agentId.connectors_.new.tsx": {
+      "partOf": "bot_connectors",
+      "why": "Add connector, opened from a Bot's Connectors: one app put on the Bot."
+    },
+    "_authed/_app/bots.$agentId.index.tsx": {
+      "screen": "bot_page"
+    },
+    "_authed/_app/bots.$agentId.instructions.tsx": {
+      "screen": "bot_instructions_skills"
+    },
+    "_authed/_app/bots.$agentId.memory.tsx": {
+      "screen": "bot_memory"
+    },
+    "_authed/_app/bots.$agentId.proactivity.tsx": {
+      "screen": "bot_proactivity"
+    },
+    "_authed/_app/bots.$agentId.proactivity_.events.new.tsx": {
+      "screen": "bot_add_event"
+    },
+    "_authed/_app/bots.$agentId.proactivity_.focuses.new.tsx": {
+      "screen": "bot_add_focus"
+    },
+    "_authed/_app/bots.$agentId.proactivity_.learned.tsx": {
+      "screen": "bot_proactivity_learned"
+    },
+    "_authed/_app/bots.$agentId.proactivity_.reports-to.tsx": {
+      "screen": "bot_reports_to"
+    },
+    "_authed/_app/bots.$agentId.proactivity_.schedule.tsx": {
+      "screen": "bot_proactivity_schedule"
+    },
+    "_authed/_app/bots.$agentId.reach.tsx": {
+      "screen": "bot_reach"
+    },
+    "_authed/_app/bots.$agentId.responsibilities.tsx": {
+      "oldAddress": true
+    },
+    "_authed/_app/bots.$agentId.routines.tsx": {
+      "screen": "bot_routines"
+    },
+    "_authed/_app/bots.$agentId.settings.tsx": {
+      "screen": "bot_settings_tab"
+    },
+    "_authed/_app/bots.$agentId.setup.tsx": {
+      "screen": "bot_setup"
+    },
+    "_authed/_app/bots.$agentId.setup_.$field.tsx": {
+      "partOf": "bot_setup",
+      "why": "One field of a Bot's Setup, opened from its row there."
+    },
+    "_authed/_app/bots.$agentId.setup_.key.tsx": {
+      "partOf": "bot_setup",
+      "why": "The key a connected Bot's agent is reached with, opened from its Setup."
+    },
+    "_authed/_app/bots.$agentId.sharing.tsx": {
+      "screen": "bot_sharing"
+    },
+    "_authed/_app/bots.$agentId.skills.tsx": {
+      "screen": "bot_skills"
+    },
+    "_authed/_app/bots.index.tsx": {
+      "screen": ["bots", "tasks_list"]
+    },
+    "_authed/_app/bots.templates.$templateId.tsx": {
+      "partOf": "bot_templates",
+      "why": "One template's page, where Use template is pressed."
+    },
+    "_authed/_app/bots.templates.index.tsx": {
+      "screen": "bot_templates"
+    },
+    "_authed/_app/browser.tsx": {
+      "screen": "teach_a_bot"
+    },
+    "_authed/_app/capabilities.index.tsx": {
+      "oldAddress": true
+    },
+    "_authed/_app/capabilities.memory.tsx": {
+      "oldAddress": true
+    },
+    "_authed/_app/capabilities.skills.tsx": {
+      "oldAddress": true
+    },
+    "_authed/_app/channel/$channelId.tsx": {
+      "screen": "conversation"
+    },
+    "_authed/_app/channel/new.tsx": {
+      "partOf": "conversation",
+      "why": "A new conversation, until its first message is sent."
+    },
+    "_authed/_app/chief-of-staff.index.tsx": {
+      "screen": "chief_of_staff"
+    },
+    "_authed/_app/chief-of-staff.made.tsx": {
+      "partOf": "chief_of_staff",
+      "why": "Made, a list opened from the Chief of Staff's page."
+    },
+    "_authed/_app/chief-of-staff.settings.activity.tsx": {
+      "partOf": "chief_of_staff_settings",
+      "why": "What the Chief of Staff raised and held back, opened from Activity in its settings."
+    },
+    "_authed/_app/chief-of-staff.settings.apps.tsx": {
+      "screen": "chief_of_staff_apps"
+    },
+    "_authed/_app/chief-of-staff.settings.index.tsx": {
+      "screen": "chief_of_staff_settings"
+    },
+    "_authed/_app/chief-of-staff.settings.instructions.tsx": {
+      "screen": "chief_of_staff_instructions"
+    },
+    "_authed/_app/chief-of-staff.settings.schedule.tsx": {
+      "partOf": "chief_of_staff_settings",
+      "why": "How often the Chief of Staff looks, opened from Schedule in its settings."
+    },
+    "_authed/_app/chief-of-staff.tasks.tsx": {
+      "partOf": "chief_of_staff",
+      "why": "All tasks, a list opened from the Chief of Staff's page."
+    },
+    "_authed/_app/connections.$key.tsx": {
+      "screen": "app_connection"
+    },
+    "_authed/_app/connections.$key_.bots.$agentId.tsx": {
+      "oldAddress": true
+    },
+    "_authed/_app/connections.$key_.tools.$tool.tsx": {
+      "oldAddress": true
+    },
+    "_authed/_app/connections.browse.arcade.tsx": {
+      "screen": "apps_browse_arcade"
+    },
+    "_authed/_app/connections.browse.composio.tsx": {
+      "screen": "apps_browse"
+    },
+    "_authed/_app/connections.index.tsx": {
+      "screen": "apps"
+    },
+    "_authed/_app/connections.new.tsx": {
+      "screen": "apps_custom_mcp"
+    },
+    "_authed/_app/group/$channelId.tsx": {
+      "partOf": "conversation",
+      "why": "A conversation with several Bots."
+    },
+    "_authed/_app/group/new.tsx": {
+      "oldAddress": true
+    },
+    "_authed/_app/index.tsx": {
+      "screen": "home"
+    },
+    "_authed/_app/invitations.$invitationId.tsx": {
+      "screen": "invitation"
+    },
+    "_authed/_app/invitations.index.tsx": {
+      "screen": "invitations"
+    },
+    "_authed/_app/memory.tsx": {
+      "screen": "memory"
+    },
+    "_authed/_app/memory_.import.tsx": {
+      "screen": "memory_import"
+    },
+    "_authed/_app/reachability.tsx": {
+      "oldAddress": true
+    },
+    "_authed/_app/reconnect.tsx": {
+      "screen": "apps_reconnect_after_move"
+    },
+    "_authed/_app/reconnect_.$appId.tsx": {
+      "partOf": "apps_reconnect_after_move",
+      "why": "One app on Reconnect your apps."
+    },
+    "_authed/_app/report-a-bug.tsx": {
+      "screen": "report_a_bug"
+    },
+    "_authed/_app/responsibilities.tsx": {
+      "oldAddress": true
+    },
+    "_authed/_app/routines.tsx": {
+      "screen": "routines"
+    },
+    "_authed/_app/routines_.check-ins.$checkInId.tsx": {
+      "screen": "routine_check_in"
+    },
+    "_authed/_app/routines_.goals.$goalId.tsx": {
+      "screen": "routine_goal"
+    },
+    "_authed/_app/routines_.new.tsx": {
+      "screen": "routine_new"
+    },
+    "_authed/_app/routines_.schedules.$routineId.tsx": {
+      "screen": "routine_schedule"
+    },
+    "_authed/_app/routines_.schedules.$routineId_.edit.tsx": {
+      "partOf": "routine_schedule",
+      "why": "Editing a routine, opened by its Edit."
+    },
+    "_authed/_app/s/$screen.tsx": {
+      "notAScreen": "Screens only a skin has, which go Home without that skin."
+    },
+    "_authed/_app/skills.tsx": {
+      "screen": "skills"
+    },
+    "_authed/_app/skills_.$slug.tsx": {
+      "screen": "skill_page"
+    },
+    "_authed/_app/skills_.new.tsx": {
+      "screen": "skill_new"
+    },
+    "_authed/_app/start.$startId.tsx": {
+      "notAScreen": "A conversation from Home for the moment before it exists."
+    },
+    "_authed/_app/team-bots.tsx": {
+      "oldAddress": true
+    },
+    "_authed/_app/teams.tsx": {
+      "oldAddress": true
+    },
+    "_authed/_app/teams_.$teamId.tsx": {
+      "oldAddress": true
+    },
+    "_authed/_app/teams_.new.tsx": {
+      "oldAddress": true
+    },
+    "_authed/_app/windows-computer.tsx": {
+      "partOf": "bot_computer",
+      "why": "A person's Windows computer, experimental and only where it is on, opened from a Bot's Computer."
+    },
+    "_authed/admin/approvals.tsx": {
+      "screen": "organization_approvals"
+    },
+    "_authed/admin/approvals_.describe.tsx": {
+      "screen": "admin_approvals_describe"
+    },
+    "_authed/admin/approvals_.guidance.tsx": {
+      "screen": "admin_approvals_guidance"
+    },
+    "_authed/admin/artifacts.tsx": {
+      "screen": "admin_artifacts"
+    },
+    "_authed/admin/audit.tsx": {
+      "screen": "audit"
+    },
+    "_authed/admin/boundaries.tsx": {
+      "screen": "admin_boundaries"
+    },
+    "_authed/admin/boundaries_.$index.tsx": {
+      "screen": "admin_boundary"
+    },
+    "_authed/admin/boundaries_.new.tsx": {
+      "screen": "admin_new_boundary"
+    },
+    "_authed/admin/components/$name.tsx": {
+      "screen": "admin_component"
+    },
+    "_authed/admin/components/$name_.bots.tsx": {
+      "partOf": "admin_component",
+      "why": "The Bots a UI component is available to, opened from its page."
+    },
+    "_authed/admin/components/index.tsx": {
+      "screen": "admin_components"
+    },
+    "_authed/admin/computers.tsx": {
+      "screen": "admin_computers"
+    },
+    "_authed/admin/credentials.tsx": {
+      "screen": "admin_vault"
+    },
+    "_authed/admin/credentials_.new.tsx": {
+      "screen": "admin_new_key"
+    },
+    "_authed/admin/enterprise.tsx": {
+      "oldAddress": true
+    },
+    "_authed/admin/history-sync.tsx": {
+      "screen": "admin_history_sync"
+    },
+    "_authed/admin/history-sync_.$source.tsx": {
+      "partOf": "admin_history_sync",
+      "why": "One source of Enterprise history, which its jobs walk through."
+    },
+    "_authed/admin/identity-providers.tsx": {
+      "screen": "identity_providers"
+    },
+    "_authed/admin/index.tsx": {
+      "screen": "admin_overview"
+    },
+    "_authed/admin/instructions.tsx": {
+      "screen": "admin_organization_instructions"
+    },
+    "_authed/admin/learning.tsx": {
+      "screen": "admin_learning"
+    },
+    "_authed/admin/management.tsx": {
+      "screen": "admin_managed_updates"
+    },
+    "_authed/admin/people.tsx": {
+      "screen": "people"
+    },
+    "_authed/admin/permissions.tsx": {
+      "screen": "permissions"
+    },
+    "_authed/admin/permissions_.describe.tsx": {
+      "screen": "admin_permissions_describe"
+    },
+    "_authed/admin/playground.tsx": {
+      "screen": "admin_playground"
+    },
+    "_authed/admin/plugins/$key.tsx": {
+      "screen": "admin_app"
+    },
+    "_authed/admin/plugins/$key_.bots.$agentId.tsx": {
+      "screen": "admin_bot_app_actions"
+    },
+    "_authed/admin/plugins/$key_.host-token.tsx": {
+      "partOf": "admin_app",
+      "why": "Reaching an app's server as the person asking, opened from the app's page."
+    },
+    "_authed/admin/plugins/$key_.tools.$tool.tsx": {
+      "screen": "admin_app_tool"
+    },
+    "_authed/admin/plugins/arcade.tsx": {
+      "screen": "admin_arcade"
+    },
+    "_authed/admin/plugins/composio.tsx": {
+      "screen": "admin_composio"
+    },
+    "_authed/admin/plugins/index.tsx": {
+      "screen": "admin_apps"
+    },
+    "_authed/admin/plugins/new.tsx": {
+      "screen": "admin_new_app"
+    },
+    "_authed/admin/proactive.tsx": {
+      "screen": "admin_proactivity"
+    },
+    "_authed/admin/providers.tsx": {
+      "screen": "organization_ai_keys"
+    },
+    "_authed/admin/providers_.$provider.tsx": {
+      "partOf": "organization_ai_keys",
+      "why": "One provider's page, which the AI provider jobs walk through."
+    },
+    "_authed/admin/providers_.$provider_.change.tsx": {
+      "partOf": "organization_ai_keys",
+      "why": "Changing a provider, which the AI provider jobs walk through."
+    },
+    "_authed/admin/providers_.new.tsx": {
+      "partOf": "organization_ai_keys",
+      "why": "Connecting another AI, which the AI provider jobs walk through."
+    },
+    "_authed/admin/route.tsx": {
+      "notAScreen": "Admin's frame, its sidebar around each Admin page."
+    },
+    "_authed/admin/skills.tsx": {
+      "screen": "admin_skills"
+    },
+    "_authed/admin/skills_.$slug.tsx": {
+      "screen": "admin_skill"
+    },
+    "_authed/admin/skills_.new.tsx": {
+      "screen": "admin_new_skill"
+    },
+    "_authed/admin/support-access.tsx": {
+      "screen": "admin_support_access"
+    },
+    "_authed/admin/teams.tsx": {
+      "screen": "teams"
+    },
+    "_authed/admin/teams_.$teamId.tsx": {
+      "screen": "admin_team"
+    },
+    "_authed/admin/teams_.new.tsx": {
+      "screen": "admin_new_team"
+    },
+    "_authed/admin/usage.tsx": {
+      "screen": "admin_usage"
+    },
+    "_authed/admin/what-if.tsx": {
+      "screen": "admin_what_if"
+    },
+    "_authed/onboarding.tsx": {
+      "notAScreen": "The first-run steps after signing up, which nobody is sent back to."
+    },
+    "_authed/settings/_personal.tsx": {
+      "notAScreen": "The personal edition's gate for the Settings pages only it has."
+    },
+    "_authed/settings/_personal/activity.tsx": {
+      "screen": "settings_activity"
+    },
+    "_authed/settings/_personal/plugins.$.tsx": {
+      "oldAddress": true
+    },
+    "_authed/settings/_personal/skills_.$slug.tsx": {
+      "oldAddress": true
+    },
+    "_authed/settings/_personal/skills_.new.tsx": {
+      "oldAddress": true
+    },
+    "_authed/settings/_personal/vault_.new.tsx": {
+      "screen": "settings_new_key"
+    },
+    "_authed/settings/api-keys.tsx": {
+      "screen": "api_keys"
+    },
+    "_authed/settings/approvals.tsx": {
+      "screen": "approvals"
+    },
+    "_authed/settings/browsers.tsx": {
+      "oldAddress": true
+    },
+    "_authed/settings/chief-of-staff.tsx": {
+      "oldAddress": true
+    },
+    "_authed/settings/chief-of-staff_.instructions.tsx": {
+      "oldAddress": true
+    },
+    "_authed/settings/components-gallery/$name.tsx": {
+      "notAScreen": "One component in the gallery, for whoever builds components."
+    },
+    "_authed/settings/components-gallery/index.tsx": {
+      "notAScreen": "The gallery of what a Bot can draw, for whoever builds components."
+    },
+    "_authed/settings/computer.tsx": {
+      "screen": "settings_computer"
+    },
+    "_authed/settings/computer_.coding-agents.tsx": {
+      "screen": "coding_agents"
+    },
+    "_authed/settings/connected-accounts/$key.tsx": {
+      "oldAddress": true
+    },
+    "_authed/settings/connected-accounts/index.tsx": {
+      "oldAddress": true
+    },
+    "_authed/settings/credentials.tsx": {
+      "oldAddress": true
+    },
+    "_authed/settings/credentials_.new.tsx": {
+      "oldAddress": true
+    },
+    "_authed/settings/import.tsx": {
+      "screen": "import"
+    },
+    "_authed/settings/import_.$source.tsx": {
+      "partOf": "import",
+      "why": "One assistant's import steps, which the import job walks through."
+    },
+    "_authed/settings/imports.$importId.tsx": {
+      "partOf": "import",
+      "why": "One import made, listed on Import."
+    },
+    "_authed/settings/imports_.$importId.projects.$botId.tsx": {
+      "partOf": "import",
+      "why": "One imported project, opened from its import."
+    },
+    "_authed/settings/index.tsx": {
+      "screen": "account"
+    },
+    "_authed/settings/learning.tsx": {
+      "oldAddress": true
+    },
+    "_authed/settings/memory.tsx": {
+      "oldAddress": true
+    },
+    "_authed/settings/notifications.tsx": {
+      "screen": "notifications"
+    },
+    "_authed/settings/organization.tsx": {
+      "screen": "organization"
+    },
+    "_authed/settings/passwords.tsx": {
+      "oldAddress": true
+    },
+    "_authed/settings/providers.tsx": {
+      "screen": "ai_keys"
+    },
+    "_authed/settings/providers_.$provider.tsx": {
+      "partOf": "ai_keys",
+      "why": "One provider's page, which the AI provider jobs walk through."
+    },
+    "_authed/settings/providers_.$provider_.change.tsx": {
+      "partOf": "ai_keys",
+      "why": "Changing a provider, which the AI provider jobs walk through."
+    },
+    "_authed/settings/providers_.new.tsx": {
+      "partOf": "ai_keys",
+      "why": "Connecting another AI, which the AI provider jobs walk through."
+    },
+    "_authed/settings/route.tsx": {
+      "notAScreen": "Settings' frame, its sidebar around each Settings page."
+    },
+    "_authed/settings/sessions.tsx": {
+      "screen": "sessions"
+    },
+    "_authed/settings/setup.tsx": {
+      "screen": "settings_setup"
+    },
+    "_authed/settings/skills.tsx": {
+      "oldAddress": true
+    },
+    "_authed/settings/teams.tsx": {
+      "screen": "team_directory"
+    },
+    "_authed/settings/teams_.$teamId.tsx": {
+      "screen": "team_page"
+    },
+    "_authed/settings/teams_.new.tsx": {
+      "screen": "team_new"
+    },
+    "_authed/settings/this-computer.tsx": {
+      "oldAddress": true
+    },
+    "_authed/settings/usage.tsx": {
+      "screen": "settings_usage"
+    },
+    "_authed/settings/vault.tsx": {
+      "screen": ["passwords", "vault"]
+    },
+    "_authed/sign-in/$requestId.tsx": {
+      "partOf": "passwords",
+      "why": "A Bot's sign-in card on a page of its own, where a link to it from Slack, a text or a phone lands."
+    },
+    "_authed/terms.tsx": {
+      "notAScreen": "Agreeing to OpenBot Cloud's terms, where sign-in sends a person until they do."
+    },
+    "accept-invite.tsx": {
+      "notAScreen": "Where an invitation email's button lands, before sign-in."
+    },
+    "connecting.tsx": {
+      "notAScreen": "The step an app's sign-in passes through, in the tab it opened."
+    },
+    "desktop-return.tsx": {
+      "notAScreen": "Where an app sign-in started in OpenBot Desktop comes back to in the browser."
+    },
+    "desktop.signed-in.tsx": {
+      "notAScreen": "Where OpenBot Desktop's window takes its sign-in from the browser."
+    },
+    "embed-refused.tsx": {
+      "notAScreen": "Said when signing in through the app OpenBot is embedded in was refused."
+    },
+    "sign.tsx": {
+      "notAScreen": "Signing in, where a person who needs to already is."
+    },
+    "support-ended.tsx": {
+      "notAScreen": "Said to support staff when their support session has ended, where its Exit and its end send them."
+    }
+  }
+}

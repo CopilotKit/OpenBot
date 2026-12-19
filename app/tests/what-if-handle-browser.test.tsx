@@ -12,6 +12,7 @@ import {
 } from "./organization-notices-browser";
 import { test } from "./renderer-crash";
 import answers from "./what-if.fixture.json";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * "Try a change" on an Audit row's "Why?" hands the row's action to What would happen by a short
@@ -57,7 +58,9 @@ class WhatIfServer extends FakeServer {
 async function startsFromTheAction(page: Page, server: WhatIfServer) {
   await page.getByRole("heading", { name: "What would happen" }).waitFor();
   await page.getByText("Sales", { exact: true }).first().waitFor();
-  expect(await page.getByText("Something went wrong").count()).toBe(0);
+  await expectSettled(() =>
+    page.getByText("Something went wrong").count(),
+  ).toBe(0);
   await style(page);
   const before = server.checked.length;
   await page.getByRole("button", { name: "Check" }).click();
@@ -95,7 +98,7 @@ describe.skipIf(!asked)("Try a change, with an all-digit handle", () => {
         await tryIt.waitFor();
         await style(page);
         await shoot(page, "what-if-handle", "why", engine, LOOK);
-        expect(await tryIt.getAttribute("href")).toBe(
+        await expectSettled(() => tryIt.getAttribute("href")).toBe(
           `/admin/what-if?from=w${DIGITS}`,
         );
 

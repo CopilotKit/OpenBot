@@ -1,0 +1,1049 @@
+# Imports from other assistants: a person uploads what they exported from ChatGPT, Claude, Grok or
+# another assistant, and everything in it comes into OpenBot as theirs.
+#
+# One area of OpenBot's REST API. `bun run api:bundle` joins every area with common.yaml into
+# api/openapi.yaml, the file every client and check reads. See api/README.md.
+#
+# An import, as the web app and OpenBot Desktop run it:
+#   1. createAssistantImport with the file's size (and, from Desktop, the source it read). The answer says
+#      how big each part is (partBytes) and how many parts there are.
+#   2. uploadAssistantImportPart for each part, in any order. A part that already arrived is skipped, so an
+#      upload that dropped goes on with whatever receivedParts doesn't list.
+#   3. startAssistantImport, then getAssistantImport until it is imported or failed. progress says how far it
+#      has got; once imported, summary says what came in and what to connect again.
+#
+# SAFE TO REPEAT. Uploading a newer export of the same account later adds what is new and updates
+# what changed. Nothing is ever made twice.
+paths:
+  /api/v2/organizations/{organizationId}/assistant-imports:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    post:
+      tags: [Imports]
+      operationId: createAssistantImport
+      summary: Start importing a file from another assistant
+      description: >-
+        Start an import of a file the caller exported from another assistant:
+        a ChatGPT, Claude or Grok data export (the zip as it was downloaded,
+        or a file from it), a Grok Bot's export, a SKILL.md folder as a zip,
+        or, from OpenBot Desktop, a coding agent's folders as a zip. The
+        answer says how big each part is; upload the file's parts with
+        uploadAssistantImportPart, then start it with startAssistantImport. Everything
+        imported belongs to the caller, in this organization only.
+
+
+        source is optional: without it, OpenBot tells the source from the
+        file's contents when the import starts. Served everywhere: OpenBot
+        Cloud, a self-hosted OpenBot and OpenBot Desktop. A file is at most
+        maxFileBytes. A person starts at most 20 imports of files they
+        upload a day; OpenBot Desktop's syncs of a coding agent (source
+        claude-code, codex or cursor) have their own 30 a day for each
+        source. Past either, the answer is 429 with Retry-After.
+      security:
+        - webSession: []
+        - appOAuth: [assistant-imports:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssistantImportInput'
+            examples:
+              chatgpt:
+                $ref: '#/components/examples/AssistantImportInputExample'
+      responses:
+        '201':
+          description: The import, waiting for its file.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantImport'
+              examples:
+                waiting:
+                  $ref: '#/components/examples/AssistantImportWaitingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    get:
+      tags: [Imports]
+      operationId: listAssistantImports
+      summary: List the caller's imports
+      description: >-
+        List the imports the caller started in this organization, newest
+        first, each with its summary once imported: what came in from where,
+        and when. With source, only that source's. Only the caller's own.
+      security:
+        - webSession: []
+        - appOAuth: [assistant-imports:read]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/Limit'
+        - $ref: './common.yaml#/components/parameters/Cursor'
+        - name: source
+          in: query
+          required: false
+          description: Only the imports from this source.
+          schema:
+            $ref: '#/components/schemas/ImportSourceInput'
+      responses:
+        '200':
+          description: A page of imports.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantImportPage'
+              examples:
+                page:
+                  $ref: '#/components/examples/AssistantImportPageExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AssistantImportId'
+    get:
+      tags: [Imports]
+      operationId: getAssistantImport
+      summary: Read an import
+      description: >-
+        Return where the caller's import stands: which parts have arrived,
+        how far importing has got, and once imported, the summary: how many
+        conversations, Bots, routines, skills and memories were added,
+        updated or already here, whether custom instructions were added,
+        which apps to connect again, and notes on anything left out and why.
+        Only the person who started it reads it.
+      security:
+        - webSession: []
+        - appOAuth: [assistant-imports:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The import.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantImport'
+              examples:
+                importing:
+                  $ref: '#/components/examples/AssistantImportImportingExample'
+                imported:
+                  $ref: '#/components/examples/AssistantImportImportedExample'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/AssistantImportNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/parts/{partNumber}:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AssistantImportId'
+      - $ref: '#/components/parameters/AssistantImportPartNumber'
+    put:
+      tags: [Imports]
+      operationId: uploadAssistantImportPart
+      summary: Upload one part of the file
+      description: >-
+        Upload one part of the file: the bytes from (partNumber - 1) *
+        partBytes, partBytes long, the last part whatever is left. Parts go
+        in any order. Uploading a part that already arrived changes nothing
+        and answers 200 again, so after a drop an app sends whatever
+        receivedParts doesn't list. A part of the wrong size is refused with
+        400. At most 120 parts a minute for each person.
+      security:
+        - webSession: []
+        - appOAuth: [assistant-imports:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: The part arrived (or had already arrived).
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantImport'
+              examples:
+                receiving:
+                  $ref: '#/components/examples/AssistantImportReceivingExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/AssistantImportNotFound'
+        '409':
+          $ref: '#/components/responses/AssistantImportConflict'
+        '413':
+          $ref: './common.yaml#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/start:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AssistantImportId'
+    post:
+      tags: [Imports]
+      operationId: startAssistantImport
+      summary: Import the uploaded file
+      description: >-
+        Once every part has arrived, import the file in the background. The
+        source is told from the file's contents first (or taken from the
+        import's source), and a file OpenBot can't read is refused with 422
+        and the code ASSISTANT_IMPORT_NOT_RECOGNIZED before anything changes. An
+        upload is read as the caller's own, so a file that holds more than one
+        person's data (a Claude organization's export, which its Primary Owner
+        downloads with every member's conversations) is refused with 422 and
+        the code ASSISTANT_IMPORT_SEVERAL_PEOPLE before anything changes, each
+        time it is started; each member's history comes to their own account
+        through an Enterprise history sync (connectImportSync). Read
+        getAssistantImport until status is imported or failed. Starting again
+        while it runs, or after it finished, changes nothing and answers
+        where it stands; starting a failed import tries again from where it
+        stopped, and nothing already imported is imported twice. A missing
+        part answers 409 with ASSISTANT_IMPORT_INCOMPLETE.
+
+
+        Every conversation comes in marked with where it came from
+        (Conversation.importedFrom), found by search, and goes on with the
+        Bot its project became, or with the caller's own assistant. A
+        conversation imported before is matched by its id there: changed
+        since, it is updated in place; unchanged, it is left alone. The
+        uploaded file is removed once the import is done.
+      security:
+        - webSession: []
+        - appOAuth: [assistant-imports:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Importing, or where the import stands.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantImport'
+              examples:
+                importing:
+                  $ref: '#/components/examples/AssistantImportImportingExample'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/AssistantImportNotFound'
+        '409':
+          $ref: '#/components/responses/AssistantImportConflict'
+        '422':
+          $ref: '#/components/responses/AssistantImportNotRecognized'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/assistant-imports/{assistantImportId}/projects/{botId}/instructions:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/AssistantImportId'
+      - name: botId
+        in: path
+        required: true
+        description: The Bot the project became, as summary.projects names it.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+    post:
+      tags: [Imports]
+      operationId: addImportedProjectInstructions
+      summary: Give an imported project its name and instructions
+      description: >-
+        Some exports hold a project's conversations but not its name or
+        instructions (ChatGPT's). The import lists those projects in
+        summary.projects, each a Bot of the caller's. The person opens a chat
+        in the project there, pastes the project prompt, and sends its whole
+        answer here: the Bot takes the project's name and instructions from
+        it, word for word, as a Bot's instructions are kept (instructions
+        over the role description's limit go on in a file on the Bot's
+        computer). Sending again replaces them. Importing the same export
+        again leaves them as they are.
+
+
+        The answer is read in the prompt's shape: a line PROJECT NAME:,
+        then INSTRUCTIONS: on a line of its own, the instructions, and END
+        OF INSTRUCTIONS. UNKNOWN for the name keeps the Bot's name; NONE for
+        the instructions sets only the name. An answer not in that shape is
+        refused with 422 and the code IMPORT_PROJECT_ANSWER_NOT_RECOGNIZED,
+        and nothing changes. Answers with the import as it now stands.
+      security:
+        - webSession: []
+        - appOAuth: [assistant-imports:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportedProjectInstructionsInput'
+            examples:
+              answer:
+                value:
+                  answer: "```\nPROJECT NAME: Kitchen remodel\nINSTRUCTIONS:\nYou help me plan the kitchen remodel. Keep a running budget and flag anything over 500.\nEND OF INSTRUCTIONS\n```"
+      responses:
+        '200':
+          description: The import, with the project's Bot named and its instructions added.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantImport'
+              examples:
+                imported:
+                  $ref: '#/components/examples/AssistantImportImportedExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/AssistantImportNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '422':
+          $ref: '#/components/responses/ImportProjectAnswerNotRecognized'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/import-reminder:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Imports]
+      operationId: getImportReminder
+      summary: Read the reminder to import a fresh export
+      description: >-
+        ChatGPT, Claude and Grok can't be read by another app, so a person
+        keeps OpenBot in step by uploading a fresh export now and then. This
+        reminder says when, for each source they imported from: due lists
+        the sources whose last import is older than everyDays. On by default
+        once a person has imported, every 30 days. Only the caller's own.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [assistant-imports:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The reminder.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportReminder'
+              examples:
+                due:
+                  $ref: '#/components/examples/ImportReminderExample'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Imports]
+      operationId: updateImportReminder
+      summary: Turn the reminder on or off, or change how often
+      description: >-
+        Turn the caller's reminder to import a fresh export on or off, or
+        change how many days pass before it is due. A field left out stays
+        as it is. Snoozing one source's reminder is done by importing it
+        again.
+      security:
+        - webSession: []
+        - appOAuth: [assistant-imports:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportReminderInput'
+            examples:
+              off:
+                value:
+                  enabled: false
+      responses:
+        '200':
+          description: The reminder as it is now.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportReminder'
+              examples:
+                due:
+                  $ref: '#/components/examples/ImportReminderExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+components:
+  parameters:
+    AssistantImportId:
+      name: assistantImportId
+      in: path
+      required: true
+      description: The import's id.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+        pattern: ^[A-Za-z0-9_-]+$
+      example: aim_0e1f2a3b4c5d6f1d
+    AssistantImportPartNumber:
+      name: partNumber
+      in: path
+      required: true
+      description: Which part of the file, counted from 1.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 10000
+      example: 1
+  schemas:
+    ImportSourceInput:
+      type: string
+      enum:
+        - chatgpt
+        - claude
+        - grok
+        - grok-bot
+        - memory-prompt
+        - skill-upload
+        - claude-enterprise
+        - chatgpt-enterprise
+        - claude-code
+        - codex
+        - cursor
+      description: >-
+        Where an import comes from. chatgpt, claude and grok: that
+        assistant's data export. grok-bot: the export a Grok Bot writes of
+        its own setup. memory-prompt: another assistant's answer to OpenBot's
+        memory prompt. skill-upload: a SKILL.md folder (the Agent Skills
+        standard). claude-enterprise and chatgpt-enterprise: an
+        organization's history pulled through the vendor's compliance API.
+        claude-code, codex and cursor: a coding agent's folders on the
+        person's computer, sent by OpenBot Desktop.
+    ImportSource:
+      type: string
+      x-extensible-enum:
+        - chatgpt
+        - claude
+        - grok
+        - grok-bot
+        - memory-prompt
+        - skill-upload
+        - claude-enterprise
+        - chatgpt-enterprise
+        - claude-code
+        - codex
+        - cursor
+      description: >-
+        Where an import came from, as ImportSourceInput lists them. A later
+        OpenBot may add a source; show sourceName for one you don't know.
+    AssistantImportInput:
+      type: object
+      additionalProperties: false
+      required: [sizeBytes]
+      properties:
+        sizeBytes:
+          type: integer
+          minimum: 1
+          description: The file's size in bytes. At most maxFileBytes.
+        fileName:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The file's name as the person picked it, shown in the list of imports.
+        source:
+          $ref: '#/components/schemas/ImportSourceInput'
+          description: >-
+            Where the file comes from, when the app knows: OpenBot Desktop
+            sends claude-code, codex or cursor with a coding agent's folders.
+            Left out, the source is told from the file's contents.
+    ImportApplyCount:
+      type: object
+      required: [added, updated, unchanged, skipped]
+      description: >-
+        What an import did with one kind of thing: added new, updated in
+        place because it changed there, left alone because it hadn't, or
+        skipped (notes say why).
+      properties:
+        added:
+          type: integer
+          minimum: 0
+        updated:
+          type: integer
+          minimum: 0
+        unchanged:
+          type: integer
+          minimum: 0
+        skipped:
+          type: integer
+          minimum: 0
+    ImportNote:
+      type: object
+      required: [code, message]
+      description: Something that came in differently, or not at all, and why, in a sentence a person reads.
+      properties:
+        code:
+          type: string
+          x-extensible-enum:
+            - secret-dropped
+            - file-missing
+            - branch-left
+            - item-skipped
+            - format-unknown
+            - partial
+          description: >-
+            secret-dropped: a key, token or password was found and left
+            behind. file-missing: the export names a file it doesn't hold.
+            branch-left: earlier versions of edited or regenerated answers
+            were left out; the version last shown came. item-skipped: an item
+            couldn't be imported; message says which and why. format-unknown:
+            part of the file wasn't in a shape OpenBot knows. partial: some of
+            the file couldn't be read. A later OpenBot may add a code; show
+            the message.
+        message:
+          type: string
+          minLength: 1
+        count:
+          type: integer
+          minimum: 1
+          description: How many items the note is about.
+    ImportSummary:
+      type: object
+      required: [conversations, bots, routines, skills, memories, instructions, apps, reconnect, notes]
+      description: What an import brought in, once it is done.
+      properties:
+        conversations:
+          $ref: '#/components/schemas/ImportApplyCount'
+        bots:
+          $ref: '#/components/schemas/ImportApplyCount'
+        routines:
+          $ref: '#/components/schemas/ImportApplyCount'
+          description: Routines always arrive switched off; the person turns each on.
+        skills:
+          $ref: '#/components/schemas/ImportApplyCount'
+        memories:
+          $ref: '#/components/schemas/ImportApplyCount'
+        instructions:
+          type: string
+          x-extensible-enum: [added, unchanged, none, skipped]
+          description: >-
+            added: custom instructions from there were added to the person's
+            standing instructions. unchanged: they were there already. none:
+            the file held none. skipped: they came, but could go nowhere (this
+            OpenBot keeps no memory, and they don't fit in standing
+            instructions); a note says so.
+        apps:
+          $ref: '#/components/schemas/ImportApplyCount'
+        reconnect:
+          type: array
+          description: The apps to connect again, one press each. No sign-in ever moves.
+          items:
+            $ref: './moves.yaml#/components/schemas/ReconnectApp'
+        notes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportNote'
+        projects:
+          type: array
+          description: >-
+            The projects that became Bots without their instructions, because
+            the export doesn't hold them (ChatGPT's holds neither a project's
+            name nor its instructions). Each takes them from the project
+            prompt's answer (addImportedProjectInstructions). Absent when there
+            are none.
+          items:
+            $ref: '#/components/schemas/ImportedProject'
+    ImportedProject:
+      type: object
+      required: [botId, name, instructions]
+      properties:
+        botId:
+          type: string
+          minLength: 1
+          description: The Bot the project became.
+        name:
+          type: string
+          minLength: 1
+          description: The Bot's name, as imported or as the answer set it.
+        instructions:
+          type: string
+          x-extensible-enum: [missing, added]
+          description: >-
+            missing: the Bot has no instructions from the project yet.
+            added: they came from the project prompt's answer. A later
+            OpenBot may add a value; read one you don't know as added.
+    ImportedProjectInstructionsInput:
+      type: object
+      additionalProperties: false
+      required: [answer]
+      properties:
+        answer:
+          type: string
+          minLength: 1
+          maxLength: 100000
+          description: The other assistant's whole answer to the project prompt, as pasted.
+    AssistantImportProgress:
+      type: object
+      required: [stage, conversations]
+      description: How far an import has got, while importing.
+      properties:
+        stage:
+          type: string
+          x-extensible-enum: [reading, skills, apps, bots, memories, conversations, finishing]
+          description: >-
+            What it is bringing in now, in the order it goes. A later OpenBot
+            may add a stage; show it as importing.
+        conversations:
+          type: integer
+          minimum: 0
+          description: How many conversations are in so far.
+        conversationsTotal:
+          type: integer
+          minimum: 0
+          description: How many conversations the file holds, once known.
+    AssistantImport:
+      type: object
+      required: [id, status, createdAt, sizeBytes, partBytes, partCount, maxFileBytes, receivedParts]
+      properties:
+        id:
+          type: string
+          minLength: 1
+        status:
+          type: string
+          x-extensible-enum: [waiting-for-file, receiving, ready, importing, imported, failed]
+          description: >-
+            waiting-for-file: no part has arrived. receiving: some parts have
+            arrived. ready: every part arrived; start it. importing: being
+            imported. imported: done; read summary. failed: it stopped; error
+            says why, and starting again goes on from there. A later OpenBot
+            may add a status; read one you don't know as importing.
+        source:
+          $ref: '#/components/schemas/ImportSource'
+          description: Where it came from, once known (sent with the import, or told from the file when it starts).
+        sourceName:
+          type: string
+          minLength: 1
+          description: Where it came from as a person reads it, such as ChatGPT, once known.
+        fileName:
+          type: string
+        sizeBytes:
+          type: integer
+          minimum: 1
+        partBytes:
+          type: integer
+          minimum: 1
+          description: How many bytes each part holds; the last holds what is left.
+        partCount:
+          type: integer
+          minimum: 1
+        maxFileBytes:
+          type: integer
+          minimum: 1
+          description: The largest file this OpenBot takes.
+        receivedParts:
+          type: array
+          description: The numbers of the parts that arrived.
+          items:
+            type: integer
+            minimum: 1
+        progress:
+          $ref: '#/components/schemas/AssistantImportProgress'
+        summary:
+          $ref: '#/components/schemas/ImportSummary'
+          description: What came in, once imported.
+        reconnect:
+          type: array
+          description: >-
+            Once imported, the apps to connect again (the same list as
+            summary.reconnect), so the list of imports says what is still to
+            connect without reading each one.
+          items:
+            $ref: './moves.yaml#/components/schemas/ReconnectApp'
+        error:
+          type: string
+          minLength: 1
+          description: What went wrong, when failed, in a sentence a person reads.
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+    AssistantImportPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssistantImport'
+        nextCursor:
+          type: [string, 'null']
+          description: Pass as cursor for the next page; null or absent on the last.
+    ConversationImportedFrom:
+      type: object
+      required: [source, sourceName, importedAt]
+      description: >-
+        Where a conversation came from, when it was imported from another
+        assistant: shown on it as "Imported from ChatGPT". Absent from a
+        conversation started in OpenBot.
+      properties:
+        source:
+          $ref: '#/components/schemas/ImportSource'
+        sourceName:
+          type: string
+          minLength: 1
+          description: The assistant as a person reads it, such as ChatGPT.
+        importedAt:
+          type: string
+          format: date-time
+          description: When it was last brought in or brought up to date.
+    ImportReminderDue:
+      type: object
+      required: [source, sourceName, lastImportedAt]
+      properties:
+        source:
+          $ref: '#/components/schemas/ImportSource'
+        sourceName:
+          type: string
+          minLength: 1
+          description: The source as a person reads it, such as ChatGPT.
+        lastImportedAt:
+          type: string
+          format: date-time
+    ImportReminder:
+      type: object
+      required: [enabled, everyDays, due]
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the reminder is on.
+        everyDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+          description: How many days after a source's last import it is due again.
+        due:
+          type: array
+          description: The sources due a fresh export now. Empty when the reminder is off.
+          items:
+            $ref: '#/components/schemas/ImportReminderDue'
+    ImportReminderInput:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+        everyDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+  responses:
+    AssistantImportNotFound:
+      description: The import doesn't exist, or isn't the caller's.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notFound:
+              value:
+                type: https://open.bot/errors/assistant-import-not-found
+                title: Import not found.
+                status: 404
+                detail: That import isn't here any more. Upload the file again.
+                code: ASSISTANT_IMPORT_NOT_FOUND
+                category: not_found
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    AssistantImportConflict:
+      description: >-
+        The import can't do that now: a part was sent after it started
+        (ASSISTANT_IMPORT_STARTED), or it was started before every part arrived
+        (ASSISTANT_IMPORT_INCOMPLETE).
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            incomplete:
+              value:
+                type: https://open.bot/errors/assistant-import-incomplete
+                title: The file hasn't all arrived.
+                status: 409
+                detail: Part 3 of 4 hasn't arrived yet. Upload it, then start the import.
+                code: ASSISTANT_IMPORT_INCOMPLETE
+                category: conflict
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    AssistantImportNotRecognized:
+      description: >-
+        The file isn't an export OpenBot can read
+        (ASSISTANT_IMPORT_NOT_RECOGNIZED), or it holds more than one person's
+        data (ASSISTANT_IMPORT_SEVERAL_PEOPLE).
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notRecognized:
+              value:
+                type: https://open.bot/errors/assistant-import-not-recognized
+                title: OpenBot can't read this file.
+                status: 422
+                detail: This isn't a ChatGPT, Claude or Grok export. Upload the zip the assistant emailed you, as it came.
+                code: ASSISTANT_IMPORT_NOT_RECOGNIZED
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+            severalPeople:
+              value:
+                type: https://open.bot/errors/assistant-import-several-people
+                title: This export holds more than one person's chats.
+                status: 422
+                detail: This export holds your whole organization's chats. To bring each member's chats to their own account, an admin connects Claude Enterprise under Admin, Enterprise history.
+                code: ASSISTANT_IMPORT_SEVERAL_PEOPLE
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+    ImportProjectAnswerNotRecognized:
+      description: The pasted answer isn't in the project prompt's shape.
+      headers:
+        X-Request-Id:
+          $ref: './common.yaml#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: './common.yaml#/components/schemas/Problem'
+          examples:
+            notRecognized:
+              value:
+                type: https://open.bot/errors/import-project-answer-not-recognized
+                title: OpenBot can't read that answer.
+                status: 422
+                detail: That answer doesn't have the project's instructions in it. Paste the prompt into a chat in the project, then paste its whole answer here.
+                code: IMPORT_PROJECT_ANSWER_NOT_RECOGNIZED
+                category: validation
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+  examples:
+    AssistantImportInputExample:
+      value:
+        sizeBytes: 73400320
+        fileName: chatgpt-export.zip
+    AssistantImportWaitingExample:
+      value:
+        id: aim_0e1f2a3b4c5d6f1d
+        status: waiting-for-file
+        fileName: chatgpt-export.zip
+        sizeBytes: 73400320
+        partBytes: 33554432
+        partCount: 3
+        maxFileBytes: 10737418240
+        receivedParts: []
+        createdAt: '2026-12-08T10:00:00Z'
+    AssistantImportReceivingExample:
+      value:
+        id: aim_0e1f2a3b4c5d6f1d
+        status: receiving
+        fileName: chatgpt-export.zip
+        sizeBytes: 73400320
+        partBytes: 33554432
+        partCount: 3
+        maxFileBytes: 10737418240
+        receivedParts: [1, 2]
+        createdAt: '2026-12-08T10:00:00Z'
+    AssistantImportImportingExample:
+      value:
+        id: aim_0e1f2a3b4c5d6f1d
+        status: importing
+        source: chatgpt
+        sourceName: ChatGPT
+        fileName: chatgpt-export.zip
+        sizeBytes: 73400320
+        partBytes: 33554432
+        partCount: 3
+        maxFileBytes: 10737418240
+        receivedParts: [1, 2, 3]
+        progress:
+          stage: conversations
+          conversations: 412
+          conversationsTotal: 1280
+        createdAt: '2026-12-08T10:00:00Z'
+        startedAt: '2026-12-08T10:01:00Z'
+    AssistantImportImportedExample:
+      value:
+        id: aim_0e1f2a3b4c5d6f1d
+        status: imported
+        source: chatgpt
+        sourceName: ChatGPT
+        fileName: chatgpt-export.zip
+        sizeBytes: 73400320
+        partBytes: 33554432
+        partCount: 3
+        maxFileBytes: 10737418240
+        receivedParts: [1, 2, 3]
+        summary:
+          conversations: { added: 12, updated: 3, unchanged: 1265, skipped: 0 }
+          bots: { added: 1, updated: 0, unchanged: 0, skipped: 0 }
+          routines: { added: 0, updated: 0, unchanged: 0, skipped: 0 }
+          skills: { added: 0, updated: 0, unchanged: 0, skipped: 0 }
+          memories: { added: 0, updated: 0, unchanged: 0, skipped: 0 }
+          instructions: added
+          apps: { added: 0, updated: 0, unchanged: 0, skipped: 0 }
+          reconnect: []
+          notes:
+            - code: branch-left
+              message: Earlier versions of 9 edited or regenerated answers were left out. The version you last saw came in.
+              count: 9
+          projects:
+            - botId: agt_kitchen_remodel
+              name: 'ChatGPT project: Cabinet quotes'
+              instructions: missing
+        createdAt: '2026-12-08T10:00:00Z'
+        startedAt: '2026-12-08T10:01:00Z'
+        finishedAt: '2026-12-08T10:04:00Z'
+    AssistantImportPageExample:
+      value:
+        items:
+          - id: aim_0e1f2a3b4c5d6f1d
+            status: imported
+            source: chatgpt
+            sourceName: ChatGPT
+            fileName: chatgpt-export.zip
+            sizeBytes: 73400320
+            partBytes: 33554432
+            partCount: 3
+            maxFileBytes: 10737418240
+            receivedParts: [1, 2, 3]
+            createdAt: '2026-12-08T10:00:00Z'
+            finishedAt: '2026-12-08T10:04:00Z'
+        nextCursor: null
+    ImportReminderExample:
+      value:
+        enabled: true
+        everyDays: 30
+        due:
+          - source: chatgpt
+            sourceName: ChatGPT
+            lastImportedAt: '2026-11-02T10:04:00Z'

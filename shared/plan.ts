@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { UPDATE_PLAN_TOOL } from "./plan-reminder";
 
 /**
  * The checklist a Bot keeps of a long job, which the person watches fill in as the job runs.
@@ -13,61 +14,129 @@ import { z } from "zod";
  * column of steps with no end in sight.
  *
  * WHAT IT COSTS, AND THE RULES THAT KEEP IT SMALL. Its description rides on every request, and each
- * update is a call the model writes. So the description keeps it to jobs of three or more steps, a
- * short list in a few words a step, the whole list on each update, and updates made beside the
- * job's next call rather than as a step of their own.
+ * update is a call the model writes. So the description keeps it to long jobs, a short list in a few
+ * words a step, the whole list on each update, and updates made beside the job's next call rather
+ * than as a step of their own.
+ *
+ * A LONG JOB ONLY, NEVER A SHORT TASK (harness round, decision 1, 15 Dec 2026). This said to plan "a
+ * job of three or more distinct steps", Claude Code's old TodoWrite line, so a task as short as
+ * finding an email, drafting a reply and posting a note was told to keep a checklist. The leaders
+ * have moved off that (read 15 Dec 2026): Claude Code leaves its task tools out on current models,
+ * saying "On newer models, Claude keeps track of multi-step work without a written checklist", and
+ * keeps them only for background and cloud sessions (code.claude.com/docs/en/tools-reference);
+ * Codex made `update_plan` opt-in (openai/codex#41744, 31 Aug 2026) and its prompt says not to plan
+ * simple work or pad it with filler steps; Cursor and Gemini CLI keep their to-do lists for complex
+ * tasks. David kept the checklist a person watches on a long job, so the tool stays, and its
+ * description says first that a task of a few steps, across several apps or not, gets none, and that
+ * a plan is for a long job of four or more parts. Four, not five: measured live on Claude Opus 5.5
+ * (15 Dec 2026), a job of four parts (three emails read, replied to, posted about, and a document of
+ * actions) took ten steps and kept a four-step checklist, which is the long work the person should
+ * still see; a task of three parts (find an email, reply, post a note) took three to five steps and
+ * kept none, before and after. The same words reach every Bot, built-in or connected, since every
+ * one is offered this tool from here.
+ *
+ * KEPT CURRENT AS THE JOB GOES, ONLY BESIDE A REAL CALL. A model left to itself can tick every step
+ * at the end, so the description says to tick each one as it is done. It used to add a reminder from
+ * the harness after five steps with the plan untouched; Claude Code sends none on current models
+ * (plan-reminder.ts), so that was dropped (12 Dec 2026), and the description says once, in one
+ * sentence, that an update goes only beside a real call, never as a step of its own.
+ *
+ * THE LEADERS' STATUSES, AND NO FAILED. FOUND IN THE PARITY RUNS (PX-51, 2026-12-12): a Bot posted
+ * all six messages it was asked for, then sent its last plan with "Read transcripts and select
+ * meetings" marked failed, because five recordings had no usable transcript. The job was done; the
+ * checklist said "2 of 3 done" with a red cross on a step that was. The plan offered failed for "a
+ * step you could not do", and the model read a step done with a gap as one. Claude Code's todo list
+ * and Codex's plan have pending, in_progress and completed (Codex's prompt asks every item completed
+ * or cancelled by the end); Cursor's and Gemini CLI's add cancelled. None has failed: a step is done,
+ * or it was not done at all and is cancelled, and what went short is said in the answer. A plan with
+ * failed is refused with the statuses it can send.
+ *
+ * CANCELLED IS NEEDED HERE because a job that ends on the Bot's answer has its open steps drawn done
+ * (app/src/components/channels/plan-turns.ts), so the Bot need not spend a step on the last tick. A
+ * step it did not do must say so, and cancelled is the one status that drawing leaves as it is.
+ *
+ * A PLAN ALREADY IN A CONVERSATION STILL READS AS IT WAS SENT. Plans written before this kept failed
+ * in their arguments, and a conversation keeps them; they are drawn as they were (`PLAN_STEP_STATUSES_DRAWN`).
  */
-export const UPDATE_PLAN_TOOL = "update_plan";
 
+// Named in plan-reminder.ts, which the engines' images copy alone; read from here everywhere else.
+export { UPDATE_PLAN_TOOL };
+
+/** The statuses a Bot sends. */
 export const PLAN_STEP_STATUSES = [
   "pending",
   "in_progress",
   "completed",
+  "cancelled",
+] as const;
+
+/**
+ * The statuses a plan in a conversation can hold: what a Bot sends now, and failed, which plans sent
+ * before it was taken out still hold.
+ */
+export const PLAN_STEP_STATUSES_DRAWN = [
+  ...PLAN_STEP_STATUSES,
   "failed",
 ] as const;
 
-export type PlanStepStatus = (typeof PLAN_STEP_STATUSES)[number];
+export type PlanStepStatus = (typeof PLAN_STEP_STATUSES_DRAWN)[number];
 
 export type PlanStep = { step: string; status: PlanStepStatus };
 
 /** The most steps a plan holds: a longer list is a job to break up, not a checklist to read. */
 export const MAX_PLAN_STEPS = 8;
 
+function planOf<const S extends readonly [string, ...string[]]>(
+  statuses: S,
+  said: string,
+) {
+  const status = z.enum(statuses);
+  return z
+    .object({
+      steps: z
+        .array(
+          z
+            .object({
+              step: z
+                .string()
+                .trim()
+                .min(1)
+                .max(120)
+                .describe(
+                  'The step, in a few words the person would use: "Read the customer emails", "Draft a reply to each".',
+                ),
+              status: said ? status.describe(said) : status,
+            })
+            .strict(),
+        )
+        .min(2)
+        .max(MAX_PLAN_STEPS)
+        .describe(
+          "The whole plan, in order, every time: not only what changed.",
+        ),
+    })
+    .strict();
+}
+
 /** What the Bot sends. Strict, so a misspelt field is refused and the Bot says it again properly. */
-export const planParameters = z
-  .object({
-    steps: z
-      .array(
-        z
-          .object({
-            step: z
-              .string()
-              .trim()
-              .min(1)
-              .max(120)
-              .describe(
-                'The step, in a few words the person would use: "Read the customer emails", "Draft a reply to each".',
-              ),
-            status: z
-              .enum(PLAN_STEP_STATUSES)
-              .describe(
-                "pending: not started. in_progress: the one you are on. completed: done. failed: you could not do it.",
-              ),
-          })
-          .strict(),
-      )
-      .min(2)
-      .max(MAX_PLAN_STEPS)
-      .describe("The whole plan, in order, every time: not only what changed."),
-  })
-  .strict();
+export const planParameters = planOf(
+  PLAN_STEP_STATUSES,
+  "pending: not started. in_progress: the one you are on. completed: done. cancelled: not done at all; say why in your answer.",
+);
+
+/**
+ * A whole plan as a conversation holds it, a plan sent before failed was taken out included: what
+ * the app draws, never what a Bot is offered.
+ */
+export const planAsHeld = planOf(PLAN_STEP_STATUSES_DRAWN, "");
 
 export const UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
-  "Use it only for a job of three or more distinct steps, such as reading several things and then writing from them. Never for a question you can answer in one or two steps.",
-  "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time; each finished step completed; and a step you could not do failed, then say why in your answer.",
-  "Write the plan before the first step. Then update it in the same step as your next call, not as a step of its own.",
-  "Mark the last step completed only once it is really done, checked where it can be.",
+  "Most tasks need no plan: never use it for a question, a lookup, or a task of a few steps, even across several apps. Use it only for a long job of four or more distinct parts, such as working through a list one by one, research across many sources, or building several documents. No filler steps.",
+  "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time, and each finished step completed.",
+  "Send it only beside a real call, never as a step of its own: with your first calls, then, the moment a step is done, marked completed and the next one in_progress in the same step as your next call. Never save the ticks for the end.",
+  "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Mark a step cancelled only if you did not do it at all, and say why in your answer.",
+  "You need not tick the last step before you answer: once you have answered, every step still pending or in_progress is shown done.",
   "Do not repeat the list in your words: the person can see it.",
 ].join(" ");
 
@@ -98,7 +167,7 @@ export function readPlan(args: unknown): PlanStep[] | null {
     if (typeof step !== "string" || step.trim() === "") continue;
     read.push({
       step: step.trim(),
-      status: (PLAN_STEP_STATUSES as readonly unknown[]).includes(status)
+      status: (PLAN_STEP_STATUSES_DRAWN as readonly unknown[]).includes(status)
         ? (status as PlanStepStatus)
         : "pending",
     });

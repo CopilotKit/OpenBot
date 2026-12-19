@@ -1,3 +1,4 @@
+import { equalJitter, fullJitter } from "@openbot/shared/retry-wait";
 import {
   onlineManager,
   type Query,
@@ -38,7 +39,10 @@ import { desktopShell } from "./shell";
  * section still says its own read failed.
  */
 
-/** The first check after the line appears, then twice as long each time, up to a minute. */
+/**
+ * The first check after the line appears, then twice as long each time, up to a minute. Each wait is
+ * at least half of that and the rest at random (`equalJitter`).
+ */
 const FIRST_CHECK_MS = 5_000;
 const LONGEST_CHECK_MS = 60_000;
 
@@ -164,10 +168,22 @@ export function retryWhileConnectionLost<TError>(
       if (typeof retryDelay === "function")
         return retryDelay(failureCount, error);
       if (typeof retryDelay === "number") return retryDelay;
-      // Query's own default.
-      return Math.min(1000 * 2 ** failureCount, 30_000);
+      return queryRetryDelayMs(failureCount);
     },
   };
+}
+
+/**
+ * How long a failed read waits before it is tried again, when its query names no wait of its own:
+ * TanStack Query's own doubling from a second up to 30, but drawn at random up to that ceiling
+ * (`fullJitter`). Query's default waits exactly 1, 2, 4 s, so every tab a deploy cut off asked
+ * again in the same second; drawn at random, they come back spread over the wait.
+ */
+export function queryRetryDelayMs(
+  failureCount: number,
+  random: number = Math.random(),
+): number {
+  return fullJitter(Math.min(1000 * 2 ** failureCount, 30_000), random);
 }
 
 /**
@@ -245,6 +261,7 @@ export function holdReadsWhileConnectionLost(
     };
     const checkLater = () => {
       clearTimeout(timer);
+      // Half the doubling wait, the rest at random: every client of a server that went down asks.
       timer = setTimeout(async () => {
         timer = undefined;
         // An offline browser has nothing to ask with; its coming back online asks.
@@ -252,7 +269,7 @@ export function holdReadsWhileConnectionLost(
         if (!lost) return;
         wait = Math.min(wait * 2, LONGEST_CHECK_MS);
         checkLater();
-      }, wait);
+      }, equalJitter(wait));
     };
 
     const update = () => {

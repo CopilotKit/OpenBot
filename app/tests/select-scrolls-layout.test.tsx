@@ -1,17 +1,13 @@
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  setDefaultTimeout,
-} from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { browserBuild } from "./browser-bundle";
 import { selectedEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
 
 /**
  * A select whose options don't all fit under it scrolls to every option, by its scroll arrow, by
@@ -43,8 +39,8 @@ const engines = asked
 const chromiumAsked = engines.has("chromium");
 const webkitAsked = engines.has("webkit");
 const inChromium = test.skipIf(!chromiumAsked);
-// A browser opens a page per case, and the arrow scrolls only while it is hovered.
-setDefaultTimeout(20_000);
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 const shots = process.env.OPENBOT_APP_SHOTS;
 
 const APP = join(import.meta.dir, "..");
@@ -58,7 +54,7 @@ const TIGHT = 60;
 const HEIGHT = 180;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "select-scrolls-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -142,7 +138,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
   await webkitBrowser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The skins a person can pick (`src/skins/registry.ts`), each laid over the scheme's tokens. */
 const SKINS = ["opendots", "openduet", "openfuse"] as const;
@@ -172,7 +168,7 @@ async function opened({
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
@@ -182,7 +178,7 @@ async function opened({
       });
     if (path === "/select.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     return route.fulfill({ status: 404 });
@@ -241,6 +237,7 @@ async function showing(page: Page, name: string): Promise<boolean> {
  * the clock; a list that never gets there fails the `showing` that follows.
  */
 async function scrolledTo(page: Page, name: string): Promise<void> {
+  // clock: a look for something that may not come, so it stops looking after this long.
   await page
     .waitForFunction(inView, name, { timeout: 3_000 })
     .catch(() => undefined);
@@ -265,7 +262,7 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
   inChromium("its scroll-down arrow reaches the last option", async () => {
     const page = await opened();
     const arrow = page.locator('[data-slot="select-scroll-down-button"]');
-    await arrow.waitFor({ state: "visible", timeout: 3_000 });
+    await arrow.waitFor({ state: "visible" });
     await arrow.hover();
     await scrolledTo(page, "Nothing");
     expect(await showing(page, "Nothing")).toBe(true);
@@ -326,7 +323,7 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
     async () => {
       const byArrow = await opened({ engine: "webkit" });
       const arrow = byArrow.locator('[data-slot="select-scroll-down-button"]');
-      await arrow.waitFor({ state: "visible", timeout: 3_000 });
+      await arrow.waitFor({ state: "visible" });
       await arrow.hover();
       // Base UI scrolls only on a move that moved (`movementX`/`movementY`), as a real pointer's
       // does. Playwright's WebKit reports every synthetic move as 0, 0, so the move is sent as one.
@@ -369,7 +366,7 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
             await page.evaluate(() => document.documentElement.dataset.skin),
           ).toBe(skin);
           const arrow = page.locator('[data-slot="select-scroll-down-button"]');
-          await arrow.waitFor({ state: "visible", timeout: 3_000 });
+          await arrow.waitFor({ state: "visible" });
           const colors = await page.evaluate(() => {
             const popup = document.querySelector(
               '[data-slot="select-content"]',
@@ -396,7 +393,7 @@ describe.skipIf(!asked)("a select with less room than its options", () => {
     async () => {
       const page = await opened({ theme: "dark" });
       const arrow = page.locator('[data-slot="select-scroll-down-button"]');
-      await arrow.waitFor({ state: "visible", timeout: 3_000 });
+      await arrow.waitFor({ state: "visible" });
       const colors = await page.evaluate(() => {
         const popup = document.querySelector(
           '[data-slot="select-content"]',

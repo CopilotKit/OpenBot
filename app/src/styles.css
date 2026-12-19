@@ -3,15 +3,17 @@
 @import "shadcn/tailwind.css";
 /* Composer chips/dropdown. Reads the shadcn tokens declared below, so it themes itself. */
 @import "prompt-area/tailwind.css";
-@import "@fontsource-variable/figtree";
+@import "@fontsource-variable/inter";
 @import "./theme.css";
+@import "./lib/generated/tenant-theme.css";
 @import "./skins/skins.css";
 /*
- * shadcn/typeset, for a Bot's reply in a conversation: shadcn's file as published at
- * https://ui.shadcn.com/typeset.css. Replace it whole with a newer copy and never edit it; the
- * conversation's tuning is `.typeset-reply` below.
+ * shadcn/typeset, for a Bot's words in a conversation and in a document: shadcn's file as published
+ * at https://ui.shadcn.com/typeset.css. Replace it whole with a newer copy and never edit it; our
+ * tuning of it, and of Streamdown's code block, is bot-markdown.css, which the print page shares.
  */
 @import "./typeset.css";
+@import "./bot-markdown.css";
 
 /*
  * Streamdown draws a Bot's prose, and Tailwind only ships classes it can see used. Its markup lives
@@ -103,169 +105,7 @@
   }
 }
 
-/*
- * A Bot's reply in a conversation, set by shadcn/typeset (`replyMarkdownComponents` in
- * lib/markdown.tsx draws the prose bare so typeset reaches it). Tuned for a chat column: the
- * conversation's size, the one its messages and the composer use, on every window (typeset would set
- * it 1.125 times larger on a narrow one, an article's choice that a phone's chat does not need), the
- * leading and paragraph spacing of a long read, and headings on the chat's own smaller scale rather
- * than an article's.
- */
-@layer components {
-  .typeset-reply {
-    --typeset-size: var(--text-conversation);
-    --typeset-leading: 1.7;
-    --typeset-flow: 1em;
-    font-size: var(--typeset-size);
-  }
-
-  .typeset-reply :where(h1) {
-    font-size: 1.35em;
-  }
-
-  .typeset-reply :where(h2) {
-    font-size: 1.2em;
-  }
-
-  .typeset-reply :where(h3) {
-    font-size: 1.08em;
-  }
-
-  /*
-   * Blocks Streamdown draws as components of its own, which typeset does not know: the same space
-   * above as a paragraph.
-   */
-  .typeset-reply
-  > :where(
-    [data-streamdown="code-block"],
-    [data-streamdown="table-wrapper"],
-    [data-streamdown="mermaid-block"],
-    .katex-display
-  ) {
-    margin-block-start: var(--typeset-flow);
-  }
-
-  /*
-   * Streamdown's code block is a component with its own `pre`, and typeset's code rules (a muted
-   * ground, padding, a smaller size) would set what its utilities leave unset. Inside one, code is
-   * drawn as if typeset were not there.
-   */
-  .typeset-reply
-    :is([data-streamdown="code-block"], [data-streamdown="mermaid-block"])
-    :is(pre, code) {
-    all: revert-layer;
-  }
-}
-
-/*
- * Streamdown spaces a reply's blocks with `space-y-4` and the like, utilities, which outrank typeset.
- * The blocks' margins go back to what the layers below give them: typeset's, and the block rule just
- * above. A first block still starts flush (Streamdown's `[&>*:first-child]:mt-0` is more specific).
- */
-@layer utilities {
-  .typeset-reply > * {
-    margin-block: revert-layer;
-  }
-}
-
-/* Embedded code and tables keep to one surface in a conversation's reply. */
-[data-reply-prose] [data-streamdown="code-block"] {
-  background: var(--card);
-  gap: 0;
-  padding: 0;
-}
-
-[data-reply-prose] [data-streamdown="code-block-header"],
-[data-reply-prose]
-  [data-streamdown="code-block"]
-  > div:has(> [data-streamdown="code-block-actions"]) {
-  height: 2.5rem;
-  padding-inline: 0.75rem;
-}
-
-/* Streamdown positions its sticky toolbar over a padded header. Match the header
- * height here so the toolbar stays centered when the outer padding is removed. */
-[data-reply-prose]
-  [data-streamdown="code-block"]
-  > div:has(> [data-streamdown="code-block-actions"]) {
-  margin-block-start: -2.5rem;
-}
-
-[data-reply-prose] [data-streamdown="code-block-body"] {
-  background: transparent;
-  border: 0;
-}
-
-[data-reply-prose] [data-streamdown="code-block-actions"] {
-  background: var(--card);
-  border: 0;
-  gap: 0.25rem;
-  padding: 0;
-  backdrop-filter: none;
-}
-
-[data-reply-prose] [data-streamdown="table-wrapper"] {
-  min-width: 0;
-  gap: 0;
-  border: 0;
-  background: transparent;
-  padding: 0;
-}
-
-[data-reply-prose] [data-streamdown="table-wrapper"] > div:has(> table) {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-[data-reply-prose] [data-streamdown="table-header"] {
-  background: transparent;
-}
-
-[data-reply-prose] [data-slot="markdown-table-actions"] + div th {
-  padding-block-start: 0.125rem;
-}
-
-[data-reply-prose]
-  :is(
-    [data-streamdown="code-block-actions"],
-    [data-slot="markdown-table-actions"]
-  )
-  button:has(> svg) {
-  display: inline-grid;
-  min-width: 1.75rem;
-  min-height: 1.75rem;
-  place-items: center;
-}
-
-/* Figures in a reply's table line up down their column. */
-[data-reply-prose] [data-streamdown="table"] {
-  font-variant-numeric: tabular-nums;
-}
-
-[data-reply-prose] [data-streamdown="table"] :is(th, td):first-child {
-  padding-inline-start: 0;
-}
-
-[data-reply-prose] [data-streamdown="table"] :is(th, td):last-child {
-  padding-inline-end: 0;
-}
-
-[data-reply-prose]
-  :is([data-streamdown="code-block-actions"], [data-streamdown="table-wrapper"])
-  button {
-  border-radius: var(--radius-md);
-}
-
-:is(
-    [data-reply-actions],
-    [data-reply-prose]
-      :is(
-        [data-streamdown="code-block-actions"],
-        [data-streamdown="table-wrapper"]
-      )
-  )
-  button:focus-visible {
+[data-reply-actions] button:focus-visible {
   outline: 2px solid var(--ring);
 }
 
@@ -310,12 +150,56 @@
   padding-left: 80px;
 }
 
+/*
+ * The app's strip is where the buttons sit, over its top, so it is wide enough to hold them with the
+ * room macOS leaves on their left on their right too, and they sit over its middle, over the orb
+ * under them: 80px from 8px in, its middle 48px in, a pixel from theirs (47px: 21 to 73px). The
+ * panel's card, and the page's while the panel is folded away, start 8px past it, 23px clear of the
+ * zoom button, as the buttons are 21px clear of the window's edge. At the primitive's 56px the
+ * page's card started 72px in, under the zoom button. Native Mac apps keep the window's buttons on
+ * the sidebar's own surface, with nothing of the content beside or under them (Apple's Human
+ * Interface Guidelines, Windows: "Make sure window controls don't overlap toolbar items").
+ *
+ * On the wrapper, where the primitive sets the strip's width in its style (so `!important`), and
+ * where the shell's width reads it for the panel's floor, and on the root and on the sheet a narrow
+ * window opens the sidebar in, which is drawn outside the wrapper and sets the width in its own style
+ * too.
+ */
+:root[data-desktop-titlebar="overlay"],
+:root[data-desktop-titlebar="overlay"] [data-slot="sidebar-wrapper"],
+:root[data-desktop-titlebar="overlay"]
+  [data-slot="sidebar"][data-mobile="true"] {
+  /* biome-ignore lint/complexity/noImportantStyles: the primitive sets this width in the wrapper's own style */
+  --sidebar-width-icon: calc(var(--spacing) * 20) !important;
+}
+
+/*
+ * The sheet a narrow window opens the sidebar in runs to the window's edge, where the sidebar beside
+ * the page is 8px in from it. Under the buttons it takes the same 8px, so its strip is where the
+ * other's is, with the buttons over its middle, and its panel's title starts below them.
+ */
+:root[data-desktop-titlebar="overlay"]
+  [data-slot="sidebar"][data-mobile="true"] {
+  padding: calc(var(--spacing) * 2) 0 0 calc(var(--spacing) * 2);
+}
+
 :root[data-desktop-titlebar="overlay"]
   [data-slot="sidebar-wrapper"]:not(
     :has(> [data-slot="sidebar"][data-state="expanded"])
   )
   > main {
   padding-top: 40px;
+}
+
+/*
+ * The sidebar opening and folding: 300ms that moves at once and settles at the end. The primitive's
+ * 200ms ease-in-out moved most of the panel's width in a few frames, so a panel folding away read as
+ * one vanishing. The page's panel follows the sidebar's edge, so both carry the same timing.
+ */
+[data-slot="sidebar-wrapper"] [data-slot="sidebar-container"],
+[data-slot="sidebar-wrapper"] [data-slot="sidebar-gap"] {
+  transition-duration: 300ms;
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 /*
@@ -595,6 +479,55 @@
 }
 
 /*
+ * What Show in chat took the person to (Files and links, `lib/channels/show-in-chat.ts`): a tint
+ * laid over it, edged in `ring`, as a linked message is marked in Slack and a jump in Discord and
+ * GitLab. It stays until the person moves on (a press, a key, a scroll of theirs), then fades
+ * (`leaving`). Laid over it (`::after`, above anything the target positions inside itself) rather
+ * than behind it, so a file's tile, an artifact's card and a person's bubble, which paint their own
+ * fill, are marked as plainly as a Bot's words; and drawn outside the box, so nothing the scroller
+ * measured moves. `ring` is the app's one colour for what is picked out, the same in light and dark.
+ * Less motion asked for: it comes and goes with no fade.
+ */
+[data-shown-in-chat] {
+  position: relative;
+}
+
+[data-shown-in-chat]::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  z-index: 1;
+  border-radius: var(--radius-lg);
+  background-color: color-mix(in oklab, var(--ring) 14%, transparent);
+  box-shadow: 0 0 0 2px var(--ring);
+  pointer-events: none;
+  animation: shown-in-chat-in 200ms ease-out both;
+}
+
+[data-shown-in-chat="leaving"]::after {
+  animation: shown-in-chat-out 300ms ease-in both;
+}
+
+@keyframes shown-in-chat-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes shown-in-chat-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-shown-in-chat]::after,
+  [data-shown-in-chat="leaving"]::after {
+    animation: none;
+  }
+}
+
+/*
  * A component a Bot draws keeps its reading width (max-w-2xl) wherever it is previewed, but in a
  * conversation it fills the answer column, which is wider than the composer, so a chart or table
  * lines up with the code and tool cards around it. Unlayered, so it outranks the utility.
@@ -632,6 +565,21 @@
 }
 
 /*
+ * A Card a Bot draws is a card: it stands on the card surface, as the gallery's charts and every card
+ * in the app do. CopilotKit's Card fills itself only when the Bot names a background, so a Card in
+ * the conversation was transparent, a border round the panel's colour, and in the side panel it
+ * looked like a hole. A background the Bot names is an inline style and still wins; a Card drawn as
+ * a section or a transparent one, and a Card inside another, stay unfilled.
+ */
+.a2ui-surface
+  [data-a2ui-card="top"]:not(
+    [data-a2ui-card-variant="section"],
+    [data-a2ui-card-variant="transparent"]
+  ) {
+  background-color: var(--card);
+}
+
+/*
  * Markdown and code in an interface a Bot generates are drawn by a reply's renderer (see
  * lib/copilot/a2ui-markdown.tsx), inside a surface that also carries CopilotKit's own stylesheet.
  * That stylesheet is in no layer, so its heading sizes, and the `color: inherit` it gives every
@@ -651,10 +599,13 @@
 
 /*
  * The frame CopilotKit draws around an interface in the conversation has a fixed light grey border,
- * which in the dark theme was a bright ring around the card. It takes the app's border colour.
+ * which in the dark theme was a bright ring around the card. It takes the app's border colour, and
+ * stands on the card surface as the gallery's charts and cards beside it do, rather than showing the
+ * panel through.
  */
 [data-generative-ui-chat-surface] {
   border-color: var(--border);
+  background-color: var(--card);
 }
 
 /*
@@ -801,51 +752,6 @@
       opacity: 0;
     }
   }
-}
-
-/*
- * A conversation under its Bot in the Bots panel with something new in it (`ChannelItemContent`, a
- * row with no orb of its own): two short arcs, like a phone ringing, coming out of the title (a
- * Bot's own orb is bolded instead, but this row has none). They are drawn round a point in the title's first
- * letter (4.5px in, at the line's middle) and sit at that letter's upper-left corner, as the orb's
- * sit at the orb's: the same 60° about twenty past ten. Their shape is the orb's, scaled to the letter:
- * the near arc 2.25px clear of the letter's corner (6.6px out), as the orb's is of the orb's edge,
- * the far one 3px past it, so the pair reads as short as it does round an orb. Drawn at the orb's
- * radii, with no orb inside, they read long and flat, and from below the title's start, not out of
- * it. In the dot's color (`--primary`: near black in light, near white in dark), the far arc a
- * shade fainter and half the weight, both fading out at their ends as the orb's do. They reach
- * 1-2px above the line, into the row's own padding, and about 8px before the title, clear of the
- * Bot's guide line. The box hangs off a place of no width before the title.
- */
-.waiting-arcs-left {
-  /* How far the far arc reaches from the centre, which is the box's right foot. */
-  --arcs-reach: 12.85px;
-  position: absolute;
-  right: -4.5px;
-  top: calc(50% - var(--arcs-reach));
-  width: var(--arcs-reach);
-  height: var(--arcs-reach);
-  pointer-events: none;
-  background: radial-gradient(
-    circle at var(--arcs-reach) var(--arcs-reach),
-    transparent 8.35px,
-    var(--primary) 8.85px 9.85px,
-    transparent 10.35px 11.35px,
-    color-mix(in oklab, var(--primary) 75%, transparent) 11.85px 12.35px,
-    transparent var(--arcs-reach)
-  );
-  -webkit-mask-image: conic-gradient(
-    from 280deg at var(--arcs-reach) var(--arcs-reach),
-    transparent 0deg,
-    #000 9deg 51deg,
-    transparent 60deg
-  );
-  mask-image: conic-gradient(
-    from 280deg at var(--arcs-reach) var(--arcs-reach),
-    transparent 0deg,
-    #000 9deg 51deg,
-    transparent 60deg
-  );
 }
 
 /*
@@ -1045,21 +951,33 @@
 }
 
 /*
- * Teach a Bot's three steps sit on one soft gradient, the way an app's introduction does in other products. The
- * colours are fixed tints rather than tokens, with a darker set for the dark theme, so the stage reads as a showcase
- * while the cards on it keep the app's own colours.
+ * The workspace preview and the Teach a Bot illustration share a pink-to-indigo backdrop.
+ * Each theme has its own tints. The cards on top use the app's surface colours.
  */
-.teach-stage {
+:is(.teach-stage, .onboarding-preview-backdrop) {
   background:
     radial-gradient(120% 90% at 0% 0%, #fbcfe8 0%, transparent 55%),
-    radial-gradient(90% 90% at 100% 100%, #c7d2fe 0%, transparent 60%),
+    radial-gradient(
+      90% 90% at var(--intro-gradient-end, 100% 100%),
+      #c7d2fe 0%,
+      transparent 60%
+    ),
     linear-gradient(135deg, #fde2e4, #ede9fe);
 }
-.dark .teach-stage {
+.dark :is(.teach-stage, .onboarding-preview-backdrop) {
   background:
     radial-gradient(120% 90% at 0% 0%, #5b2147 0%, transparent 55%),
-    radial-gradient(90% 90% at 100% 100%, #2e3170 0%, transparent 60%),
+    radial-gradient(
+      90% 90% at var(--intro-gradient-end, 100% 100%),
+      #2e3170 0%,
+      transparent 60%
+    ),
     linear-gradient(135deg, #2a1622, #1f1b33);
+}
+
+/* The cropped window covers the lower right, so let the indigo show in the left gutter. */
+.onboarding-preview-backdrop {
+  --intro-gradient-end: 0% 100%;
 }
 
 /* The steps the Recorder keeps, appearing one after another beside the window, and the form filling in. */

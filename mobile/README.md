@@ -32,7 +32,9 @@ Run `npm run ios` or `npm run android` again after you add a native dependency o
 The app is on Expo SDK 58, which builds with Xcode 27.
 
 `.env` holds the address of the OpenBot the app talks to: OpenBot Cloud's API,
-`https://api.open.bot`.
+`https://api.open.bot`. To build the app for your own OpenBot, also set
+`EXPO_PUBLIC_EAS_PROJECT_ID` to your own Expo project's id; left empty, the app is built for
+OpenBot Cloud's project.
 
 Add a dependency with `npx expo install <name>`. It picks the version this Expo SDK was built with.
 
@@ -42,10 +44,12 @@ Add a dependency with `npx expo install <name>`. It picks the version this Expo 
 npm run typecheck   # TypeScript
 npm run doctor      # Expo's own checks of the project
 npm run bundle      # the JavaScript both phones load, built the way a release builds it
+npm run test:packages   # the tests that need this folder's own packages (React, TanStack Query, Expo)
 ```
 
-A pull request that touches `mobile/` runs all three in CI, as the check `native types`. The app's
-tests are in `tests/` and run with the repository's suite: `bun test` from the repository root.
+A pull request that touches `mobile/` runs all four in CI, as the check `native types`. The app's
+other tests are in `tests/` and run with the repository's suite: `bun test` from the repository
+root.
 
 `npm run doctor` also compares the installed packages with Expo's newest patch versions. CI leaves
 that one comparison out, so a patch that Expo publishes does not fail a pull request that changed

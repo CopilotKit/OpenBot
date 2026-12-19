@@ -116,6 +116,7 @@ Use `bun run dev` only when you want the app on its own, against a server that i
 | `server`          | 3001                       |
 | `agent-computer`  | 4100                       |
 | `agent-langgraph-agui` | 4201 host / 4206 container |
+| `agent-langgraph-ts` | 4215                       |
 | `supervisor`      | 4500 host / 4300 container |
 | PostgreSQL        | 5432                       |
 
@@ -165,7 +166,7 @@ bun run test
 bun run build
 ```
 
-CI uses `bun run test:ci` to verify the expected test count in addition to normal tests. It runs the suite in shards, one runner each, and the `tests` check passes only when every shard passed and their counts add up to the floor in `scripts/test-floor.ts`. To run one shard the way CI does, pass it to the same script: `bun run test:ci --shard=2/4`.
+CI uses `bun run test:ci` to verify the expected test count in addition to normal tests. It runs the suite in shards, one runner each, and the `tests` check passes only when every shard passed and their counts add up to the floor in `scripts/test-floor.ts`. To run one shard the way CI does, pass it to the same script: `bun run test:ci --shard=2/5`.
 
 `bun run test:smoke` is separate and needs a deployment that is up, and a session on it:
 

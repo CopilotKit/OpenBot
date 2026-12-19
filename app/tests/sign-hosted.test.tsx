@@ -173,7 +173,7 @@ test("OpenBot Cloud's signed-out screen offers three choices: sign in, Self-host
   // Under them, set apart, OpenBot for Business, where it runs, and its one action.
   const business = view.getByRole("region", { name: "OpenBot for Business" });
   expect(after(goToIt, business)).toBeTruthy();
-  expect(business.textContent).toContain("On our cloud or self-hosted.");
+  expect(business.textContent).toContain("Our cloud or self-hosted.");
   expect(
     within(business)
       .getAllByRole("button")

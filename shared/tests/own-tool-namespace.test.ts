@@ -101,6 +101,7 @@ const NAMED_BEFORE_THE_NAMESPACE: ReadonlySet<string> = new Set([
   "react",
   "read_attachment",
   "read_bot",
+  "read_guide",
   "read_result_part",
   "read_skill",
   "read_ui_guide",

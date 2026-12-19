@@ -4,13 +4,27 @@ import {
   type GenerativeUITheme,
   standardUI,
 } from "@copilotkit/react-core/v2/generative-ui";
+import { z } from "zod";
 import { SERIES_COLOURS, seriesColour } from "@/components/gallery/palette";
+import {
+  A2UIFilterBar,
+  A2UIKpiCard,
+  A2UISourceNote,
+  FILTER_BAR_DESCRIPTION,
+  filterBarProps,
+  KPI_CARD_DESCRIPTION,
+  kpiCardProps,
+  SOURCE_NOTE_DESCRIPTION,
+  sourceNoteProps,
+} from "./a2ui-bi";
 import {
   A2UIBreakdown,
   BREAKDOWN_DESCRIPTION,
   breakdownProps,
 } from "./a2ui-breakdown";
+import { A2UIChart, CHART_DESCRIPTION, STANDARD_CHART } from "./a2ui-chart";
 import { A2UICode, A2UIMarkdown } from "./a2ui-markdown";
+import { overridesWithoutOutsideLoads, withoutOutsideCss } from "./a2ui-media";
 import { A2UITable, A2UITableCell } from "./a2ui-table";
 import { A2UITextField } from "./a2ui-text-field";
 
@@ -75,24 +89,74 @@ const STANDARD_CARD = (() => {
  *
  * `Breakdown` is OpenBot's own: amounts that add up to a total, each editable and in its own colour,
  * with a bar of how the total splits; see a2ui-breakdown.tsx.
+ *
+ * `Chart` takes the standard props, so what a Bot already writes keeps drawing, and is drawn by
+ * OpenBot in the gallery's look, with the standard Chart's display bugs fixed (compact money that
+ * dropped its decimal, bars that did not start at zero, a key in the wrong order); its words add when
+ * to use which shape. See a2ui-chart.tsx.
+ *
+ * `KpiCard`, `FilterBar` and `SourceNote` are OpenBot's business-intelligence components: the
+ * headline figure and its change, worked out from raw numbers; the filters of an answer, always
+ * showing what they are set to; and where its figures came from. See a2ui-bi.tsx.
  */
 export const OPENBOT_UI = createGenerativeUI({
   id: "openbot/ui@1",
-  extends: [standardUI.omit([...OMITTED_STANDARD_COMPONENTS, "Card"])],
-  overrides: {
-    Code: { component: A2UICode },
-    Markdown: { component: A2UIMarkdown },
-    Table: { component: A2UITable },
-    TableCell: { component: A2UITableCell },
-    TextField: { component: A2UITextField },
-  },
+  extends: [standardUI.omit([...OMITTED_STANDARD_COMPONENTS, "Card", "Chart"])],
+  // Every component, so that nothing a Bot writes loads from another host before the person asks
+  // (a picture, a video, a colour that is a `url()`); see a2ui-media.tsx.
+  overrides: overridesWithoutOutsideLoads(
+    [...OMITTED_STANDARD_COMPONENTS, "Card", "Chart"],
+    {
+      Code: A2UICode,
+      Markdown: A2UIMarkdown,
+      Table: A2UITable,
+      TableCell: A2UITableCell,
+      TextField: A2UITextField,
+    },
+  ),
   components: {
-    Card: { ...STANDARD_CARD, description: CARD_DESCRIPTION },
+    Card: {
+      ...STANDARD_CARD,
+      component: withoutOutsideCss(STANDARD_CARD.component),
+      description: CARD_DESCRIPTION,
+    },
+    Chart: {
+      ...STANDARD_CHART,
+      component: withoutOutsideCss(A2UIChart),
+      description: CHART_DESCRIPTION,
+    },
     Breakdown: {
       description: BREAKDOWN_DESCRIPTION,
-      component: A2UIBreakdown,
+      component: withoutOutsideCss(A2UIBreakdown),
       props: breakdownProps,
       writable: ["items"],
+    },
+    KpiCard: {
+      description: KPI_CARD_DESCRIPTION,
+      component: withoutOutsideCss(A2UIKpiCard),
+      props: kpiCardProps,
+    },
+    FilterBar: {
+      description: FILTER_BAR_DESCRIPTION,
+      component: withoutOutsideCss(A2UIFilterBar),
+      props: filterBarProps,
+      events: {
+        onChange: {
+          description:
+            "Sent when the person picks another option of a filter, with the filter's id, the value and label picked, and every filter's value.",
+          parameters: z.object({
+            filter: z.string(),
+            value: z.string(),
+            label: z.string(),
+            filters: z.record(z.string(), z.string()),
+          }),
+        },
+      },
+    },
+    SourceNote: {
+      description: SOURCE_NOTE_DESCRIPTION,
+      component: withoutOutsideCss(A2UISourceNote),
+      props: sourceNoteProps,
     },
   },
 });
@@ -109,7 +173,7 @@ const radius = (scale: number) => `calc(var(--radius) * ${scale})`;
  */
 export const OPENBOT_UI_THEME: GenerativeUITheme = {
   "--a2ui-font-family":
-    '"Figtree Variable", ui-sans-serif, system-ui, sans-serif',
+    '"Inter Variable", ui-sans-serif, system-ui, sans-serif',
   "--a2ui-color-text-default": "var(--foreground)",
   "--a2ui-color-text-prose": "var(--foreground)",
   "--a2ui-color-text-primary": "var(--foreground)",
@@ -162,7 +226,7 @@ const GENERATIVE_UI = {
 
 /**
  * Prop presence is what makes the browser send the catalog, so an unresolved or disabled capability
- * must omit it. The server refuses the tool on its own as well; see server/src/copilot.ts.
+ * must omit it. The server refuses the tool on its own as well; see the server.
  */
 export function generativeUiProviderOptions(enabled: boolean | undefined) {
   return enabled ? { generativeUI: GENERATIVE_UI } : {};

@@ -180,21 +180,23 @@ function shortfallSaid(
     shortfall.diskGb &&
     !shortfall.nearlyFull
   ) {
-    return `${onTheDrive(shortfall)}, and OpenBot needs ${needed.disk}. Free up some space, then ${then}.`;
+    return `${onTheDrive(shortfall)}, and OpenBot needs ${diskNeeded(shortfall)}. Free up some space, then ${then}.`;
   }
   const fix = shortfall.podman
     ? podmanFix(short, shortfall)
-    : `Raise the ${short.length === 1 ? `${limitName[short[0]]} limit` : "limits"} in Docker Desktop > Settings > Resources${shortfall.disk ? ", or free space in Docker" : ""}`;
+    : `Raise the ${short.length === 1 ? `${limitName[short[0]]} limit` : "limits"} in Docker Desktop > Settings > Resources${dockerMemorySetting(short)}${shortfall.disk ? ", or free space in Docker" : ""}`;
   // OpenBot's own check after a start that failed: k3s itself is short of disk.
   if (shortfall.nearlyFull && short.length === 1) {
     const free = shortfall.diskGb
       ? ` ${shortfall.podman ? "It" : engine} has ${shortfall.diskGb} GB free${shortfall.diskSizeGb ? ` of ${shortfall.diskSizeGb} GB` : ""}.`
       : "";
-    const needs40 =
-      shortfall.diskGb && Number(shortfall.diskGb) < 40
-        ? ` ${needsWho} ${needed.disk}.`
+    const needsMore =
+      shortfall.diskGb &&
+      shortfall.neededGb &&
+      Number(shortfall.diskGb) < Number(shortfall.neededGb)
+        ? ` ${needsWho} ${diskNeeded(shortfall)}.`
         : "";
-    return `OpenBot is nearly out of disk space.${free}${needs40} ${fix}, then ${then}.`;
+    return `OpenBot is nearly out of disk space.${free}${needsMore} ${fix}, then ${then}.`;
   }
   // The CLI's own numbers, when its error gave one for every resource that is short.
   const measured: Record<Resource, string | undefined> = {
@@ -206,13 +208,20 @@ function shortfallSaid(
   const has = short.map((resource) => measured[resource]);
   // After "OpenBot is nearly out of disk space.", OpenBot's own machine is "it".
   const who = shortfall.podman && shortfall.nearlyFull ? "It" : engine;
+  const disk = diskNeeded(shortfall);
+  const needed: Record<Resource, string> = { cpu: "4", memory: "4 GB", disk };
+  const neededFully: Record<Resource, string> = {
+    cpu: "4 CPUs",
+    memory: "4 GB of free memory",
+    disk: `${disk} of free disk space`,
+  };
   const said = has.every((said) => said !== undefined)
     ? `${who} has ${listed(has as string[])}. ${needsWho} ${
         short.length === 1
           ? needed[short[0]]
           : listed(short.map((resource) => neededFully[resource]))
       }.`
-    : `${engine} doesn't have enough ${listed(short.map((resource) => resourceName[resource]))}. ${needsWho} ${listed(short.map((resource) => needs[resource]))}.`;
+    : `${engine} doesn't have enough ${listed(short.map((resource) => resourceName[resource]))}. ${needsWho} ${listed(short.map((resource) => (resource === "disk" ? `${disk} free` : needs[resource])))}.`;
   const full = shortfall.nearlyFull
     ? "OpenBot is nearly out of disk space. "
     : "";
@@ -269,22 +278,34 @@ function updateRoomSaid(
   return `${engine} has ${shortfall.diskGb} GB of free disk space, and ${shortfall.podman ? "it" : "OpenBot"} needs ${needs}. ${fix}, then ${then}.`;
 }
 
-// What the CLI requires free, beside its own numbers: "Docker has 0 GB of free disk. OpenBot
-// needs 40 GB."
-const needed: Record<Resource, string> = {
-  cpu: "4",
-  memory: "4 GB",
-  disk: "40 GB",
-};
-const neededFully: Record<Resource, string> = {
-  cpu: "4 CPUs",
-  memory: "4 GB of free memory",
-  disk: "40 GB of free disk space",
-};
+/**
+ * The free disk OpenBot needs where it was measured, as the check that found it short judged it
+ * (`Shortfall::needed_gb`): the CLI's 15 GB on the computer's drive, and inside Docker or the
+ * Podman machine 15 GB and the 5% of its disk the backend keeps free. 15 GB when no check said.
+ * Until 1.2.24 this was a fixed 40 GB, the CLI's old figure, and turned away people with 18 to
+ * 40 GB free whom the backend would have taken.
+ */
+function diskNeeded(shortfall: Shortfall): string {
+  return `${shortfall.neededGb ?? "15"} GB`;
+}
 
 /**
- * The CLI's resource check at Start: 4 CPUs in all, and 4 GB of free memory and 40 GB of free disk
- * with OpenBot's own containers running.
+ * The memory to set in Docker Desktop, for an engine short of memory. The backend needs 4 GB free
+ * to its containers, and Docker keeps part of its limit for itself: a limit of 4 GB reports 3.6 to
+ * 3.9 GB, about 250 people in a month (December 2026). OpenBot's own Podman machine gets 6 GB.
+ */
+const DOCKER_MEMORY_SETTING = "6 GB";
+
+function dockerMemorySetting(short: Resource[]): string {
+  if (!short.includes("memory")) return "";
+  return short.length === 1
+    ? ` to at least ${DOCKER_MEMORY_SETTING}`
+    : `, with memory at ${DOCKER_MEMORY_SETTING} or more`;
+}
+
+/**
+ * The CLI's resource check at Start: 4 CPUs in all, and 4 GB of free memory and the free disk it
+ * names, with OpenBot's own containers running.
  */
 export function resourcesShortSaid(shortfall: Shortfall): string {
   return shortfallSaid(
@@ -292,7 +313,7 @@ export function resourcesShortSaid(shortfall: Shortfall): string {
     {
       cpu: "4 CPUs",
       memory: "4 GB of free memory",
-      disk: "40 GB free",
+      disk: "",
     },
     "Retry",
   );
@@ -383,7 +404,7 @@ export function podmanResizeCommands(
 export function engineTooSmallSaid(shortfall: Shortfall): string {
   return shortfallSaid(
     shortfall,
-    { cpu: "4 CPUs", memory: "4 GB of memory", disk: "40 GB free" },
+    { cpu: "4 CPUs", memory: "4 GB of memory", disk: "" },
     "Try again",
   );
 }
@@ -453,6 +474,14 @@ const reasonRows: Record<LocalReason, ReadinessRow> = {
     "Your conversations and what your Bots remember are gone from this computer. Set up again to carry on. Your Bots, settings, sign-in and AI connection stay.",
     "start-fresh",
   ),
+  // Renewal only: retrying can't change either. The setup window names the organizations and
+  // offers the sign-in (`LicenceElsewhere` in LocalIntelligence.tsx).
+  "other-organization": blocked(
+    "Your OpenBot license belongs to another organization than the one you're signed in to. Sign in to that organization to renew it.",
+  ),
+  "licence-unverified": blocked(
+    "OpenBot couldn't renew your license. Copy the logs below and ask for help.",
+  ),
   unrecognized: couldNotStart,
 };
 
@@ -461,7 +490,11 @@ const licenceRows: Record<
   Exclude<LocalLicence, "valid" | "unknown">,
   ReadinessRow
 > = {
-  expired: blocked("The evaluation licence has expired."),
+  // Retry renews it (`renewLicence` in LocalIntelligence.tsx).
+  expired: blocked(
+    "Your OpenBot license has ended. Retry to renew it.",
+    "retry",
+  ),
   missing: blocked("OpenBot has no evaluation licence on this computer."),
   invalid: blocked("The evaluation licence is not valid."),
   "organization-mismatch": blocked(
@@ -540,7 +573,7 @@ function intelligenceRow(
     return {
       state: "ready",
       said: licenceExpiresSoon(intelligence, now)
-        ? "OpenBot is ready. Its evaluation licence expires within 5 days."
+        ? "OpenBot is ready. Its license ends within 14 days. Renew it from the banner in OpenBot."
         : "OpenBot is ready.",
     };
   }

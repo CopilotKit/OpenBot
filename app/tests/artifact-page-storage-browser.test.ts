@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserType, Frame, Page } from "playwright-core";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
 
 /**
  * A page artifact that keeps its state the browser's ordinary way, in the viewer's sandbox, in
@@ -183,6 +184,7 @@ describe.skipIf(!asked)(
         const { page, frame } = await openPlanner(engine);
         try {
           // The page ran past its first line: storage and the cookie answered.
+          // clock: a look for something that may not come, so it stops looking after this long.
           await frame
             .waitForFunction(
               () => document.getElementById("status")?.textContent === "ready",
@@ -190,12 +192,12 @@ describe.skipIf(!asked)(
               { timeout: 3_000 },
             )
             .catch(() => {});
-          expect({
+          await expectSettled(async () => ({
             status: await frame.textContent("#status"),
             errors: await errorsShown(page),
-          }).toEqual({ status: "ready", errors: [] });
-          expect(await frame.textContent("#mood")).toBe("warm");
-          expect(await frame.textContent("#visits")).toBe("1");
+          })).toEqual({ status: "ready", errors: [] });
+          await expectSettled(() => frame.textContent("#mood")).toBe("warm");
+          await expectSettled(() => frame.textContent("#visits")).toBe("1");
 
           // A tick is kept where the page put it, and read back as the page reads it.
           await frame.check('[data-step="cook"]');

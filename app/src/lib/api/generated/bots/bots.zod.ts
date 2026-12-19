@@ -4,7 +4,7 @@
 import * as zod from "zod";
 
 /**
- * Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment (orderBy=name orders them by name instead). search and group narrow the list, and leaving them out lists every Bot as before. To read some Bots by id, use readBots. Somebody else's private Bot is never among them, an admin's list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people's private Bots included, for an admin's screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else's private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot's withheld). Every Bot a person owns comes with its owner there (see the Bot's owner). A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the Bots the caller can see: theirs, the ones shared with them, the ones assigned to them and the ones that come with OpenBot, oldest first, and by id among Bots made at the same moment (orderBy=name orders them by name instead, and orderBy=newest newest first). search and group narrow the list, and leaving them out lists every Bot as before. To read some Bots by id, use readBots. Somebody else's private Bot is never among them, an admin's list included. hidden=true lists only the Bots the caller hid from their own list instead. scope=organization lists every Bot in the organization, people's private Bots included, for an admin's screens that decide what Bots may hold; it is refused to anybody who is not an admin of the organization. Somebody else's private Bot comes withheld there: its name and avatar, and nothing from inside it (see the Bot's withheld). Every Bot a person owns comes with its owner there (see the Bot's owner). A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List Bots
  */
 
@@ -56,10 +56,10 @@ export const ListBotsQueryParams = zod.object({
       "Only one section of the caller's list, each Bot in exactly one: pinned, the Bots the caller pinned and the ones an admin assigned to them; mine, the rest of the caller's own; included, the rest of the ones that come with OpenBot; shared, every other one. Every Bot when absent. Not with scope=organization.",
     ),
   orderBy: zod
-    .enum(["created", "name"])
+    .enum(["created", "name", "newest"])
     .default(listBotsQueryOrderByDefault)
     .describe(
-      "created, oldest first and by id among Bots made at the same moment; name, by name without regard to case and then by id, so the copies of one Bot each person has come together.",
+      "created, oldest first and by id among Bots made at the same moment; name, by name without regard to case and then by id, so the copies of one Bot each person has come together; newest, the Bot made last first and by id, last first, among Bots made at the same moment, so a Bot somebody just made heads its list.",
     ),
   limit: zod
     .int()
@@ -162,7 +162,7 @@ export const ListBotsResponse = zod.object({
           .string()
           .optional()
           .describe(
-            "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+            "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
           ),
         framework: zod
           .string()
@@ -173,6 +173,51 @@ export const ListBotsResponse = zod.object({
         canManage: zod
           .boolean()
           .describe("Whether the caller may change and delete it."),
+        viewerAccess: zod
+          .object({
+            role: zod
+              .union([
+                zod
+                  .string()
+                  .describe(
+                    "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                  ),
+                zod.null(),
+              ])
+              .describe(
+                "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+              ),
+            canEdit: zod
+              .boolean()
+              .describe("Whether the caller may change what the Bot does."),
+            canDelete: zod
+              .boolean()
+              .describe("Whether the caller may delete the Bot."),
+            canShare: zod
+              .boolean()
+              .describe(
+                "Whether the caller may share the Bot with people and teams.",
+              ),
+            canManageAccess: zod
+              .boolean()
+              .describe(
+                "Whether the caller may change roles and the conversation and learning sharing.",
+              ),
+            canTransferOwnership: zod
+              .boolean()
+              .describe(
+                "Whether the caller may give the Bot to someone else as its owner.",
+              ),
+            canSeeAudit: zod
+              .boolean()
+              .describe(
+                "Whether the caller may read the Bot's audit log and traces.",
+              ),
+          })
+          .optional()
+          .describe(
+            "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+          ),
         mine: zod
           .boolean()
           .describe(
@@ -215,6 +260,18 @@ export const ListBotsResponse = zod.object({
           .nullish()
           .describe(
             "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+          ),
+        lastTalkedToAt: zod.iso
+          .datetime({ offset: true })
+          .nullish()
+          .describe(
+            "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
+          ),
+        createdAt: zod.iso
+          .datetime({ offset: true })
+          .optional()
+          .describe(
+            "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
           ),
         builtIn: zod
           .boolean()
@@ -428,6 +485,7 @@ export const CreateBotBody = zod
         "claude-agent-sdk",
         "openai-agents-sdk",
         "strands",
+        "strands-harness",
         "ag2",
         "langroid",
         "mastra",
@@ -438,7 +496,7 @@ export const CreateBotBody = zod
       ),
   })
   .describe(
-    "A new Bot: a Bot's fields, and the framework it is built on. One closed object, not BotFields with harness added in an allOf, because each closed part of an allOf would refuse the other's fields.",
+    "A new Bot: a Bot's fields, and the framework it is built on. One closed object, not a Bot's fields with harness added in an allOf, because each closed part of an allOf would refuse the other's fields.",
   );
 
 export const CreateBotResponse = zod.object({
@@ -516,7 +574,7 @@ export const CreateBotResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -527,6 +585,51 @@ export const CreateBotResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -567,6 +670,18 @@ export const CreateBotResponse = zod.object({
         .nullish()
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+        ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
+        ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
         ),
       builtIn: zod
         .boolean()
@@ -712,7 +827,7 @@ export const GetBotResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -723,6 +838,51 @@ export const GetBotResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -763,6 +923,18 @@ export const GetBotResponse = zod.object({
         .nullish()
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+        ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
+        ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
         ),
       builtIn: zod
         .boolean()
@@ -813,7 +985,7 @@ export const GetBotResponse = zod.object({
 });
 
 /**
- * Replace a Bot's name, title, role description and visibility, which are all required, and change any optional field that is present. An absent endpoint, key, isolated or default model leaves that setting as it is, so an edit to a name never drops a key or moves a Bot between computers. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses.
+ * Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a rename sends the name alone, and never writes back a title or description that changed since the app read it. An absent endpoint, key, isolated or default model leaves that setting as it is too, so an edit to a name never drops a key or moves a Bot between computers. A body with every field, as apps sent before, changes what it says. A server older than this needs name, title, roleDescription and visibility on every change, and says partialBotChanges in getDeployment once it doesn't. Only whoever may manage the Bot may change it, and a Bot that comes with OpenBot cannot be changed. Making a Bot public reports what that means for the shared app accounts it uses.
  * @summary Change a Bot
  */
 
@@ -845,29 +1017,29 @@ export const UpdateBotHeader = zod.object({
     ),
 });
 
-export const updateBotBodyOneNameMax = 80;
+export const updateBotBodyNameMax = 80;
 
-export const updateBotBodyOneTitleMax = 120;
+export const updateBotBodyTitleMax = 120;
 
-export const updateBotBodyOneRoleDescriptionMax = 5000;
+export const updateBotBodyRoleDescriptionMax = 5000;
 
-export const updateBotBodyOneEndpointOneMax = 0;
+export const updateBotBodyEndpointOneMax = 0;
 
-export const updateBotBodyOneEndpointTwoRegExp = new RegExp(
+export const updateBotBodyEndpointTwoRegExp = new RegExp(
   "^[Hh][Tt][Tt][Pp][Ss]?:/",
 );
-export const updateBotBodyOneAuthHeaderRegExp = new RegExp("^[A-Za-z0-9-]*$");
-export const updateBotBodyOneInstructionsMax = 5000;
+export const updateBotBodyAuthHeaderRegExp = new RegExp("^[A-Za-z0-9-]*$");
+export const updateBotBodyInstructionsMax = 5000;
 
-export const updateBotBodyOneDefaultModelModelMax = 500;
+export const updateBotBodyDefaultModelModelMax = 500;
 
-export const updateBotBodyOneDefaultModelModelRegExp = new RegExp("\\S");
-export const updateBotBodyOneDefaultModelEffortMax = 40;
+export const updateBotBodyDefaultModelModelRegExp = new RegExp("\\S");
+export const updateBotBodyDefaultModelEffortMax = 40;
 
-export const updateBotBodyOneDefaultModelEffortRegExp = new RegExp("\\S");
-export const updateBotBodyOneDefaultModelSourceMax = 40;
+export const updateBotBodyDefaultModelEffortRegExp = new RegExp("\\S");
+export const updateBotBodyDefaultModelSourceMax = 40;
 
-export const updateBotBodyOneDefaultModelSourceRegExp = new RegExp(
+export const updateBotBodyDefaultModelSourceRegExp = new RegExp(
   "^[a-z][a-z0-9-]*$",
 );
 
@@ -876,28 +1048,32 @@ export const UpdateBotBody = zod
     name: zod
       .string()
       .min(1)
-      .max(updateBotBodyOneNameMax)
+      .max(updateBotBodyNameMax)
+      .optional()
       .describe("What the Bot is called, 1 to 80 characters once trimmed."),
     title: zod
       .string()
-      .max(updateBotBodyOneTitleMax)
+      .max(updateBotBodyTitleMax)
+      .optional()
       .describe(
         "The subtitle under its name, up to 120 characters. May be empty.",
       ),
     roleDescription: zod
       .string()
       .min(1)
-      .max(updateBotBodyOneRoleDescriptionMax)
+      .max(updateBotBodyRoleDescriptionMax)
+      .optional()
       .describe(
         "What it does, 1 to 5000 characters once trimmed. A Bot with no endpoint runs on these words.",
       ),
     visibility: zod
       .enum(["public", "private"])
+      .optional()
       .describe("Public Bots are shared with everybody in the organization."),
     endpoint: zod
       .union([
-        zod.string().max(updateBotBodyOneEndpointOneMax),
-        zod.url().regex(updateBotBodyOneEndpointTwoRegExp),
+        zod.string().max(updateBotBodyEndpointOneMax),
+        zod.url().regex(updateBotBodyEndpointTwoRegExp),
       ])
       .optional()
       .describe(
@@ -907,7 +1083,7 @@ export const UpdateBotBody = zod
       .object({
         header: zod
           .string()
-          .regex(updateBotBodyOneAuthHeaderRegExp)
+          .regex(updateBotBodyAuthHeaderRegExp)
           .optional()
           .describe(
             "The header it is sent in. Blank or absent means Authorization.",
@@ -933,7 +1109,7 @@ export const UpdateBotBody = zod
     instructions: zod
       .string()
       .min(1)
-      .max(updateBotBodyOneInstructionsMax)
+      .max(updateBotBodyInstructionsMax)
       .optional()
       .describe(
         "New instructions for the starter Bot, 1 to 5000 characters once trimmed. Absent leaves them as they are; every other Bot ignores them.",
@@ -943,19 +1119,19 @@ export const UpdateBotBody = zod
         model: zod
           .string()
           .min(1)
-          .max(updateBotBodyOneDefaultModelModelMax)
-          .regex(updateBotBodyOneDefaultModelModelRegExp),
+          .max(updateBotBodyDefaultModelModelMax)
+          .regex(updateBotBodyDefaultModelModelRegExp),
         effort: zod
           .string()
           .min(1)
-          .max(updateBotBodyOneDefaultModelEffortMax)
-          .regex(updateBotBodyOneDefaultModelEffortRegExp)
+          .max(updateBotBodyDefaultModelEffortMax)
+          .regex(updateBotBodyDefaultModelEffortRegExp)
           .nullable(),
         source: zod
           .string()
           .min(1)
-          .max(updateBotBodyOneDefaultModelSourceMax)
-          .regex(updateBotBodyOneDefaultModelSourceRegExp)
+          .max(updateBotBodyDefaultModelSourceMax)
+          .regex(updateBotBodyDefaultModelSourceRegExp)
           .optional()
           .describe(
             "Who serves the model, as the catalogue's connections name it (ModelCatalogueConnection source). The default applies for a person with a connection of that kind that can run. Omit for the default connection's.",
@@ -966,7 +1142,9 @@ export const UpdateBotBody = zod
         "A model from the connected provider and its thinking level. Null resets to the deployment default. Omit to keep the current setting.",
       ),
   })
-  .describe("A Bot's fields after the change.");
+  .describe(
+    "What changes about a Bot: only the fields to change. A field left out keeps the value it has, so a change to one field never writes another back as an app last read it. Sending every field, as apps did before, still works and changes what it says. A server older than this needed name, title, roleDescription and visibility on every change; getDeployment says partialBotChanges where they may be left out.",
+  );
 
 export const UpdateBotResponse = zod.object({
   bot: zod
@@ -1043,7 +1221,7 @@ export const UpdateBotResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -1054,6 +1232,51 @@ export const UpdateBotResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -1094,6 +1317,18 @@ export const UpdateBotResponse = zod.object({
         .nullish()
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+        ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
+        ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
         ),
       builtIn: zod
         .boolean()
@@ -1406,7 +1641,7 @@ export const ReadBotsResponse = zod.object({
           .string()
           .optional()
           .describe(
-            "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+            "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
           ),
         framework: zod
           .string()
@@ -1417,6 +1652,51 @@ export const ReadBotsResponse = zod.object({
         canManage: zod
           .boolean()
           .describe("Whether the caller may change and delete it."),
+        viewerAccess: zod
+          .object({
+            role: zod
+              .union([
+                zod
+                  .string()
+                  .describe(
+                    "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                  ),
+                zod.null(),
+              ])
+              .describe(
+                "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+              ),
+            canEdit: zod
+              .boolean()
+              .describe("Whether the caller may change what the Bot does."),
+            canDelete: zod
+              .boolean()
+              .describe("Whether the caller may delete the Bot."),
+            canShare: zod
+              .boolean()
+              .describe(
+                "Whether the caller may share the Bot with people and teams.",
+              ),
+            canManageAccess: zod
+              .boolean()
+              .describe(
+                "Whether the caller may change roles and the conversation and learning sharing.",
+              ),
+            canTransferOwnership: zod
+              .boolean()
+              .describe(
+                "Whether the caller may give the Bot to someone else as its owner.",
+              ),
+            canSeeAudit: zod
+              .boolean()
+              .describe(
+                "Whether the caller may read the Bot's audit log and traces.",
+              ),
+          })
+          .optional()
+          .describe(
+            "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+          ),
         mine: zod
           .boolean()
           .describe(
@@ -1459,6 +1739,18 @@ export const ReadBotsResponse = zod.object({
           .nullish()
           .describe(
             "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+          ),
+        lastTalkedToAt: zod.iso
+          .datetime({ offset: true })
+          .nullish()
+          .describe(
+            "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
+          ),
+        createdAt: zod.iso
+          .datetime({ offset: true })
+          .optional()
+          .describe(
+            "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
           ),
         builtIn: zod
           .boolean()
@@ -1617,7 +1909,7 @@ export const DuplicateBotResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -1628,6 +1920,51 @@ export const DuplicateBotResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -1668,6 +2005,18 @@ export const DuplicateBotResponse = zod.object({
         .nullish()
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+        ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
+        ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
         ),
       builtIn: zod
         .boolean()
@@ -1825,7 +2174,7 @@ export const HideBotResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -1836,6 +2185,51 @@ export const HideBotResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -1876,6 +2270,18 @@ export const HideBotResponse = zod.object({
         .nullish()
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+        ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
+        ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
         ),
       builtIn: zod
         .boolean()
@@ -2033,7 +2439,7 @@ export const UnhideBotResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -2044,6 +2450,51 @@ export const UnhideBotResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -2084,6 +2535,18 @@ export const UnhideBotResponse = zod.object({
         .nullish()
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+        ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
+        ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
         ),
       builtIn: zod
         .boolean()
@@ -2241,7 +2704,7 @@ export const PinBotResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -2252,6 +2715,51 @@ export const PinBotResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -2292,6 +2800,18 @@ export const PinBotResponse = zod.object({
         .nullish()
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+        ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
+        ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
         ),
       builtIn: zod
         .boolean()
@@ -2449,7 +2969,7 @@ export const UnpinBotResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -2460,6 +2980,51 @@ export const UnpinBotResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -2500,6 +3065,18 @@ export const UnpinBotResponse = zod.object({
         .nullish()
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+        ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
+        ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
         ),
       builtIn: zod
         .boolean()
@@ -2699,7 +3276,7 @@ export const RevokeBotCallbackTokenResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -2710,6 +3287,51 @@ export const RevokeBotCallbackTokenResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -2750,6 +3372,18 @@ export const RevokeBotCallbackTokenResponse = zod.object({
         .nullish()
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+        ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
+        ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
         ),
       builtIn: zod
         .boolean()
@@ -2907,7 +3541,7 @@ export const RemoveBotKeyResponse = zod.object({
         .string()
         .optional()
         .describe(
-          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions.",
+          "What the starter Bot is told, kept apart from its role description. Only the starter Bot has instructions, even when they are empty, so a client recognises the personal edition's everyday Bot by them.",
         ),
       framework: zod
         .string()
@@ -2918,6 +3552,51 @@ export const RemoveBotKeyResponse = zod.object({
       canManage: zod
         .boolean()
         .describe("Whether the caller may change and delete it."),
+      viewerAccess: zod
+        .object({
+          role: zod
+            .union([
+              zod
+                .string()
+                .describe(
+                  "A role on a Bot, as an answer: owner, bot_admin or user. A client reads a value it doesn't know as user.",
+                ),
+              zod.null(),
+            ])
+            .describe(
+              "The caller's role on the Bot, or null when only an organization admin's reach shows it to them.",
+            ),
+          canEdit: zod
+            .boolean()
+            .describe("Whether the caller may change what the Bot does."),
+          canDelete: zod
+            .boolean()
+            .describe("Whether the caller may delete the Bot."),
+          canShare: zod
+            .boolean()
+            .describe(
+              "Whether the caller may share the Bot with people and teams.",
+            ),
+          canManageAccess: zod
+            .boolean()
+            .describe(
+              "Whether the caller may change roles and the conversation and learning sharing.",
+            ),
+          canTransferOwnership: zod
+            .boolean()
+            .describe(
+              "Whether the caller may give the Bot to someone else as its owner.",
+            ),
+          canSeeAudit: zod
+            .boolean()
+            .describe(
+              "Whether the caller may read the Bot's audit log and traces.",
+            ),
+        })
+        .optional()
+        .describe(
+          "The caller's role on the Bot and what Bot Admin lets them do with it. Only where getDeployment's botAdmin is true, on getBot; absent everywhere else and from a server older than this field, where a client reads canManage alone.",
+        ),
       mine: zod
         .boolean()
         .describe(
@@ -2958,6 +3637,18 @@ export const RemoveBotKeyResponse = zod.object({
         .nullish()
         .describe(
           "When a conversation of the caller's with this Bot last had a message, the Bot's or anybody's, or was started if it has none yet; null when the caller has none. Counts the conversations listConversations lists. Set on listBots.",
+        ),
+      lastTalkedToAt: zod.iso
+        .datetime({ offset: true })
+        .nullish()
+        .describe(
+          "When the caller last talked to this Bot themselves; null when they never have. Their own acts only, from any app, the API or a chat platform, never what OpenBot did on their behalf (a brief, a check-in, a routine's run, a conversation it opened). A message nobody was named for goes to the caller's own General Assistant, and to the Bot with the latest of these only when they have none (routeConversationMessage). Set on listBots; absent from a server older than it.",
+        ),
+      createdAt: zod.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "When the Bot was made: by a person, or by OpenBot for a Bot it starts with. With lastConversationAt, it lets a client put a Bot just made at the head of a list ordered by what is newest, before anybody has talked to it. Never accepted when a Bot is created or changed. Absent from a server older than this field.",
         ),
       builtIn: zod
         .boolean()
@@ -3111,6 +3802,164 @@ export const GetBotHandoffResponse = zod.object({
       "Whether this Bot can be given that permission at all. False means every grant would be refused.",
     ),
 });
+
+/**
+ * Return whether an administrator let a connected Bot (an AG-UI agent this OpenBot doesn't run) call the organization's models through OpenBot, whether the Bot's address says it can, and so whether its next run gets a model. It is off until an administrator turns it on. A built-in Bot, or an engine this OpenBot runs, always uses OpenBot's models, and reads as not applying. Only the Bot's owner or an administrator may read it.
+ * @summary Read whether a connected Bot runs on this OpenBot's models
+ */
+
+export const getBotModelGatewayPathBotIdRegExp = new RegExp("\\S");
+
+export const GetBotModelGatewayParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(getBotModelGatewayPathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const GetBotModelGatewayResponse = zod
+  .object({
+    on: zod
+      .boolean()
+      .describe(
+        "Whether an administrator turned it on for this Bot. False until one does, and again after the Bot's address changes.",
+      ),
+    applies: zod
+      .boolean()
+      .describe(
+        "Whether the switch means anything for this Bot here. False for a built-in Bot or an engine this OpenBot runs, which always use OpenBot's models, and where this OpenBot has no public address a connected Bot could reach its model gateway at.",
+      ),
+    declared: zod
+      .boolean()
+      .nullable()
+      .describe(
+        "Whether the Bot's address says it can take OpenBot's model (the openbot.modelGateway capability, version 1). Null when the address couldn't be asked just now.",
+      ),
+    inUse: zod
+      .boolean()
+      .describe(
+        "Whether the Bot's next run is sent a model and a credential for OpenBot's model gateway: on, declared and applies all hold.",
+      ),
+    changedBy: zod
+      .union([
+        zod
+          .object({
+            id: zod.string().describe("The person's id."),
+            name: zod
+              .string()
+              .nullable()
+              .describe(
+                "What OpenBot calls them. Null when nothing has named them, or their account is gone.",
+              ),
+          })
+          .describe("The administrator who last turned the switch on or off."),
+        zod.null(),
+      ])
+      .describe("Who last turned it on or off. Null when nobody has."),
+    changedAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe("When it was last turned on or off. Null when it never was."),
+  })
+  .describe(
+    "Whether a connected Bot runs on this OpenBot's models: what an administrator chose, whether the Bot's address says it can, and what its next run does.",
+  );
+
+/**
+ * Turn on or off whether a connected Bot may call the organization's models through OpenBot. While it is on and the Bot's address says it can, each run of the Bot is sent the run's model and a short-lived credential for OpenBot's model gateway, and the organization pays for the calls, as for a built-in Bot. Turning it off stops it at once: credentials already sent are refused from then on. Changing the Bot's address turns it off. Saving the value it already has changes nothing. Every change is recorded on the audit trail. Only an administrator may change it. Turning it on for a Bot this OpenBot runs itself is refused with 409.
+ * @summary Let a connected Bot run on this OpenBot's models, or stop it
+ */
+
+export const updateBotModelGatewayPathBotIdRegExp = new RegExp("\\S");
+
+export const UpdateBotModelGatewayParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  botId: zod
+    .string()
+    .min(1)
+    .regex(updateBotModelGatewayPathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const updateBotModelGatewayHeaderIdempotencyKeyMax = 128;
+
+export const UpdateBotModelGatewayHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(updateBotModelGatewayHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const UpdateBotModelGatewayBody = zod.object({
+  on: zod
+    .boolean()
+    .describe(
+      "True to let the Bot run on this OpenBot's models, false to stop it.",
+    ),
+});
+
+export const UpdateBotModelGatewayResponse = zod
+  .object({
+    on: zod
+      .boolean()
+      .describe(
+        "Whether an administrator turned it on for this Bot. False until one does, and again after the Bot's address changes.",
+      ),
+    applies: zod
+      .boolean()
+      .describe(
+        "Whether the switch means anything for this Bot here. False for a built-in Bot or an engine this OpenBot runs, which always use OpenBot's models, and where this OpenBot has no public address a connected Bot could reach its model gateway at.",
+      ),
+    declared: zod
+      .boolean()
+      .nullable()
+      .describe(
+        "Whether the Bot's address says it can take OpenBot's model (the openbot.modelGateway capability, version 1). Null when the address couldn't be asked just now.",
+      ),
+    inUse: zod
+      .boolean()
+      .describe(
+        "Whether the Bot's next run is sent a model and a credential for OpenBot's model gateway: on, declared and applies all hold.",
+      ),
+    changedBy: zod
+      .union([
+        zod
+          .object({
+            id: zod.string().describe("The person's id."),
+            name: zod
+              .string()
+              .nullable()
+              .describe(
+                "What OpenBot calls them. Null when nothing has named them, or their account is gone.",
+              ),
+          })
+          .describe("The administrator who last turned the switch on or off."),
+        zod.null(),
+      ])
+      .describe("Who last turned it on or off. Null when nobody has."),
+    changedAt: zod.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe("When it was last turned on or off. Null when it never was."),
+  })
+  .describe(
+    "Whether a connected Bot runs on this OpenBot's models: what an administrator chose, whether the Bot's address says it can, and what its next run does.",
+  );
 
 /**
  * Return the caller's own state with a Bot: whether they paused it, and how loudly it may reach them. It is theirs alone: pausing a shared Bot stops the work it does for them, not for anybody else.
@@ -3434,6 +4283,12 @@ export const GetBotActivityResponse = zod.object({
       cancellable: zod
         .boolean()
         .describe("A follow-up that can still be cancelled."),
+      pausedRunId: zod
+        .string()
+        .nullish()
+        .describe(
+          "On a run of this Bot's that paused at its limit and waits on the caller to say whether it goes on, the id answerPausedRun takes. It is on the caller's Tasks list too, answered there or in its conversation when `channelId` names one. Null otherwise, and absent from a server that predates it.",
+        ),
     }),
   ),
   scheduled: zod.array(
@@ -3472,6 +4327,12 @@ export const GetBotActivityResponse = zod.object({
       cancellable: zod
         .boolean()
         .describe("A follow-up that can still be cancelled."),
+      pausedRunId: zod
+        .string()
+        .nullish()
+        .describe(
+          "On a run of this Bot's that paused at its limit and waits on the caller to say whether it goes on, the id answerPausedRun takes. It is on the caller's Tasks list too, answered there or in its conversation when `channelId` names one. Null otherwise, and absent from a server that predates it.",
+        ),
     }),
   ),
   onDemand: zod
@@ -3513,6 +4374,12 @@ export const GetBotActivityResponse = zod.object({
         cancellable: zod
           .boolean()
           .describe("A follow-up that can still be cancelled."),
+        pausedRunId: zod
+          .string()
+          .nullish()
+          .describe(
+            "On a run of this Bot's that paused at its limit and waits on the caller to say whether it goes on, the id answerPausedRun takes. It is on the caller's Tasks list too, answered there or in its conversation when `channelId` names one. Null otherwise, and absent from a server that predates it.",
+          ),
       }),
     )
     .describe("Goals that run only when somebody asks."),
@@ -3555,6 +4422,12 @@ export const GetBotActivityResponse = zod.object({
         cancellable: zod
           .boolean()
           .describe("A follow-up that can still be cancelled."),
+        pausedRunId: zod
+          .string()
+          .nullish()
+          .describe(
+            "On a run of this Bot's that paused at its limit and waits on the caller to say whether it goes on, the id answerPausedRun takes. It is on the caller's Tasks list too, answered there or in its conversation when `channelId` names one. Null otherwise, and absent from a server that predates it.",
+          ),
       }),
     )
     .max(getBotActivityResponseCompletedMax)
@@ -3655,6 +4528,12 @@ export const ListBotCompletedActivityResponse = zod.object({
         cancellable: zod
           .boolean()
           .describe("A follow-up that can still be cancelled."),
+        pausedRunId: zod
+          .string()
+          .nullish()
+          .describe(
+            "On a run of this Bot's that paused at its limit and waits on the caller to say whether it goes on, the id answerPausedRun takes. It is on the caller's Tasks list too, answered there or in its conversation when `channelId` names one. Null otherwise, and absent from a server that predates it.",
+          ),
       }),
     )
     .describe("Finished work, newest first by when it ended, then by id."),

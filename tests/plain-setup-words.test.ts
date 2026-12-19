@@ -1,7 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
+
+// It reads a directory tree, which grows with the repository (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
 
 /**
  * Guard: what OpenBot Desktop says while it sets up, starts or updates, and when that stops, is in
@@ -15,7 +18,8 @@ import ts from "typescript";
  * Read are the sentences of the desktop window (string literals, template text and JSX text with a
  * space in them, so identifiers and command names are not) and the native side's sentences that
  * reach it: a `Problem`'s headline, a setup row's line (`StepLine`), and the sentences
- * `explain_machine_error`, `missing_compose` and `said_about` choose. Not read: comments, tests,
+ * `explain_machine_error`, `missing_compose` and `said_about` choose, and every sentence a setup
+ * failure's cause says (`setup_cause.rs`, its constants and `said`). Not read: comments, tests,
  * log calls, Copy diagnostics (`SUPPORT`), a `Problem`'s detail and a `StepLine`'s `logged`
  * detail, which are the log's.
  */
@@ -110,7 +114,7 @@ const ALLOWED: { file: string; word: RegExp; why: string }[] = [
     why: "the last resort: the person installs Compose v2 themselves",
   },
   {
-    file: "desktop/src-tauri/src/acquire.rs",
+    file: "desktop/src-tauri/src/setup_cause.rs",
     word: /Windows Subsystem for Linux/,
     why: "a Windows admin turns on the services Windows names Windows Subsystem for Linux",
   },
@@ -210,6 +214,9 @@ function windowSentences(path: string): Said[] {
 
 const LITERAL = String.raw`"(?:\\[\s\S]|[^"\\])*"`;
 
+/** Where a setup failure's cause, and the sentence the person reads for it, are chosen. */
+const CAUSES = /setup_cause\.rs$/;
+
 /** A Rust literal as the person reads it: line continuations joined, escapes undone. */
 function unquote(literal: string): string {
   return literal
@@ -244,6 +251,7 @@ function nativeSentences(path: string): Said[] {
     "explain_machine_error",
     "missing_compose",
     "said_about",
+    ...(CAUSES.test(path) ? ["said", "said_on_machine"] : []),
   ]) {
     const start = text.search(new RegExp(String.raw`fn ${chooser}\(`));
     if (start === -1) continue;
@@ -259,6 +267,20 @@ function nativeSentences(path: string): Said[] {
           text: unquote(match[0]),
         });
   }
+  // What a cause says, kept as constants beside it: the sentences the choosers above return.
+  if (CAUSES.test(path))
+    for (const match of text.matchAll(
+      new RegExp(
+        String.raw`^(?:pub(?:\(crate\))? )?const \w+: &str =\s*(${LITERAL})`,
+        "gm",
+      ),
+    ))
+      if (/^"[A-Z{]/.test(match[1]))
+        found.push({
+          file: relative(REPO, path),
+          line: at(match.index),
+          text: unquote(match[1]),
+        });
   return found;
 }
 
@@ -324,4 +346,21 @@ test("every word kept for the person to act in is still needed", () => {
         (said) => said.file === allowed.file && allowed.word.test(said.text),
       ),
     }).toEqual({ file: allowed.file, used: true });
+});
+
+/**
+ * The sentences a setup failure's cause chooses moved out of `acquire.rs` and `problem.rs` into
+ * `setup_cause.rs`, and for a while this test read none of them. It reads them all.
+ */
+test("the sentences a setup failure's cause says are among those read", () => {
+  const read = sentences()
+    .filter((said) => said.file === "desktop/src-tauri/src/setup_cause.rs")
+    .map((said) => said.text);
+  expect(read).toContain(
+    "OpenBot couldn't prepare this computer to run it. Try again.",
+  );
+  expect(read).toContain(
+    "Something went wrong while setting OpenBot up. The details below are worth sending to whoever set this up.",
+  );
+  expect(read.length).toBeGreaterThan(15);
 });

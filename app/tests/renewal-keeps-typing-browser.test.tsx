@@ -6,7 +6,10 @@ import { getGetDeploymentResponseMock } from "@/lib/api/generated/organization-s
 import { GetDeploymentResponse } from "@/lib/api/generated/organization-settings/organization-settings.zod";
 import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/organizations.zod";
 import { meBody } from "./accounts-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * WHAT THE PERSON TYPED SURVIVES A HOSTED SIGN-IN RENEWAL, in a real browser. On a hosted OpenBot
@@ -209,7 +212,7 @@ class HostedOpenBot {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "renewal-keeps-typing.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],
@@ -261,10 +264,10 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 const search = (page: Page) =>
-  page.getByRole("textbox", { name: "Search members" });
+  page.getByRole("searchbox", { name: "Search members" });
 
 describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
   for (const engine of engines)
@@ -285,7 +288,7 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
         // Typed as a person types, then left unsaved while they remove somebody.
         await search(page).click();
         await page.keyboard.insertText(SEARCH);
-        expect(await search(page).inputValue()).toBe(SEARCH);
+        await expectSettled(() => search(page).inputValue()).toBe(SEARCH);
         await page.getByRole("button", { name: "Remove Sam Ortiz" }).click();
         const opened = page.waitForURL(
           /openbot-renewed|\/settings\/organization$/,
@@ -325,9 +328,8 @@ describe.skipIf(!asked)("Typing survives a hosted sign-in renewal", () => {
               ) as HTMLInputElement | null
             )?.value === wanted,
           SEARCH,
-          { timeout: 10_000 },
         );
-        expect(await search(page).inputValue()).toBe(SEARCH);
+        await expectSettled(() => search(page).inputValue()).toBe(SEARCH);
         // The page's own state heard it: it searches the members for it again, as it did before.
         await openbot.searchedFor(SEARCH, readsBefore);
         expect(openbot.searched.slice(readsBefore)).toContain(SEARCH);

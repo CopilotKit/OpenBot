@@ -53,7 +53,7 @@ import { myConnectionPath } from "./connections-api";
  * below — a re-check the vendor refused, whose verdict the store wrote before raising, and a key
  * whose account Composio would not take back — beside the twelve that share their shape.
  *
- * THE STATUS EACH CASE SENDS IS THE ONE ITS OWN ROUTE SENDS, read off `server/src/plugins/routes.ts`
+ * THE STATUS EACH CASE SENDS IS THE ONE ITS OWN ROUTE SENDS, read off the server
  * rather than chosen for convenience. A stub answering a shape a route cannot produce is what let
  * the two findings survive a review in the first place, and repeating that here would buy a green
  * file and nothing else.

@@ -10,9 +10,12 @@ import { basename, dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BOOKING_CALENDAR_ORIGIN } from "@/lib/openbot-for-business";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A COLOUR THAT CAN'T BE READ BACK OFF A CANVAS IS A COLOUR NOT HAD, NEVER A BROKEN SCREEN.
@@ -58,7 +61,7 @@ const PIXEL_READ_FAILS = `CanvasRenderingContext2D.prototype.getImageData = func
 };`;
 
 async function bundle(): Promise<Map<string, { type: string; body: Blob }>> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "canvas-colour-read.fixture.tsx")],
     target: "browser",
     naming: { entry: "fixture.[ext]", asset: "[name].[ext]" },
@@ -100,9 +103,14 @@ function candidates(): string[] {
   const read = (path: string) => {
     if (statSync(path).isDirectory())
       for (const name of readdirSync(path)) read(join(path, name));
-    else if (/\.tsx?$/.test(path))
-      for (const word of readFileSync(path, "utf8").split(/[\s"'`{}()]+/))
+    else if (/\.tsx?$/.test(path)) {
+      const source = readFileSync(path, "utf8");
+      for (const word of source.split(/[\s"'`{}()]+/))
         if (word) words.add(word);
+      // And whole, as a class list splits, so a class with brackets in it is drawn too
+      // (artifact-kinds-browser.test.tsx says what was missed without it).
+      for (const word of source.split(/[\s"'`]+/)) if (word) words.add(word);
+    }
   };
   for (const path of [
     "src/components/artifacts/kinds/diagram.tsx",
@@ -153,7 +161,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Opened = { page: Page; errors: string[] };
 
@@ -224,6 +232,7 @@ async function calendarOrError(page: Page) {
     .locator("[data-booking-calendar][data-ready], [data-error-screen]")
     .first()
     .waitFor({ timeout: 20_000 });
+  // clock: a look for something that may not come, so it stops looking after this long.
   return {
     errorScreen: await page.locator("[data-error-screen]").count(),
     src: await page
@@ -286,7 +295,9 @@ describe.skipIf(!asked)("a colour that can't be read back off a canvas", () => {
           .waitFor({ timeout: 20_000 })
           .catch(() => {});
         await shoot(page, `${engine}-diagram-read-fails`);
-        expect(await diagram.getAttribute("data-state")).toBe("drawn");
+        await expectSettled(() => diagram.getAttribute("data-state")).toBe(
+          "drawn",
+        );
         const words = await diagram
           .locator("svg")
           .evaluate((svg) => (svg.textContent ?? "").replace(/\s+/g, " "));

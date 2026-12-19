@@ -231,7 +231,7 @@ test("a shared account's audience names a team by its name and sends its id, and
 
   // Turning on an action of a shared app asks who may use the shared account first.
   await user.click(
-    await view.findByRole("switch", { name: "Let Helpdesk call create_issue" }),
+    await view.findByRole("switch", { name: "Let Helpdesk call Create issue" }),
   );
   const dialog = await view.findByRole("dialog");
   await within(dialog).findByText(
@@ -287,7 +287,7 @@ test("a directory group that is left alone is sent back as it was, beside the te
   const user = userEvent.setup({ document });
 
   await user.click(
-    await view.findByRole("switch", { name: "Let Helpdesk call create_issue" }),
+    await view.findByRole("switch", { name: "Let Helpdesk call Create issue" }),
   );
   const dialog = await view.findByRole("dialog");
   await user.click(
@@ -312,7 +312,7 @@ test("naming nobody can't be allowed", async () => {
   const user = userEvent.setup({ document });
 
   await user.click(
-    await view.findByRole("switch", { name: "Let Helpdesk call create_issue" }),
+    await view.findByRole("switch", { name: "Let Helpdesk call Create issue" }),
   );
   const dialog = await view.findByRole("dialog");
   await user.click(

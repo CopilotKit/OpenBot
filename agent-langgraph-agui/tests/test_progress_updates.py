@@ -243,7 +243,12 @@ async def test_a_progress_update_is_the_bots_line_and_its_signed_block_goes_back
     assert kinds[0] == "RUN_STARTED" and kinds[-1] == "RUN_FINISHED", kinds
     # One line for the progress update, nothing for the empty reasoning block, then the answer.
     assert said(events) == [LINE, "The three crates weigh 42 kg."]
-    assert not [kind for kind in kinds if kind.startswith("REASONING")]
+    # No reasoning is shown: each step's signed blocks leave only as its message's sealed value,
+    # which the next run sends back (reasoning.py).
+    shown = [event for event in events if event["type"].startswith("REASONING")]
+    assert {(event["type"], event.get("subtype")) for event in shown} <= {
+        ("REASONING_ENCRYPTED_VALUE", "message")
+    }, shown
     first_line = next(
         index for index, event in enumerate(events) if event["type"] == "TEXT_MESSAGE_START"
     )
@@ -257,6 +262,10 @@ async def test_a_progress_update_is_the_bots_line_and_its_signed_block_goes_back
     [kept] = [message for message in snapshot["messages"] if message["id"] == line_id]
     assert kept["content"] == LINE
     assert [call["function"]["name"] for call in kept["toolCalls"]] == ["weigh"]
+    # And the step's sealed value, on that message, both thinking blocks in it.
+    [sealed] = [event for event in shown if event["entityId"] == line_id]
+    assert kept["encryptedValue"] == sealed["encryptedValue"]
+    assert EMPTY_SIGNATURE in sealed["encryptedValue"] and SIGNATURE in sealed["encryptedValue"]
 
     # The next step is sent both thinking blocks exactly as Claude gave them, signatures and all.
     assistant = [m for m in requests[1]["body"]["messages"] if m["role"] == "assistant"][-1]

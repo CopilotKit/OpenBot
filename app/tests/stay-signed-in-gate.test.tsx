@@ -355,6 +355,8 @@ const errorScreen = (view: View) =>
 /** Holds for `ms`, checking all the while that the person was never signed out. */
 async function neverSignedOut(view: View, ms: number) {
   const until = Date.now() + ms;
+  // Clock-bound on purpose: a hold proving the person stays signed in for the whole window, sampled
+  // all the way through; it never waits for anything to happen.
   while (Date.now() < until) {
     expect(signInScreen(view)).toBeNull();
     expect(wasSignedIn()).toBe(true);

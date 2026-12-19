@@ -48,16 +48,24 @@ struct Launch {
     project: String,
     browser: PathBuf,
     address: String,
+    /// Run with `home` as its home. Not for a sign-in of the app's own, which the system's
+    /// credential store keeps, and the Mac's store is the person's login keychain, under their own
+    /// home: the app then has its own folders by its own identifier (`project`), in the real home.
+    home_of_its_own: bool,
 }
 
 impl Launch {
     fn start(&self, log: &Path) -> Child {
         let out = std::fs::File::create(log).unwrap();
         let err = out.try_clone().unwrap();
-        Command::new(&self.app)
-            .env("HOME", &self.home)
-            .env("XDG_CONFIG_HOME", self.home.join(".config"))
-            .env("XDG_DATA_HOME", self.home.join(".local").join("share"))
+        let mut command = Command::new(&self.app);
+        if self.home_of_its_own {
+            command
+                .env("HOME", &self.home)
+                .env("XDG_CONFIG_HOME", self.home.join(".config"))
+                .env("XDG_DATA_HOME", self.home.join(".local").join("share"));
+        }
+        command
             .env(crate::stack::PROJECT_VARIABLE, &self.project)
             .env("OPENBOT_DESKTOP_TEST_CONNECT", &self.address)
             .env("OPENBOT_DESKTOP_TEST_BROWSER", &self.browser)
@@ -127,6 +135,7 @@ fn window_e2e_the_real_app_stays_signed_in_through_a_quit_and_a_relaunch() {
         home: home.clone(),
         project: format!("window-e2e-{}", std::process::id()),
         address: openbot.address(),
+        home_of_its_own: true,
     };
 
     // First launch: not signed in. The app opens the browser at the window sign-in; the person
@@ -182,6 +191,14 @@ fn window_e2e_the_real_app_stays_signed_in_through_a_quit_and_a_relaunch() {
         openbot.homes().last(),
         Some(&Some(session.clone())),
         "the window reached home signed in"
+    );
+    // The page told the app the code traded (`window_signed_in`), through the real command and
+    // its permission, before it went home: not the app seeing the window go home without a word.
+    let first_said = std::fs::read_to_string(&first_log).unwrap_or_default();
+    assert!(
+        first_said.contains(": its page said so")
+            && !first_said.contains(": its page went on without saying so"),
+        "the page's word never reached the app\n{first_said}"
     );
     let homes_before = openbot.homes().len();
 
@@ -322,6 +339,74 @@ handles (wry's `navigation_policy`), so the file never reached the disk and the 
 Here the stand-in's home page hands its file over exactly as the web app does, on the window's own
 origin with the window's session cookie, and reports what the desktop said (`openbot:download`).
 */
+/**
+The real app against an older OpenBot's `/desktop/signed-in`, which tells the app nothing when the
+code traded and goes on home: the app takes the window going on as the trade done, through the
+webview's own page-load events, and setup ends with the connection (its log says so), as it did
+before the page said.
+*/
+#[test]
+#[ignore = "drives the real app: set OPENBOT_E2E_APP to a debug build of it"]
+fn window_e2e_an_older_openbots_page_that_says_nothing_still_ends_the_trade() {
+    let _alone = one_at_a_time();
+    let app = PathBuf::from(
+        std::env::var("OPENBOT_E2E_APP").expect("OPENBOT_E2E_APP names a debug build of the app"),
+    );
+    let app = std::fs::canonicalize(&app).unwrap_or(app);
+    let logs = std::env::var_os("OPENBOT_E2E_LOGS")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    std::fs::create_dir_all(&logs).unwrap();
+    let openbot = FakeOpenBot::start(Shape::Window);
+    openbot.serve_older_signed_in_page();
+    let home = std::env::temp_dir().join(format!(
+        "openbot-window-older-page-e2e-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&home).unwrap();
+    let launch = Launch {
+        app,
+        browser: home.join("browser.txt"),
+        home: home.clone(),
+        project: format!("window-older-page-e2e-{}", std::process::id()),
+        address: openbot.address(),
+        home_of_its_own: true,
+    };
+
+    let log = logs.join("window-older-page-e2e.log");
+    let mut first = launch.start(&log);
+    let deadline = Instant::now() + LAUNCH;
+    let asked = loop {
+        if let Some(asked) = launch.opened().first().cloned() {
+            break asked;
+        }
+        if Instant::now() >= deadline || first.try_wait().unwrap().is_some() {
+            let _ = first.kill();
+            panic!(
+                "the app never opened the browser\n{}",
+                std::fs::read_to_string(&log).unwrap_or_default()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    FakeOpenBot::browse_at(&asked, "approve");
+    ended(&mut first, &log, "older page");
+    let made = openbot.sessions_made();
+    assert_eq!(made.len(), 1, "one session, from the one code");
+    assert_eq!(
+        openbot.homes().last(),
+        Some(&Some(made[0].clone())),
+        "the window reached home signed in"
+    );
+    let said = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(
+        said.contains(": its page went on without saying so")
+            && !said.contains(": its page said so"),
+        "the window going on was not taken as the trade done\n{said}"
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
 #[test]
 #[ignore = "drives the real app: set OPENBOT_E2E_APP to a debug build of it"]
 fn window_e2e_a_file_the_page_downloads_is_saved_and_the_page_told_where() {
@@ -346,6 +431,7 @@ fn window_e2e_a_file_the_page_downloads_is_saved_and_the_page_told_where() {
         home: home.clone(),
         project: format!("window-download-e2e-{}", std::process::id()),
         address: openbot.address(),
+        home_of_its_own: true,
     };
     std::fs::create_dir_all(launch.downloads()).unwrap();
 
@@ -433,6 +519,286 @@ fn window_e2e_a_file_the_page_downloads_is_saved_and_the_page_told_where() {
     );
 
     let _ = std::fs::remove_dir_all(&home);
+}
+
+/// The addresses the relay said it listened on in `log`, in order (`[relay] listening on ...`).
+fn relay_listened(log: &Path) -> Vec<String> {
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.split_once("[relay] listening on ").map(|(_, at)| at))
+        .map(|at| at.trim().to_owned())
+        .collect()
+}
+
+/**
+The real app shown through the relay (an OpenBot that doesn't sign the window in itself, or a
+sign-in from before 1.2.8), quit and launched again: the relay listens where it did, so the window
+is at the same origin and the page finds what it kept in `localStorage` there, in the webview's own
+store. Before, every launch, and every update's relaunch, listened at a port the system picked
+afresh: a new origin, and the page found nothing (the model picker back on its first mode after
+every update, OpenBot Desktop 1.2.12, connected to OpenBot Cloud).
+
+The last launch signs out from the page, so the sign-in this test made is gone from the system's
+credential store.
+*/
+#[test]
+#[ignore = "drives the real app: set OPENBOT_E2E_APP to a debug build of it"]
+fn window_e2e_through_the_relay_the_page_keeps_its_storage_through_a_quit_and_a_relaunch() {
+    let _alone = one_at_a_time();
+    let app = PathBuf::from(
+        std::env::var("OPENBOT_E2E_APP").expect("OPENBOT_E2E_APP names a debug build of the app"),
+    );
+    let app = std::fs::canonicalize(&app).unwrap_or(app);
+    let logs = std::env::var_os("OPENBOT_E2E_LOGS")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    std::fs::create_dir_all(&logs).unwrap();
+    let openbot = FakeOpenBot::start(Shape::Current);
+    openbot.keep_at_home(true);
+    let home = std::env::temp_dir().join(format!("openbot-relay-e2e-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let launch = Launch {
+        app,
+        browser: home.join("browser.txt"),
+        home: home.clone(),
+        project: format!("relay-e2e-{}", std::process::id()),
+        address: openbot.address(),
+        home_of_its_own: false,
+    };
+    // Its own folders by its own identifier, in the real home, gone afterwards.
+    let identifier = format!("{}.{}", super::credentials::SERVICE, launch.project);
+    let folders: Vec<PathBuf> = [
+        dirs::config_dir(),
+        dirs::data_local_dir(),
+        dirs::cache_dir(),
+        dirs::home_dir().map(|home| home.join("Library").join("Logs")),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|dir| dir.join(&identifier))
+    .collect();
+
+    // First launch: signed in through the browser, the relay started, the page keeps its value.
+    let first_log = logs.join("relay-e2e-first-launch.log");
+    let mut first = launch.start(&first_log);
+    let deadline = Instant::now() + LAUNCH;
+    let asked = loop {
+        if let Some(asked) = launch.opened().first().cloned() {
+            break asked;
+        }
+        if Instant::now() >= deadline || first.try_wait().unwrap().is_some() {
+            let _ = first.kill();
+            panic!(
+                "the app never opened the browser\n{}",
+                std::fs::read_to_string(&first_log).unwrap_or_default()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    FakeOpenBot::browse_at(&asked, "approve");
+    ended(&mut first, &first_log, "first launch");
+
+    // Relaunch: shown again from the kept sign-in, as a launch does.
+    let second_log = logs.join("relay-e2e-relaunch.log");
+    let mut second = launch.start(&second_log);
+    ended(&mut second, &second_log, "relaunch");
+
+    let (first_at, second_at) = (relay_listened(&first_log), relay_listened(&second_log));
+    let (kept, opened) = (openbot.kept(), launch.opened().len());
+    eprintln!("relay listened on {first_at:?}, then {second_at:?}; the page reported {kept:?}");
+
+    // Signed out from the page before anything is checked, so the credential store keeps nothing
+    // of this test's whatever the checks find.
+    openbot.sign_out_at_home(true);
+    let third_log = logs.join("relay-e2e-sign-out.log");
+    let mut third = launch.start(&third_log);
+    let deadline = Instant::now() + LAUNCH;
+    while openbot.revoke_requests().is_empty() {
+        if Instant::now() >= deadline || third.try_wait().unwrap().is_some() {
+            let _ = third.kill();
+            panic!(
+                "the page never signed out\n{}",
+                std::fs::read_to_string(&third_log).unwrap_or_default()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    stop(&mut third);
+    let third_at = relay_listened(&third_log);
+    let _ = std::fs::remove_dir_all(&home);
+    for folder in folders {
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    assert_eq!(
+        first_at.len(),
+        1,
+        "{}",
+        std::fs::read_to_string(&first_log).unwrap_or_default()
+    );
+    assert_eq!(second_at, first_at, "the relaunch's relay moved");
+    assert_eq!(third_at, first_at, "the third launch's relay moved");
+    assert_eq!(opened, 1, "the relaunch signed in again");
+    assert_eq!(kept.len(), 2, "{kept:?}");
+    let origin = format!("http://{}", first_at[0]);
+    assert_eq!(kept[0]["origin"], origin.as_str());
+    assert_eq!(kept[1]["origin"], origin.as_str());
+    assert_eq!(
+        kept[1]["before"], kept[0]["now"],
+        "the page did not find what it kept at the launch before"
+    );
+}
+
+/**
+The real app shown through the relay, with a Bot's task running in its window while the OpenBot is
+updated under it: the task's answer streams in, the OpenBot's release moves on, and its read of the
+person's organization is answered "not found", as a server mid-roll answered. The web app of OpenBot
+Desktop 1.2.22 then read the OpenBot's `deployment` without its cookies; the relay refused it and
+took it for the window having lost its cookie, and the desktop app loaded the window again. The
+person was dropped out of the task, on a page without the pane they had open, and had to click back
+into it (OpenBot Desktop 1.2.22 on OpenBot Cloud, while Cloud was updated to 1.2.23).
+
+Now the window is asked first, shows it still holds the cookie, and is left where it is: one load
+of the page from start to end, the whole answer streamed in, the pane still open, and nothing loaded
+again after it.
+
+The last launch signs out from the page, so the sign-in this test made is gone from the system's
+credential store.
+*/
+#[test]
+#[ignore = "drives the real app: set OPENBOT_E2E_APP to a debug build of it"]
+fn window_e2e_through_the_relay_a_task_keeps_running_while_the_openbot_is_updated() {
+    let _alone = one_at_a_time();
+    let app = PathBuf::from(
+        std::env::var("OPENBOT_E2E_APP").expect("OPENBOT_E2E_APP names a debug build of the app"),
+    );
+    let app = std::fs::canonicalize(&app).unwrap_or(app);
+    let logs = std::env::var_os("OPENBOT_E2E_LOGS")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    std::fs::create_dir_all(&logs).unwrap();
+    let openbot = FakeOpenBot::start(Shape::Current);
+    openbot.run_at_home(true);
+    let home = std::env::temp_dir().join(format!("openbot-run-e2e-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let launch = Launch {
+        app,
+        browser: home.join("browser.txt"),
+        home: home.clone(),
+        project: format!("run-e2e-{}", std::process::id()),
+        address: openbot.address(),
+        home_of_its_own: false,
+    };
+    let identifier = format!("{}.{}", super::credentials::SERVICE, launch.project);
+    let folders: Vec<PathBuf> = [
+        dirs::config_dir(),
+        dirs::data_local_dir(),
+        dirs::cache_dir(),
+        dirs::home_dir().map(|home| home.join("Library").join("Logs")),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|dir| dir.join(&identifier))
+    .collect();
+
+    // Signed in through the browser, the relay started, and the task runs in the window.
+    let run_log = logs.join("run-e2e-task.log");
+    let mut running = launch.start(&run_log);
+    let deadline = Instant::now() + LAUNCH;
+    let asked = loop {
+        if let Some(asked) = launch.opened().first().cloned() {
+            break asked;
+        }
+        if Instant::now() >= deadline || running.try_wait().unwrap().is_some() {
+            let _ = running.kill();
+            panic!(
+                "the app never opened the browser\n{}",
+                std::fs::read_to_string(&run_log).unwrap_or_default()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    FakeOpenBot::browse_at(&asked, "approve");
+    ended(&mut running, &run_log, "the task's launch");
+    let ran = openbot.ran();
+    let said = std::fs::read_to_string(&run_log).unwrap_or_default();
+
+    // Signed out from the page before anything is checked, so the credential store keeps nothing
+    // of this test's whatever the checks find.
+    openbot.run_at_home(false);
+    openbot.keep_at_home(true);
+    openbot.sign_out_at_home(true);
+    let sign_out_log = logs.join("run-e2e-sign-out.log");
+    let mut signing_out = launch.start(&sign_out_log);
+    let deadline = Instant::now() + LAUNCH;
+    while openbot.revoke_requests().is_empty() {
+        if Instant::now() >= deadline || signing_out.try_wait().unwrap().is_some() {
+            let _ = signing_out.kill();
+            panic!(
+                "the page never signed out\n{}",
+                std::fs::read_to_string(&sign_out_log).unwrap_or_default()
+            );
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    stop(&mut signing_out);
+    let _ = std::fs::remove_dir_all(&home);
+    for folder in folders {
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    eprintln!("the page reported {ran:?}");
+    let loads: Vec<&serde_json::Value> = ran
+        .iter()
+        .filter(|report| report["said"] == "started")
+        .map(|report| &report["load"])
+        .collect();
+    assert_eq!(
+        loads.len(),
+        1,
+        "the window was loaded again mid-task: {ran:?}\n{said}"
+    );
+    let load = loads[0];
+    let of_this_load = |what: &str| {
+        ran.iter()
+            .find(|report| report["load"] == *load && report["said"] == what)
+            .cloned()
+            .unwrap_or_else(|| panic!("the page never said {what}: {ran:?}\n{said}"))
+    };
+    let streamed = of_this_load("streamed");
+    assert_eq!(
+        streamed["events"],
+        u64::from(super::fake_openbot::RUN_EVENTS)
+    );
+    // The OpenBot was updated while the answer streamed in, and the page met it.
+    let releases = streamed["releases"].as_array().cloned().unwrap_or_default();
+    assert!(
+        releases.contains(&serde_json::json!(super::fake_openbot::RELEASE_BEFORE))
+            && releases.contains(&serde_json::json!("not found")),
+        "{streamed}"
+    );
+    assert!(
+        streamed["askedWithoutCookies"].as_u64().unwrap_or(0) >= 1,
+        "{streamed}"
+    );
+    let still = of_this_load("still here");
+    for report in [&streamed, &still] {
+        assert_eq!(
+            report["at"], "/channel/channel_1ed78a89?watch=browser",
+            "the pane closed: {report}"
+        );
+    }
+    assert!(
+        !said.contains("the window enters it again"),
+        "the window was sent back through the relay's entry\n{said}"
+    );
+    assert!(
+        said.contains("the window stays where it is"),
+        "the window was never asked to show its cookie\n{said}"
+    );
 }
 
 /// Stop the app as the system stops it: asked to end (SIGTERM on a Mac), then ended.

@@ -1,5 +1,6 @@
-import { IconBuilding } from "@/components/icons";
+import { MODE_LABELS } from "@/components/approvals/ask-first-copy";
 import { HOST_LABELS } from "@/components/approvals/rules";
+import { IconBuilding } from "@/components/icons";
 import type { SettingsToolCardProps } from "./registry";
 import {
   NotSet,
@@ -20,6 +21,8 @@ type Output = {
     actionRecording?: boolean;
     inactiveComputerDays?: number;
     skillSharing?: boolean;
+    /** Absent from a server that offers shared conversations to nobody here: no row then. */
+    sharedConversations?: boolean;
     checkInsPerDay?: number;
     modelAllowlist?: { enabled?: boolean; models?: string[] };
     appAllowlist?: { enabled?: boolean; apps?: string[] };
@@ -36,6 +39,11 @@ type Output = {
     personalRulesAllowed?: boolean;
     hostCommandsCap?: string;
     closedKinds?: { kind?: string; policy?: string }[];
+    /** Members' mode until they choose one. Missing from a server without approval modes. */
+    defaultMode?: string;
+    defaultModeSetByAdmin?: boolean;
+    /** Whether members may use Auto. Missing from a server without approval modes. */
+    autoModeAvailable?: boolean;
   } | null;
 };
 
@@ -99,9 +107,14 @@ export function GetOrganizationSettingsCard({
         <SettingsRow label="Skill sharing">
           {onOff(settings.skillSharing)}
         </SettingsRow>
+        {typeof settings.sharedConversations === "boolean" ? (
+          <SettingsRow label="Shared conversations">
+            {onOff(settings.sharedConversations)}
+          </SettingsRow>
+        ) : null}
         {typeof settings.checkInsPerDay === "number" ? (
-          <SettingsRow label="Check-ins daily limit">
-            {`Up to ${settings.checkInsPerDay} a day per Bot for each person`}
+          <SettingsRow label="Proactivity daily limit">
+            {`Up to ${settings.checkInsPerDay} looks a day for each person`}
           </SettingsRow>
         ) : null}
         {typeof settings.inactiveComputerDays === "number" ? (
@@ -153,6 +166,23 @@ export function GetOrganizationSettingsCard({
       ) : null}
       {read.approvals ? (
         <SettingsSection title="Approvals">
+          {typeof read.approvals.autoModeAvailable === "boolean" ? (
+            <>
+              <SettingsRow label="Let members use Auto mode">
+                {onOff(read.approvals.autoModeAvailable)}
+              </SettingsRow>
+              <SettingsRow label="Default mode for members">
+                {
+                  MODE_LABELS[
+                    read.approvals.autoModeAvailable &&
+                    read.approvals.defaultMode === "auto"
+                      ? "auto"
+                      : "manual"
+                  ]
+                }
+              </SettingsRow>
+            </>
+          ) : null}
           <SettingsRow label="Require auto-review for everyone">
             {onOff(read.approvals.autoReviewEnforced)}
           </SettingsRow>

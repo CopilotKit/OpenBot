@@ -18,6 +18,7 @@ import {
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import {
   AT_ONCE_MS,
@@ -194,7 +195,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 const browserOf = (engine: string) => {
   const browser = browsers.find(([name]) => name === engine)?.[1];

@@ -52,7 +52,8 @@ export interface OCIRepository {
   metadata: { name: string; generation?: number };
   spec: { suspend?: boolean; ref?: { digest?: string } };
   status?: {
-    artifact?: { revision?: string; digest?: string };
+    /** `url`: where source-controller serves the archive it pulled and verified, in the cluster. */
+    artifact?: { revision?: string; digest?: string; url?: string };
     conditions?: Condition[];
     /** The last `reconcile.fluxcd.io/requestedAt` value source-controller acted on. */
     lastHandledReconcileAt?: string;
@@ -98,6 +99,8 @@ export class ChartRefused extends Error {
 
 /** How long Flux is given to pull a chart and check its signature. */
 export const SIGNATURE_CHECK_SECONDS = 300;
+/** How long helm-controller may take to uninstall a failed first install once its HelmRelease is deleted. */
+export const UNINSTALL_SECONDS = 600;
 
 /** Labels on both objects. The agent owns them; Helm's release annotations, left by a chart that
  * once rendered them, are taken off. */
@@ -322,14 +325,21 @@ export class Flux {
    * turns verification off (`verify: null`).
    *
    * The check object is suspended once it has answered, so it pulls nothing between upgrades.
+   *
+   * With `chart`, another chart from the same registry (the agent's own: self-upgrade.ts) is pulled
+   * and checked the same way, with the product's keys and sign-in, on an OCIRepository of its own
+   * (`chart.name`), and the source is returned once Flux has it: its artifact is the chart archive
+   * Flux verified, which the agent's upgrade Job installs. Pulled even with verification off.
    */
   async checkSignature(
     digest: string,
     timeoutSeconds = SIGNATURE_CHECK_SECONDS,
-  ) {
-    const settings = sourceSettings(this.config);
-    if (!settings.verify) return;
-    const name = this.signatureCheckName;
+    chart?: { name: string; url: string },
+  ): Promise<OCIRepository | undefined> {
+    const product = sourceSettings(this.config);
+    const settings = chart ? { ...product, url: chart.url } : product;
+    if (!settings.verify && !chart) return;
+    const name = chart?.name ?? this.signatureCheckName;
     const spec = { ...settings, ref: { digest }, suspend: false };
     const live = await this.kube.get<OCIRepository>(
       this.namespace,
@@ -384,10 +394,11 @@ export class Flux {
             );
           if (
             condition.status === "True" &&
-            signatureCondition(source)?.status === "True" &&
+            (!settings.verify ||
+              signatureCondition(source)?.status === "True") &&
             source.status?.artifact?.revision?.includes(digest)
           )
-            return;
+            return source;
         }
         await Bun.sleep(2_000);
       }
@@ -444,6 +455,55 @@ export class Flux {
       this.config.product.helmRelease,
       { spec: { suspend } },
     );
+  }
+
+  /**
+   * Uninstalls a release that has never once deployed, so the next attempt is an INSTALL: called
+   * only right before the agent installs again after its own first install failed. Returns whether
+   * it uninstalled. A release with any deployed (or since superseded) revision in its history is
+   * never touched: a failed upgrade of a working install stays as it failed.
+   *
+   * WHY. Retried as it stands, a failed release is upgraded: helm-controller upgrades whenever the
+   * chart or values changed or a person reset it (internal/reconcile/atomic_release.go, the failed
+   * release's case), as Helm's own `upgrade --install` does. A first install that failed before any
+   * object was made then runs the chart's pre-upgrade hooks against objects that do not exist yet:
+   * 1.2.22's database-setup hook waited for a database server made only after it, and the agent's
+   * recovery install never finished (13 Dec 2026). Uninstalled first, the retry is the install the
+   * chart was written for, on any chart version. No install-remediation setting of Flux does this
+   * only when a retry comes: remediation runs between retries of the same chart, never before a
+   * changed one, and `remediateLastFailure` uninstalls even when nothing will retry, hiding the
+   * failure a person should see (https://fluxcd.io/flux/components/helm/helmreleases/).
+   *
+   * HOW. The HelmRelease is deleted, and helm-controller uninstalls the release it manages as it goes
+   * (not suspended: it skips the uninstall of a suspended one), then created again from the chart's
+   * settings, for `pin` to move. What an uninstall keeps, a retry finds again: the bundled
+   * database's volume (its StatefulSet retains its claims) and every Secret the charts'
+   * generated-secrets hook made, which no release owns, so the same credentials.
+   */
+  async uninstallNeverDeployed(timeoutSeconds = UNINSTALL_SECONDS) {
+    const release = await this.helmRelease();
+    if (!release) return false;
+    const deployed = (release.status?.history ?? []).some(
+      (revision) =>
+        revision.status === "deployed" || revision.status === "superseded",
+    );
+    if (deployed) return false;
+    await this.setHelmReleaseSuspended(false);
+    await this.kube.delete(
+      this.namespace,
+      HELM_RELEASE,
+      this.config.product.helmRelease,
+    );
+    const deadline = Date.now() + timeoutSeconds * 1000;
+    while (await this.helmRelease()) {
+      if (Date.now() > deadline)
+        throw new Error(
+          `the failed first install's HelmRelease was not gone ${timeoutSeconds} s after it was deleted: helm-controller did not finish uninstalling it`,
+        );
+      await Bun.sleep(2_000);
+    }
+    await this.ensure();
+    return true;
   }
 
   /** Writes the values the agent pins on top of the customer's: the image by digest and the

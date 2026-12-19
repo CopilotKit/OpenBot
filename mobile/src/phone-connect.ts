@@ -1,4 +1,3 @@
-import * as WebBrowser from "expo-web-browser";
 import { ApiError, ME, ORGANIZATION_ID } from "./api";
 import {
   confirmConnection,
@@ -6,7 +5,7 @@ import {
   getConnection,
 } from "./api/generated/connections/connections";
 import { type ConnectSteps, confirmOrRead } from "./connect-app";
-import { BROWSER_OPTIONS } from "./link-company";
+import { openSignIn } from "./sign-in-browser";
 
 /**
  * Connecting an account from the phone, with the steps that need one (src/connect-app.ts `connectAccount`): the
@@ -37,7 +36,6 @@ export function confirmed(appId: string) {
 /** The steps `connectAccount` takes on a phone. */
 export const PHONE_CONNECT: ConnectSteps = {
   start: (id, body) => connectApp(ORGANIZATION_ID, ME, id, body),
-  open: (url, returnTo) =>
-    WebBrowser.openAuthSessionAsync(url, returnTo, BROWSER_OPTIONS),
+  open: (url, returnTo) => openSignIn(url, returnTo),
   confirm: confirmed,
 };

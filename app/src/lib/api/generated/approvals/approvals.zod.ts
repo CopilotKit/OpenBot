@@ -54,6 +54,10 @@ export const ListApprovalsQueryParams = zod.object({
     ),
 });
 
+export const listApprovalsResponseApprovalsItemActionPolicySiteMax = 253;
+
+export const listApprovalsResponseApprovalsItemAllowedDecisionsMax = 16;
+
 export const listApprovalsResponseNextCursorMax = 4096;
 
 export const listApprovalsResponseNextCursorRegExp = new RegExp(
@@ -111,6 +115,12 @@ export const ListApprovalsResponse = zod.object({
               done: zod.boolean(),
               message: zod.string(),
               answer: zod.string(),
+              kind: zod
+                .string()
+                .optional()
+                .describe(
+                  "Why the conversation went no further after the approval, so an app can say it as the right kind of ending without reading the sentence. declined: the model declined to answer the run that carried it on. stopped: the person stopped the task. moved_on: the conversation had moved on before the decision came. failed: anything else. Missing from a server that doesn't say; read message then. An app reads a value it doesn't know as failed.",
+                ),
             })
             .optional()
             .describe(
@@ -164,7 +174,7 @@ export const ListApprovalsResponse = zod.object({
                     .string()
                     .min(1)
                     .describe(
-                      "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation or task.",
+                      "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
                     ),
                   reason: zod.string(),
                   kind: zod
@@ -185,7 +195,15 @@ export const ListApprovalsResponse = zod.object({
                     .boolean()
                     .optional()
                     .describe(
-                      "The organization set this kind to ask every time, so the only answers are allow_once and deny.",
+                      "This asks every time, so the only answers are allow_once and deny: the organization set this kind to ask every time, or OpenBot asks every time for this change (an admin change, a change that widens access, a delete). `reason` says which, in the person's words.",
+                    ),
+                  site: zod
+                    .string()
+                    .min(1)
+                    .max(listApprovalsResponseApprovalsItemActionPolicySiteMax)
+                    .optional()
+                    .describe(
+                      "On a link ask (source link), the site of the address: its host name, in lower case. Present only where the person may allow the whole site: allow_conversation then allows this link and later links to this same host name in this conversation. A subdomain is another site. A link ask offers allow_once, deny and, with this, allow_conversation; never allow_always. Missing where an administrator or the person set the tool to ask every time, or switched people's own rules off: then only allow_once and deny.",
                     ),
                 })
                 .optional()
@@ -194,6 +212,19 @@ export const ListApprovalsResponse = zod.object({
                 ),
             })
             .describe("The action an approval is about."),
+          allowedDecisions: zod
+            .array(
+              zod
+                .string()
+                .describe(
+                  "An answer to an approval, as the server names one it takes (Approval.allowedDecisions): the values of ApprovalDecision. The list can grow: an app leaves off a value it doesn't know, and never sends one.",
+                ),
+            )
+            .max(listApprovalsResponseApprovalsItemAllowedDecisionsMax)
+            .optional()
+            .describe(
+              "The answers decideApproval accepts on this approval from the person reading it, in the order a card offers them. A card offers exactly these and no others: any other answer is refused. allow_once and deny on most; allow_conversation and allow_always too where the action may be allowed beyond this once; handled and deny on an action handed to the person. A link the Bot found (action.policy.source link) never lists allow_always, and nor does any approval of a person without the customRules capability. Neither allow_conversation nor allow_always is listed where the organization has switched custom rules off (customRulesEnabled false), nor in a shared conversation, where an approval covers one action. A member who may only read the conversation it was asked in is listed deny alone, and a member it isn't theirs to answer (anyone but askedFor on a conversation wait) is listed none. Empty once it is decided. An app leaves off a value it doesn't know. Missing from a server from before it said; an app then works the answers out from action.policy, as it did before.",
+            ),
         })
         .describe("One action a Bot asked a person about before running it."),
     )
@@ -209,7 +240,7 @@ export const ListApprovalsResponse = zod.object({
 });
 
 /**
- * Answer one waiting action: allow it once, for the rest of its conversation, or always; deny it; or, for an action handed to the person, say they did it themselves. An allowed action runs once and its conversation carries on. Always allowing saves a rule of the person's own, which needs the Custom rules switch. An action the organization set to ask every time, or one a task started from a check-in asked about, takes allow_once or deny only. An approval already decided is refused. Recorded on the audit trail. Only the person themselves may decide it.
+ * Answer one waiting action: allow it once, for the rest of its conversation, or always; deny it; or, for an action handed to the person, say they did it themselves. An allowed action runs once and its conversation carries on. Always allowing saves a rule of the person's own, which needs the Custom rules switch. An action the organization set to ask every time, or one a task started from a check-in asked about, takes allow_once or deny only. A link the Bot found takes allow_once, deny, and, where its policy names a site, allow_conversation, which allows this link and later links to that same site in the conversation, not the whole tool; allow_always is refused for it. An approval already decided is refused. Recorded on the audit trail. Only the person themselves may decide it.
  * @summary Decide an approval
  */
 
@@ -269,6 +300,10 @@ export const DecideApprovalBody = zod.object({
     ),
 });
 
+export const decideApprovalResponseActionPolicySiteMax = 253;
+
+export const decideApprovalResponseAllowedDecisionsMax = 16;
+
 export const DecideApprovalResponse = zod
   .object({
     id: zod.string().min(1),
@@ -315,6 +350,12 @@ export const DecideApprovalResponse = zod
         done: zod.boolean(),
         message: zod.string(),
         answer: zod.string(),
+        kind: zod
+          .string()
+          .optional()
+          .describe(
+            "Why the conversation went no further after the approval, so an app can say it as the right kind of ending without reading the sentence. declined: the model declined to answer the run that carried it on. stopped: the person stopped the task. moved_on: the conversation had moved on before the decision came. failed: anything else. Missing from a server that doesn't say; read message then. An app reads a value it doesn't know as failed.",
+          ),
       })
       .optional()
       .describe(
@@ -364,7 +405,7 @@ export const DecideApprovalResponse = zod
               .string()
               .min(1)
               .describe(
-                "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation or task.",
+                "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
               ),
             reason: zod.string(),
             kind: zod
@@ -385,13 +426,34 @@ export const DecideApprovalResponse = zod
               .boolean()
               .optional()
               .describe(
-                "The organization set this kind to ask every time, so the only answers are allow_once and deny.",
+                "This asks every time, so the only answers are allow_once and deny: the organization set this kind to ask every time, or OpenBot asks every time for this change (an admin change, a change that widens access, a delete). `reason` says which, in the person's words.",
+              ),
+            site: zod
+              .string()
+              .min(1)
+              .max(decideApprovalResponseActionPolicySiteMax)
+              .optional()
+              .describe(
+                "On a link ask (source link), the site of the address: its host name, in lower case. Present only where the person may allow the whole site: allow_conversation then allows this link and later links to this same host name in this conversation. A subdomain is another site. A link ask offers allow_once, deny and, with this, allow_conversation; never allow_always. Missing where an administrator or the person set the tool to ask every time, or switched people's own rules off: then only allow_once and deny.",
               ),
           })
           .optional()
           .describe("Why an action asks, as the card that asks about it says."),
       })
       .describe("The action an approval is about."),
+    allowedDecisions: zod
+      .array(
+        zod
+          .string()
+          .describe(
+            "An answer to an approval, as the server names one it takes (Approval.allowedDecisions): the values of ApprovalDecision. The list can grow: an app leaves off a value it doesn't know, and never sends one.",
+          ),
+      )
+      .max(decideApprovalResponseAllowedDecisionsMax)
+      .optional()
+      .describe(
+        "The answers decideApproval accepts on this approval from the person reading it, in the order a card offers them. A card offers exactly these and no others: any other answer is refused. allow_once and deny on most; allow_conversation and allow_always too where the action may be allowed beyond this once; handled and deny on an action handed to the person. A link the Bot found (action.policy.source link) never lists allow_always, and nor does any approval of a person without the customRules capability. Neither allow_conversation nor allow_always is listed where the organization has switched custom rules off (customRulesEnabled false), nor in a shared conversation, where an approval covers one action. A member who may only read the conversation it was asked in is listed deny alone, and a member it isn't theirs to answer (anyone but askedFor on a conversation wait) is listed none. Empty once it is decided. An app leaves off a value it doesn't know. Missing from a server from before it said; an app then works the answers out from action.policy, as it did before.",
+      ),
   })
   .describe("One action a Bot asked a person about before running it.");
 
@@ -633,7 +695,7 @@ export const DismissQuestionHeader = zod.object({
 export const DismissQuestionResponse = zod.void();
 
 /**
- * Return what a person set for themselves about asking: whether their Bots ask before making changes, whether the reviewer decides what is safe, and commands on their own computer, with that last one as it applies after the organization's limit. A person who never chose reads the defaults. Only the person themselves may read them.
+ * Return what a person set for themselves about asking: whether their Bots ask before making changes, whether the reviewer decides what is safe, and commands on their own computer, with that last one as it applies after the organization's limit, and their approval mode as chosen and as it applies. A person who never chose reads the defaults. Only the person themselves may read them.
  * @summary Read a person's approval preferences
  */
 
@@ -676,6 +738,28 @@ export const GetApprovalPreferencesResponse = zod
       )
       .describe(
         "The person's choice after the organization's limit: the stricter of the two applies.",
+      ),
+    mode: zod
+      .union([
+        zod
+          .string()
+          .describe(
+            "An approval mode as the server answers it. See ApprovalModeChoice. An app reads a value it doesn't know as manual.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "The approval mode the person chose, or null when they follow the organization's default. Missing from a server without approval modes; an app then offers no choice of mode.",
+      ),
+    effectiveMode: zod
+      .string()
+      .describe(
+        "An approval mode as the server answers it. See ApprovalModeChoice. An app reads a value it doesn't know as manual.",
+      )
+      .optional()
+      .describe(
+        "The mode their Bots work in: their own choice, else the organization's default, and manual whenever the organization turned auto off. Missing from a server without approval modes.",
       ),
   })
   .describe("What a person set for themselves about asking.");
@@ -727,6 +811,19 @@ export const UpdateApprovalPreferencesBody = zod.object({
     .describe(
       "Commands on a person's own computer: ask each time, allow them, or never run them.",
     ),
+  mode: zod
+    .union([
+      zod
+        .enum(["manual", "auto"])
+        .describe(
+          "How a person's Bots get a go-ahead for the actions that would ask. manual asks the person on a card. auto has OpenBot's safety check decide instead: what it finds safe goes ahead, and what it doesn't is refused to the Bot, which is told to carry on another way. After three refusals in a row, or twenty in one conversation, it asks the person again. Deleting, sharing, payments, sign-in details and security settings ask the person in every mode, as do a kind the organization closed, a rule that asks, and a tool set to always ask.",
+        ),
+      zod.null(),
+    ])
+    .optional()
+    .describe(
+      "The approval mode to work in, or null to follow the organization's default. Choosing auto where the organization turned it off is refused with 403 CAPABILITY_REQUIRED, capability autoMode.",
+    ),
 });
 
 export const UpdateApprovalPreferencesResponse = zod
@@ -747,6 +844,28 @@ export const UpdateApprovalPreferencesResponse = zod
       )
       .describe(
         "The person's choice after the organization's limit: the stricter of the two applies.",
+      ),
+    mode: zod
+      .union([
+        zod
+          .string()
+          .describe(
+            "An approval mode as the server answers it. See ApprovalModeChoice. An app reads a value it doesn't know as manual.",
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        "The approval mode the person chose, or null when they follow the organization's default. Missing from a server without approval modes; an app then offers no choice of mode.",
+      ),
+    effectiveMode: zod
+      .string()
+      .describe(
+        "An approval mode as the server answers it. See ApprovalModeChoice. An app reads a value it doesn't know as manual.",
+      )
+      .optional()
+      .describe(
+        "The mode their Bots work in: their own choice, else the organization's default, and manual whenever the organization turned auto off. Missing from a server without approval modes.",
       ),
   })
   .describe("What a person set for themselves about asking.");
@@ -1329,7 +1448,7 @@ export const ListConversationGrantsResponse = zod.object({
           createdAt: zod.iso.datetime({ offset: true }),
         })
         .describe(
-          'One "Allow for this conversation": one action, in one conversation, for one person, until they turn it off or delete the conversation.',
+          'One "Allow for this conversation": one action, in one conversation, for one person, until they turn it off or delete the conversation. One given on a link ask (ApprovalPolicyOutcome site) has toolRef links/*, effect *, and the site\'s host name as scope: it lets the Bot open links to that site in the conversation.',
         ),
     )
     .describe("The newest first."),
@@ -1393,6 +1512,185 @@ export const DeleteConversationGrantHeader = zod.object({
 });
 
 export const DeleteConversationGrantResponse = zod.void();
+
+/**
+ * Return one page of the app actions the person set a permission for, newest first: every one set to anything but needs_approval. Each holds for every one of the person's Bots. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's tool permissions
+ */
+
+export const listToolPermissionsPathPersonIdMax = 200;
+
+export const listToolPermissionsPathPersonIdRegExp = new RegExp("\\S");
+
+export const ListToolPermissionsParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(listToolPermissionsPathPersonIdMax)
+    .regex(listToolPermissionsPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+});
+
+export const listToolPermissionsQueryLimitDefault = 50;
+export const listToolPermissionsQueryLimitMax = 100;
+
+export const listToolPermissionsQueryCursorMax = 4096;
+
+export const listToolPermissionsQueryCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListToolPermissionsQueryParams = zod.object({
+  limit: zod
+    .int()
+    .min(1)
+    .max(listToolPermissionsQueryLimitMax)
+    .default(listToolPermissionsQueryLimitDefault)
+    .describe("Most items in one page."),
+  cursor: zod
+    .string()
+    .min(1)
+    .max(listToolPermissionsQueryCursorMax)
+    .regex(listToolPermissionsQueryCursorRegExp)
+    .optional()
+    .describe(
+      "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
+    ),
+});
+
+export const listToolPermissionsResponseNextCursorMax = 4096;
+
+export const listToolPermissionsResponseNextCursorRegExp = new RegExp(
+  "^[A-Za-z0-9_-]+$",
+);
+
+export const ListToolPermissionsResponse = zod.object({
+  toolPermissions: zod
+    .array(
+      zod
+        .object({
+          toolRef: zod
+            .string()
+            .describe(
+              "The app's id and the action's name, joined by a slash, as AppTool's ref.",
+            ),
+          appId: zod.string(),
+          toolName: zod.string(),
+          level: zod
+            .string()
+            .describe(
+              "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+            ),
+          updatedAt: zod.iso.datetime({ offset: true }),
+        })
+        .describe("One app action a person set a permission for."),
+    )
+    .describe(
+      "Every action the person set to anything but needs_approval, newest first.",
+    ),
+  nextCursor: zod
+    .string()
+    .max(listToolPermissionsResponseNextCursorMax)
+    .regex(listToolPermissionsResponseNextCursorRegExp)
+    .nullable()
+    .describe(
+      "Pass as cursor for the next page. Null ends the list. Written in URL-safe base64, the only form the cursor parameter accepts.",
+    ),
+});
+
+/**
+ * Set what happens when any of the person's Bots uses one action of an app: always_allow, needs_approval, always_ask or blocked (see ToolPermissionLevel). needs_approval removes what was set. An action the app no longer offers may still be set, and holds if it comes back. While the organization has switched people's own rules off, always_allow is kept but doesn't apply; always_ask and blocked still do. Where an administrator set the action for everybody (setOrganizationToolPermission), what the person sets is kept and the stricter of the two applies. Recorded on the audit trail. Needs the Custom rules switch. Only the person themselves may set it.
+ * @summary Set a person's permission for one app action
+ */
+
+export const setToolPermissionPathPersonIdMax = 200;
+
+export const setToolPermissionPathPersonIdRegExp = new RegExp("\\S");
+export const setToolPermissionPathAppIdMax = 200;
+
+export const setToolPermissionPathAppIdRegExp = new RegExp("^[^/]+$");
+export const setToolPermissionPathToolNameMax = 200;
+
+export const setToolPermissionPathToolNameRegExp = new RegExp("^[^/]+$");
+
+export const SetToolPermissionParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(1)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(1)
+    .max(setToolPermissionPathPersonIdMax)
+    .regex(setToolPermissionPathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+  appId: zod
+    .string()
+    .min(1)
+    .max(setToolPermissionPathAppIdMax)
+    .regex(setToolPermissionPathAppIdRegExp)
+    .describe(
+      "The app's id, as listApps answers it. Percent-encode it in the path.",
+    ),
+  toolName: zod
+    .string()
+    .min(1)
+    .max(setToolPermissionPathToolNameMax)
+    .regex(setToolPermissionPathToolNameRegExp)
+    .describe(
+      "The action's name, as AppTool's name. Percent-encode it in the path.",
+    ),
+});
+
+export const setToolPermissionHeaderIdempotencyKeyMax = 128;
+
+export const SetToolPermissionHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(1)
+    .max(setToolPermissionHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const SetToolPermissionBody = zod.object({
+  level: zod
+    .enum(["always_allow", "needs_approval", "always_ask", "blocked"])
+    .describe(
+      "What a person set for one app action, for every one of their Bots. always_allow runs it without asking and without the safety check, but never lifts deleting, sharing, payments, sign-in details or security settings, which still ask. needs_approval, the default, follows the person's approval mode. always_ask asks on a card every time, in every mode, with allow once and deny only. blocked refuses it: the Bot is told it may not use it.",
+    ),
+});
+
+export const SetToolPermissionResponse = zod
+  .object({
+    toolRef: zod
+      .string()
+      .describe(
+        "The app's id and the action's name, joined by a slash, as AppTool's ref.",
+      ),
+    appId: zod.string(),
+    toolName: zod.string(),
+    level: zod
+      .string()
+      .describe(
+        "A tool permission as the server answers it. See ToolPermissionLevel. An app reads a value it doesn't know as needs_approval.",
+      ),
+    updatedAt: zod.iso.datetime({ offset: true }),
+  })
+  .describe("One app action a person set a permission for.");
 
 /**
  * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
@@ -1692,6 +1990,10 @@ export const ListConversationApprovalsQueryParams = zod.object({
     ),
 });
 
+export const listConversationApprovalsResponseApprovalsItemActionPolicySiteMax = 253;
+
+export const listConversationApprovalsResponseApprovalsItemAllowedDecisionsMax = 16;
+
 export const listConversationApprovalsResponseNextCursorMax = 4096;
 
 export const listConversationApprovalsResponseNextCursorRegExp = new RegExp(
@@ -1749,6 +2051,12 @@ export const ListConversationApprovalsResponse = zod.object({
               done: zod.boolean(),
               message: zod.string(),
               answer: zod.string(),
+              kind: zod
+                .string()
+                .optional()
+                .describe(
+                  "Why the conversation went no further after the approval, so an app can say it as the right kind of ending without reading the sentence. declined: the model declined to answer the run that carried it on. stopped: the person stopped the task. moved_on: the conversation had moved on before the decision came. failed: anything else. Missing from a server that doesn't say; read message then. An app reads a value it doesn't know as failed.",
+                ),
             })
             .optional()
             .describe(
@@ -1802,7 +2110,7 @@ export const ListConversationApprovalsResponse = zod.object({
                     .string()
                     .min(1)
                     .describe(
-                      "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation or task.",
+                      "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
                     ),
                   reason: zod.string(),
                   kind: zod
@@ -1823,7 +2131,17 @@ export const ListConversationApprovalsResponse = zod.object({
                     .boolean()
                     .optional()
                     .describe(
-                      "The organization set this kind to ask every time, so the only answers are allow_once and deny.",
+                      "This asks every time, so the only answers are allow_once and deny: the organization set this kind to ask every time, or OpenBot asks every time for this change (an admin change, a change that widens access, a delete). `reason` says which, in the person's words.",
+                    ),
+                  site: zod
+                    .string()
+                    .min(1)
+                    .max(
+                      listConversationApprovalsResponseApprovalsItemActionPolicySiteMax,
+                    )
+                    .optional()
+                    .describe(
+                      "On a link ask (source link), the site of the address: its host name, in lower case. Present only where the person may allow the whole site: allow_conversation then allows this link and later links to this same host name in this conversation. A subdomain is another site. A link ask offers allow_once, deny and, with this, allow_conversation; never allow_always. Missing where an administrator or the person set the tool to ask every time, or switched people's own rules off: then only allow_once and deny.",
                     ),
                 })
                 .optional()
@@ -1832,6 +2150,21 @@ export const ListConversationApprovalsResponse = zod.object({
                 ),
             })
             .describe("The action an approval is about."),
+          allowedDecisions: zod
+            .array(
+              zod
+                .string()
+                .describe(
+                  "An answer to an approval, as the server names one it takes (Approval.allowedDecisions): the values of ApprovalDecision. The list can grow: an app leaves off a value it doesn't know, and never sends one.",
+                ),
+            )
+            .max(
+              listConversationApprovalsResponseApprovalsItemAllowedDecisionsMax,
+            )
+            .optional()
+            .describe(
+              "The answers decideApproval accepts on this approval from the person reading it, in the order a card offers them. A card offers exactly these and no others: any other answer is refused. allow_once and deny on most; allow_conversation and allow_always too where the action may be allowed beyond this once; handled and deny on an action handed to the person. A link the Bot found (action.policy.source link) never lists allow_always, and nor does any approval of a person without the customRules capability. Neither allow_conversation nor allow_always is listed where the organization has switched custom rules off (customRulesEnabled false), nor in a shared conversation, where an approval covers one action. A member who may only read the conversation it was asked in is listed deny alone, and a member it isn't theirs to answer (anyone but askedFor on a conversation wait) is listed none. Empty once it is decided. An app leaves off a value it doesn't know. Missing from a server from before it said; an app then works the answers out from action.policy, as it did before.",
+            ),
         })
         .describe("One action a Bot asked a person about before running it."),
     )

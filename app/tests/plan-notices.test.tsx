@@ -10,6 +10,7 @@ import type { OrganizationPlan } from "@/lib/api/generated/model";
 import { getGetOrganizationPlanMockHandler } from "@/lib/api/generated/organizations/organizations.msw";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient as appQueryClient } from "@/query-client";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -49,7 +50,7 @@ afterAll(async () => {
   await settleReactWork();
   setCurrentOrganization(undefined);
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function answer(plan: OrganizationPlan) {
   server.use(getGetOrganizationPlanMockHandler(plan));

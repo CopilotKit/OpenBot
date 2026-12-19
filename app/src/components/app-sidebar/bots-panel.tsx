@@ -14,9 +14,14 @@ import {
   useState,
 } from "react";
 import { BotOrb } from "@/components/agents/bot-orb";
-import { attentionSummary } from "@/components/bot-profile/attention";
+import {
+  attentionSummary,
+  NeedsYouCount,
+  waitingOnYou,
+} from "@/components/bot-profile/attention";
 import {
   IconChevronDown,
+  IconLayoutGrid,
   IconPencil,
   IconPlus,
   IconSearch,
@@ -30,31 +35,29 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { SearchInput } from "@/components/ui/search-input";
 import { SidebarContent } from "@/components/ui/sidebar";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
-import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
-import {
-  BOT_CONVERSATIONS_PAGE,
-  orderBots,
-  useOpenBot,
-} from "@/lib/bots/panel";
+import { useBotsConversationSearch } from "@/lib/bots/conversation-search";
+import { orderBots } from "@/lib/bots/order";
+import { BOT_CONVERSATIONS_PAGE, useOpenBot } from "@/lib/bots/panel";
 import { untitledLine } from "@/lib/channels/label";
 import {
   botConversationsInfiniteQueryOptions,
   channelKeys,
   channelListQueryOptions,
 } from "@/lib/channels/queries";
+import { useBotAttention } from "@/lib/channels/unread";
+import { useConversationSearchWords } from "@/lib/deployment/queries";
+import { useKeptState } from "@/lib/kept-state";
 import { isHeld, loadFailure } from "@/lib/load-failure";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { relativeTimeShort } from "@/lib/relative-time";
 import { useMessageListEmphasis } from "@/lib/settings/message-list";
 import { delegatingConversationsQueryOptions } from "@/lib/tasks/queries";
 import { cn } from "@/lib/utils";
+import { BotsPanelConversations } from "./bots-panel-conversations";
 import { Channel } from "./channel";
 import {
   isUnread,
@@ -148,6 +151,7 @@ function BotConversations({ botId }: { botId: string }) {
           busy={isWorking(channel, delegating)}
           status={workStatus(channel, delegating) ?? undefined}
           canRename={channel.canRename ?? false}
+          task={channel.task === true}
           channelId={channel.id}
           data-slot="bot-conversation-row"
           emphasis={emphasis}
@@ -159,6 +163,7 @@ function BotConversations({ botId }: { botId: string }) {
           }
           name={channel.name}
           participantIds={channel.agentIds}
+          shared={channel.shared === true}
           pinned={channel.pinned}
           summary={channel.summary ?? undefined}
           unread={isUnread(channel, openChannelId)}
@@ -194,10 +199,16 @@ const BOT_MOTION = { duration: ENTRANCE_SECONDS, ease: EASE_OUT } as const;
 
 /**
  * One Bot: its orb and name; while it is open, a gear to its page; and its caret, pointing down while
- * it is open and on, light, while it is closed. While something waits on the person from it, open or
- * closed, its orb is bolded (`BotOrb`'s state `waiting`) and so is its name, as an unread
- * conversation's title is, and the row says what in words to a
- * screen reader. The caret keeps its place, open or closed.
+ * it is open and on, light, while it is closed.
+ *
+ * BOLD MEANS UNREAD, as it does on every conversation row. While one of its conversations is unread,
+ * its orb is bolded (`BotOrb`'s state `waiting`, the rim an unread conversation's orb wears) and so is
+ * its name; opening that conversation, from under it or from any other list, clears both at once
+ * (`useBotAttention`, lib/channels/unread.ts). What waits on the person from it (a question, an
+ * approval, a task to review) is not unread, and opening a conversation does not answer it: it is the
+ * count the Bots page and the Bots entry show (`waitingOnYou`), at the row's end, until it is
+ * answered. As Slack draws a channel: bold while unread, a number for what needs you. The row says
+ * all of it in words to a screen reader. The caret keeps its place, open or closed.
  *
  * PRESSING A BOT OPENS OR CLOSES IT, anywhere on its row but the gear, and the page stays where it
  * is. Opening a Bot closes whichever was open. Under the open Bot, New conversation starts one with
@@ -211,13 +222,19 @@ const BOT_MOTION = { duration: ENTRANCE_SECONDS, ease: EASE_OUT } as const;
 function BotRow({
   bot,
   waiting,
+  unread,
+  needsYou,
   expanded,
   onOpen,
   onClose,
 }: {
   bot: AgentProfile;
-  /** What waits on the person from this Bot, in words; empty when nothing does. */
+  /** What waits on the person from this Bot, and what of it is unread, in words; empty when nothing. */
   waiting: string;
+  /** Whether one of its conversations is unread: the row is bold while it is. */
+  unread: boolean;
+  /** How many things it is stopped on until the person acts (`waitingOnYou`). */
+  needsYou: number;
   expanded: boolean;
   onOpen: () => void;
   onClose: () => void;
@@ -232,8 +249,9 @@ function BotRow({
        * space around it included; only the gear sits above it.
        */}
       <div
-        className="group/bot-row relative flex h-9 items-center gap-0.5 rounded-lg pr-2.5 transition-colors hover:bg-foreground/5"
+        className="group/bot-row relative flex h-9 items-center gap-0.5 rounded-lg pr-2.5 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
         data-slot="bot-row"
+        data-unread={unread ? "" : undefined}
       >
         <ContextMenu>
           <ContextMenuTrigger className="min-w-0 flex-1">
@@ -244,20 +262,20 @@ function BotRow({
               type="button"
             >
               {/*
-               * The bold rim stays while the Bot is open: it says the Bot is waiting on the person,
-               * which opening it does not answer. Its unread conversations under it say so themselves.
+               * The bold rim, open or closed, while one of its conversations is unread: opening the
+               * Bot reads nothing, opening the conversation does.
                */}
               <BotOrb
                 name={bot.name}
                 seed={bot.avatarSeed}
                 size={24}
-                state={waiting ? "waiting" : "idle"}
+                state={unread ? "waiting" : "idle"}
               />
-              {/* Bold while something waits, as an unread conversation's title is. */}
+              {/* Bold while unread, as an unread conversation's title is. */}
               <span
                 className={cn(
                   "min-w-0 flex-1 truncate",
-                  waiting && "font-semibold",
+                  unread && "font-semibold",
                 )}
               >
                 {bot.name}
@@ -278,6 +296,19 @@ function BotRow({
             </ContextMenuItem>
           </ContextMenuContent>
         </ContextMenu>
+        {/*
+         * What waits on the person from it, counted as on the Bots page and the Bots entry. Only a
+         * sign: the words are the screen reader's below, and pressing it is pressing the Bot.
+         */}
+        {needsYou > 0 ? (
+          <NeedsYouCount
+            aria-hidden="true"
+            className="ml-1 shrink-0"
+            count={needsYou}
+            data-slot="bot-needs-you"
+            label={`${needsYou} ${needsYou === 1 ? "thing needs" : "things need"} you`}
+          />
+        ) : null}
         <AnimatePresence initial={false}>
           {expanded ? (
             <motion.span
@@ -375,7 +406,8 @@ function BotRow({
                 className={cn(
                   buttonVariants({ size: "sm", variant: "ghost" }),
                   BOT_LIST_ACTION_ROW,
-                  "gap-2 data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:hover:bg-sidebar-accent data-[status=active]:hover:text-sidebar-accent-foreground",
+                  // The sidebar's fill on hover, the same as while it is open, as every row here has.
+                  "gap-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:hover:bg-sidebar-accent data-[status=active]:hover:text-sidebar-accent-foreground",
                 )}
                 search={{ bot: bot.id }}
                 to="/"
@@ -394,15 +426,47 @@ function BotRow({
 }
 
 /**
- * The Bots section's panel: every Bot, newest conversation first (`orderBots`), all of them closed
+ * The way from the panel to the template library, the Bots page's Templates tab: a row of its own
+ * above the Bots, drawn as a Bot's row is, with the words New Bot's own link to the library uses. The
+ * panel is the Bots page's list, not the page, so without it the library was a press on New Bot and
+ * then Browse templates. The leaders keep a gallery one press from where agents are listed: Gemini's
+ * Explore Gems at the top of its Gems, Microsoft 365 Copilot's All agents in its Agents pane, Glean's
+ * Agents and then Create agent.
+ *
+ * Selected while the library is the page, as a conversation's row is while it is open.
+ */
+function TemplatesRow() {
+  return (
+    <Link
+      className="mb-px flex h-9 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-sm outline-hidden ring-sidebar-ring transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground data-[status=active]:hover:bg-sidebar-accent"
+      data-slot="bots-templates"
+      search={{}}
+      to="/bots/templates"
+    >
+      {/* In a box as wide as a Bot's orb, so its words start where the Bots' names do. */}
+      <span
+        aria-hidden="true"
+        className="flex size-6 shrink-0 items-center justify-center text-muted-foreground"
+      >
+        <IconLayoutGrid className="size-4" />
+      </span>
+      <span className="min-w-0 flex-1 truncate">Browse templates</span>
+    </Link>
+  );
+}
+
+/**
+ * The Bots section's panel: every Bot, pinned first, then the newest made or talked to first
+ * (`orderBots`), so a Bot just made heads it, all of them closed
  * until one is pressed, and only one open at a time (`useOpenBot`). The search narrows the Bots by
- * name; New Bot is in the header.
+ * name and, where OpenBot offers it, lists the conversations it finds by their own words under them
+ * (`BotsPanelConversations`); New Bot is in the header, and Browse templates above the Bots.
  */
 export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
   const bots = useQuery(agentListQueryOptions());
   const roster = useInfiniteQuery(channelListQueryOptions());
-  const attention = useQuery(botAttentionQueryOptions());
-  const [search, setSearch] = useState("");
+  const attention = useBotAttention();
+  const [search, setSearch] = useKeptState("bots.search", "");
 
   const ordered = useMemo(
     () => orderBots(bots.data ?? [], roster.data ?? []),
@@ -413,10 +477,26 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
   const shown = term
     ? ordered.filter((bot) => bot.name.toLowerCase().includes(term))
     : ordered;
-  const waitingOf = (botId: string) => {
-    const one = attention.data?.find((each) => each.botId === botId);
-    return one ? attentionSummary(one) : "";
-  };
+  // The conversations the search finds by their own words, under the Bots, where OpenBot offers it.
+  const conversations = useBotsConversationSearch(search);
+  const searchesConversations = useConversationSearchWords();
+  /*
+   * NO BOTS MATCH IS NOT NOTHING FOUND. While conversations are searched, the line under the Bots
+   * waits for their answer: nothing at all while it comes or when some match (they are listed
+   * below), one line saying neither matches when none do, and "No Bots match" beside a search that
+   * failed, which says so itself.
+   */
+  const noBotsLine = !conversations.searching
+    ? `No Bots match “${search.trim()}”.`
+    : !conversations.settled || conversations.results.isPending
+      ? null
+      : conversations.results.data === undefined
+        ? `No Bots match “${search.trim()}”.`
+        : conversations.results.data.length === 0
+          ? `No Bots or conversations match “${search.trim()}”.`
+          : null;
+  const attentionOf = (botId: string) =>
+    attention?.find((each) => each.botId === botId);
   // Each Bot whose conversations OpenBot is holding back, said once above the list.
   const queryClient = useQueryClient();
   const [heldReads, setHeldReads] = useState<ReadonlyMap<string, unknown>>(
@@ -449,23 +529,27 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
           <IconPlus />
         </Button>
       }
-      className="group-data-[collapsible=icon]:hidden"
       hidden={hidden}
       title="Bots"
     >
       <SidebarContent className="scroll-fade-b px-2 pb-2">
-        <InputGroup className="h-9 rounded-lg bg-background text-sm">
-          <InputGroupInput
-            aria-label="Search Bots"
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search Bots…"
-            value={search}
-          />
+        <SearchInput
+          aria-label="Search Bots"
+          className="bg-background text-sm"
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder={
+            searchesConversations
+              ? "Search Bots and conversations…"
+              : "Search Bots…"
+          }
+          value={search}
+        >
           <InputGroupAddon>
             <IconSearch />
           </InputGroupAddon>
-        </InputGroup>
+        </SearchInput>
         <div className="h-2 shrink-0" />
+        <TemplatesRow />
         {bots.isPending ? (
           <p
             role="status"
@@ -491,11 +575,17 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
             </Button>
           </div>
         ) : shown.length === 0 ? (
-          <p className="px-2.5 py-2 text-muted-foreground text-xs">
-            {term
-              ? `No Bots match “${search.trim()}”.`
-              : "No Bots yet. Make one with New Bot."}
-          </p>
+          term ? (
+            noBotsLine ? (
+              <p className="px-2.5 py-2 text-muted-foreground text-xs">
+                {noBotsLine}
+              </p>
+            ) : null
+          ) : (
+            <p className="px-2.5 py-2 text-muted-foreground text-xs">
+              No Bots yet. Make one with New Bot.
+            </p>
+          )
         ) : (
           <HeldReads.Provider value={reportHeld}>
             {held !== undefined ? (
@@ -520,19 +610,27 @@ export function BotsPanel({ hidden = false }: { hidden?: boolean }) {
               </div>
             ) : null}
             <ul className="flex flex-col gap-px">
-              {shown.map((bot) => (
-                <BotRow
-                  bot={bot}
-                  expanded={openId === bot.id}
-                  key={bot.id}
-                  onClose={close}
-                  onOpen={() => open(bot.id)}
-                  waiting={waitingOf(bot.id)}
-                />
-              ))}
+              {shown.map((bot) => {
+                const state = attentionOf(bot.id);
+                return (
+                  <BotRow
+                    bot={bot}
+                    expanded={openId === bot.id}
+                    key={bot.id}
+                    needsYou={state ? waitingOnYou(state) : 0}
+                    onClose={close}
+                    onOpen={() => open(bot.id)}
+                    unread={(state?.unread ?? 0) > 0}
+                    waiting={state ? attentionSummary(state) : ""}
+                  />
+                );
+              })}
             </ul>
           </HeldReads.Provider>
         )}
+        {conversations.searching ? (
+          <BotsPanelConversations search={conversations} />
+        ) : null}
       </SidebarContent>
     </SectionPanel>
   );

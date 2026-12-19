@@ -41,7 +41,7 @@ export const getGetModelCatalogueUrl = (
 };
 
 /**
- * Return the models a person may pick for a conversation, with how hard each can think, the one a run uses when nobody picked, and who serves them. The models come from whatever serves OpenBot's model, the provider or a gateway in front of it, read in the background. They are narrowed for the caller in two ways. The organization's: only once an administrator turns on the model allowlist and allows at least one; an empty allowlist means every model. And the caller's teams': when any team they are in, or a team above one, lists models (getTeamModels), only the models one of those lists names, within what the organization allows. The default is then one of those when any can run, and nothing is left to pick when none can. With view=all, every model listed before either narrowing, for an administrator choosing which to allow. When the listing can't be read, the catalogue holds the deployment's own model and nothing to pick. Where several AI connections are connected, connections lists each with its own models, and the fields beside it describe the default connection.
+ * Return the models a person may pick for a conversation, with how hard each can think, the one a run uses when nobody picked, and who serves them. The models come from whatever serves OpenBot's model, the provider or a gateway in front of it, read in the background. They are narrowed for the caller in two ways. The organization's: only once an administrator turns on the model allowlist and allows at least one; an empty allowlist means every model. And the caller's teams': when any team they are in, or a team above one, lists models (getTeamModels), only the models one of those lists names, within what the organization allows. The default is then one of those when any can run, and nothing is left to pick when none can. With view=all, every model listed before either narrowing, for an administrator choosing which to allow. When the listing can't be read, the catalogue holds the deployment's own model and nothing to pick. Where several AI connections are connected, connections lists each with its own models, and the fields beside it describe the default connection. With conversation, where Bot Admin is offered and that conversation's Bot allows only some models, the models are narrowed once more to the ones the Bot allows, its own default always among them. With bot, the same for a conversation not started yet with that Bot, such as home's picker once a Bot is chosen.
  * @summary Read the models Bots can run on
  */
 export const getModelCatalogue = async (
@@ -94,7 +94,7 @@ export const getReplaceModelChoiceUrl = (
 };
 
 /**
- * Set the model and thinking effort a person's runs in one of their conversations answer on, or null either to go back to the default. The model must be one the catalogue offers (getModelCatalogue), and the effort one that model takes. Every later run in the conversation reads it, from any device. Where several AI connections are connected, connection names the one the model is on, and the model must be one that connection offers; without it, the default connection. Changing the default connection never changes a choice. Only the person themselves may choose, and only while choosing a model is on.
+ * Set the model and thinking effort a person's runs in one of their conversations answer on, or null either to go back to the default. The model must be one the catalogue offers (getModelCatalogue), and the effort one that model takes. Every later run in the conversation reads it, from any device. Where several AI connections are connected, connection names the one the model is on, and the model must be one that connection offers; without it, the default connection. Changing the default connection never changes a choice. Only the person themselves may choose, and only while choosing a model is on. Where Bot Admin is offered and the conversation's Bot allows only some models, a model it doesn't allow is refused (403 BOT_MODEL_NOT_ALLOWED); its default is always allowed. In a conversation of several Bots, the model must be one every Bot in it allows, and the refusal names the first Bot that doesn't.
  * @summary Choose the model for a conversation
  */
 export const replaceModelChoice = async (
@@ -162,7 +162,7 @@ export const getReplaceAiConnectionUrl = (organizationId: string) => {
 };
 
 /**
- * Switch the AI provider OpenBot's Bots run on, with no restart. OpenBot checks the connection with the provider first: a key, an address or a sign-in it can't use is refused, nothing is saved, and the connection in use keeps running. Once saved, the next run uses it, and runs already going finish on the one they started with. A key goes into the organization's vault and is never sent back; the key of the connection it replaces stays kept, so it can be used again (saved). Recorded on the audit trail, never with a key. Only an administrator of the organization may change it, and not where whoever runs OpenBot sets the provider. On OpenBot Cloud an administrator may also share their own plan (openai, anthropic) or provider sign-in (xai) as the organization's AI: send that login once they have signed in to the provider through OpenBot (startPersonalAiSignIn) and the sign-in is kept for them. Bots across the organization then run on that sign-in for everyone with no AI of their own, and sharedSignIn names whose it is. It stops working if that person removes their own sign-in; another administrator can switch it at any time. With several connections (listAiConnections) this changes the default: the connection saved becomes the default, in place of the provider's own connection where it already had one (its id stays the provider), and a default of another provider stays connected as one of the others, no longer the default.
+ * Switch the AI provider OpenBot's Bots run on, with no restart. OpenBot checks the connection with the provider first: a key, an address or a sign-in it can't use is refused, nothing is saved, and the connection in use keeps running. Once saved, the next run uses it, and runs already going finish on the one they started with. A key goes into the organization's vault and is never sent back; the key of the connection it replaces stays kept, so it can be used again (saved). Recorded on the audit trail, never with a key. Only an administrator of the organization may change it, and not where whoever runs OpenBot sets the provider. A sign-in (a Claude or ChatGPT plan, login plan; or an xAI (Grok) account, login oauth) is one person's, so where OpenBot is for more than one person it is refused as AI_CONNECTION_PLAN_PERSONAL, shared or not, and the administrator connects an API key instead. One an administrator shared before (sharedSignIn names whose it is) or signed in to for the organization keeps running only its own person's runs (problem personal-plan); everybody else's runs, and runs with nobody in them, use the organization's next connection that is no sign-in and can run, an API key first, with nothing for an administrator to change. It stops working if that person removes their own sign-in; another administrator can switch it at any time. With several connections (listAiConnections) this changes the default: the connection saved becomes the default, in place of the provider's own connection where it already had one (its id stays the provider), and a default of another provider stays connected as one of the others, no longer the default.
  * @summary Change how OpenBot reaches its AI provider
  */
 export const replaceAiConnection = async (
@@ -497,7 +497,7 @@ export const getConnectAiConnectionUrl = (organizationId: string) => {
 };
 
 /**
- * Connect one more AI provider the organization's Bots can run on, beside the ones already connected. OpenBot checks the connection with the provider first: a key, an address or a sign-in it can't use is refused and nothing is saved. Each provider has at most one connection: connecting a provider that already has one replaces it (a key replaced, a plan swapped for a key) and keeps its id, so conversations that picked it keep running on it. The first connection becomes the default; a later one does not (makeAiConnectionDefault). A key goes into the organization's vault and is never sent back. A plan or a provider sign-in is accepted once an administrator signed in to it for the organization (startAiSignIn). Recorded on the audit trail, never with a key. Only an administrator of the organization may connect one, and not where whoever runs OpenBot sets the provider.
+ * Connect one more AI provider the organization's Bots can run on, beside the ones already connected. OpenBot checks the connection with the provider first: a key, an address or a sign-in it can't use is refused and nothing is saved. Each provider has at most one connection: connecting a provider that already has one replaces it (a key replaced, a plan swapped for a key) and keeps its id, so conversations that picked it keep running on it. The first connection becomes the default; a later one does not (makeAiConnectionDefault). A key goes into the organization's vault and is never sent back. A sign-in is accepted once an administrator signed in to it for the organization (startAiSignIn). A sign-in (a Claude or ChatGPT plan, or an xAI (Grok) account) is one person's: it is accepted only where OpenBot is for one person, and refused elsewhere as AI_CONNECTION_PLAN_PERSONAL. Recorded on the audit trail, never with a key. Only an administrator of the organization may connect one, and not where whoever runs OpenBot sets the provider.
  * @summary Connect an AI provider for the organization
  */
 export const connectAiConnection = async (
@@ -590,12 +590,37 @@ export const makeAiConnectionDefault = async (
   );
 };
 
+export const getCheckAiConnectionUrl = (
+  organizationId: string,
+  connectionId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/ai-connections/${encodeURIComponent(String(connectionId))}/check`;
+};
+
+/**
+ * Ask the provider again whether this AI connection works, with one small model call on its own key and model, and answer the connection as it stands after. A connection the provider's answers marked (problem key-refused, out-of-credit or model-not-found) that now works is cleared, and the next run on it starts (a refused message is sent again by the person, never by the server): what a person does once they have added credit, raised a limit or fixed the model with the provider. One that still doesn't keeps its problem, which may now say something else. A connection with no such problem is answered as it is, with no call. OpenBot also asks by itself a while after a mark, so a fixed connection runs again with nobody checking. Any member of the organization may check one, and reads it as listAiConnections answers a member.
+ * @summary Check one of the organization's AI connections again
+ */
+export const checkAiConnection = async (
+  organizationId: string,
+  connectionId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AiConnectionEntry> => {
+  return apiRequest<AiConnectionEntry>(
+    getCheckAiConnectionUrl(organizationId, connectionId),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
 export const getStartAiSignInUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/ai-connection-sign-ins`;
 };
 
 /**
- * Start a sign-in to an AI provider that the server runs itself, for the organization, for a provider listAiConnections names in signIns. It works as startPersonalAiSignIn does, and what the provider hands back is kept for the organization: connect it with connectAiConnection and login plan or oauth. The server renews it itself. Offered on OpenBot Cloud and a self-hosted OpenBot; OpenBot Desktop running its own OpenBot keeps its own plan sign-in and offers none here. Only an administrator of the organization may sign in for it.
+ * Start a sign-in to an AI provider that the server runs itself, for the organization, for a provider listAiConnections names in signIns. It works as startPersonalAiSignIn does, and what the provider hands back is kept for the organization: connect it with connectAiConnection and login plan or oauth. The server renews it itself. Offered on OpenBot Cloud and a self-hosted OpenBot; OpenBot Desktop running its own OpenBot keeps its own plan sign-in and offers none here. A sign-in (a Claude or ChatGPT plan, or an xAI (Grok) account) is one person's, so where OpenBot is for more than one person none is offered (signIns leaves out anthropic, openai and xai) and each is refused as AI_CONNECTION_PLAN_PERSONAL. Only an administrator of the organization may sign in for it.
  * @summary Start signing in to an AI provider for the organization
  */
 export const startAiSignIn = async (
@@ -851,6 +876,33 @@ export const makePersonalAiConnectionDefault = async (
       personId,
       connectionId,
     ),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getCheckPersonalAiConnectionUrl = (
+  organizationId: string,
+  personId: string,
+  connectionId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/ai-connections/${encodeURIComponent(String(connectionId))}/check`;
+};
+
+/**
+ * Ask the provider again whether this connection of the person's own works, as checkAiConnection does for the organization's, and answer it as it stands after. Only the person themselves may check it.
+ * @summary Check one of a person's own AI connections again
+ */
+export const checkPersonalAiConnection = async (
+  organizationId: string,
+  personId: string,
+  connectionId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AiConnectionEntry> => {
+  return apiRequest<AiConnectionEntry>(
+    getCheckPersonalAiConnectionUrl(organizationId, personId, connectionId),
     {
       ...options,
       method: "POST",

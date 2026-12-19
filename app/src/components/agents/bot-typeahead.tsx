@@ -11,11 +11,8 @@ import {
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { IconCornerDownLeft, IconSearch } from "@/components/icons";
 import { Button } from "@/components/ui/button";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-} from "@/components/ui/input-group";
+import { InputGroupAddon } from "@/components/ui/input-group";
+import { SearchInput } from "@/components/ui/search-input";
 import { type AgentProfile, botPagesQueryOptions } from "@/lib/agents/queries";
 import { BOT_SEARCH_MAX, useBotSearch } from "@/lib/agents/search";
 import { failureSaid } from "@/lib/load-failure";
@@ -504,39 +501,49 @@ export function BotTypeahead({
     <div
       className={cn("flex min-w-0 flex-col gap-1.5", inline ? null : "pb-1.5")}
     >
-      <InputGroup>
+      <SearchInput
+        aria-activedescendant={
+          open && current >= 0 ? optionId(current) : undefined
+        }
+        aria-autocomplete="both"
+        aria-controls={open ? listId : undefined}
+        aria-expanded={open}
+        aria-label={name}
+        autoComplete="off"
+        autoFocus={autoFocus}
+        maxLength={BOT_SEARCH_MAX}
+        onChange={(event) => {
+          const next = event.target.value;
+          const kind = (event.nativeEvent as Partial<InputEvent>).inputType;
+          const deleting = kind
+            ? kind.startsWith("delete")
+            : next.length <= typed.length;
+          setTyped(next);
+          setCompleting(!deleting);
+          setDismissed(false);
+        }}
+        onKeyDown={onKeyDown}
+        // The list closes before the box empties, as the WAI-ARIA combobox has it: marked here,
+        // ahead of the search box's own Escape, so this box's `onKeyDown` takes that press.
+        onKeyDownCapture={(event) => {
+          if (
+            event.key === "Escape" &&
+            open &&
+            !inline &&
+            !event.nativeEvent.isComposing
+          )
+            event.preventDefault();
+        }}
+        placeholder={placeholder}
+        ref={input}
+        role="combobox"
+        spellCheck={false}
+        value={shown}
+      >
         <InputGroupAddon>
           <IconSearch />
         </InputGroupAddon>
-        <InputGroupInput
-          aria-activedescendant={
-            open && current >= 0 ? optionId(current) : undefined
-          }
-          aria-autocomplete="both"
-          aria-controls={open ? listId : undefined}
-          aria-expanded={open}
-          aria-label={name}
-          autoComplete="off"
-          autoFocus={autoFocus}
-          maxLength={BOT_SEARCH_MAX}
-          onChange={(event) => {
-            const next = event.target.value;
-            const kind = (event.nativeEvent as Partial<InputEvent>).inputType;
-            const deleting = kind
-              ? kind.startsWith("delete")
-              : next.length <= typed.length;
-            setTyped(next);
-            setCompleting(!deleting);
-            setDismissed(false);
-          }}
-          onKeyDown={onKeyDown}
-          placeholder={placeholder}
-          ref={input}
-          role="combobox"
-          spellCheck={false}
-          value={shown}
-        />
-      </InputGroup>
+      </SearchInput>
       <p aria-live="polite" className="sr-only" role="status">
         {status}
       </p>

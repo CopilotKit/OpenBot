@@ -199,7 +199,7 @@ test.each(["team", "personal"] as const)(
     expect(router.state.location.pathname).toBe("/connections");
     expect(heading.textContent).toBe("Apps");
     expect(
-      await within(main).findByRole("textbox", { name: "Search apps" }),
+      await within(main).findByRole("searchbox", { name: "Search apps" }),
     ).toBeTruthy();
     expect(main.textContent).not.toContain("Connections");
   },

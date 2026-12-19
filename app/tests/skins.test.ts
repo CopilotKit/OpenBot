@@ -221,8 +221,8 @@ describe("skin stylesheets", () => {
 
 /*
  * Each state a skin draws is a fill of its own, in light and in dark, and a stronger one than the
- * state before it. In light the scheme's secondary, muted and accent are one color, so a skin that
- * pointed its hover at one and its selected tab at another drew them alike; in dark the accent is
+ * state before it. In light the scheme's secondary and accent are one color, so a skin that
+ * pointed its hover at one and its selected tab at the other drew them alike; in dark the accent is
  * brighter than the sidebar's tint, so a hovered row outshone the open one. Each step, from the
  * surface under it, is at least 1.04:1 from the one before (the scheme's own page and a card on it
  * are about 1.05:1 apart), and further from that surface.

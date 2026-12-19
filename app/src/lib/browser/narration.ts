@@ -23,6 +23,7 @@ import {
   type OnDeviceSpeech,
   onDeviceSpeech,
 } from "@openbot/shared/on-device-speech";
+import { equalJitter } from "@openbot/shared/retry-wait";
 import { desktopShell } from "@/lib/desktop/shell";
 import { desktopRecognition } from "@/lib/desktop/speech";
 
@@ -184,6 +185,8 @@ export type NarrationDeps = {
   Recognition: RecognitionConstructor | null;
   now(): number;
   timers: Timers;
+  /** A draw in [0, 1) for each restart's wait (`equalJitter`), Math.random unless a test passes its own. */
+  random?(): number;
 };
 
 export type NarrationOptions = {
@@ -215,7 +218,9 @@ export const FLUSH_MS = 1_500;
 /** How often a language being downloaded for on-device recognition is asked about again. */
 export const DOWNLOAD_POLL_MS = 3_000;
 /** Chrome ends a recognition by itself after a silence or its own time limit; one that ends sooner than this is
- * restarted with a growing delay, never in a tight loop. */
+ * restarted with a growing delay, never in a tight loop. Each delay, and each one after the speech service couldn't
+ * be reached, is at least half its ceiling and the rest at random (`equalJitter`), as every retry in OpenBot is
+ * (@openbot/shared/retry-wait), so pages the same outage cut off don't all try again in the same second. */
 const QUICK_END_MS = 2_000;
 const RESTART_FIRST_MS = 500;
 const RESTART_MAX_MS = 30_000;
@@ -378,17 +383,21 @@ export function startNarration(
       }
       if (closed || muted || failed) return;
       let delay = 0;
+      const random = deps.random ?? Math.random;
       if (networkError) {
         networkFailures += 1;
-        delay = Math.min(
-          NETWORK_MAX_MS,
-          NETWORK_FIRST_MS * 2 ** (networkFailures - 1),
+        delay = equalJitter(
+          Math.min(
+            NETWORK_MAX_MS,
+            NETWORK_FIRST_MS * 2 ** (networkFailures - 1),
+          ),
+          random(),
         );
       } else if (deps.now() - currentStartedAt < QUICK_END_MS) {
         quickEnds += 1;
-        delay = Math.min(
-          RESTART_MAX_MS,
-          RESTART_FIRST_MS * 2 ** (quickEnds - 1),
+        delay = equalJitter(
+          Math.min(RESTART_MAX_MS, RESTART_FIRST_MS * 2 ** (quickEnds - 1)),
+          random(),
         );
       } else quickEnds = 0;
       restartTimer = deps.timers.set(listen, delay);

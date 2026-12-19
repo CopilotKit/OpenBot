@@ -9,8 +9,9 @@ import { queryClient } from "@/query-client";
  *
  * Bun printed it by walking everything it reached, React's fiber and the window's globals among it, synchronously: one
  * failed `expect(dialog).toBeNull()` in a `waitFor` held the event loop for 3.3 s locally and 8.8 s on GitHub's runner,
- * where recorder-browsers.test.tsx then timed out. The time is not asserted closely, a runner's speed is not this test's
- * to pin; what is printed is, and it is what made the time.
+ * where recorder-browsers.test.tsx then timed out. The time is not asserted at all, a runner's speed is not this test's
+ * to pin (tests/real-clock-bounds.test.ts); what is printed is, and it is what made the time: a print that walked the
+ * fiber and the window carries `__reactFiber` and the window's handlers.
  */
 beforeAll(() => GlobalRegistrator.register());
 afterAll(() => {
@@ -27,7 +28,6 @@ test("a failed assertion on a rendered element prints its markup, not everything
     </QueryClientProvider>,
   );
   const dialog = view.getByRole("dialog");
-  const started = performance.now();
   let printed = "";
   try {
     expect(dialog).toBeNull();
@@ -39,5 +39,4 @@ test("a failed assertion on a rendered element prints its markup, not everything
   );
   expect(printed).not.toContain("__reactFiber");
   expect(printed).not.toContain("onpointerlockerror");
-  expect(performance.now() - started).toBeLessThan(1_000);
 });

@@ -28,8 +28,8 @@ export const RETURN_ADDRESS = "openbotmobile://company-sign-in/linked";
 export const BROWSER_OPTIONS = { createTask: false } as const;
 
 /**
- * The `open` step, given expo-web-browser's `openAuthSessionAsync` (../auth.ts): the address, the deep link the session
- * ends at, and BROWSER_OPTIONS. Resolves when it comes back or is closed.
+ * The `open` step, given the phone's sign-in session (../sign-in-browser.ts `openSignIn`): the address, the deep link
+ * the session ends at, and BROWSER_OPTIONS. Resolves when it comes back or is closed.
  */
 export function openWith(
   openAuthSession: (

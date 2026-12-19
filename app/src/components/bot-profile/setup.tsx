@@ -5,6 +5,10 @@ import { CallbackTokenPanel } from "@/components/agents/callback-token-panel";
 import { DefaultModelSection } from "@/components/bot-profile/default-model";
 import { keySummary } from "@/components/bot-profile/key-page";
 import {
+  ModelGatewayRow,
+  showsModelGateway,
+} from "@/components/bot-profile/model-gateway-row";
+import {
   AGENT_URL_FIELD,
   hasConnection,
   IdentityForm,
@@ -32,7 +36,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { type AgentFormValues, profileUpdateInput } from "@/lib/agents/form";
+import { type AgentFormValues, botChange } from "@/lib/agents/form";
 import {
   ISOLATED_MAKING_PUBLIC,
   ISOLATED_PUBLIC_SHARES_LOGINS,
@@ -46,6 +50,7 @@ import { botKeyLink } from "@/lib/agents/key-link";
 import { updateAgentMutationOptions } from "@/lib/agents/mutations";
 import { publicVisibilityWords } from "@/lib/agents/public-words";
 import type { AgentProfile } from "@/lib/agents/queries";
+import { useBotSharing } from "@/lib/agents/sharing";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
 import { myCapabilitiesQueryOptions } from "@/lib/enterprise/queries";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
@@ -65,11 +70,9 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
   const personal =
     useQuery(deploymentCapabilitiesQueryOptions()).data?.edition === "personal";
   const update = useMutation(updateAgentMutationOptions(queryClient));
+  // Only what was picked or switched: every other field stays as the server has it.
   const save = (patch: Partial<AgentFormValues>) =>
-    update.mutateAsync({
-      agentId: agent.id,
-      input: profileUpdateInput(agent, patch),
-    });
+    update.mutateAsync({ agentId: agent.id, input: botChange(patch) });
 
   return (
     <>
@@ -132,10 +135,7 @@ export function SetupSections({ agent }: { agent: AgentProfile }) {
         <DefaultModelSection
           agent={agent}
           onSave={(defaultModel) =>
-            update.mutateAsync({
-              agentId: agent.id,
-              input: { ...profileUpdateInput(agent, {}), defaultModel },
-            })
+            update.mutateAsync({ agentId: agent.id, input: { defaultModel } })
           }
           saving={update.isPending}
         />
@@ -194,6 +194,16 @@ function VisibilityRow({
   const [error, setError] = useState<Failure | null>(null);
   // Public is everyone in this organization, by name where the app knows it.
   const everyone = publicVisibilityWords(useOrganizationAudience());
+  // A private Bot can still be published (`useBotSharing`): never "Only you" on one that isn't.
+  const sharing = useBotSharing(agent);
+  const privately =
+    sharing === "everyone"
+      ? "It's published to everyone in the organization."
+      : sharing === "people"
+        ? `Only ${agent.mine ? "you" : "its owner"} and the people and teams it's published to can use it.`
+        : sharing === undefined
+          ? ""
+          : "Only you can see it and start conversations with it.";
   return (
     <Item size="sm">
       <ItemContent>
@@ -202,8 +212,8 @@ function VisibilityRow({
           {failureSaid(error) ??
             (agent.visibility === "private"
               ? agent.isolationActive
-                ? `Only you can see it and start conversations with it. ${ISOLATED_MAKING_PUBLIC}`
-                : "Only you can see it and start conversations with it."
+                ? `${privately} ${ISOLATED_MAKING_PUBLIC}`
+                : privately
               : agent.isolationActive
                 ? `${everyone} ${ISOLATED_PUBLIC_SHARES_LOGINS}`
                 : everyone)}
@@ -259,12 +269,19 @@ function VisibilityRow({
  * not be turned back on. Turning it on is offered only where the deployment can make the computer
  * and the person holds the switch; anywhere else the row says which of the two is missing.
  */
-function IsolatedRow({
+export function IsolatedRow({
   agent,
   onSave,
+  words,
 }: {
   agent: AgentProfile;
   onSave: (isolated: boolean) => Promise<unknown>;
+  /**
+   * The row's title, and the sentence it says wherever the switch does what it says (on and
+   * working, or off and free to turn on): Bot admin's Connectors tab names the same switch "Private
+   * computer for this Bot". Every other case keeps its own sentence (withdrawn, gone, unavailable).
+   */
+  words?: { title: string; description: string };
 }) {
   const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
   const { data: mine } = useQuery(myCapabilitiesQueryOptions());
@@ -289,7 +306,7 @@ function IsolatedRow({
     ? "Comes with OpenBot, so it runs on the computer of whoever is using it."
     : agent.isolated
       ? agent.isolationActive
-        ? isolatedExplained(isPublic)
+        ? (words?.description ?? isolatedExplained(isPublic))
         : agent.isolationOffReason === "admin"
           ? ISOLATION_WITHDRAWN
           : agent.isolationOffReason === "deployment"
@@ -299,12 +316,14 @@ function IsolatedRow({
         ? isolationUnavailable(cloud)
         : !allowed && agent.canManage
           ? ISOLATION_NOT_ALLOWED
-          : sharedSummary(isPublic);
+          : (words?.description ?? sharedSummary(isPublic));
 
   return (
     <Item size="sm">
       <ItemContent>
-        <ItemTitle id={`isolated-${agent.id}`}>Isolated</ItemTitle>
+        <ItemTitle id={`isolated-${agent.id}`}>
+          {words?.title ?? "Isolated"}
+        </ItemTitle>
         <ItemDescription className="line-clamp-none">
           {failureSaid(error) ?? summary}
         </ItemDescription>
@@ -357,6 +376,9 @@ function sharedSummary(isPublic: boolean): string {
  * sends a key back. Whoever manages the Bot opens its own screen to add, replace or remove it;
  * anybody else reads the row. Before this row a Bot's key could be set only as the Bot was made, so
  * a Bot whose key stopped working, or didn't come across in a move, had no way to be given one again.
+ *
+ * Last, for a Bot OpenBot doesn't run, whether it may run on this OpenBot's models: an admin's switch
+ * (`model-gateway-row.tsx`).
  */
 function ConnectionSection({ agent }: { agent: AgentProfile }) {
   if (!hasConnection(agent)) return null;
@@ -385,6 +407,7 @@ function ConnectionSection({ agent }: { agent: AgentProfile }) {
             </ItemActions>
           ) : null}
         </Item>
+        {showsModelGateway(agent) ? <ModelGatewayRow agent={agent} /> : null}
       </PageRows>
       {agent.canManage ? (
         <CallbackTokenPanel

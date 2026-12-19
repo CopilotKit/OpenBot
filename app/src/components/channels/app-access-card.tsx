@@ -1,5 +1,6 @@
 import type { ConnectPrompt } from "@openbot/shared/connect-prompt";
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import {
   AppAccessAction,
   appAccessSentence,
@@ -10,6 +11,14 @@ import {
 } from "@/components/plugins/app-access-action";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
 import { Button } from "@/components/ui/button";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
 import { agentQueryOptions } from "@/lib/agents/queries";
 import { type AppAccess, botAppQueryOptions } from "@/lib/app-access/queries";
 import { SHARED_BOT_APPS } from "@/lib/app-access/restriction";
@@ -71,6 +80,9 @@ export function AppAccessCard({
 }) {
   const declared = useDeclaredBotId();
   const agentId = prompt.agentId ?? declared;
+  // A run nobody could answer carried on without the app: a notice, with no Bot to ask about.
+  if (!agentId && prompt.carriedOn)
+    return <CarriedOnNotice name={prompt.title} />;
   /*
    * A refusal from before refusals named their Bot, on a surface that declared none: there is no Bot
    * to ask about, so the card it was drawn as then is the card it is drawn as now.
@@ -149,8 +161,11 @@ function LiveAppAccessCard({
   const blockedWhenAsked =
     prompt.reason !== "access" || prompt.blocked === true;
   const { carried, inHand, offer, sawBlocked } = useCarryOn({
-    // The Connect card drawn instead carries on for this call; this one, never ready, must not wait.
-    place: fallsBack ? undefined : place,
+    /*
+     * The Connect card drawn instead carries on for this call; this one, never ready, must not wait.
+     * Nor does a notice of a run that carried on without the app: that run is over, and nobody asked.
+     */
+    place: fallsBack || prompt.carriedOn ? undefined : place,
     ready: access ? access.state === "ready" : null,
     blockedWhenAsked,
     app: name,
@@ -162,6 +177,50 @@ function LiveAppAccessCard({
    * been ready all along. A card whose app was ready when the Bot asked says what is true of it.
    */
   const becameReady = blockedWhenAsked || sawBlocked;
+  /*
+   * A RUN NOBODY COULD ANSWER CARRIED ON WITHOUT THE APP (`ConnectPrompt.carriedOn`). FOUND ON A
+   * WALK-AWAY TASK (candidate 4, HX-06): a Reconnect card was put up with nobody there, and the task
+   * then read Needs you. Claude Code's unattended runs ask nobody: the call is refused, Claude is told
+   * nobody can approve it, the run carries on, and a server that needs signing in is said in a notice
+   * (code.claude.com/docs/en/headless, /mcp). So this is OpenBot's notice, drawn as the run guard's:
+   * what happened, and from the live state what would let the next run use the app, with its button.
+   * Nothing here waits, and nothing carries the conversation on.
+   */
+  if (prompt.carriedOn)
+    return (
+      <CarriedOnNotice
+        action={
+          access && access.state !== "ready" && !access.cannotConnect ? (
+            <AppAccessAction
+              access={access}
+              actions={actions}
+              agentId={agentId}
+            />
+          ) : null
+        }
+        bot={bot}
+        logo={access?.logo}
+        name={name}
+        serverId={prompt.serverId}
+        state={access?.state}
+        what={
+          access && access.state !== "ready"
+            ? refusedSentence(
+                access,
+                prompt,
+                bot,
+                edition,
+                admin,
+                admins,
+                open,
+                ownerless,
+              )
+            : access
+              ? `${name} is ready now.`
+              : null
+        }
+      />
+    );
   if (fallsBack) return <ConnectAppCard {...prompt} place={place} />;
   /*
    * Nothing while the read is open — no placeholder, per the data-access rule — and a sentence of
@@ -228,14 +287,17 @@ function LiveAppAccessCard({
           </div>
         </div>
       )}
+      {/* An app nobody can connect here has no button, so no row for one either. */}
       {access && access.state !== "ready" ? (
-        <div className="flex justify-end">
-          <AppAccessAction
-            access={access}
-            actions={actions}
-            agentId={agentId}
-          />
-        </div>
+        access.cannotConnect ? null : (
+          <div className="flex justify-end">
+            <AppAccessAction
+              access={access}
+              actions={actions}
+              agentId={agentId}
+            />
+          </div>
+        )
       ) : offer ? (
         <div className="flex justify-end">
           <Button onClick={offer} size="sm">
@@ -244,6 +306,57 @@ function LiveAppAccessCard({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * OpenBot's notice that a run nobody could answer carried on without an app: one outlined row as the
+ * run guard's note is drawn, the app's logo in the media tile, what happened, what would let the next
+ * run use the app, and that step's button. `role="note"`: it asks nothing and nothing waits on it.
+ */
+function CarriedOnNotice({
+  name,
+  bot,
+  logo,
+  serverId,
+  state,
+  what,
+  action,
+}: {
+  name: string;
+  bot?: string | undefined;
+  logo?: AppAccess["logo"] | undefined;
+  serverId?: string;
+  state?: AppAccess["state"] | undefined;
+  what?: string | null;
+  action?: ReactNode;
+}) {
+  return (
+    <Item
+      aria-label={`${name} notice`}
+      className="my-2 w-full max-w-2xl bg-card"
+      data-app-access={serverId}
+      data-carried-on=""
+      data-state={state}
+      role="note"
+      size="sm"
+      variant="outline"
+    >
+      <ItemMedia variant="icon">
+        <PluginLogo logo={logo} />
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemTitle className="text-sm">
+          {`${bot ?? "Your Bot"} carried on without ${name}.`}
+        </ItemTitle>
+        {what ? (
+          <ItemDescription className="line-clamp-none text-sm">
+            {what}
+          </ItemDescription>
+        ) : null}
+      </ItemContent>
+      {action ? <ItemActions className="ml-auto">{action}</ItemActions> : null}
+    </Item>
   );
 }
 

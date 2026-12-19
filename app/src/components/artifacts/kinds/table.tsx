@@ -1,8 +1,8 @@
 import { compareKeys, sortKey } from "@openbot/shared/artifacts/format";
 import type { CellValue, Column } from "@openbot/shared/artifacts/kinds";
+import { useContext, useState } from "react";
+import { GalleryFrame, UnboxedFrames } from "@/components/gallery/frame";
 import { IconArrowDown, IconArrowsSort, IconArrowUp } from "@/components/icons";
-import { useState } from "react";
-import { GalleryFrame } from "@/components/gallery/frame";
 import {
   Table,
   TableBody,
@@ -10,6 +10,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TableSortButton,
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { ALIGN_CLASS, alignOf, CellText } from "./cells";
@@ -92,6 +93,7 @@ export function ArtifactTable({
 }) {
   const [sort, setSort] = useState<SortState>(null);
   const onPaper = useArtifactMedium() === "print";
+  const unboxed = useContext(UnboxedFrames);
   const ordered = sortRows(
     rows.map((cells, position) => ({ cells, position })),
     columns,
@@ -101,7 +103,24 @@ export function ArtifactTable({
   const table = (
     <div
       className={cn(
-        "flex flex-col overflow-hidden rounded-lg border border-border",
+        "flex flex-col overflow-hidden",
+        // In its card the table runs to the card's edges, its heading row a strip across it.
+        framed &&
+          !unboxed &&
+          "-mx-4 -mb-3 [&_:is(th,td):first-child]:pl-4 [&_:is(th,td):last-child]:pr-4",
+        // Unboxed, it is drawn as a document's table: no strip, its first column in line with the title.
+        unboxed && "[&_:is(th,td):first-child]:pl-0",
+        /*
+         * Its last column ends at the edge only where nothing is drawn over that edge. A table that
+         * scrolls within its own height has its scrollbar there: on a Mac, and anywhere scrollbars
+         * overlay the page, it is drawn on top of the content as the rows scroll, and it covered the
+         * last column's figures (a dashboard's counts, reported 2026-12-16). So the last column keeps
+         * its usual room from the edge there, the width the scrollbar takes.
+         */
+        unboxed &&
+          (maxHeight
+            ? "[&_:is(th,td):last-child]:pr-3"
+            : "[&_:is(th,td):last-child]:pr-0"),
         !framed && className,
       )}
       data-slot="artifact-table"
@@ -112,51 +131,50 @@ export function ArtifactTable({
         className={size === "large" ? "text-lg" : undefined}
         containerClassName="min-h-0 flex-1"
       >
-        <TableHeader className="bg-muted">
-          <TableRow className="hover:bg-transparent">
+        {/*
+         * Unboxed, as a document's table: no strip, a line under the heading as the rows have, and
+         * opaque for the heading that stays in view, in the colour of the page it sits on (the
+         * card, or a theme's own background).
+         */}
+        <TableHeader
+          className={
+            unboxed
+              ? "bg-card in-data-own-surface:bg-background [&_tr]:border-b"
+              : undefined
+          }
+        >
+          <TableRow>
             {columns.map((column, index) => {
               const align = alignOf(column);
-              const active = sort?.column === index;
+              const order =
+                sort?.column === index
+                  ? sort.ascending
+                    ? "ascending"
+                    : "descending"
+                  : undefined;
               return (
                 <TableHead
-                  aria-sort={
-                    active
-                      ? sort.ascending
-                        ? "ascending"
-                        : "descending"
-                      : undefined
-                  }
+                  aria-sort={order}
                   className={cn(
-                    "p-0",
-                    size === "large" ? "h-12 text-base" : "h-9 text-xs",
+                    size === "large" ? "h-12 text-base" : "h-9",
+                    align === "right" && "text-right",
+                    align === "center" && "text-center",
                   )}
                   key={column.key}
                   style={column.width ? { minWidth: column.width } : undefined}
                 >
                   {onPaper ? (
                     // Paper can't be sorted: the heading alone.
-                    <span
-                      className={cn(
-                        "flex h-full w-full items-center px-3",
-                        align === "right" && "justify-end text-right",
-                        align === "center" && "justify-center",
-                      )}
-                    >
-                      <span className="truncate">{column.label}</span>
-                    </span>
+                    column.label
                   ) : (
-                    <button
-                      className={cn(
-                        "flex h-full w-full items-center gap-1.5 px-3 hover:bg-foreground/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-                        align === "right" && "flex-row-reverse text-right",
-                        align === "center" && "justify-center",
-                      )}
+                    <TableSortButton
+                      // A right-aligned column's words end at its edge, the arrow before them.
+                      className={cn(align === "right" && "flex-row-reverse")}
                       onClick={() => setSort(nextSort(sort, index))}
-                      type="button"
+                      sort={order ?? false}
                     >
-                      <span className="truncate">{column.label}</span>
-                      <SortIcon active={active} ascending={sort?.ascending} />
-                    </button>
+                      {column.label}
+                    </TableSortButton>
                   )}
                 </TableHead>
               );

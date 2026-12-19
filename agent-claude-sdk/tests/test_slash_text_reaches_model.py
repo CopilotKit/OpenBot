@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 TOKEN = "valid-test-token"
 REPLY = "High water at the lighthouse is at 06:12."
 SKILL = "Answer with the tide times for the place named, as a table."
-# What the server writes for a picked skill (`pickedSkillGuidance` in server/src/plugins/picked-skill.ts).
+# What the server writes for a picked skill (`pickedSkillGuidance` in the server).
 GUIDANCE = (
     'The person picked the skill "Tide report" (/tide-report) for their latest message. '
     f"Follow its instructions for this reply:\n\n{SKILL}"
@@ -158,7 +158,7 @@ def _asked_with(asked, instruction):
 
 
 def test_a_built_in_bot_on_a_claude_plan_is_answered_by_the_model(app, messages_api):
-    """The request the server's plan model sends (`PlanModel.doStream` in server/src/agents/plan-model.ts)."""
+    """The request the server's plan model sends (`PlanModel.doStream` in the server)."""
     _, asked = messages_api
     answer = _run(
         app,
@@ -200,7 +200,7 @@ def test_a_claude_agent_sdk_bot_given_parts_is_answered_by_the_model(app, messag
             "state": {},
             "messages": [
                 # The standing role the server sends a remote Bot, the picked skill at its end
-                # (`remoteAgentWithStandingRole` in server/src/copilot.ts).
+                # (`remoteAgentWithStandingRole` in the server).
                 {"id": "standing-role:claude-sdk", "role": "system", "content": f"You are Claude Agent SDK.\n\n{GUIDANCE}"},
                 {"id": "user-1", "role": "user", "content": [{"type": "text", "text": "/tide-report lighthouses"}]},
             ],

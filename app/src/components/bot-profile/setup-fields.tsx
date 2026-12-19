@@ -24,7 +24,7 @@ import {
   type AgentFormValues,
   agentEndpointSchema,
   agentFormSchema,
-  profileUpdateInput,
+  botChange,
 } from "@/lib/agents/form";
 import { updateAgentMutationOptions } from "@/lib/agents/mutations";
 import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
@@ -65,7 +65,8 @@ export const IDENTITY_FIELDS: readonly SetupField[] = [
     field: "name",
     label: "Name",
     icon: IconId,
-    placeholder: "Expense Review",
+    // An example, said as one, as New Bot's name says it: a bare name read as typed.
+    placeholder: "Like Expense Review",
     schema: agentFormSchema.shape.name,
   },
   {
@@ -231,7 +232,9 @@ function FieldForm({
 }) {
   const navigate = useNavigate();
   const update = useMutation(updateAgentMutationOptions(queryClient));
-  const [draft, setDraft] = useState(() => shownValue(agent, entry));
+  // What the field held when the screen opened: saved unchanged, nothing is sent.
+  const [opened] = useState(() => shownValue(agent, entry));
+  const [draft, setDraft] = useState(opened);
   // A refused save is kept whole, not as its words, so a hold is drawn calmly (`failureSaid`).
   const [error, setError] = useState<Failure | null>(null);
   const fieldId = useId();
@@ -253,12 +256,16 @@ function FieldForm({
       });
       return;
     }
-    const patch = savedPatch(agent, entry, parsed.data);
+    const patch =
+      parsed.data === opened.trim()
+        ? null
+        : savedPatch(agent, entry, parsed.data);
     try {
+      // Only this field, and only when it changed: every other one stays as the server has it.
       if (patch)
         await update.mutateAsync({
           agentId: agent.id,
-          input: profileUpdateInput(agent, patch),
+          input: botChange(patch),
         });
       await back();
     } catch (failure) {
@@ -416,9 +423,10 @@ export function IdentityForm({ agent }: { agent: AgentProfile }) {
     }
     if (changed.length === 0) return;
     try {
+      // Only the fields changed here; one nobody touched stays as the server has it now.
       await update.mutateAsync({
         agentId: agent.id,
-        input: profileUpdateInput(agent, patch),
+        input: botChange(patch),
       });
       setSaved(true);
     } catch (failure) {

@@ -6,7 +6,7 @@
  * request it ships into CHANGELOG.md. So this check fails a pull request that:
  *
  * - changes CHANGELOG.md, unless it is one of the release's own pull requests, opened by the release
- *   workflows with the workflow token from one of their branches (releaseSystemPullRequest): who
+ *   workflows (the workflow token or the CI App) from one of their branches (releaseSystemPullRequest): who
  *   opened it and from where, never anything a person types;
  * - has no note: nothing under `## Changelog`, or lines that are not under a bold heading. `none`
  *   is a note, for a change nobody running OpenBot would notice;
@@ -15,7 +15,7 @@
  *   names it, so the release that ships it announces it (shared/api-deprecations.ts).
  *
  * The description is read when the check runs, not from the event, so re-running it after editing
- * the description reads the new one; .github/workflows/release-note-edited.yml re-runs it on an edit.
+ * the description reads the new one; .github/workflows/release-note.yml runs it again on every edit.
  *
  * Usage, in Actions: `bun scripts/release-note-check.ts`. Env: GITHUB_EVENT_PATH, GITHUB_REPOSITORY
  * and GH_TOKEN.
@@ -28,10 +28,19 @@ import {
   deprecationsIn,
   missingFromChangelog,
 } from "../shared/api-deprecations";
-import { NOTE_HEADING, noteSection, parseNote } from "./release-notes";
+import { GH } from "./gh";
+import {
+  NOTE_HEADING,
+  noteSection,
+  parseNote,
+  RELEASE_AUTHORS,
+} from "./release-notes";
 
-/** The account the release workflows open their pull requests as (GITHUB_TOKEN). */
+/** The workflow token's account, one of the accounts the release workflows open pull requests as. */
 export const RELEASE_AUTHOR = "github-actions[bot]";
+
+/** Every account the release workflows open their pull requests as (scripts/release-notes.ts). */
+export { RELEASE_AUTHORS };
 
 /** The branches the release workflows open their pull requests from. */
 const RELEASE_BRANCHES = [
@@ -55,7 +64,7 @@ export type PullRequestFacts = {
 /** One of the release's own pull requests: opened by its workflows, from one of their branches. */
 export function releaseSystemPullRequest(pr: PullRequestFacts): boolean {
   return (
-    pr.author === RELEASE_AUTHOR &&
+    RELEASE_AUTHORS.includes(pr.author) &&
     pr.authorType === "Bot" &&
     pr.headRepository.toLowerCase() === pr.repository.toLowerCase() &&
     RELEASE_BRANCHES.some((branch) => branch.test(pr.headRef))
@@ -121,7 +130,7 @@ export function releaseNoteProblems(
 // Running it in Actions.
 
 function gh(args: string[]): string {
-  const result = Bun.spawnSync(["gh", ...args], {
+  const result = Bun.spawnSync([...GH, ...args], {
     stdout: "pipe",
     stderr: "pipe",
   });

@@ -9,9 +9,12 @@ import { GetPreferencesResponse } from "@/lib/api/generated/people/people.zod";
 import { personBody } from "./accounts-api";
 import { type AppsFixture, answerAppsApi } from "./apps-api";
 import { launchBrowserEngines } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { windowButtonsSpacing } from "./window-buttons-spacing";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * In OpenBot Desktop on macOS the window's close, minimise and zoom buttons sit over the sidebar's
@@ -34,7 +37,7 @@ import { test } from "./renderer-crash";
  *
  * Chromium by default; `OPENBOT_APP_ENGINES` selects Chromium, WebKit (the engine OpenBot Desktop's
  * Mac window draws with) or both. With OPENBOT_APP_SHOTS=<dir> it saves each case's corner, with
- * the buttons' area outlined, as sidebar-window-buttons-<engine>-<case>.png.
+ * the buttons' area outlined, light and dark, as sidebar-window-buttons-<engine>-<case>-<theme>.png.
  */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
@@ -217,6 +220,7 @@ function answer(path: string, banners = false): unknown {
           narration: null,
           skin: "openbot",
           proactive: "on",
+          modelPicker: null,
         });
     }
   }
@@ -281,7 +285,7 @@ function answer(path: string, banners = false): unknown {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "sidebar-window-buttons.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -383,7 +387,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The case's shell, in a window marked as the macOS desktop marks it, or not. */
 async function open(
@@ -397,7 +401,7 @@ async function open(
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   const mark = macDesktop ? ' data-desktop-titlebar="overlay"' : "";
   const stored = shown.hidden
     ? `<script>localStorage.setItem("openbot-sidebar", "collapsed")</script>`
@@ -412,7 +416,7 @@ async function open(
     if (path === "/shell.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
     // The app's own typeface, so a heading is as wide here as it is in the app.
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path.startsWith("/api/")) {
@@ -429,6 +433,7 @@ async function open(
             narration: null,
             skin: "openbot",
             proactive: "on",
+            modelPicker: null,
           }),
         });
       }
@@ -897,11 +902,36 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
   }
 
   /*
+   * The buttons sit on the sidebar's own surface, clear of every card's edge, over the middle of the
+   * strip and the orb under them. On 1.2.21 the panel's card (and the page's, with the panel folded
+   * away) started 72px in, under the zoom button, and the orb was 11px left of the buttons' middle:
+   * the check above saw nothing, since a card's edge is neither a control nor words (reported from
+   * OpenBot Desktop on a Mac, 13 Dec).
+   */
+  for (const shown of CASES) {
+    test(`${shown.name}: in the macOS desktop, the window's buttons sit clear of every card, over the strip's middle`, async () => {
+      for (const [engine, browser] of engines) {
+        const page = await open(browser, shown, true);
+        try {
+          expect({ engine, issues: await windowButtonsSpacing(page) }).toEqual({
+            engine,
+            issues: [],
+          });
+        } finally {
+          await page.close();
+        }
+      }
+    }, 120_000);
+  }
+
+  /*
    * The window moves from its whole top strip, over the page as well as over the sidebar. MEASURED
    * in OpenBot Desktop on a Mac: only the top of the sidebar moved it, and a press over the page
    * beside it (on the bars over the page, the page's top bar, the window's tint above them) did
    * nothing. The controls in the strip stay controls. Not the open sheet's case: there the scrim
-   * covers the page, and pressing it closes the sheet (`deadTop` covers the sheet's own top).
+   * covers the page, and pressing it closes the sheet (`deadTop` covers the sheet's own top), but
+   * for its top 48px, which move the window as over every view over the shell
+   * (window-drag-over-overlays.test.tsx).
    */
   for (const shown of CASES.filter((each) => !each.prepare)) {
     test(`${shown.name}: in the macOS desktop, the window's whole top strip moves the window, its controls stay controls`, async () => {
@@ -987,19 +1017,24 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
     // Measured on main without the mark, so a sidebar that moves outside the desktop fails. Measured
     // again after the strip was redrawn wider (#2124), which moved its pieces on purpose, and again
     // when this test first ran in CI: the strip's orb is an `AgentOrb` now, whose sphere sits a pixel
-    // inside its box, and the panel's heading had come to sit a pixel higher on main by then.
+    // inside its box, and the panel's heading had come to sit a pixel higher on main by then. On the
+    // 15/16 type scale the heading's line is shorter, centred in the same row, so its top is 1px lower.
+    // Then the panel moved into the page's card: 8px clear of the strip and inside the card's 1px
+    // border, so its heading is 9px further right and 1px lower.
+    // Then Admin's and Settings' lists moved into the card too, so Back to app is 1px further in each
+    // way, inside the card's border.
     const before: Record<string, Awaited<ReturnType<typeof corner>>> = {
       "app-conversations": {
         orb: { x: 23, y: 23 },
         firstSection: { x: 8, y: 64 },
-        heading: { x: 80, y: 20 },
+        heading: { x: 89, y: 22 },
         back: null,
       },
       admin: {
         orb: null,
         firstSection: null,
         heading: null,
-        back: { x: 16, y: 16 },
+        back: { x: 17, y: 17 },
       },
     };
     for (const [engine, browser] of engines) {
@@ -1013,7 +1048,21 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
           await page.close();
         }
       }
-      expect({ engine, seen }).toEqual({ engine, seen: before });
+      // WebKit draws the card's border at half a pixel on a 2x screen (`--hairline`), where Chromium
+      // draws a whole one, so the heading inside it sits half a pixel higher and rounds a pixel up.
+      const expected =
+        engine === "webkit"
+          ? {
+              ...before,
+              "app-conversations": {
+                ...(before["app-conversations"] as Awaited<
+                  ReturnType<typeof corner>
+                >),
+                heading: { x: 89, y: 21 },
+              },
+            }
+          : before;
+      expect({ engine, seen }).toEqual({ engine, seen: expected });
     }
   }, 120_000);
 
@@ -1024,19 +1073,21 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
       mkdirSync(shots, { recursive: true });
       for (const [engine, browser] of engines) {
         for (const shown of CASES) {
-          const page = await open(browser, shown, true);
-          try {
-            await drawButtons(page);
-            await page.screenshot({
-              path: join(
-                shots,
-                `sidebar-window-buttons-${engine}-${shown.name}.png`,
-              ),
-              clip: { x: 0, y: 0, width: 480, height: 240 },
-              animations: "disabled",
-            });
-          } finally {
-            await page.close();
+          for (const theme of ["light", "dark"] as const) {
+            const page = await open(browser, shown, true, theme);
+            try {
+              await drawButtons(page);
+              await page.screenshot({
+                path: join(
+                  shots,
+                  `sidebar-window-buttons-${engine}-${shown.name}-${theme}.png`,
+                ),
+                clip: { x: 0, y: 0, width: 480, height: 240 },
+                animations: "disabled",
+              });
+            } finally {
+              await page.close();
+            }
           }
         }
       }

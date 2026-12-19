@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   attachmentLimitsFrom,
+  classifyAttachment,
   DEFAULT_ATTACHMENT_LIMITS,
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_DOCUMENT_BYTES,
@@ -337,8 +338,36 @@ describe("screenPickedFiles", () => {
     expect(result.rejected[0].name).toBe("a.svg");
     expect(result.rejected[1].name).toBe("b.heic");
     expect(result.rejected[1].reason).toBe(
-      "'b.heic' isn't a supported image format. You can attach images (PNG, JPEG, GIF, WebP), PDFs, Word documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV, JSON or HTML files.",
+      "'b.heic' isn't a supported image format. You can attach images (PNG, JPEG, GIF, WebP), PDFs, Word documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV, JSON, HTML, diff, TSV, YAML, TOML, XML, SQL, Python, JavaScript, TypeScript, Go, Rust, Java, Ruby, C, C++, C#, PHP, shell script or CSS files.",
     );
+  });
+
+  /*
+   * Sam's run (2026-12-09): a .diff was not a file OpenBot took, so a Bot renamed its diff .diff.txt.
+   * A diff and a patch are text now: the file dialog offers them, and the composer stages them as
+   * text, held to the text limit the server holds them to.
+   */
+  test("a .diff and a .patch are offered by the file dialog and staged as text", () => {
+    const offered = FILE_PICKER_ACCEPT.split(",");
+    expect(offered).toContain(".diff");
+    expect(offered).toContain(".patch");
+    expect(offered).toContain("text/x-diff");
+
+    const diff = file("pr22-codex-website.diff", "text/x-diff");
+    const patch = file("fix.patch", "text/x-patch");
+    const result = screenPickedFiles([diff, patch], {
+      alreadyStaged: 0,
+      limits,
+    });
+    expect(result.rejected).toEqual([]);
+    expect(result.accepted).toEqual([diff, patch]);
+    expect(classifyAttachment(diff.type)).toBe("text");
+
+    // Held to the text limit, as the server holds a text file, not the loose one for an unknown kind.
+    const large = file("huge.diff", "text/x-diff", limits.fileBytes + 1);
+    const refused = screenPickedFiles([large], { alreadyStaged: 0, limits });
+    expect(refused.accepted).toEqual([]);
+    expect(refused.rejected[0]?.reason).toContain("too large for a text file");
   });
 
   test("an HTML page OpenBot made is staged as text, beside pictures", () => {

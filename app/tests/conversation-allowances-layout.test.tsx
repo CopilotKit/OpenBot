@@ -3,7 +3,11 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { appBody } from "./apps-api";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The lines above the composer that say what a conversation allows, in a real browser.
@@ -48,16 +52,26 @@ const grant = (id: string, toolRef: string, scope: string) => ({
 const GRANTED = [
   grant("grant-slack", "composio-slack/SLACK_SEND_MESSAGE", "composio-slack"),
   grant("grant-gmail", "composio-gmail/GMAIL_SEND_EMAIL", "composio-gmail"),
-  grant(
-    "grant-react",
-    "composio-slack/SLACK_ADD_REACTION_TO_AN_ITEM",
-    "composio-slack",
-  ),
+  // An app added by its address, named by the apps list as it was named, never by its key.
+  grant("grant-mac", "claude-on-ben-s-mac/run_command", "claude-on-ben-s-mac"),
 ];
+const APPS = "/api/v2/organizations/default/apps";
+const ADDED = {
+  apps: [
+    appBody({
+      id: "claude-on-ben-s-mac",
+      title: "Claude on Ben's Mac",
+      url: "https://mcp.example.com/mcp",
+      provenance: "custom",
+      tools: [{ name: "run_command" }],
+    }),
+  ],
+  nextCursor: null,
+};
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "conversation-allowances-layout.fixture.tsx"),
     ],
@@ -148,7 +162,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -179,19 +193,24 @@ async function open(
   });
   page.on("pageerror", (error) => console.error(error));
   const revoked: string[] = [];
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === "/conversation.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     if (path === GRANTS)
       return route.fulfill({
         contentType: "application/json",
         body: JSON.stringify({ conversationGrants: GRANTED, nextCursor: null }),
+      });
+    if (path === APPS)
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(ADDED),
       });
     if (path.startsWith(`${GRANTS}/`) && request.method() === "DELETE") {
       revoked.push(decodeURIComponent(path.split("/").pop() ?? ""));
@@ -219,22 +238,16 @@ async function open(
 async function shoot(page: Page, step: string, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
-  // The transcript fades in: let it, so the picture shows it as a person sees it. A spinner never
-  // finishes, so not past a moment.
-  await page.evaluate(() =>
-    Promise.race([
-      Promise.all(
-        document
-          .getAnimations()
-          .filter(
-            (animation) =>
-              animation.effect?.getComputedTiming().iterations !== Infinity,
-          )
-          .map((animation) => animation.finished.catch(() => undefined)),
-      ),
-      new Promise((resolve) => setTimeout(resolve, 1500)),
-    ]),
-  );
+  // The transcript fades in: bring it to its end, so the picture shows it as a person sees it.
+  await page.evaluate(() => {
+    // Every motion to its end at once, as Playwright's `animations: "disabled"` does: one that
+    // ends is finished, an endless one (a spinner, a scroll-driven fade) cancelled to its start.
+    for (const motion of document.getAnimations()) {
+      if (Number.isFinite(Number(motion.effect?.getComputedTiming().endTime)))
+        motion.finish();
+      else motion.cancel();
+    }
+  });
   await page.screenshot({
     path: join(shots, `allowances-${step}-${name}.png`),
   });
@@ -290,6 +303,12 @@ describe.skipIf(!asked)("Hiding an allowed action's line", () => {
             const before = await linesOf(page);
             expect(before.sideways).toBe(false);
             expect(before.lines).toHaveLength(3);
+            await page
+              .getByRole("button", {
+                name: "Turn off: Run command on Claude on Ben's Mac",
+              })
+              .waitFor();
+            await shoot(page, "named", name);
             for (const line of before.lines) {
               expect(line.oneRow).toBe(true);
               expect(line.inside).toBe(true);
@@ -326,13 +345,13 @@ describe.skipIf(!asked)("Hiding an allowed action's line", () => {
             expect(after.lines[1]?.whole).toBe(true);
 
             await reload();
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("button", { name: "Show the 2 hidden actions" })
                 .isVisible(),
             ).toBe(true);
-            expect(
-              await page
+            await expectSettled(() =>
+              page
                 .getByRole("button", {
                   name: "Turn off: Send message on Slack",
                 })

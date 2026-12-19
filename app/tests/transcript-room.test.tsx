@@ -1,9 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Message } from "@ag-ui/core";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
 
 /**
  * A reply stays where it was written. When a person sends a message, the transcript lifts it to the
@@ -44,7 +47,7 @@ function reply(text: string): Message {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "transcript-room.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -139,7 +142,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The conversation open at the end of its history, styled from the first frame. */
 async function open(theme: "light" | "dark" = "light"): Promise<Page> {
@@ -159,7 +162,7 @@ async function open(theme: "light" | "dark" = "light"): Promise<Page> {
     return route.fulfill({ status: 404 });
   });
   await page.goto(`${ORIGIN}/?theme=${theme}`);
-  await page.getByText("Question number 4").waitFor({ timeout: 8000 });
+  await page.getByText("Question number 4").waitFor();
   await still(page);
   return page;
 }
@@ -329,7 +332,8 @@ describe.skipIf(!asked)("the room a reply is written into", () => {
       );
       await say(page, [QUESTION, reply(LONG)], true);
       const writing = await whereIsTheReply(page);
-      expect(writing.aboveBottom).toBe(COLUMN_END);
+      // Within a pixel: the rows' heights can end on a half pixel, so the reply's end can too.
+      expect(Math.abs(writing.aboveBottom - COLUMN_END)).toBeLessThanOrEqual(1);
 
       await say(page, [QUESTION, reply(LONG)], false);
       const done = await whereIsTheReply(page);

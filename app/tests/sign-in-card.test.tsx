@@ -266,6 +266,55 @@ test("a sign-in the server holds opens no second request, and its card offers th
 });
 
 /**
+ * FOUND ON STAGING (NX-02, 11 Dec 2026). A Bot whose Google Sheets app was connected asked the
+ * person to sign in to Google in its browser. The server now asks nobody and points the Bot at the
+ * app; the card says no sign-in was needed and why, never "Sign-in did not complete" over the
+ * server's sentence to the Bot.
+ */
+test("a sign-in the Bot's connected app made unneeded reads as that, not as a failure", async () => {
+  serving([]);
+  const queries = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const kept = new Registry();
+  const tree = render(
+    <Providers queries={queries}>
+      <SignInTool />
+      <Capture kept={kept} />
+    </Providers>,
+  );
+  await waitFor(() => expect(kept.renderer).toBeDefined());
+  const Kept = kept.renderer as Renderer;
+  const told = "Not asked: Google Sheets is connected, and does this.";
+  tree.rerender(
+    <Providers queries={queries}>
+      <SignInTool />
+      <Capture kept={kept} />
+      <Kept
+        name="computer_request_sign_in"
+        args={{ site: "https://accounts.google.com/" }}
+        status="complete"
+        result={JSON.stringify({
+          ok: false,
+          refused: true,
+          notPerformed: true,
+          connectedApp: "Google Sheets",
+          reason: told,
+        })}
+        toolCallId={TOOL_CALL_ID}
+      />
+    </Providers>,
+  );
+  await tree.findByText("No sign-in needed");
+  await tree.findByText(/Google Sheets is connected/);
+  expect(tree.queryByText("Sign-in did not complete")).toBeNull();
+  expect(tree.queryByText(told)).toBeNull();
+  expect(
+    tree.queryByRole("button", { name: /Open private sign-in/ }),
+  ).toBeNull();
+});
+
+/**
  * The dialog's own spacing, not a page's. The form's sections are page sections, and a page puts
  * 48px above each one to keep unrelated decisions apart. In the dialog that left a large empty gap
  * above "Use a saved login" and another above "Enter your login".

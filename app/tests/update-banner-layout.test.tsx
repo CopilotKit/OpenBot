@@ -1,8 +1,12 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
 
 /**
  * The page under the update banner holds still while the new version gets ready.
@@ -56,6 +60,20 @@ type Offer = {
   movesFirst?: boolean;
 };
 
+const UPDATE_BAR = "OpenBot update";
+const DOWNLOAD_BAR = "Download OpenBot Desktop";
+/** The release the page says it is, newer than the candidate below. */
+const SERVED = "1.2.24";
+/** A candidate signed without the updater, as 1.2.0-rc.5 answers: it offers no update. */
+const CANDIDATE: Offer = {
+  version: null,
+  current: "1.2.0-rc.5",
+  installing: null,
+  updatesItself: false,
+  ready: null,
+};
+const DOWNLOAD_SAYS = "newer OpenBot Desktop";
+
 /** The states the shell reports, in the order a person sees them, and words that say each one. */
 function states(
   version: string,
@@ -97,7 +115,7 @@ function states(
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "update-banner-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -176,7 +194,7 @@ if (asked) ({ script, browser } = await ready());
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** The banner's page at `width`, styled, showing nothing yet. */
 async function open(
@@ -188,17 +206,17 @@ async function open(
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
       return route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="en" class="${theme}"><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="/banner.js"></script></body></html>`,
+        body: `<!doctype html><html lang="en" class="${theme}"><head><meta charset="utf-8"><meta name="openbot:release" content="${SERVED}"></head><body><div id="root"></div><script type="module" src="/banner.js"></script></body></html>`,
       });
     if (path === "/banner.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     return route.fulfill({ status: 404 });
@@ -208,8 +226,17 @@ async function open(
   if (!css) {
     // Every state once, so the stylesheet has each one's classes.
     const classes = new Set<string>();
-    for (const state of [...states(RELEASE), ...states(INTERNAL)]) {
-      await show(page, state.offer, state.says);
+    for (const state of [
+      ...states(RELEASE),
+      ...states(INTERNAL),
+      { offer: CANDIDATE, says: DOWNLOAD_SAYS, bar: DOWNLOAD_BAR },
+    ]) {
+      await show(
+        page,
+        state.offer,
+        state.says,
+        "bar" in state ? state.bar : undefined,
+      );
       for (const name of await page.evaluate(() =>
         [...document.querySelectorAll("[class]")].flatMap((element) => [
           ...element.classList,
@@ -224,8 +251,8 @@ async function open(
   return page;
 }
 
-/** Have the banner show `offer`, and wait until it says it. */
-async function show(page: Page, offer: Offer, says: string) {
+/** Have the banner show `offer`, and wait until the bar named `bar` says it. */
+async function show(page: Page, offer: Offer, says: string, bar = UPDATE_BAR) {
   await page.evaluate(
     (next) =>
       (window as unknown as { __show(offer: unknown): Promise<void> }).__show(
@@ -234,26 +261,30 @@ async function show(page: Page, offer: Offer, says: string) {
     offer,
   );
   await page.waitForFunction(
-    (words) =>
+    ([words, label]) =>
       document
-        .querySelector('[aria-label="OpenBot update"]')
+        .querySelector(`[aria-label="${label}"]`)
         ?.textContent?.includes(words) ?? false,
-    says,
+    [says, bar] as const,
   );
 }
 
-/** Where the page under the banner starts, and the banner's height. */
-async function measured(page: Page) {
-  return page.evaluate(() => ({
-    below: Math.round(
-      document.querySelector("[data-below]")?.getBoundingClientRect().top ?? -1,
-    ),
-    banner: Math.round(
-      document
-        .querySelector('[aria-label="OpenBot update"]')
-        ?.getBoundingClientRect().height ?? -1,
-    ),
-  }));
+/** Where the page under the banner starts, and the height of the bar named `bar`. */
+async function measured(page: Page, bar = UPDATE_BAR) {
+  return page.evaluate(
+    (label) => ({
+      below: Math.round(
+        document.querySelector("[data-below]")?.getBoundingClientRect().top ??
+          -1,
+      ),
+      banner: Math.round(
+        document
+          .querySelector(`[aria-label="${label}"]`)
+          ?.getBoundingClientRect().height ?? -1,
+      ),
+    }),
+    bar,
+  );
 }
 
 describe.skipIf(!asked)("the update banner's height", () => {
@@ -345,13 +376,51 @@ describe.skipIf(!asked)("the update banner's height", () => {
         );
         await show(page, offer, "is available");
         await shot("asking");
-        expect(await update.isVisible()).toBe(true);
-        expect(
-          await page.getByText("Downloading", { exact: false }).count(),
+        await expectSettled(() => update.isVisible()).toBe(true);
+        await expectSettled(() =>
+          page.getByText("Downloading", { exact: false }).count(),
         ).toBe(0);
         expect(await measured(page)).toEqual(before);
       } finally {
         await page.close();
+      }
+    }
+  }, 60_000);
+
+  /**
+   * A test build that can't update itself, behind this OpenBot: the Download bar is one line, the
+   * same height as the update bar, at the default and the narrowest window, light and dark.
+   */
+  test("a test build behind this OpenBot gets a one-line Download bar the update bar's height", async () => {
+    for (const theme of ["light", "dark"] as const) {
+      for (const width of [DEFAULT_WIDTH, NARROWEST_WIDTH]) {
+        const page = await open(width, theme);
+        try {
+          await show(page, states(RELEASE)[0].offer, "is available");
+          const update = await measured(page);
+          await show(page, CANDIDATE, DOWNLOAD_SAYS, DOWNLOAD_BAR);
+          const download = await measured(page, DOWNLOAD_BAR);
+          expect(download).toEqual(update);
+          const link = page.getByRole("link", { name: "Download" });
+          await expectSettled(() => link.getAttribute("href")).toBe(
+            "https://open.bot/",
+          );
+          await expectSettled(() =>
+            page.getByRole("button", { name: "Dismiss" }).isVisible(),
+          ).toBe(true);
+          if (shots) {
+            mkdirSync(shots, { recursive: true });
+            await page.screenshot({
+              path: join(
+                shots,
+                `desktop-download-${width}-${theme}-${engine}.png`,
+              ),
+              clip: { x: 0, y: 0, width, height: download.below + 48 },
+            });
+          }
+        } finally {
+          await page.close();
+        }
       }
     }
   }, 60_000);

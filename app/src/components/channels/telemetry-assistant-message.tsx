@@ -10,6 +10,8 @@ import {
   recordResultAction,
   useResultVisibility,
 } from "@/lib/product-telemetry";
+import { ChatReportAction } from "./chat-report-action";
+import { WithFallbackNotice } from "./run-status";
 
 const ResultContext = createContext<{
   reference?: ResultReference;
@@ -20,17 +22,22 @@ const ResultContext = createContext<{
 function ResultCopyButton(
   props: ComponentProps<typeof CopilotChatAssistantMessage.CopyButton>,
 ) {
-  const { reference } = useContext(ResultContext);
+  const { reference, settled } = useContext(ResultContext);
   return (
-    <CopilotChatAssistantMessage.CopyButton
-      {...props}
-      onClick={async (event) => {
-        const copied: unknown = await props.onClick?.(event);
-        if (copied === true && reference)
-          void recordResultAction("result_copied", reference);
-        return copied;
-      }}
-    />
+    <>
+      <CopilotChatAssistantMessage.CopyButton
+        {...props}
+        onClick={async (event) => {
+          const copied: unknown = await props.onClick?.(event);
+          if (copied === true && reference)
+            void recordResultAction("result_copied", reference);
+          return copied;
+        }}
+      />
+      {reference && settled && (
+        <ChatReportAction kind="response" {...reference} />
+      )}
+    </>
   );
 }
 
@@ -72,11 +79,14 @@ function ResultAssistantMessage(props: CopilotChatAssistantMessageProps) {
       ));
   return (
     <ResultContext.Provider value={{ reference, settled }}>
-      <CopilotChatAssistantMessage
-        {...props}
-        copyButton={props.copyButton ?? ResultCopyButton}
-        markdownRenderer={props.markdownRenderer ?? ResultMarkdownRenderer}
-      />
+      {/* A move to another model said before this answer, noted above it (`run-status.tsx`). */}
+      <WithFallbackNotice messageId={props.message.id}>
+        <CopilotChatAssistantMessage
+          {...props}
+          copyButton={props.copyButton ?? ResultCopyButton}
+          markdownRenderer={props.markdownRenderer ?? ResultMarkdownRenderer}
+        />
+      </WithFallbackNotice>
     </ResultContext.Provider>
   );
 }

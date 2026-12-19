@@ -12,6 +12,7 @@ import {
   organizationsHeld,
 } from "./api";
 import { deleteDevice, registerDevice } from "./api/generated/devices/devices";
+import { fullJitter } from "./shared-copy/retry-wait";
 
 const key = "openbot-device-id";
 
@@ -188,9 +189,9 @@ export function keepPushRegistered(): () => void {
     } catch (error) {
       if (tooMany(error)) {
         refusals += 1;
-        const backOff = Math.min(
-          FIRST_WAIT_MS * 2 ** (refusals - 1),
-          LONGEST_WAIT_MS,
+        // The server's Retry-After as it is, else a random time up to the doubling wait.
+        const backOff = fullJitter(
+          Math.min(FIRST_WAIT_MS * 2 ** (refusals - 1), LONGEST_WAIT_MS),
         );
         waitUntil =
           Date.now() + Math.min(error.retryAfterMs ?? backOff, LONGEST_WAIT_MS);

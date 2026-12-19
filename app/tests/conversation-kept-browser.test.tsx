@@ -1,3 +1,4 @@
+import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -6,7 +7,9 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Going back to a conversation draws it at once, in a real browser, and then shows what the server
@@ -134,24 +137,21 @@ const onAsk = new Set<() => void>();
  * WAITED FOR, NOT SAMPLED. A conversation opened again draws what was kept the moment it mounts,
  * and asks for its history after, so at the instant the kept words are on screen the read may not
  * have reached the server yet. Counting reads then failed under load (2 where 3 was meant).
+ * Settled only by the server being asked: a read never asked meets the test's own timeout, with no
+ * timer of ours raced against it (tests/real-clock-bounds.test.ts).
  */
 function askedFor(
   threadId: string,
   from: number,
   matches: (ask: (typeof asks)[number]) => boolean,
 ): Promise<(typeof asks)[number]> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      onAsk.delete(look);
-      reject(new Error(`no read of ${threadId} asked as expected`));
-    }, 15_000);
+  return new Promise((resolve) => {
     function look() {
       const found = asks
         .filter((ask) => ask.threadId === threadId)
         .slice(from)
         .find(matches);
       if (!found) return;
-      clearTimeout(timer);
       onAsk.delete(look);
       resolve(found);
     }
@@ -393,7 +393,7 @@ function gateway(
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "conversation-kept.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -480,7 +480,7 @@ async function reply(request: Request, url: URL): Promise<Response> {
     });
   if (path.startsWith("/files/")) {
     const font = join(
-      packageDir("@fontsource-variable/figtree"),
+      packageDir("@fontsource-variable/inter"),
       "files",
       path.split("/").pop() ?? "",
     );
@@ -527,6 +527,7 @@ beforeAll(async () => {
     },
     websocket: {
       message(socket, message) {
+        if (!isPhoenixFrame(message)) return;
         const [joinRef, ref, topic, name] = JSON.parse(String(message)) as [
           string | null,
           string | null,
@@ -566,7 +567,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function open(
   engine: string,
@@ -626,6 +627,7 @@ async function switchTo(page: Page, summary: string) {
 async function framesFor(page: Page, ms: number) {
   const seen: { at: number; text: string }[] = [];
   const start = Date.now();
+  // Clock-bound on purpose: a hold, recording every frame for a set time so the test can prove a wrong word never showed in any of them.
   while (Date.now() - start < ms) {
     seen.push({ at: Date.now() - start, text: await words(page) });
     await sleep(16);
@@ -670,6 +672,7 @@ describe.skipIf(!asked)("going back to a conversation", () => {
           const letPlanAnswer = hold(PLAN_THREAD);
           try {
             await switchTo(page, "Launch plan");
+            // clock: the check itself: it shows within AT_ONCE_MS.
             await page.getByText(PLAN_ANSWER).waitFor({ timeout: AT_ONCE_MS });
             expect(await words(page)).not.toContain(PLAN_ADDED);
             expect(
@@ -710,6 +713,7 @@ describe.skipIf(!asked)("going back to a conversation", () => {
           const letNotesAnswer = hold(NOTES_THREAD);
           try {
             await switchTo(page, "Meeting notes");
+            // clock: the check itself: it shows within AT_ONCE_MS.
             await page.getByText(NOTES_ANSWER).waitFor({ timeout: AT_ONCE_MS });
             expect(await words(page)).not.toContain(NOTES_ADDED);
             await shoot(page, "notes-back-kept", name);
@@ -731,7 +735,7 @@ describe.skipIf(!asked)("going back to a conversation", () => {
           await page
             .getByRole("menuitem", { name: "Sign out" })
             .dispatchEvent("click");
-          await page.waitForURL(/\/sign/, { timeout: 10_000 });
+          await page.waitForURL(/\/sign/);
 
           // And back, in the same page: nothing of either conversation was kept.
           await switchTo(page, "Meeting notes");

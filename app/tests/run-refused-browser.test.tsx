@@ -6,15 +6,19 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotDelegationResponseMock } from "@/lib/api/generated/agents/agents.msw";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
+import { ORGANIZATION_ACCESS_REMOVED } from "@/components/channels/add-model-key-link";
 import {
   BOT_CANNOT_RUN_MESSAGE_NOT_SENT,
   RUN_NOT_STARTED,
 } from "@/lib/copilot/stopped-turn";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 // A WebKit renderer crash under CI's load runs the test again (renderer-crash.ts).
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A first message the backend refuses says what happened, in a real browser: never that OpenBot
@@ -72,10 +76,27 @@ const BOT = {
 };
 const DELEGATION = { ...getGetBotDelegationResponseMock(), botId: BOT_ID };
 
-type Refusal = "not-built" | "gate" | "no-sentence" | "no-answer";
+type Refusal =
+  | "not-built"
+  | "gate"
+  | "no-sentence"
+  | "no-answer"
+  | "access-removed";
 
 /** How each case's run is answered, and what the person reads under their message. */
 const CASES: { refusal: Refusal; why: string; said: string }[] = [
+  /*
+   * FOUND ON STAGING, 14 DEC 2026 (the key loop): with the organization's OpenBot key deleted on the
+   * CopilotKit dashboard, the FIRST message read RUN_NOT_STARTED, because the runtime answered it
+   * `{"error":"Failed to initialize thread"}` (401), and only a resend a minute later read this
+   * sentence with Sign in again. The server now answers that first run as its gate answers every
+   * later one (backend organizations/organization-unavailable.ts `organizationUnavailableAfterFailure`).
+   */
+  {
+    refusal: "access-removed",
+    why: "the organization's access was removed, on the first message after it",
+    said: ORGANIZATION_ACCESS_REMOVED,
+  },
   {
     refusal: "not-built",
     why: "the backend has no Bot to run for the setup it has",
@@ -118,6 +139,25 @@ function run(): Response {
         message: `Agent '${BOT_ID}' does not exist`,
       },
       404,
+    );
+  if (refusal === "access-removed")
+    // Word for word what the server answers the first run after the key was turned down (its test,
+    // organization-key-refused-first-run, through the real runtime), ids aside.
+    return json(
+      {
+        type: "https://open.bot/errors/organization-unavailable",
+        title: "This organization can't run Bots right now.",
+        status: 403,
+        detail: ORGANIZATION_ACCESS_REMOVED,
+        code: "ORGANIZATION_UNAVAILABLE",
+        category: "permission",
+        retryable: false,
+        requestId: "req_98677b10-05ec-4604-adeb-c58a34e28189",
+        traceId: "96ecf68197b3dd24f29b9ec4a011135b",
+        error: ORGANIZATION_ACCESS_REMOVED,
+      },
+      403,
+      "application/problem+json",
     );
   if (refusal === "gate")
     return json(
@@ -210,7 +250,7 @@ async function answer(request: Request): Promise<Response | undefined> {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "run-ended-unheard.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -287,7 +327,7 @@ let origin = "";
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -298,13 +338,17 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
         return (await answer(request)) ?? json({ detail: "Not found." }, 404);
+      const theme =
+        new URL(request.url).searchParams.get("theme") === "dark"
+          ? "dark"
+          : "light";
       return new Response(
-        `<!doctype html><html lang="en" class="light" style="color-scheme: light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/conversation.js"></script></body></html>`,
+        `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/conversation.js"></script></body></html>`,
         { headers: { "content-type": "text/html" } },
       );
     },
@@ -324,7 +368,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -349,9 +393,12 @@ function noticeDrawn(page: Page) {
   });
 }
 
-/** At a phone's width too for the sentence Cloud's refusal reads as, the longest one. */
+/**
+ * At a phone's width too for the sentence Cloud's refusal reads as, the longest one, and for the
+ * refusal with a way on beside it (Sign in again), which drops to a line of its own there.
+ */
 function windowsFor(kind: Refusal) {
-  return kind === "not-built"
+  return kind === "not-built" || kind === "access-removed"
     ? [
         { width: 1280, height: 800 },
         { width: 390, height: 844 },
@@ -359,79 +406,103 @@ function windowsFor(kind: Refusal) {
     : [{ width: 1280, height: 800 }];
 }
 
+/** Light and dark for the refusal with a button beside it; light for the rest, as before. */
+function themesFor(kind: Refusal): ("light" | "dark")[] {
+  return kind === "access-removed" ? ["light", "dark"] : ["light"];
+}
+
 describe.skipIf(!asked)("a first message the backend refuses", () => {
   for (const engine of engines)
     for (const { refusal: kind, why, said } of CASES)
       for (const window of windowsFor(kind))
-        test(`says what happened when ${why}, in ${engine}, ${window.width}px`, async () => {
-          refusal = kind;
-          runs = 0;
-          const browser = browsers.get(engine);
-          if (!browser) throw new Error(`no ${engine}`);
-          const page = await browser.newPage({
-            viewport: window,
-            colorScheme: "light",
-            reducedMotion: "reduce",
-          });
-          page.on("pageerror", (error) => console.error(error));
-          // Nothing answers: the browser's own fetch fails, in each engine's words.
-          if (kind === "no-answer")
-            await page.route("**/api/copilotkit/agent/*/run", (route) =>
-              route.abort("failed"),
-            );
-          try {
-            await page.goto(`${origin}/channel/${CONVERSATION}?quietMs=400`);
-            const box = page.getByRole("textbox", { name: "Message" });
-            await box.waitFor({ timeout: 15_000 });
-            await style(page);
-            await box.click();
-            await page.keyboard.type(ASKED);
-            await page.getByRole("button", { name: "Send message" }).click();
-
-            const stopped = page.getByTestId("transcript-stopped");
-            await stopped.waitFor({ timeout: 15_000 });
-            // Said once the server has answered whether the Bot is still the person's.
-            await page
-              .waitForFunction(
-                (sentence) =>
-                  document.querySelector(
-                    '[data-testid="transcript-stopped"] [role="alert"]',
-                  )?.textContent === sentence,
-                said,
-                { timeout: 15_000 },
-              )
-              // Not said: what was is compared below, and the screen is kept to look at.
-              .catch(() => undefined);
-            await style(page);
-            await still(page);
-            if (shots) {
-              mkdirSync(shots, { recursive: true });
-              await page.screenshot({
-                path: join(
-                  shots,
-                  `run-refused-${kind}-${engine}-${window.width}.png`,
-                ),
-              });
-            }
-            expect(await noticeDrawn(page)).toEqual({
-              said,
-              inside: true,
-              sideways: false,
+        for (const theme of themesFor(kind))
+          test(`says what happened when ${why}, in ${engine}, ${window.width}px, ${theme}`, async () => {
+            refusal = kind;
+            runs = 0;
+            const browser = browsers.get(engine);
+            if (!browser) throw new Error(`no ${engine}`);
+            const page = await browser.newPage({
+              viewport: window,
+              colorScheme: theme,
+              reducedMotion: "reduce",
             });
-            if (kind !== "no-answer") {
-              expect(runs).toBe(1);
-              expect(
-                await page.getByText(/couldn't reach|quit and reopen/).count(),
-              ).toBe(0);
-            }
-            // Nothing of the raw body reaches the person.
-            expect(
+            page.on("pageerror", (error) => console.error(error));
+            // Nothing answers: the browser's own fetch fails, in each engine's words.
+            if (kind === "no-answer")
+              await page.route("**/api/copilotkit/agent/*/run", (route) =>
+                route.abort("failed"),
+              );
+            try {
+              await page.goto(
+                `${origin}/channel/${CONVERSATION}?quietMs=400&theme=${theme}`,
+              );
+              const box = page.getByRole("textbox", { name: "Message" });
+              await box.waitFor({ timeout: 15_000 });
+              await style(page);
+              await box.click();
+              await page.keyboard.type(ASKED);
+              await page.getByRole("button", { name: "Send message" }).click();
+
+              const stopped = page.getByTestId("transcript-stopped");
+              await stopped.waitFor({ timeout: 15_000 });
+              // Said once the server has answered whether the Bot is still the person's.
               await page
-                .getByText(/REST run request failed|Agent not found|\{"error"/)
-                .count(),
-            ).toBe(0);
-          } finally {
-            await page.close();
-          }
-        }, 120_000);
+                .waitForFunction(
+                  (sentence) =>
+                    document.querySelector(
+                      '[data-testid="transcript-stopped"] [role="alert"]',
+                    )?.textContent === sentence,
+                  said,
+                  { timeout: 15_000 },
+                )
+                // Not said: what was is compared below, and the screen is kept to look at.
+                .catch(() => undefined);
+              await style(page);
+              await still(page);
+              if (shots) {
+                mkdirSync(shots, { recursive: true });
+                await page.screenshot({
+                  path: join(
+                    shots,
+                    `run-refused-${kind}-${engine}-${window.width}-${theme}.png`,
+                  ),
+                });
+              }
+              expect(await noticeDrawn(page)).toEqual({
+                said,
+                inside: true,
+                sideways: false,
+              });
+              // The one way back, beside the sentence, on the first message: signing in again, back
+              // to this conversation.
+              const signInAgain = stopped.getByRole("link", {
+                name: "Sign in again",
+              });
+              const back = `returnTo=${encodeURIComponent(`/channel/${CONVERSATION}`)}`;
+              if (kind === "access-removed") {
+                await expectSettled(() => signInAgain.isVisible()).toBe(true);
+                await expectSettled(
+                  async () =>
+                    (await signInAgain.getAttribute("href"))?.includes(back) ??
+                    false,
+                ).toBe(true);
+              } else await expectSettled(() => signInAgain.count()).toBe(0);
+              if (kind !== "no-answer") {
+                expect(runs).toBe(1);
+                await expectSettled(() =>
+                  page.getByText(/couldn't reach|quit and reopen/).count(),
+                ).toBe(0);
+              }
+              // Nothing of the raw body reaches the person.
+              await expectSettled(() =>
+                page
+                  .getByText(
+                    /REST run request failed|Agent not found|\{"error"/,
+                  )
+                  .count(),
+              ).toBe(0);
+            } finally {
+              await page.close();
+            }
+          }, 120_000);
 });

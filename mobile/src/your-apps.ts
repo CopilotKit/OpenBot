@@ -60,6 +60,8 @@ export type YourConnections = {
   directoryAvailable: boolean;
   /** The added apps the person may turn off for the organization, by id (src/connect-app.ts `removableApps`). */
   removable: Set<string>;
+  /** The servers added just for this person, by id: removing one takes it from them alone. */
+  justMine: Set<string>;
   /** The directory apps the person already asked an admin for, by slug. Empty for somebody who adds apps. */
   requested: Set<string>;
 };
@@ -119,6 +121,9 @@ export async function loadYourConnections(): Promise<YourConnections> {
       open: lockedDown === false,
       email: person?.person.email,
     }),
+    justMine: new Set(
+      apps.filter((app) => app.visibility === "private").map((app) => app.id),
+    ),
     directoryAvailable: setup.directoryAvailable,
     // Only somebody who asks for apps has requests to show.
     requested:

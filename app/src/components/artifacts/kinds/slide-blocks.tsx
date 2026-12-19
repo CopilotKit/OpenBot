@@ -1,15 +1,25 @@
 import type { BulletItem, SlideBlock } from "@openbot/shared/artifacts/kinds";
 import {
+  type ReactNode,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
+import { byPosition } from "@/components/gallery/positions";
+import {
   IconAlertTriangle,
   IconCircleCheck,
   IconInfoCircle,
   IconQuote,
   IconX,
 } from "@/components/icons";
-import type { ReactNode } from "react";
-import { byPosition } from "@/components/gallery/positions";
+import { statusFill } from "@/components/ui/status-tint";
+import { WebImage } from "@/components/web-image";
 import { cn } from "@/lib/utils";
 import { ArtifactChart } from "./chart";
+import { CardsView, ChipsView, DiagramView } from "./designed-blocks";
 import { ImagePlaceholder } from "./image-placeholder";
 import { ArtifactMarkdown } from "./markdown";
 import { useArtifactMedium } from "./medium";
@@ -91,6 +101,7 @@ function BulletsView({
 }: {
   block: Extract<SlideBlock, { type: "bullets" }>;
 }) {
+  if (block.style === "chips") return <ChipsView items={block.items} />;
   const List = block.ordered ? "ol" : "ul";
   return (
     <List className="space-y-3 text-xl leading-snug" data-block="bullets">
@@ -136,26 +147,39 @@ export function ImageView({
   /** Fill the space it is given, edge to edge, as an image slide's picture does. */
   fill?: boolean;
 }) {
-  const src = useImageSource(block.src);
+  const { src, held } = useImageSource(block.src);
   const onPaper = useArtifactMedium() === "print";
+  const picture = (address: string, failed?: () => void) => (
+    <img
+      alt={block.alt}
+      className={cn(
+        "min-h-0 w-full flex-1",
+        fill ? "h-full" : "rounded-lg",
+        block.fit === "contain" ? "object-contain" : "object-cover",
+      )}
+      decoding="async"
+      // On paper every picture is drawn before the page says it is ready.
+      loading={onPaper ? "eager" : "lazy"}
+      onError={failed}
+      referrerPolicy="no-referrer"
+      src={address}
+    />
+  );
   return (
     <figure
       className={cn("flex min-h-0 flex-col", fill ? "h-full" : "max-h-full")}
       data-block="image"
     >
       {src ? (
-        <img
+        picture(src)
+      ) : held ? (
+        // From another host: nothing loads until Show image is pressed (lib/web-resources.ts).
+        <WebImage
           alt={block.alt}
-          className={cn(
-            "min-h-0 w-full flex-1",
-            fill ? "h-full" : "rounded-lg",
-            block.fit === "contain" ? "object-contain" : "object-cover",
-          )}
-          decoding="async"
-          // On paper every picture is drawn before the page says it is ready.
-          loading={onPaper ? "eager" : "lazy"}
-          referrerPolicy="no-referrer"
-          src={src}
+          className={cn("flex-1", fill ? "h-full" : "rounded-lg")}
+          render={picture}
+          size="large"
+          src={held}
         />
       ) : (
         <ImagePlaceholder
@@ -185,11 +209,15 @@ const CALLOUT = {
     ink: "text-success",
   },
   caution: {
-    box: "bg-warning/10",
+    box: statusFill.warning,
     icon: IconAlertTriangle,
     ink: "text-warning",
   },
-  negative: { box: "bg-destructive/10", icon: IconX, ink: "text-destructive" },
+  negative: {
+    box: statusFill.destructive,
+    icon: IconX,
+    ink: "text-destructive",
+  },
 } as const;
 
 function CalloutView({
@@ -260,15 +288,70 @@ export function QuoteView({
   );
 }
 
+/** A picture from another host in an html block: where it stands, and what it is. */
+type HeldPicture = { place: HTMLElement; src: string; alt: string };
+
+/**
+ * An html block. A picture from another host comes out of the sanitiser as an `<img
+ * data-web-image>` with no address to load (sanitize.ts); each is swapped for a place of its own,
+ * where Show image is drawn, as it is in a reply.
+ */
 export function HtmlView({ html }: { html: string }) {
   const offline = useArtifactMedium() === "print";
+  // One object for as long as the markup is the same: React writes `innerHTML` again whenever the
+  // object is a new one, and that would take away the places the held pictures are drawn in.
+  const markup = useMemo(
+    () => ({ __html: sanitizeHtml(html, { offline }) }),
+    [html, offline],
+  );
+  const root = useRef<HTMLDivElement>(null);
+  const [held, setHeld] = useState<HeldPicture[]>([]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: new markup is new pictures to hold.
+  useLayoutEffect(() => {
+    const block = root.current;
+    if (!block) return;
+    for (const image of block.querySelectorAll<HTMLImageElement>(
+      "img[data-web-image]",
+    )) {
+      const place = document.createElement("span");
+      place.className = "block";
+      place.dataset.heldPicture = image.dataset.webImage ?? "";
+      place.dataset.alt = image.alt;
+      image.replaceWith(place);
+    }
+    setHeld(
+      [...block.querySelectorAll<HTMLElement>("span[data-held-picture]")].map(
+        (place) => ({
+          place,
+          src: place.dataset.heldPicture ?? "",
+          alt: place.dataset.alt ?? "",
+        }),
+      ),
+    );
+  }, [markup]);
   return (
-    <div
-      className="min-w-0 text-xl leading-relaxed [&_a]:text-primary [&_a]:underline [&_svg]:max-w-full"
-      data-block="html"
-      // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised with DOMPurify; scripts, handlers, styles and forms removed.
-      dangerouslySetInnerHTML={{ __html: sanitizeHtml(html, { offline }) }}
-    />
+    <>
+      <div
+        className="min-w-0 text-xl leading-relaxed [&_a]:text-primary [&_a]:underline [&_svg]:max-w-full"
+        data-block="html"
+        // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised with DOMPurify; scripts, handlers, styles and forms removed.
+        dangerouslySetInnerHTML={markup}
+        ref={root}
+      />
+      {held.map(({ place, src, alt }, index) =>
+        createPortal(
+          <WebImage
+            alt={alt}
+            className="my-2 rounded-lg"
+            imageClassName="my-2 block max-w-full rounded-lg"
+            size="large"
+            src={src}
+          />,
+          place,
+          `${index}-${src}`,
+        ),
+      )}
+    </>
   );
 }
 
@@ -341,6 +424,10 @@ export function SlideBlockView({
       return <CalloutView block={block} />;
     case "html":
       return <HtmlView html={block.html} />;
+    case "cards":
+      return <CardsView block={block} />;
+    case "diagram":
+      return <DiagramView block={block} />;
     default:
       return null;
   }

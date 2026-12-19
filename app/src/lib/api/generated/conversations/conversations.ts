@@ -18,9 +18,13 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  AddConversationBotHeaders,
+  AddConversationBotRequest,
   AddConversationMemberHeaders,
   AddConversationMemberRequest,
+  AddedConversationBot,
   AddedConversationMember,
+  Approval,
   Attachment,
   AttachmentConflictResponse,
   AttachmentNotFoundResponse,
@@ -33,57 +37,94 @@ import type {
   AttachmentUploadStart,
   BotNotFoundResponse,
   CancelAttachmentUploadHeaders,
+  CarriedOnConversation,
+  CarryOnConversationHeaders,
+  CarryOnConversationRequest,
   CompleteAttachmentUploadHeaders,
   ConversationActivity,
+  ConversationBotLimitResponse,
   ConversationBusy,
   ConversationConflictResponse,
+  ConversationFilePage,
   ConversationJoinToken,
+  ConversationLastBotResponse,
   ConversationMemberPage,
+  ConversationMessage,
   ConversationMessagePage,
   ConversationNotFoundResponse,
   ConversationNotJoinableResponse,
+  ConversationNotWorkingResponse,
   ConversationPage,
+  ConversationPresencePage,
   ConversationResponse,
   ConversationRunNotFoundResponse,
   ConversationRunResponse,
   ConversationThread,
   ConversationThreadStatus,
+  ConversationTurnNotFoundResponse,
+  ConversationTurnOverResponse,
+  ConversationWaitAnsweredResponse,
+  ConversationWaitPage,
   CreateAttachmentUploadHeaders,
   CreateConversationHeaders,
   CreateConversationJoinTokenHeaders,
+  CreateConversationJoinTokenRequest,
   CreateConversationRequest,
   CreateConversationThreadHeaders,
   CreateTranscriptionHeaders,
+  CreatedConversation,
+  DecideConversationApprovalHeaders,
+  DecideConversationApprovalRequest,
   DeleteAttachmentHeaders,
   DeleteConversationHeaders,
   DeleteConversationParams,
   ForbiddenResponse,
   IdempotencyConflictResponse,
   InvalidRequestResponse,
+  JoinConversationPresenceHeaders,
+  LeaveConversationPresenceHeaders,
+  ListConversationFilesParams,
   ListConversationMembersParams,
   ListConversationMessagesParams,
+  ListConversationPresenceParams,
+  ListConversationWaitsParams,
   ListConversationsParams,
   ListRefusedTurnsParams,
   LiveChannelsUnavailableResponse,
   MarkConversationReadHeaders,
+  MarkConversationReadRequest,
+  MidTurnMessageNotFoundResponse,
+  MidTurnMessageResponse,
   NoBotToAnswerResponse,
   NoSpeechResponse,
   OrganizationNotFoundResponse,
   PayloadTooLargeResponse,
   PlanRequiredResponse,
+  PrivateAnswerNotFinishedResponse,
+  QuestionAnswer,
   RecordConversationActivityHeaders,
   RefusedTurnPage,
+  RemoveConversationBotHeaders,
   RemoveConversationMemberHeaders,
+  RespondToConversationQuestionHeaders,
+  RespondToConversationQuestionRequest,
   RouteConversationMessageHeaders,
   RouteMessageRequest,
   RoutedMessage,
   SendConversationMessageHeaders,
   SendConversationMessageRequest,
+  SendConversationTypingHeaders,
+  SendMidTurnMessageHeaders,
+  SendMidTurnMessageRequest,
   SentConversationMessage,
   ServerErrorResponse,
   ServiceUnavailableResponse,
+  SharePrivateAnswerHeaders,
+  SharePrivateAnswerRequest,
+  SharedConversationRefusedResponse,
   SignalConversationBusyHeaders,
   StopConversationRunHeaders,
+  StopConversationTurnHeaders,
   TooManyRequestsResponse,
   Transcription,
   TranscriptionUpload,
@@ -95,6 +136,7 @@ import type {
   UpdatedConversation,
   UploadAttachmentPartHeaders,
   UploadConversationAttachmentHeaders,
+  WithdrawMidTurnMessageHeaders,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -131,13 +173,14 @@ export const getCreateConversationJoinTokenUrl = (
 };
 
 /**
- * Make a join token for the conversation's thread, and say where to use it. The token opens the threadStream channel of api/asyncapi.yaml: a WebSocket that replays the Bot's runs in the conversation, a run in progress from its start, and then carries on live. The token works once and for about half a minute, so ask for a new one for every connection, and again to reconnect. Only a person in the conversation may have one, and it opens the thread they see there and no other. A conversation no Bot has run in yet has nothing to join (409). Where realtime.clientUrl is on this server, open it with the same credential that made the token: the session, an app's access token, or an API key, as Authorization: Bearer or x-api-key. So a script that holds only an API key can watch a conversation live. The answer also names the thread's last run and how it ended (lastRun), as a thread's status says whether its last run failed.
+ * Make a join token for the conversation's thread, and say where to use it. The token opens the threadStream channel of api/asyncapi.yaml: a WebSocket that replays the Bot's runs in the conversation, a run in progress from its start, and then carries on live. The token works once and for about half a minute, so ask for a new one for every connection, and again to reconnect. Only a person in the conversation may have one, and it opens the thread they see there and no other. A conversation no Bot has run in yet has nothing to join (409). Where realtime.clientUrl is on this server, open it with the same credential that made the token: the session, an app's access token, or an API key, as Authorization: Bearer or x-api-key. So a script that holds only an API key can watch a conversation live. The answer also names the thread's last run and how it ended (lastRun), as a thread's status says whether its last run failed. In a shared conversation, botId names the Bot whose turn to join, and any member may ask; without it a shared conversation answers CONVERSATION_NOT_JOINABLE, as a group does. Other conversations do not read the body.
  * @summary Get a token to watch a conversation live
  */
 export const createConversationJoinToken = async (
   organizationId: string,
   conversationId: string,
   headers: CreateConversationJoinTokenHeaders,
+  createConversationJoinTokenRequest?: CreateConversationJoinTokenRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ConversationJoinToken> => {
   const getHeaders = (
@@ -166,7 +209,12 @@ export const createConversationJoinToken = async (
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(createConversationJoinTokenRequest),
     },
   );
 };
@@ -213,12 +261,13 @@ export const getCreateConversationJoinTokenMutationOptions = <
     Awaited<ReturnType<typeof createConversationJoinToken>>,
     CreateConversationJoinTokenMutationVariables
   > = (props) => {
-    const { organizationId, conversationId, headers } = props ?? {};
+    const { organizationId, conversationId, headers, data } = props ?? {};
 
     return createConversationJoinToken(
       organizationId,
       conversationId,
       headers,
+      data,
       requestOptions,
     );
   };
@@ -229,7 +278,9 @@ export const getCreateConversationJoinTokenMutationOptions = <
 export type CreateConversationJoinTokenMutationResult = NonNullable<
   Awaited<ReturnType<typeof createConversationJoinToken>>
 >;
-
+export type CreateConversationJoinTokenMutationBody =
+  | CreateConversationJoinTokenRequest
+  | undefined;
 export type CreateConversationJoinTokenMutationError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
@@ -244,6 +295,7 @@ export type CreateConversationJoinTokenMutationVariables = {
   organizationId: string;
   conversationId: string;
   headers: CreateConversationJoinTokenHeaders;
+  data?: CreateConversationJoinTokenRequest;
 };
 
 /**
@@ -303,7 +355,7 @@ export const getListConversationsUrl = (
 };
 
 /**
- * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of the caller's conversations: pinned ones first, then the most recently used. Each says what was last said in it, whether the caller has read it, and what a Bot is still working on there. With q the page holds only the conversations whose name or words match, for a search of the whole list; a search page holds at most 50. With botId it holds only the conversations that Bot takes part in, in the same order. A shared conversation is listed marked shared for a request that names the shared-conversations capability. For any other request one with two or more Bots is listed as the group conversation it would be, unmarked, so a member on an older app keeps it, and one with a single Bot is not listed. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List conversations
  */
 export const listConversations = async (
@@ -536,7 +588,7 @@ export const getCreateConversationUrl = (organizationId: string) => {
 };
 
 /**
- * Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to.
+ * Start a conversation between the caller and one or more Bots they can use. A request with a new `Idempotency-Key` creates a new conversation even if the caller already has one with the same Bots. A retry with the same `Idempotency-Key` and body returns the first result. With `run`, where the deployment says `firstRunInCreate`, the conversation's first run starts in the same request, and the answer's `run` says how; a retry starts no second run. To resume an existing conversation, call `listConversations` with `botId` and reuse the ID of the conversation you want; that list also holds the Bot's group and task conversations, so check each one's `botIds` and `task`. With `group` set to `true`, two or more Bots answer in the order given on one transcript other people can be added to. With `shared` set to `true`, from a request that names the `shared-conversations` capability, it starts a shared conversation: the Bots work for the conversation, and the people named in `people` are in it from the start. Only a caller shared conversations are offered to (sharedConversations in getDeployment) may start one: anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. Each person must be offered them too: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, its problems naming each person who isn't, and nothing is started. `startedFrom` names the group or shared conversation the new one was started from, as when a person adds somebody to a group: the caller still names every Bot and person in `botIds` and `people`, and nothing is copied from it (no people, Bots or history). The server checks the caller is in it and records it; one they are not in is not found. The conversation named is not changed: a group is never made shared in place.
  * @summary Start a conversation
  */
 export const createConversation = async (
@@ -544,7 +596,7 @@ export const createConversation = async (
   createConversationRequest: CreateConversationRequest,
   headers: CreateConversationHeaders,
   options?: Parameters<typeof apiRequest>[1],
-): Promise<ConversationResponse> => {
+): Promise<CreatedConversation> => {
   const getHeaders = (
     h?: NonNullable<RequestInit["headers"]>,
   ): Record<string, string | readonly string[]> => {
@@ -566,7 +618,7 @@ export const createConversation = async (
     }
     return headers;
   };
-  return apiRequest<ConversationResponse>(
+  return apiRequest<CreatedConversation>(
     getCreateConversationUrl(organizationId),
     {
       ...options,
@@ -690,7 +742,7 @@ export const getRouteConversationMessageUrl = (organizationId: string) => {
 };
 
 /**
- * Say which of the caller's Bots should answer a message that names none: the Bot the message mentions, the one whose role fits it, or the caller's default when nothing decides. With botId it only confirms that Bot is one the caller can use. With skillSlugs only a Bot that offers every one of them is chosen. Nothing is sent and no conversation is made.
+ * Say which of the caller's Bots should answer a message: with botId, that Bot, once it is confirmed as one the caller can use; without it, the caller's default Bot: their own General Assistant, or in the personal edition its everyday Bot (the Bot that carries instructions), whichever Bot they talked to last. A caller with neither gets the Bot they last talked to, else their own first Bot, else the organization's. No model is asked, and a Bot's name in the text does not choose it. With skillSlugs, the default Bot when it offers every one of them, else the first Bot in the same order that does. Nothing is sent and no conversation is made. The apps choose the default Bot themselves and call this only to record a Bot the person chose.
  * @summary Choose the Bot for a message
  */
 export const routeConversationMessage = async (
@@ -852,7 +904,7 @@ export const getGetConversationUrl = (
 };
 
 /**
- * Return one of the caller's conversations, with what a Bot is still working on in it. A conversation the caller is not in is not found.
+ * Return one of the caller's conversations, with what a Bot is still working on in it. A conversation the caller is not in is not found. A shared conversation, here and at every address under it, is answered as shared only to a request that names the shared-conversations capability. To any other request one with two or more Bots is answered as the group conversation it would be, and one with a single Bot is not found.
  * @summary Get a conversation
  */
 export const getConversation = async (
@@ -1094,8 +1146,8 @@ export const getUpdateConversationUrl = (
 };
 
 /**
- * Change what the conversation is called, whether the caller has it pinned, or both. Only the person who started a conversation may rename it; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. The answer holds what was changed.
- * @summary Rename or pin a conversation
+ * Change what the conversation is called, whether the caller has it pinned, which Bot carries it on, or any of them. Only the person who started a conversation may rename it or change its Bot; title null, or blank, gives the name back to OpenBot to write. A pin is the caller's own and moves nothing for anybody else. The answer holds what was changed. botId is refused 404 with BOT_NOT_FOUND for a Bot the caller can't use, and 409 with CONFLICT for a group conversation, a task's own conversation, or one a Bot is still answering in. A client offers it only where getDeployment says conversationBotChange.
+ * @summary Rename or pin a conversation, or change its Bot
  */
 export const updateConversation = async (
   organizationId: string,
@@ -1216,7 +1268,7 @@ export type UpdateConversationMutationVariables = {
 };
 
 /**
- * @summary Rename or pin a conversation
+ * @summary Rename or pin a conversation, or change its Bot
  */
 export const useUpdateConversation = <
   TError =
@@ -1432,13 +1484,14 @@ export const getMarkConversationReadUrl = (
 };
 
 /**
- * Record that the caller has the conversation open now, so nothing in it counts as unread for them.
+ * Record that the caller has the conversation open now, so nothing in it counts as unread for them. With messageId, also where they read to, which the caller's list then gives as lastReadMessageId, so the conversation can open again at the first message after it. Without it, the list's lastReadMessageId becomes null. The body may be left out, as before messageId; a body that names no message reads as no messageId.
  * @summary Mark a conversation read
  */
 export const markConversationRead = async (
   organizationId: string,
   conversationId: string,
   headers: MarkConversationReadHeaders,
+  markConversationReadRequest?: MarkConversationReadRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
   const getHeaders = (
@@ -1467,7 +1520,12 @@ export const markConversationRead = async (
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(markConversationReadRequest),
     },
   );
 };
@@ -1513,12 +1571,13 @@ export const getMarkConversationReadMutationOptions = <
     Awaited<ReturnType<typeof markConversationRead>>,
     MarkConversationReadMutationVariables
   > = (props) => {
-    const { organizationId, conversationId, headers } = props ?? {};
+    const { organizationId, conversationId, headers, data } = props ?? {};
 
     return markConversationRead(
       organizationId,
       conversationId,
       headers,
+      data,
       requestOptions,
     );
   };
@@ -1529,7 +1588,9 @@ export const getMarkConversationReadMutationOptions = <
 export type MarkConversationReadMutationResult = NonNullable<
   Awaited<ReturnType<typeof markConversationRead>>
 >;
-
+export type MarkConversationReadMutationBody =
+  | MarkConversationReadRequest
+  | undefined;
 export type MarkConversationReadMutationError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
@@ -1543,6 +1604,7 @@ export type MarkConversationReadMutationVariables = {
   organizationId: string;
   conversationId: string;
   headers: MarkConversationReadHeaders;
+  data?: MarkConversationReadRequest;
 };
 
 /**
@@ -1932,7 +1994,7 @@ export const getListConversationMembersUrl = (
 };
 
 /**
- * Return one page of a group conversation's members: its Bots the caller can use, in the order they answer, then its people, in the order they joined. The first person started the group. A missing cursor starts at the first page and nextCursor null ends the list.
+ * Return one page of a group conversation's members: its Bots the caller can use, in the order they answer, then its people, in the order they joined. The first person started the group. A shared conversation answers its members whatever its number of Bots, and lists every Bot in it to everyone in it. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List who is in a group conversation
  */
 export const listConversationMembers = async (
@@ -2183,7 +2245,7 @@ export const getAddConversationMemberUrl = (
 };
 
 /**
- * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing.
+ * Add somebody who has signed in to this OpenBot to a group conversation the caller is in, by their email address. They see the whole transcript. Adding somebody already in it changes nothing. A shared conversation takes people whatever its number of Bots, and only from a caller shared conversations are offered to (sharedConversations in getDeployment): anyone else is refused with 403 SHARED_CONVERSATIONS_OFF. A person they aren't offered to can't be added to one: 409 SHARED_CONVERSATION_PERSON_UNAVAILABLE, and nobody is added. Adding somebody to a group conversation adds them to the group, exactly as before: a group is never made shared in place. To bring a group's people and Bots into a shared conversation, start a new one with createConversation, naming them, with startedFrom naming the group; the group stays as it was.
  * @summary Add a person to a group conversation
  */
 export const addConversationMember = async (
@@ -2349,7 +2411,7 @@ export const getRemoveConversationMemberUrl = (
 };
 
 /**
- * Take a person out of a group conversation. Anybody may take themselves out; only the person who started the group may take out somebody else, and they cannot leave while others are still in it.
+ * Take a person out of a group conversation. Anybody may take themselves out; only the person who started the group may take out somebody else, and they cannot leave while others are still in it. The same holds in a shared conversation, whatever its number of Bots.
  * @summary Leave a group conversation, or take somebody out
  */
 export const removeConversationMember = async (
@@ -2501,6 +2563,2012 @@ export const useRemoveConversationMember = <
     queryClient,
   );
 };
+export const getDecideConversationApprovalUrl = (
+  organizationId: string,
+  conversationId: string,
+  approvalId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/approvals/${encodeURIComponent(String(approvalId))}/decide`;
+};
+
+/**
+ * Allow or refuse one action a Bot of a shared conversation is holding for approval. Only the person who asked the Bot (the wait's askedFor) may decide it: anyone else in the conversation is refused with 403 CONVERSATION_ONLY_ASKER. The answer covers that one action and is recorded under the caller's name; a shared conversation offers no standing answer. It answers the approval in the same shape listApprovals gives it. The first answer wins: a decision on an approval already decided, sent at the same moment or later, is refused with 409 CONVERSATION_WAIT_ANSWERED, never a server error. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF.
+ * @summary Allow or refuse what a Bot asks in a shared conversation
+ */
+export const decideConversationApproval = async (
+  organizationId: string,
+  conversationId: string,
+  approvalId: string,
+  decideConversationApprovalRequest: DecideConversationApprovalRequest,
+  headers: DecideConversationApprovalHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Approval> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<Approval>(
+    getDecideConversationApprovalUrl(
+      organizationId,
+      conversationId,
+      approvalId,
+    ),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(decideConversationApprovalRequest),
+    },
+  );
+};
+
+export const getDecideConversationApprovalMutationKey = () =>
+  ["decideConversationApproval"] as const;
+
+export const getDecideConversationApprovalMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | ConversationWaitAnsweredResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof decideConversationApproval>>,
+    TError,
+    DecideConversationApprovalMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof decideConversationApproval>>,
+  TError,
+  DecideConversationApprovalMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDecideConversationApprovalMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof decideConversationApproval>>,
+    DecideConversationApprovalMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, approvalId, data, headers } =
+      props ?? {};
+
+    return decideConversationApproval(
+      organizationId,
+      conversationId,
+      approvalId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DecideConversationApprovalMutationResult = NonNullable<
+  Awaited<ReturnType<typeof decideConversationApproval>>
+>;
+export type DecideConversationApprovalMutationBody =
+  DecideConversationApprovalRequest;
+export type DecideConversationApprovalMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | SharedConversationRefusedResponse
+  | ConversationNotFoundResponse
+  | ConversationWaitAnsweredResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type DecideConversationApprovalMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  approvalId: string;
+  data: DecideConversationApprovalRequest;
+  headers: DecideConversationApprovalHeaders;
+};
+
+/**
+ * @summary Allow or refuse what a Bot asks in a shared conversation
+ */
+export const useDecideConversationApproval = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | ConversationWaitAnsweredResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof decideConversationApproval>>,
+      TError,
+      DecideConversationApprovalMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof decideConversationApproval>>,
+  TError,
+  DecideConversationApprovalMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getDecideConversationApprovalMutationOptions(options),
+    queryClient,
+  );
+};
+export const getRespondToConversationQuestionUrl = (
+  organizationId: string,
+  conversationId: string,
+  questionId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/questions/${encodeURIComponent(String(questionId))}/respond`;
+};
+
+/**
+ * Answer a question a Bot of a shared conversation asked. Only the person who asked the Bot (the wait's askedFor) may answer it: anyone else in the conversation is refused with 403 CONVERSATION_ONLY_ASKER. The answer is written to the transcript under the caller's name and the Bot carries on. The first answer wins: an answer to a question already answered, sent at the same moment or later, is refused with 409 CONVERSATION_WAIT_ANSWERED, never a server error. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF.
+ * @summary Answer a Bot's question in a shared conversation
+ */
+export const respondToConversationQuestion = async (
+  organizationId: string,
+  conversationId: string,
+  questionId: string,
+  respondToConversationQuestionRequest: RespondToConversationQuestionRequest,
+  headers: RespondToConversationQuestionHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<QuestionAnswer> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<QuestionAnswer>(
+    getRespondToConversationQuestionUrl(
+      organizationId,
+      conversationId,
+      questionId,
+    ),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(respondToConversationQuestionRequest),
+    },
+  );
+};
+
+export const getRespondToConversationQuestionMutationKey = () =>
+  ["respondToConversationQuestion"] as const;
+
+export const getRespondToConversationQuestionMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | ConversationWaitAnsweredResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof respondToConversationQuestion>>,
+    TError,
+    RespondToConversationQuestionMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof respondToConversationQuestion>>,
+  TError,
+  RespondToConversationQuestionMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRespondToConversationQuestionMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof respondToConversationQuestion>>,
+    RespondToConversationQuestionMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, questionId, data, headers } =
+      props ?? {};
+
+    return respondToConversationQuestion(
+      organizationId,
+      conversationId,
+      questionId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RespondToConversationQuestionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof respondToConversationQuestion>>
+>;
+export type RespondToConversationQuestionMutationBody =
+  RespondToConversationQuestionRequest;
+export type RespondToConversationQuestionMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | SharedConversationRefusedResponse
+  | ConversationNotFoundResponse
+  | ConversationWaitAnsweredResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RespondToConversationQuestionMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  questionId: string;
+  data: RespondToConversationQuestionRequest;
+  headers: RespondToConversationQuestionHeaders;
+};
+
+/**
+ * @summary Answer a Bot's question in a shared conversation
+ */
+export const useRespondToConversationQuestion = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | ConversationWaitAnsweredResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof respondToConversationQuestion>>,
+      TError,
+      RespondToConversationQuestionMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof respondToConversationQuestion>>,
+  TError,
+  RespondToConversationQuestionMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getRespondToConversationQuestionMutationOptions(options),
+    queryClient,
+  );
+};
+export const getListConversationPresenceUrl = (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationPresenceParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/presence?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/presence`;
+};
+
+/**
+ * Return one page of the people who have the shared conversation open right now, the caller included, longest open first. Somebody counts as open until they stop saying so (joinConversationPresence) for 60 seconds. Empty while the organization has presence turned off. A missing cursor starts at the first page and nextCursor null ends the list. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF.
+ * @summary List who has a shared conversation open
+ */
+export const listConversationPresence = async (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationPresenceParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationPresencePage> => {
+  return apiRequest<ConversationPresencePage>(
+    getListConversationPresenceUrl(organizationId, conversationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListConversationPresenceQueryKey = (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationPresenceParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/conversations/${conversationId}/presence`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListConversationPresenceQueryOptions = <
+  TData = Awaited<ReturnType<typeof listConversationPresence>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationPresenceParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationPresence>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListConversationPresenceQueryKey(organizationId, conversationId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listConversationPresence>>
+  > = ({ signal }) =>
+    listConversationPresence(organizationId, conversationId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      conversationId !== null &&
+      conversationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listConversationPresence>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListConversationPresenceQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listConversationPresence>>
+>;
+export type ListConversationPresenceQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | SharedConversationRefusedResponse
+  | ConversationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useListConversationPresence<
+  TData = Awaited<ReturnType<typeof listConversationPresence>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params: undefined | ListConversationPresenceParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationPresence>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConversationPresence>>,
+          TError,
+          Awaited<ReturnType<typeof listConversationPresence>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListConversationPresence<
+  TData = Awaited<ReturnType<typeof listConversationPresence>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationPresenceParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationPresence>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConversationPresence>>,
+          TError,
+          Awaited<ReturnType<typeof listConversationPresence>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListConversationPresence<
+  TData = Awaited<ReturnType<typeof listConversationPresence>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationPresenceParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationPresence>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List who has a shared conversation open
+ */
+
+export function useListConversationPresence<
+  TData = Awaited<ReturnType<typeof listConversationPresence>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationPresenceParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationPresence>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListConversationPresenceQueryOptions(
+    organizationId,
+    conversationId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getJoinConversationPresenceUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/presence`;
+};
+
+/**
+ * Say the caller has the shared conversation open, and keep saying it: send this on opening it and again every 20 seconds while it stays open. The server forgets a person after 60 seconds without it. It is safe to say again. A change in who has it open reaches the members who have it open as conversationPresence on the conversation events socket. Answers the people who have it open now. While the organization has presence turned off, nothing is recorded and the list is always empty. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF.
+ * @summary Say the caller has a shared conversation open
+ */
+export const joinConversationPresence = async (
+  organizationId: string,
+  conversationId: string,
+  headers: JoinConversationPresenceHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationPresencePage> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<ConversationPresencePage>(
+    getJoinConversationPresenceUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "PUT",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getJoinConversationPresenceMutationKey = () =>
+  ["joinConversationPresence"] as const;
+
+export const getJoinConversationPresenceMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof joinConversationPresence>>,
+    TError,
+    JoinConversationPresenceMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof joinConversationPresence>>,
+  TError,
+  JoinConversationPresenceMutationVariables,
+  TContext
+> => {
+  const mutationKey = getJoinConversationPresenceMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof joinConversationPresence>>,
+    JoinConversationPresenceMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, headers } = props ?? {};
+
+    return joinConversationPresence(
+      organizationId,
+      conversationId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type JoinConversationPresenceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof joinConversationPresence>>
+>;
+
+export type JoinConversationPresenceMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | SharedConversationRefusedResponse
+  | ConversationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type JoinConversationPresenceMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  headers: JoinConversationPresenceHeaders;
+};
+
+/**
+ * @summary Say the caller has a shared conversation open
+ */
+export const useJoinConversationPresence = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof joinConversationPresence>>,
+      TError,
+      JoinConversationPresenceMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof joinConversationPresence>>,
+  TError,
+  JoinConversationPresenceMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getJoinConversationPresenceMutationOptions(options),
+    queryClient,
+  );
+};
+export const getLeaveConversationPresenceUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/presence`;
+};
+
+/**
+ * Say the caller closed the shared conversation, so the others stop seeing them at once instead of after 60 seconds. Closing one not open changes nothing. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF.
+ * @summary Say the caller closed a shared conversation
+ */
+export const leaveConversationPresence = async (
+  organizationId: string,
+  conversationId: string,
+  headers: LeaveConversationPresenceHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(
+    getLeaveConversationPresenceUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "DELETE",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getLeaveConversationPresenceMutationKey = () =>
+  ["leaveConversationPresence"] as const;
+
+export const getLeaveConversationPresenceMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof leaveConversationPresence>>,
+    TError,
+    LeaveConversationPresenceMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof leaveConversationPresence>>,
+  TError,
+  LeaveConversationPresenceMutationVariables,
+  TContext
+> => {
+  const mutationKey = getLeaveConversationPresenceMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof leaveConversationPresence>>,
+    LeaveConversationPresenceMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, headers } = props ?? {};
+
+    return leaveConversationPresence(
+      organizationId,
+      conversationId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type LeaveConversationPresenceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof leaveConversationPresence>>
+>;
+
+export type LeaveConversationPresenceMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | SharedConversationRefusedResponse
+  | ConversationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type LeaveConversationPresenceMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  headers: LeaveConversationPresenceHeaders;
+};
+
+/**
+ * @summary Say the caller closed a shared conversation
+ */
+export const useLeaveConversationPresence = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof leaveConversationPresence>>,
+      TError,
+      LeaveConversationPresenceMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof leaveConversationPresence>>,
+  TError,
+  LeaveConversationPresenceMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getLeaveConversationPresenceMutationOptions(options),
+    queryClient,
+  );
+};
+export const getSendConversationTypingUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/typing`;
+};
+
+/**
+ * Say the caller is typing a message in the shared conversation. Send it at most every 3 seconds while they type. Nothing is kept: the members who have the conversation open are told, as conversationTyping on the conversation events socket, and stop showing it a few seconds after the last one. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF.
+ * @summary Say the caller is typing in a shared conversation
+ */
+export const sendConversationTyping = async (
+  organizationId: string,
+  conversationId: string,
+  headers: SendConversationTypingHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(
+    getSendConversationTypingUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getSendConversationTypingMutationKey = () =>
+  ["sendConversationTyping"] as const;
+
+export const getSendConversationTypingMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sendConversationTyping>>,
+    TError,
+    SendConversationTypingMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof sendConversationTyping>>,
+  TError,
+  SendConversationTypingMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSendConversationTypingMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof sendConversationTyping>>,
+    SendConversationTypingMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, headers } = props ?? {};
+
+    return sendConversationTyping(
+      organizationId,
+      conversationId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SendConversationTypingMutationResult = NonNullable<
+  Awaited<ReturnType<typeof sendConversationTyping>>
+>;
+
+export type SendConversationTypingMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | SharedConversationRefusedResponse
+  | ConversationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type SendConversationTypingMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  headers: SendConversationTypingHeaders;
+};
+
+/**
+ * @summary Say the caller is typing in a shared conversation
+ */
+export const useSendConversationTyping = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof sendConversationTyping>>,
+      TError,
+      SendConversationTypingMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof sendConversationTyping>>,
+  TError,
+  SendConversationTypingMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getSendConversationTypingMutationOptions(options),
+    queryClient,
+  );
+};
+export const getListConversationWaitsUrl = (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationWaitsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/waits?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/waits`;
+};
+
+/**
+ * Return one page of the questions and approvals a shared conversation's Bots are waiting on, oldest first. Everyone in the conversation sees every wait, and each says whom it waits on (askedFor): only that person, who asked the Bot, may answer it, on the operations beside this one. A question and an approval each come back in the same shape listQuestions and listApprovals give them, never a stored record as it is kept. A missing cursor starts at the first page and nextCursor null ends the list. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF.
+ * @summary List what a shared conversation's Bots are waiting for
+ */
+export const listConversationWaits = async (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationWaitsParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationWaitPage> => {
+  return apiRequest<ConversationWaitPage>(
+    getListConversationWaitsUrl(organizationId, conversationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListConversationWaitsQueryKey = (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationWaitsParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/conversations/${conversationId}/waits`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListConversationWaitsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listConversationWaits>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationWaitsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationWaits>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListConversationWaitsQueryKey(organizationId, conversationId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listConversationWaits>>
+  > = ({ signal }) =>
+    listConversationWaits(organizationId, conversationId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      conversationId !== null &&
+      conversationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listConversationWaits>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListConversationWaitsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listConversationWaits>>
+>;
+export type ListConversationWaitsQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | SharedConversationRefusedResponse
+  | ConversationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useListConversationWaits<
+  TData = Awaited<ReturnType<typeof listConversationWaits>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params: undefined | ListConversationWaitsParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationWaits>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConversationWaits>>,
+          TError,
+          Awaited<ReturnType<typeof listConversationWaits>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListConversationWaits<
+  TData = Awaited<ReturnType<typeof listConversationWaits>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationWaitsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationWaits>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConversationWaits>>,
+          TError,
+          Awaited<ReturnType<typeof listConversationWaits>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListConversationWaits<
+  TData = Awaited<ReturnType<typeof listConversationWaits>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationWaitsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationWaits>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List what a shared conversation's Bots are waiting for
+ */
+
+export function useListConversationWaits<
+  TData = Awaited<ReturnType<typeof listConversationWaits>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationWaitsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationWaits>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListConversationWaitsQueryOptions(
+    organizationId,
+    conversationId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getRemoveConversationBotUrl = (
+  organizationId: string,
+  conversationId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/bots/${encodeURIComponent(String(botId))}`;
+};
+
+/**
+ * Take a Bot out of a shared conversation or a group conversation. Only the person who started the conversation, or the Bot's owner, may. A shared conversation keeps at least one Bot, and a group conversation at least two. A shared conversation answers only a request that names the shared-conversations capability. A conversation the caller is not in is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation too.
+ * @summary Take a Bot out of a shared or group conversation
+ */
+export const removeConversationBot = async (
+  organizationId: string,
+  conversationId: string,
+  botId: string,
+  headers: RemoveConversationBotHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(
+    getRemoveConversationBotUrl(organizationId, conversationId, botId),
+    {
+      ...options,
+      method: "DELETE",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getRemoveConversationBotMutationKey = () =>
+  ["removeConversationBot"] as const;
+
+export const getRemoveConversationBotMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | ConversationLastBotResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof removeConversationBot>>,
+    TError,
+    RemoveConversationBotMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof removeConversationBot>>,
+  TError,
+  RemoveConversationBotMutationVariables,
+  TContext
+> => {
+  const mutationKey = getRemoveConversationBotMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof removeConversationBot>>,
+    RemoveConversationBotMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, botId, headers } = props ?? {};
+
+    return removeConversationBot(
+      organizationId,
+      conversationId,
+      botId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RemoveConversationBotMutationResult = NonNullable<
+  Awaited<ReturnType<typeof removeConversationBot>>
+>;
+
+export type RemoveConversationBotMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | SharedConversationRefusedResponse
+  | ConversationNotFoundResponse
+  | ConversationLastBotResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type RemoveConversationBotMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  botId: string;
+  headers: RemoveConversationBotHeaders;
+};
+
+/**
+ * @summary Take a Bot out of a shared or group conversation
+ */
+export const useRemoveConversationBot = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationNotFoundResponse
+    | ConversationLastBotResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof removeConversationBot>>,
+      TError,
+      RemoveConversationBotMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof removeConversationBot>>,
+  TError,
+  RemoveConversationBotMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getRemoveConversationBotMutationOptions(options),
+    queryClient,
+  );
+};
+export const getAddConversationBotUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/bots`;
+};
+
+/**
+ * Add a Bot the caller may use to a shared conversation or a group conversation they are in. In a shared conversation, everyone in it can ask the Bot there from then on, including people who could not otherwise see it. A group conversation stays a group, and each person in it asks the Bots they may use, as with the Bots it started with. Adding a Bot already in it changes nothing. A shared conversation answers only a request that names the shared-conversations capability. A conversation with one Bot, or one the caller is not in, is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF, in a group conversation too.
+ * @summary Add a Bot to a shared or group conversation
+ */
+export const addConversationBot = async (
+  organizationId: string,
+  conversationId: string,
+  addConversationBotRequest: AddConversationBotRequest,
+  headers: AddConversationBotHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<AddedConversationBot> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<AddedConversationBot>(
+    getAddConversationBotUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(addConversationBotRequest),
+    },
+  );
+};
+
+export const getAddConversationBotMutationKey = () =>
+  ["addConversationBot"] as const;
+
+export const getAddConversationBotMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | BotNotFoundResponse
+    | ConversationBotLimitResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addConversationBot>>,
+    TError,
+    AddConversationBotMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof addConversationBot>>,
+  TError,
+  AddConversationBotMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAddConversationBotMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof addConversationBot>>,
+    AddConversationBotMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, data, headers } = props ?? {};
+
+    return addConversationBot(
+      organizationId,
+      conversationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AddConversationBotMutationResult = NonNullable<
+  Awaited<ReturnType<typeof addConversationBot>>
+>;
+export type AddConversationBotMutationBody = AddConversationBotRequest;
+export type AddConversationBotMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | SharedConversationRefusedResponse
+  | BotNotFoundResponse
+  | ConversationBotLimitResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type AddConversationBotMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  data: AddConversationBotRequest;
+  headers: AddConversationBotHeaders;
+};
+
+/**
+ * @summary Add a Bot to a shared or group conversation
+ */
+export const useAddConversationBot = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | BotNotFoundResponse
+    | ConversationBotLimitResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof addConversationBot>>,
+      TError,
+      AddConversationBotMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof addConversationBot>>,
+  TError,
+  AddConversationBotMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getAddConversationBotMutationOptions(options),
+    queryClient,
+  );
+};
+export const getStopConversationTurnUrl = (
+  organizationId: string,
+  conversationId: string,
+  messageId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/messages/${encodeURIComponent(String(messageId))}/stop`;
+};
+
+/**
+ * Stop a Bot's turn in a shared conversation, named by its line in the transcript. Only the person who asked the Bot may stop its turn, running or waiting for an answer: what the Bot wrote so far stays, marked stopped, with who stopped it. A turn still waiting for its Bot is cancelled instead. Anyone else in the conversation is refused with 403 CONVERSATION_ONLY_ASKER. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. A caller shared conversations aren't offered to is refused with 403 SHARED_CONVERSATIONS_OFF.
+ * @summary Stop a Bot's turn in a shared conversation
+ */
+export const stopConversationTurn = async (
+  organizationId: string,
+  conversationId: string,
+  messageId: string,
+  headers: StopConversationTurnHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<void>(
+    getStopConversationTurnUrl(organizationId, conversationId, messageId),
+    {
+      ...options,
+      method: "POST",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getStopConversationTurnMutationKey = () =>
+  ["stopConversationTurn"] as const;
+
+export const getStopConversationTurnMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationTurnNotFoundResponse
+    | ConversationTurnOverResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof stopConversationTurn>>,
+    TError,
+    StopConversationTurnMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof stopConversationTurn>>,
+  TError,
+  StopConversationTurnMutationVariables,
+  TContext
+> => {
+  const mutationKey = getStopConversationTurnMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof stopConversationTurn>>,
+    StopConversationTurnMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, messageId, headers } = props ?? {};
+
+    return stopConversationTurn(
+      organizationId,
+      conversationId,
+      messageId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type StopConversationTurnMutationResult = NonNullable<
+  Awaited<ReturnType<typeof stopConversationTurn>>
+>;
+
+export type StopConversationTurnMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | SharedConversationRefusedResponse
+  | ConversationTurnNotFoundResponse
+  | ConversationTurnOverResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type StopConversationTurnMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  messageId: string;
+  headers: StopConversationTurnHeaders;
+};
+
+/**
+ * @summary Stop a Bot's turn in a shared conversation
+ */
+export const useStopConversationTurn = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationTurnNotFoundResponse
+    | ConversationTurnOverResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof stopConversationTurn>>,
+      TError,
+      StopConversationTurnMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof stopConversationTurn>>,
+  TError,
+  StopConversationTurnMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getStopConversationTurnMutationOptions(options),
+    queryClient,
+  );
+};
+export const getSharePrivateAnswerUrl = (
+  organizationId: string,
+  conversationId: string,
+  messageId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/messages/${encodeURIComponent(String(messageId))}/share`;
+};
+
+/**
+ * Share with the conversation a Bot's answer worked out with the asker's own apps (a reply whose private is set), or keep it to them. Only the person whose answer it is may decide: anyone else in the conversation is refused with 403 CONVERSATION_ONLY_ASKER. A kept answer can still be shared; a shared one stays shared, and sharing it again changes nothing. Only once the answer is finished: one the Bot is still working out is refused with 409 PRIVATE_ANSWER_NOT_FINISHED. A line that isn't a private answer is not found. Only for a shared conversation the caller is in, and only for a request that names the shared-conversations capability; any other conversation is not found. Where the organization doesn't have Bot admin, refused with 403 BOT_ADMIN_OFF.
+ * @summary Share a private answer with the conversation, or keep it
+ */
+export const sharePrivateAnswer = async (
+  organizationId: string,
+  conversationId: string,
+  messageId: string,
+  sharePrivateAnswerRequest: SharePrivateAnswerRequest,
+  headers: SharePrivateAnswerHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationMessage> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<ConversationMessage>(
+    getSharePrivateAnswerUrl(organizationId, conversationId, messageId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(sharePrivateAnswerRequest),
+    },
+  );
+};
+
+export const getSharePrivateAnswerMutationKey = () =>
+  ["sharePrivateAnswer"] as const;
+
+export const getSharePrivateAnswerMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationTurnNotFoundResponse
+    | PrivateAnswerNotFinishedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sharePrivateAnswer>>,
+    TError,
+    SharePrivateAnswerMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof sharePrivateAnswer>>,
+  TError,
+  SharePrivateAnswerMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSharePrivateAnswerMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof sharePrivateAnswer>>,
+    SharePrivateAnswerMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, messageId, data, headers } =
+      props ?? {};
+
+    return sharePrivateAnswer(
+      organizationId,
+      conversationId,
+      messageId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SharePrivateAnswerMutationResult = NonNullable<
+  Awaited<ReturnType<typeof sharePrivateAnswer>>
+>;
+export type SharePrivateAnswerMutationBody = SharePrivateAnswerRequest;
+export type SharePrivateAnswerMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | SharedConversationRefusedResponse
+  | ConversationTurnNotFoundResponse
+  | PrivateAnswerNotFinishedResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type SharePrivateAnswerMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  messageId: string;
+  data: SharePrivateAnswerRequest;
+  headers: SharePrivateAnswerHeaders;
+};
+
+/**
+ * @summary Share a private answer with the conversation, or keep it
+ */
+export const useSharePrivateAnswer = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | SharedConversationRefusedResponse
+    | ConversationTurnNotFoundResponse
+    | PrivateAnswerNotFinishedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof sharePrivateAnswer>>,
+      TError,
+      SharePrivateAnswerMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof sharePrivateAnswer>>,
+  TError,
+  SharePrivateAnswerMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getSharePrivateAnswerMutationOptions(options),
+    queryClient,
+  );
+};
 export const getListConversationMessagesUrl = (
   organizationId: string,
   conversationId: string,
@@ -2522,7 +4590,7 @@ export const getListConversationMessagesUrl = (
 };
 
 /**
- * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
+ * Return one page of what was said in the conversation, newest first. A group conversation answers its shared transcript, with each Bot's reply and where it stands. Any other conversation answers the caller's own exchange with one of its Bots, named by botId. A reply still being written is empty to everybody but the person whose Bot is writing it, except in a shared conversation, which answers its shared transcript whatever its number of Bots and withholds no reply's text from anyone in it. A missing cursor starts at the newest page and nextCursor null ends the list, so a client reads a small newest page first and older messages only when the person scrolls to them. Every message is reachable this way, however long the conversation (a server from before this stopped a group conversation's pages at its newest 200 messages). With after, only what was said after that message, so a client that already holds the conversation asks for what is new rather than reading it again. A server from before after answers the newest page as if it were absent.
  * @summary List the messages in a conversation
  */
 export const listConversationMessages = async (
@@ -2779,7 +4847,7 @@ export const getSendConversationMessageUrl = (
 };
 
 /**
- * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one.
+ * Send the caller's message and have the server run the Bots that answer it, with no window left open. In a group conversation every Bot answers in turn, or only the ones the message names, or the one given as botId. A group conversation keeps this whether or not shared conversations are offered. In a shared conversation only the Bots the message names answer, in botIds or with @ in its text, each when it is free, side by side; a message that names none is for the people in it, and no Bot answers it. In any other conversation botId says which of its Bots answers. The message's id is the caller's own, so the same id sent again is the same message, not a second one. Where getDeployment says attachmentsSentWithMessage, the files the caller holds for their next message in the conversation (uploadConversationAttachment, or an upload in parts, sent with no uploadGroup) go with this message to every Bot that answers it, up to 8, in the order they were uploaded. A file sent with an uploadGroup belongs to the message that group names and stays held.
  * @summary Send a message for the server to answer
  */
 export const sendConversationMessage = async (
@@ -2961,7 +5029,7 @@ export const getListRefusedTurnsUrl = (
 };
 
 /**
- * Return one page of the caller's own turns in the conversation that were refused before they ran, newest first: a model they may not run (MODEL_NOT_ALLOWED), a permission they don't have (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI connection that can't run now or no default connection to run on (AI_CONNECTION_STOPPED; getModelChoice's stopped says which), or a Bot whose engine couldn't take the run (BOT_ENGINE_UNAVAILABLE). Each says what the turn was for (the person's message, or what a routine or a task asked) and why it was refused, in the words the refusal said. Nothing of a refused turn reaches the conversation's thread, so a client draws these into the transcript itself: each after the message named by afterMessageId, or after the thread's messages where that is null. BOT_ENGINE_UNAVAILABLE is the exception: its run started, so the person's message is in the thread, and the run ended in a RUN_ERROR carrying the same code and words; a client draws the refusal under that message, once, and not as how the run ended. botId narrows the list to one Bot's. A missing cursor starts at the newest page and nextCursor null ends the list.
+ * Return one page of the caller's own turns in the conversation that were refused before they ran, newest first: a model they may not run (MODEL_NOT_ALLOWED), a permission they don't have (CAPABILITY_REQUIRED), no OpenBot plan (PLAN_REQUIRED), an AI connection that can't run now or no default connection to run on (AI_CONNECTION_STOPPED; getModelChoice's stopped says which), a Bot whose engine couldn't take the run (BOT_ENGINE_UNAVAILABLE), a Bot past its monthly spend limit in Bot Admin, until the limit resets or an admin raises it (BOT_SPEND_LIMIT_REACHED), or an organization OpenBot's access to was removed, which an admin's next sign-in restores where the deployment can (ORGANIZATION_UNAVAILABLE). Each says what the turn was for (the person's message, or what a routine or a task asked) and why it was refused, in the words the refusal said. Nothing of a refused turn reaches the conversation's thread, so a client draws these into the transcript itself: each after the newest of afterMessageIds its thread holds (see RefusedTurn), or after the message named by afterMessageId from a server that doesn't say afterMessageIds, or after the thread's messages where neither names a message the thread holds. BOT_ENGINE_UNAVAILABLE is the exception: its run started, so the person's message is in the thread, and the run ended in a RUN_ERROR carrying the same code and words; a client draws the refusal under that message, once, and not as how the run ended. botId narrows the list to one Bot's. A missing cursor starts at the newest page and nextCursor null ends the list.
  * @summary List the caller's turns in a conversation that were refused
  */
 export const listRefusedTurns = async (
@@ -3190,6 +5258,279 @@ export function useListRefusedTurns<
   queryKey: DataTag<QueryKey, TData, TError>;
 } {
   const queryOptions = getListRefusedTurnsQueryOptions(
+    organizationId,
+    conversationId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getListConversationFilesUrl = (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationFilesParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["kind"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? "null" : String(v));
+      });
+      return;
+    }
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/files?${stringifiedParams}`
+    : `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/files`;
+};
+
+/**
+ * Return one page of what the conversation holds besides its words, newest first, as the conversation's Files and links panel lists it: the files people attached to their messages and the files Bots sent (kind file), the artifacts Bots made in it (kind artifact), the web addresses said in its messages, by the person or a Bot (kind link), each address once, as of when it was first said, and the websites a Bot read with a web search or fetch tool (kind source), one per site with the pages read there, recorded as each tool answered. Only what the caller can read in the conversation's transcript: in a group conversation everything said there, in any other conversation the caller's own exchanges with its Bots; an artifact only when the caller may open it. A file still held for a message not yet sent is not listed. Read from what the server keeps about the conversation, never from its whole transcript, so it is as quick for a long conversation as for a short one. A link said, or a site read, before the server kept them (a server older than conversationFiles) is not listed. kind narrows the page to those kinds. A missing cursor starts at the newest page and nextCursor null ends the list. A cursor belongs to the kinds that made it.
+ * @summary List a conversation's files, artifacts and links
+ */
+export const listConversationFiles = async (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationFilesParams,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ConversationFilePage> => {
+  return apiRequest<ConversationFilePage>(
+    getListConversationFilesUrl(organizationId, conversationId, params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListConversationFilesQueryKey = (
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationFilesParams,
+) => {
+  return [
+    `/api/v2/organizations/${organizationId}/conversations/${conversationId}/files`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getListConversationFilesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listConversationFiles>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationFilesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationFiles>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getListConversationFilesQueryKey(organizationId, conversationId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listConversationFiles>>
+  > = ({ signal }) =>
+    listConversationFiles(organizationId, conversationId, params, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      conversationId !== null &&
+      conversationId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listConversationFiles>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type ListConversationFilesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listConversationFiles>>
+>;
+export type ListConversationFilesQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+export function useListConversationFiles<
+  TData = Awaited<ReturnType<typeof listConversationFiles>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params: undefined | ListConversationFilesParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationFiles>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConversationFiles>>,
+          TError,
+          Awaited<ReturnType<typeof listConversationFiles>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListConversationFiles<
+  TData = Awaited<ReturnType<typeof listConversationFiles>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationFilesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationFiles>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listConversationFiles>>,
+          TError,
+          Awaited<ReturnType<typeof listConversationFiles>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+export function useListConversationFiles<
+  TData = Awaited<ReturnType<typeof listConversationFiles>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationFilesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationFiles>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+};
+/**
+ * @summary List a conversation's files, artifacts and links
+ */
+
+export function useListConversationFiles<
+  TData = Awaited<ReturnType<typeof listConversationFiles>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  conversationId: string,
+  params?: ListConversationFilesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listConversationFiles>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, TData, TError>;
+} {
+  const queryOptions = getListConversationFilesQueryOptions(
     organizationId,
     conversationId,
     params,
@@ -4730,6 +7071,499 @@ export const useStopConversationRun = <
 > => {
   return useMutation(
     getStopConversationRunMutationOptions(options),
+    queryClient,
+  );
+};
+export const getCarryOnConversationUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/carry-on`;
+};
+
+/**
+ * Carry the conversation on after a Bot stopped for apps that are now ready for it, such as one the caller has just connected from the Bot's card. Nothing is sent in the caller's name and nothing is added to the conversation: the server starts the Bot's next turn itself and tells the Bot, in that turn's own message, which is never stored, that the apps are ready, so the Bot picks up the step it stopped on and the conversation shows only what it then says. In a conversation that is carrying a turn already, this one begins once that turn is over. The Bot's cards are named by the tool calls they were drawn for, and each is carried on once: asked again for the same calls, started is false and nothing more happens. A server older than this operation answers not found, and the caller sends its message as before. Only a person in the conversation may ask, for a Bot in it. In a group conversation, only the Bot named is carried on, as the caller, and no other Bot there answers.
+ * @summary Carry a Bot on once the apps it stopped for are ready
+ */
+export const carryOnConversation = async (
+  organizationId: string,
+  conversationId: string,
+  carryOnConversationRequest: CarryOnConversationRequest,
+  headers: CarryOnConversationHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<CarriedOnConversation> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<CarriedOnConversation>(
+    getCarryOnConversationUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(carryOnConversationRequest),
+    },
+  );
+};
+
+export const getCarryOnConversationMutationKey = () =>
+  ["carryOnConversation"] as const;
+
+export const getCarryOnConversationMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof carryOnConversation>>,
+    TError,
+    CarryOnConversationMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof carryOnConversation>>,
+  TError,
+  CarryOnConversationMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCarryOnConversationMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof carryOnConversation>>,
+    CarryOnConversationMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, data, headers } = props ?? {};
+
+    return carryOnConversation(
+      organizationId,
+      conversationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CarryOnConversationMutationResult = NonNullable<
+  Awaited<ReturnType<typeof carryOnConversation>>
+>;
+export type CarryOnConversationMutationBody = CarryOnConversationRequest;
+export type CarryOnConversationMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type CarryOnConversationMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  data: CarryOnConversationRequest;
+  headers: CarryOnConversationHeaders;
+};
+
+/**
+ * @summary Carry a Bot on once the apps it stopped for are ready
+ */
+export const useCarryOnConversation = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof carryOnConversation>>,
+      TError,
+      CarryOnConversationMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof carryOnConversation>>,
+  TError,
+  CarryOnConversationMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getCarryOnConversationMutationOptions(options),
+    queryClient,
+  );
+};
+export const getSendMidTurnMessageUrl = (
+  organizationId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/mid-turn-messages`;
+};
+
+/**
+ * Hand the Bot a message while it is working on a turn in the conversation, as Claude Code and Codex take a message typed mid-turn. The turn is not stopped. At the Bot's next step, once the calls it is making have answered and before its model is asked again, the message goes into the conversation as the caller's, after that step, and the Bot reads it and carries on with it in front of it. The message's id in the conversation is mid-turn- followed by the id given here, and its state turns to read. A turn that ends before another step leaves the message unread, and withdrawMidTurnMessage then answers returned: send it as a message of its own. A Bot whose steps OpenBot cannot see (one that calls none of OpenBot's tools) never reads one, so its messages always come back that way. Only a person in the conversation may send one, into their own thread there, and only while a run of theirs is going there (409 otherwise, and in a group conversation). The same id sent twice is the same message. A client sends one only where getDeployment says midTurnMessages.
+ * @summary Tell a working Bot something without stopping it
+ */
+export const sendMidTurnMessage = async (
+  organizationId: string,
+  conversationId: string,
+  sendMidTurnMessageRequest: SendMidTurnMessageRequest,
+  headers: SendMidTurnMessageHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<MidTurnMessageResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<MidTurnMessageResponse>(
+    getSendMidTurnMessageUrl(organizationId, conversationId),
+    {
+      ...options,
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(sendMidTurnMessageRequest),
+    },
+  );
+};
+
+export const getSendMidTurnMessageMutationKey = () =>
+  ["sendMidTurnMessage"] as const;
+
+export const getSendMidTurnMessageMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationNotWorkingResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sendMidTurnMessage>>,
+    TError,
+    SendMidTurnMessageMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof sendMidTurnMessage>>,
+  TError,
+  SendMidTurnMessageMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSendMidTurnMessageMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof sendMidTurnMessage>>,
+    SendMidTurnMessageMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, data, headers } = props ?? {};
+
+    return sendMidTurnMessage(
+      organizationId,
+      conversationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SendMidTurnMessageMutationResult = NonNullable<
+  Awaited<ReturnType<typeof sendMidTurnMessage>>
+>;
+export type SendMidTurnMessageMutationBody = SendMidTurnMessageRequest;
+export type SendMidTurnMessageMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | ConversationNotFoundResponse
+  | ConversationNotWorkingResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type SendMidTurnMessageMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  data: SendMidTurnMessageRequest;
+  headers: SendMidTurnMessageHeaders;
+};
+
+/**
+ * @summary Tell a working Bot something without stopping it
+ */
+export const useSendMidTurnMessage = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | ConversationNotFoundResponse
+    | ConversationNotWorkingResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof sendMidTurnMessage>>,
+      TError,
+      SendMidTurnMessageMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof sendMidTurnMessage>>,
+  TError,
+  SendMidTurnMessageMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getSendMidTurnMessageMutationOptions(options),
+    queryClient,
+  );
+};
+export const getWithdrawMidTurnMessageUrl = (
+  organizationId: string,
+  conversationId: string,
+  midTurnMessageId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/conversations/${encodeURIComponent(String(conversationId))}/mid-turn-messages/${encodeURIComponent(String(midTurnMessageId))}/withdraw`;
+};
+
+/**
+ * Take back a message sent with sendMidTurnMessage, and say what became of it. returned: no step of the Bot's read it, and it never will; it is the caller's again, to send as a message of its own or to drop. read: the Bot already read it at one of its steps, and it is in the conversation; there is nothing to take back. A client asks this when the turn ends, for every message still waiting, and when the person removes one or sends it now. Asking twice is harmless. Only the person who sent it may ask.
+ * @summary Take back a message a working Bot hasn't read yet
+ */
+export const withdrawMidTurnMessage = async (
+  organizationId: string,
+  conversationId: string,
+  midTurnMessageId: string,
+  headers: WithdrawMidTurnMessageHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<MidTurnMessageResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<MidTurnMessageResponse>(
+    getWithdrawMidTurnMessageUrl(
+      organizationId,
+      conversationId,
+      midTurnMessageId,
+    ),
+    {
+      ...options,
+      method: "POST",
+      headers: { ...headers, ...getHeaders(options?.headers) },
+    },
+  );
+};
+
+export const getWithdrawMidTurnMessageMutationKey = () =>
+  ["withdrawMidTurnMessage"] as const;
+
+export const getWithdrawMidTurnMessageMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | MidTurnMessageNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof withdrawMidTurnMessage>>,
+    TError,
+    WithdrawMidTurnMessageMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof withdrawMidTurnMessage>>,
+  TError,
+  WithdrawMidTurnMessageMutationVariables,
+  TContext
+> => {
+  const mutationKey = getWithdrawMidTurnMessageMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof withdrawMidTurnMessage>>,
+    WithdrawMidTurnMessageMutationVariables
+  > = (props) => {
+    const { organizationId, conversationId, midTurnMessageId, headers } =
+      props ?? {};
+
+    return withdrawMidTurnMessage(
+      organizationId,
+      conversationId,
+      midTurnMessageId,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WithdrawMidTurnMessageMutationResult = NonNullable<
+  Awaited<ReturnType<typeof withdrawMidTurnMessage>>
+>;
+
+export type WithdrawMidTurnMessageMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ForbiddenResponse
+  | MidTurnMessageNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type WithdrawMidTurnMessageMutationVariables = {
+  organizationId: string;
+  conversationId: string;
+  midTurnMessageId: string;
+  headers: WithdrawMidTurnMessageHeaders;
+};
+
+/**
+ * @summary Take back a message a working Bot hasn't read yet
+ */
+export const useWithdrawMidTurnMessage = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | MidTurnMessageNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof withdrawMidTurnMessage>>,
+      TError,
+      WithdrawMidTurnMessageMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof withdrawMidTurnMessage>>,
+  TError,
+  WithdrawMidTurnMessageMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getWithdrawMidTurnMessageMutationOptions(options),
     queryClient,
   );
 };

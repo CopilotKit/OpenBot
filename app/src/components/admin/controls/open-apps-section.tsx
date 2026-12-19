@@ -130,7 +130,7 @@ export function OpenAppsSection() {
                       <span className="mt-1 block text-muted-foreground">
                         That's each person's connected apps on their own Bots,
                         and the apps that need no sign-in on every Bot. What
-                        anybody gave by hand stays.
+                        anybody gave or changed by hand stays.
                       </span>
                     </span>
                   </label>

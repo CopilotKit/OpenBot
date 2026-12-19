@@ -9,6 +9,7 @@ import { BotLookProvider } from "../src/components/agents/bot-look";
 import { ChannelItemContent } from "../src/components/app-sidebar/channel-item-content";
 import { agentListQueryOptions } from "../src/lib/agents/queries";
 import { deploymentKeys } from "../src/lib/deployment/queries";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
@@ -136,7 +137,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const [, browser] of engines) await browser.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * How far each orb in a row sits from the square or circle that holds it, in CSS pixels: 0 when it

@@ -37,7 +37,7 @@ import {
   responsibilityKeys,
 } from "@/lib/responsibilities";
 import { NEW_CONVERSATION } from "./form";
-import { intervalLabel } from "./merged";
+import { checkInWhen } from "./merged";
 import { type RoutinePlan, runGoalInstruction } from "./plan";
 import { type RoutineRecord, type RoutinesPage, routineKeys } from "./queries";
 import { scheduleWords } from "./words";
@@ -279,7 +279,7 @@ export function createFromPlanMutationOptions(queryClient: QueryClient) {
             return {
               kind: "check-in",
               id: made.checkIn.id,
-              when: `Checks ${intervalLabel(made.checkIn.intervalMinutes).toLowerCase()}`,
+              when: checkInWhen(made.checkIn),
               startedConversationId: startedFor(
                 checkIn.conversationId,
                 conversationId,

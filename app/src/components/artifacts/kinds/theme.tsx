@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { cn } from "@/lib/utils";
+import { isOwnAddress } from "@/lib/web-resources";
 import { useArtifactMedium } from "./medium";
 import { fillScheme, resolveThemeVariables } from "./theme-colors";
 
@@ -15,8 +16,8 @@ import { fillScheme, resolveThemeVariables } from "./theme-colors";
  *
  * The override sets the scheme's own custom properties (`--primary`, `--chart-1`, `--radius`) on
  * the artifact's root, so every primitive and gallery component inside it follows, exactly as a
- * skin or a customer's theme does for the whole app. Nothing set means nothing changes: an
- * artifact with no theme is drawn in OpenBot's design system as it is, in light and in dark.
+ * skin or a customer's theme does for the whole app. An artifact nobody set a theme for is drawn in
+ * the default design ("Ink and blue", ./designs.ts), itself a theme made of the scheme's tokens.
  *
  * The colours are resolved by `theme-colors.ts`: the person's colours exactly, the theme's surfaces
  * in both modes, and every text colour it leaves out derived readable on them.
@@ -26,6 +27,40 @@ import { fillScheme, resolveThemeVariables } from "./theme-colors";
  * bar, the version bar and Share keep the app's own tokens.
  */
 
+/**
+ * A theme's font stack, ending in the app's own sans face.
+ *
+ * FOUND LIVE (16 Dec 2026). Told to choose a look for the subject, Opus 5.5 set `fontFamily:
+ * "Inter"` on a deck, and the deck drew in the browser's default serif: the app loads Inter as
+ * "Inter Variable", so "Inter" named a font this device doesn't have, and a stack with no font the
+ * browser has and no generic family falls to the browser's own default font, which is why CSS asks
+ * every stack to end in a generic family (MDN, "font-family"). The theme says "Inter
+ * is used otherwise", so every theme stack now ends in the app's own (`--font-sans`, Inter Variable
+ * then the system's sans): a font the viewer has is used, any other falls to Inter. A stack that
+ * already ends in a generic family ("Georgia, serif") says what it falls to, and is kept as written.
+ */
+export function themeFontStack(fonts: string): string {
+  const last = fonts.split(",").at(-1)?.trim().toLowerCase() ?? "";
+  return GENERIC_FAMILIES.has(last) ? fonts : `${fonts}, var(--font-sans)`;
+}
+
+/** CSS's generic font families (CSS Fonts 4), which every browser draws with a font it has. */
+const GENERIC_FAMILIES = new Set([
+  "serif",
+  "sans-serif",
+  "monospace",
+  "cursive",
+  "fantasy",
+  "system-ui",
+  "ui-serif",
+  "ui-sans-serif",
+  "ui-monospace",
+  "ui-rounded",
+  "math",
+  "emoji",
+  "fangsong",
+]);
+
 /** The custom properties an override sets, for light or for dark. */
 export function themeVariables(
   theme: ThemeOverride | undefined,
@@ -34,10 +69,8 @@ export function themeVariables(
   if (!theme) return {};
   const vars = resolveThemeVariables(theme, dark ? "dark" : "light");
   if (theme.radius !== undefined) vars["--radius"] = `${theme.radius}rem`;
-  if (theme.headingFontFamily ?? theme.fontFamily) {
-    vars["--artifact-heading-font"] = (theme.headingFontFamily ??
-      theme.fontFamily) as string;
-  }
+  const heading = theme.headingFontFamily ?? theme.fontFamily;
+  if (heading) vars["--artifact-heading-font"] = themeFontStack(heading);
   return vars;
 }
 
@@ -84,16 +117,25 @@ export const ArtifactAssetsContext = createContext<AssetResolver | undefined>(
 );
 
 /**
- * An image source as the browser should load it, or nothing when it can't be shown. On paper
- * nothing is fetched: a picture from the web is shown as its placeholder.
+ * An image source as the browser should load it, or nothing when it can't be shown. A picture
+ * stored with the artifact, an inline one and one of this OpenBot's own load at once. One from
+ * another host is `held`: drawn as Show image, never loaded before the click
+ * (lib/web-resources.ts). On paper nothing is fetched: a picture from the web is its placeholder.
  */
-export function useImageSource(src: string): string | undefined {
+export function useImageSource(src: string): {
+  src?: string;
+  held?: string;
+} {
   const resolve = useContext(ArtifactAssetsContext);
   const medium = useArtifactMedium();
-  if (src.startsWith("asset:")) return resolve?.(src.slice("asset:".length));
-  if (/^https:\/\//i.test(src)) return medium === "print" ? undefined : src;
-  if (/^data:image\/(png|jpeg|gif|webp);/i.test(src)) return src;
-  return undefined;
+  if (src.startsWith("asset:"))
+    return { src: resolve?.(src.slice("asset:".length)) };
+  if (/^data:image\/(png|jpeg|gif|webp);/i.test(src)) return { src };
+  if (/^https:\/\//i.test(src)) {
+    if (medium === "print") return {};
+    return isOwnAddress(src) ? { src } : { held: src };
+  }
+  return {};
 }
 
 /**
@@ -106,12 +148,15 @@ export function useImageSource(src: string): string | undefined {
  */
 export function ArtifactThemeScope({
   theme,
+  design,
   className,
   surfaceClassName,
   children,
   style,
 }: {
   theme: ThemeOverride | undefined;
+  /** The default design's id when the artifact is drawn in it (`data-design`), else nothing. */
+  design?: string;
   className?: string;
   /**
    * Classes for when the theme brings a page of its own (a background, or the other scheme): a
@@ -135,12 +180,15 @@ export function ArtifactThemeScope({
       )}
       data-own-surface={ownSurface ? "" : undefined}
       data-color-scheme={scheme !== mode ? scheme : undefined}
+      data-design={design}
       data-slot="artifact-theme"
       data-themed={theme ? "" : undefined}
       style={{
         ...vars,
         ...(scheme !== mode ? { colorScheme: scheme } : {}),
-        ...(theme?.fontFamily ? { fontFamily: theme.fontFamily } : {}),
+        ...(theme?.fontFamily
+          ? { fontFamily: themeFontStack(theme.fontFamily) }
+          : {}),
         ...style,
       }}
     >

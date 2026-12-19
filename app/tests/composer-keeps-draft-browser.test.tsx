@@ -1,3 +1,4 @@
+import { isPhoenixFrame } from "./phoenix-frame";
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -6,8 +7,13 @@ import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { addStyle } from "./page-style";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * An unsent reply, and the files attached to it, stay with their conversation, in a real browser.
@@ -38,7 +44,6 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
 )[];
 
 const APP = join(import.meta.dir, "..");
-const origin = () => `http://127.0.0.1:${port}`;
 const ORGANIZATION = "/api/v2/organizations/default";
 const PICTURE = readFileSync(join(APP, "src", "assets", "openbot-logo.png"));
 const REPLY = "Go with the ledger direction, but warmer";
@@ -67,15 +72,18 @@ const THREADS: Record<string, { asked: string; answer: string }> = {
   },
 };
 
-let port = 0;
-let server: ReturnType<typeof Bun.serve> | undefined;
-/** Every upload and every removal the page asked the server for, per test. */
-let uploads: string[] = [];
-let removals: string[] = [];
-const stored = new Map<
-  string,
-  { name: string; mimeType: string; bytes: ArrayBuffer }
->();
+/**
+ * One test's server: its own port, and every upload and every removal its page asked for. Each test
+ * has its own, so the tests run side by side (`bun test --concurrent`) without reading each other's.
+ */
+type Lane = {
+  port: number;
+  origin: string;
+  uploads: string[];
+  removals: string[];
+  stored: Map<string, { name: string; mimeType: string; bytes: ArrayBuffer }>;
+  stop: () => void;
+};
 
 type Frame = [string | null, string | null, string, string, unknown];
 
@@ -119,7 +127,9 @@ function replay(
 async function answer(
   request: Request,
   path: string,
+  lane: Lane,
 ): Promise<Response | undefined> {
+  const { port, stored, uploads, removals } = lane;
   const upload = path.match(/\/conversations\/([^/]+)\/attachments$/);
   if (upload && request.method === "POST") {
     const form = await request.formData();
@@ -260,7 +270,7 @@ async function answer(
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "composer-keeps-draft.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -335,7 +345,7 @@ function html(theme: string): string {
   return `<!doctype html><html lang="en" class="${theme}" style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/conversation.js"></script></body></html>`;
 }
 
-async function reply(request: Request): Promise<Response> {
+async function reply(request: Request, lane: Lane): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
   if (path === "/conversation.js")
@@ -344,7 +354,7 @@ async function reply(request: Request): Promise<Response> {
     });
   if (path.startsWith("/files/")) {
     const font = join(
-      packageDir("@fontsource-variable/figtree"),
+      packageDir("@fontsource-variable/inter"),
       "files",
       path.split("/").pop() ?? "",
     );
@@ -352,7 +362,7 @@ async function reply(request: Request): Promise<Response> {
   }
   if (path.startsWith("/api/")) {
     return (
-      (await answer(request, path)) ??
+      (await answer(request, path, lane)) ??
       Response.json({ detail: "Not found." }, { status: 404 })
     );
   }
@@ -361,9 +371,14 @@ async function reply(request: Request): Promise<Response> {
   });
 }
 
-beforeAll(async () => {
-  if (!asked) return;
-  server = Bun.serve<{ open: boolean }>({
+/** A server of the test's own: the app's page, its API and the thread's gateway. */
+function serve(): Lane {
+  const lane: Omit<Lane, "port" | "origin" | "stop"> = {
+    uploads: [],
+    removals: [],
+    stored: new Map(),
+  };
+  const server = Bun.serve<{ open: boolean }>({
     hostname: "127.0.0.1",
     port: 0,
     fetch(request, bun) {
@@ -371,13 +386,14 @@ beforeAll(async () => {
         return bun.upgrade(request, { data: { open: true } })
           ? undefined
           : new Response("upgrade failed", { status: 400 });
-      return reply(request);
+      return reply(request, served);
     },
     websocket: {
       close(socket) {
         socket.data.open = false;
       },
       message(socket, message) {
+        if (!isPhoenixFrame(message)) return;
         const [joinRef, ref, topic, name] = JSON.parse(
           String(message),
         ) as Frame;
@@ -398,7 +414,18 @@ beforeAll(async () => {
       },
     },
   });
-  port = server.port ?? 0;
+  const port = server.port ?? 0;
+  const served: Lane = {
+    ...lane,
+    port,
+    origin: `http://127.0.0.1:${port}`,
+    stop: () => server.stop(true),
+  };
+  return served;
+}
+
+beforeAll(async () => {
+  if (!asked) return;
   script = await bundle();
   const playwright = await import("playwright-core");
   for (const engine of engines) {
@@ -413,8 +440,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
-  server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function shoot(page: Page, step: string, name: string) {
   if (!shots) return;
@@ -424,7 +450,7 @@ async function shoot(page: Page, step: string, name: string) {
       ...element.classList,
     ]),
   );
-  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await addStyle(page, await stylesheet([...new Set(classes)]));
   // The stylesheet lands after the page drew: the strip opens and the fonts load, then it is still.
   await still(page);
   await page.screenshot({
@@ -439,7 +465,7 @@ const message = (page: Page) =>
 async function draftShown(page: Page) {
   await page.getByRole("button", { name: "Remove brief.png" }).waitFor();
   await page.getByRole("button", { name: "Remove notes.txt" }).waitFor();
-  expect(await message(page).innerText()).toContain(REPLY);
+  await expectSettled(() => message(page).innerText()).toContain(REPLY);
   // Send opens only once nothing is still uploading.
   await page.waitForFunction(
     () =>
@@ -458,32 +484,96 @@ async function switchTo(page: Page, summary: string) {
     .click();
 }
 
-describe.skipIf(!asked)("an unsent reply stays with its conversation", () => {
-  for (const engine of engines)
-    for (const theme of ["light", "dark"] as const)
-      test(`the reply and its files come back after switching and after a reload, in ${engine}, ${theme}`, async () => {
-        uploads = [];
-        removals = [];
-        stored.clear();
+describe.concurrent.skipIf(!asked)(
+  "an unsent reply stays with its conversation",
+  () => {
+    endWaitsAfterAll();
+    for (const engine of engines)
+      for (const theme of ["light", "dark"] as const)
+        test(`the reply and its files come back after switching and after a reload, in ${engine}, ${theme}`, async () => {
+          const lane = serve();
+          const browser = browsers.get(engine);
+          if (!browser) throw new Error(`no ${engine}`);
+          const context = await browser.newContext({
+            viewport: { width: 1280, height: 800 },
+            colorScheme: theme,
+            reducedMotion: "reduce",
+          });
+          const page = await context.newPage();
+          page.on("pageerror", (error) => console.error(error));
+          const name = `${engine}-${theme}`;
+          try {
+            await page.goto(
+              `${lane.origin}/channel/design-conversation?theme=${theme}`,
+            );
+            await page
+              .getByText(THREADS["design-thread"].answer)
+              .waitFor({ timeout: 15_000 });
+
+            // Type a reply and attach a picture and a text file, and leave it unsent.
+            await message(page).click();
+            await page.keyboard.type(REPLY);
+            await page.locator('input[type="file"]').setInputFiles([
+              { name: "brief.png", mimeType: "image/png", buffer: PICTURE },
+              {
+                name: "notes.txt",
+                mimeType: "text/plain",
+                buffer: Buffer.from("Warmer palette."),
+              },
+            ]);
+            await draftShown(page);
+            await shoot(page, "1-typed", name);
+
+            // Another conversation: its own box, empty.
+            await switchTo(page, "Meeting notes");
+            await page.getByText("Here are the notes.").first().waitFor();
+            await expectSettled(async () =>
+              (await message(page).innerText()).trim(),
+            ).toBe("");
+            await expectSettled(() =>
+              page.getByRole("button", { name: /^Remove / }).count(),
+            ).toBe(0);
+            await shoot(page, "2-other", name);
+
+            // Back: the reply and both files, as they were left.
+            await switchTo(page, "Three landing page directions");
+            await draftShown(page);
+            await shoot(page, "3-back", name);
+
+            // A reload: still there.
+            await page.reload();
+            await page
+              .getByText(THREADS["design-thread"].answer)
+              .waitFor({ timeout: 15_000 });
+            await draftShown(page);
+            await shoot(page, "4-reloaded", name);
+
+            // Each file went up once, and nothing gave a file back while the draft held it.
+            expect(lane.uploads.sort()).toEqual(["brief.png", "notes.txt"]);
+            expect(lane.removals).toEqual([]);
+          } finally {
+            await context.close();
+            lane.stop();
+          }
+        }, 120_000);
+
+    /*
+     * The box with no conversation yet uploads nothing until the first message makes one, so its
+     * files live only in this tab; a reload reads them back from the browser's own storage.
+     */
+    for (const engine of engines)
+      test(`the first message's words and picked files come back after a reload, in ${engine}`, async () => {
+        const lane = serve();
         const browser = browsers.get(engine);
         if (!browser) throw new Error(`no ${engine}`);
         const context = await browser.newContext({
           viewport: { width: 1280, height: 800 },
-          colorScheme: theme,
           reducedMotion: "reduce",
         });
         const page = await context.newPage();
         page.on("pageerror", (error) => console.error(error));
-        const name = `${engine}-${theme}`;
         try {
-          await page.goto(
-            `${origin()}/channel/design-conversation?theme=${theme}`,
-          );
-          await page
-            .getByText(THREADS["design-thread"].answer)
-            .waitFor({ timeout: 15_000 });
-
-          // Type a reply and attach a picture and a text file, and leave it unsent.
+          await page.goto(`${lane.origin}/home`);
           await message(page).click();
           await page.keyboard.type(REPLY);
           await page.locator('input[type="file"]').setInputFiles([
@@ -495,74 +585,16 @@ describe.skipIf(!asked)("an unsent reply stays with its conversation", () => {
             },
           ]);
           await draftShown(page);
-          await shoot(page, "1-typed", name);
-
-          // Another conversation: its own box, empty.
-          await switchTo(page, "Meeting notes");
-          await page.getByText("Here are the notes.").first().waitFor();
-          expect((await message(page).innerText()).trim()).toBe("");
-          expect(
-            await page.getByRole("button", { name: /^Remove / }).count(),
-          ).toBe(0);
-          await shoot(page, "2-other", name);
-
-          // Back: the reply and both files, as they were left.
-          await switchTo(page, "Three landing page directions");
-          await draftShown(page);
-          await shoot(page, "3-back", name);
-
-          // A reload: still there.
+          // Give the browser's storage its write before the page goes.
+          await page.waitForTimeout(300);
           await page.reload();
-          await page
-            .getByText(THREADS["design-thread"].answer)
-            .waitFor({ timeout: 15_000 });
           await draftShown(page);
-          await shoot(page, "4-reloaded", name);
-
-          // Each file went up once, and nothing gave a file back while the draft held it.
-          expect(uploads.sort()).toEqual(["brief.png", "notes.txt"]);
-          expect(removals).toEqual([]);
+          await shoot(page, "5-home-reloaded", engine);
+          expect(lane.uploads).toEqual([]);
         } finally {
           await context.close();
+          lane.stop();
         }
       }, 120_000);
-
-  /*
-   * The box with no conversation yet uploads nothing until the first message makes one, so its
-   * files live only in this tab; a reload reads them back from the browser's own storage.
-   */
-  for (const engine of engines)
-    test(`the first message's words and picked files come back after a reload, in ${engine}`, async () => {
-      uploads = [];
-      const browser = browsers.get(engine);
-      if (!browser) throw new Error(`no ${engine}`);
-      const context = await browser.newContext({
-        viewport: { width: 1280, height: 800 },
-        reducedMotion: "reduce",
-      });
-      const page = await context.newPage();
-      page.on("pageerror", (error) => console.error(error));
-      try {
-        await page.goto(`${origin()}/home`);
-        await message(page).click();
-        await page.keyboard.type(REPLY);
-        await page.locator('input[type="file"]').setInputFiles([
-          { name: "brief.png", mimeType: "image/png", buffer: PICTURE },
-          {
-            name: "notes.txt",
-            mimeType: "text/plain",
-            buffer: Buffer.from("Warmer palette."),
-          },
-        ]);
-        await draftShown(page);
-        // Give the browser's storage its write before the page goes.
-        await page.waitForTimeout(300);
-        await page.reload();
-        await draftShown(page);
-        await shoot(page, "5-home-reloaded", engine);
-        expect(uploads).toEqual([]);
-      } finally {
-        await context.close();
-      }
-    }, 120_000);
-});
+  },
+);

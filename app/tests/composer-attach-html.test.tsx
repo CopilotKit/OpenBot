@@ -43,7 +43,7 @@ let uploaded: { name: string; type: string }[];
 
 /** The line every refusal of a file's type ends with, as a person reads it. */
 const ATTACHABLE =
-  "You can attach images (PNG, JPEG, GIF, WebP), PDFs, Word documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV, JSON or HTML files.";
+  "You can attach images (PNG, JPEG, GIF, WebP), PDFs, Word documents, Excel workbooks, PowerPoint presentations, and text, Markdown, CSV, JSON, HTML, diff, TSV, YAML, TOML, XML, SQL, Python, JavaScript, TypeScript, Go, Rust, Java, Ruby, C, C++, C#, PHP, shell script or CSS files.";
 
 const ZIP_REFUSAL = `'archive.zip' isn't a file type OpenBot can read. ${ATTACHABLE}`;
 

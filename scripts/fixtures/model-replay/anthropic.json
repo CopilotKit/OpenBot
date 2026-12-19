@@ -1,0 +1,121 @@
+{
+  "fixtures": [
+    {
+      "match": {
+        "model": "claude-haiku-4-5-20251001",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "claude-sonnet-4-6",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "claude-sonnet-5-5",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "claude-fable-5-1",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "claude-fable-5-2",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "claude-haiku-5-5",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "claude-opus-4-6",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "claude-opus-4-7",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "claude-opus-4-8",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "claude-opus-5-5",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "claude-sonnet-5",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "claude-fable-5",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    },
+    {
+      "match": {
+        "model": "claude-opus-5",
+        "userMessage": "Reply with the single word OK."
+      },
+      "response": {
+        "content": "OK"
+      }
+    }
+  ]
+}

@@ -20,6 +20,7 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@/components/ui/item";
+import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { useBotListScope } from "@/lib/agents/list-scope";
 import type { AgentProfile } from "@/lib/agents/queries";
@@ -28,6 +29,7 @@ import { ALWAYS_ON_APP } from "@/lib/connections/rows";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { setPluginGrantMutationOptions } from "@/lib/plugins/mutations";
+import { toolName as toolInWordsName } from "@/lib/plugins/tool-words";
 
 /** Said under a connected Bot that holds the tool and has no key: see `mayNeedKey`. */
 export const KEY_FOR_OWN_CALLS =
@@ -54,6 +56,11 @@ export function PluginToolPage({
 }) {
   // Routines is every Bot's, in every edition: there is no switch to take it from one.
   const alwaysOn = key === ALWAYS_ON_APP;
+  /*
+   * The tool in words, as every list of tools names it (`toolName`): the page's title read
+   * `GITHUB_ACTIONS_DOWNLOAD_STEP_LOGS_FOR_WORKFLOW_RUN_JOB`. The stored name is a row of its own.
+   */
+  const named = toolInWordsName(key, toolName);
   const paths = useManagePaths();
   const queryClient = useQueryClient();
   const plugins = useQuery(appsQueryOptions());
@@ -109,7 +116,7 @@ export function PluginToolPage({
    */
   if (!plugins.data) {
     return (
-      <PageShell backButton={back} title={toolName}>
+      <PageShell backButton={back} title={named}>
         <p className="mt-12 text-destructive text-sm" role="alert">
           {loadFailure(
             plugins.error,
@@ -125,7 +132,7 @@ export function PluginToolPage({
       <PageShell
         backButton={back}
         description="This connector has no tool with that name."
-        title={toolName}
+        title={named}
       >
         {/*
          * Says which of the two it is. A tool disappears from this list when the vendor stops
@@ -147,7 +154,7 @@ export function PluginToolPage({
     <PageShell
       backButton={back}
       description={tool.description || "This tool has no description."}
-      title={toolName}
+      title={named}
     >
       {error ? (
         <p className="text-destructive text-sm" role="alert">
@@ -188,6 +195,19 @@ export function PluginToolPage({
                 {tool.effect === "write" ? "changes things" : "reads"}
               </span>
             </ItemActions>
+          </Item>
+          <Separator />
+          {/*
+           * The name the app gives it, for an admin who meets it in the app's own documentation or
+           * in an export. Only here: every list names the tool in words.
+           */}
+          <Item size="sm">
+            <ItemContent>
+              <ItemTitle>Name in {back.label}</ItemTitle>
+              <ItemDescription className="font-mono text-xs [overflow-wrap:anywhere]">
+                {tool.name}
+              </ItemDescription>
+            </ItemContent>
           </Item>
         </PageRows>
       </PageSection>
@@ -250,7 +270,7 @@ export function PluginToolPage({
                     </span>
                   ) : (
                     <Switch
-                      aria-label={`Let ${called(bot)} call ${toolName}`}
+                      aria-label={`Let ${called(bot)} call ${named}`}
                       checked={held}
                       disabled={
                         setGrant.isPending &&

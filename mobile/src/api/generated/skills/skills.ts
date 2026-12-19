@@ -4,10 +4,13 @@
 import type {
   ListSkillsParams,
   Skill,
+  SkillChange,
   SkillInput,
   SkillPage,
   SkillTeamGrants,
   SkillTeamGrantsInput,
+  SkillUpload,
+  TeamGrantsChange,
 } from "../model";
 
 import { apiRequest } from "../../request";
@@ -70,7 +73,7 @@ export const getReplaceSkillUrl = (organizationId: string, skillId: string) => {
 };
 
 /**
- * Write a skill under its slug, the command a person types after /, or rewrite it. A new slug makes a skill that is the caller's own, or the organization's when an admin sends forEveryone. Rewriting one keeps whose it is. Anybody signed in may write their own skill. Only an admin may write or change the organization's, or anybody else's. A skill adds no access: it can only ask a Bot to use apps the Bot can already use. tools names the actions it needs, each one OpenBot has seen. Recorded on the audit trail.
+ * Write a skill under its slug, the command a person types after /, or rewrite it. A new slug makes a skill that is the caller's own, or the organization's when an admin sends forEveryone. Rewriting one keeps whose it is. Anybody signed in may write their own skill. Only an admin may write or change the organization's, or anybody else's. A skill adds no access: it can only ask a Bot to use apps the Bot can already use. tools names the actions it needs. An action the save adds must be one OpenBot has seen; one the skill already names is kept even when no app here offers it now. Recorded on the audit trail. Every field is written as sent, so an app changing a skill a person already has sends updateSkill instead, with only what they changed.
  * @summary Save a skill
  */
 export const replaceSkill = async (
@@ -108,6 +111,52 @@ export const replaceSkill = async (
       ...getHeaders(options?.headers),
     },
     body: JSON.stringify(skillInput),
+  });
+};
+
+export const getUpdateSkillUrl = (organizationId: string, skillId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/skills/${encodeURIComponent(String(skillId))}`;
+};
+
+/**
+ * Change the fields that are present and leave every absent one as it is, so an app sends only what the person changed: a new title sends the title alone, and never writes back instructions or tools that changed since the app read them. The tools it needs change one at a time, by addTools and removeTools, so two people ticking different tools both keep theirs. Who may change a skill is as for replaceSkill, and whose it is never changes. A slug no skill has is not found: this never makes a skill. A server older than this answers 405, and says partialSkillChanges in getDeployment once it doesn't. Recorded on the audit trail.
+ * @summary Change a skill
+ */
+export const updateSkill = async (
+  organizationId: string,
+  skillId: string,
+  skillChange: SkillChange,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<Skill> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<Skill>(getUpdateSkillUrl(organizationId, skillId), {
+    ...options,
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(skillChange),
   });
 };
 
@@ -205,4 +254,76 @@ export const replaceSkillTeamGrants = async (
       body: JSON.stringify(skillTeamGrantsInput),
     },
   );
+};
+
+export const getUpdateSkillTeamGrantsUrl = (
+  organizationId: string,
+  skillId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/skills/${encodeURIComponent(String(skillId))}/team-grants`;
+};
+
+/**
+ * Grant the skill to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
+ * @summary Grant a skill to some teams, or take it from some
+ */
+export const updateSkillTeamGrants = async (
+  organizationId: string,
+  skillId: string,
+  teamGrantsChange: TeamGrantsChange,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<SkillTeamGrants> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<
+      string | readonly string[] | undefined
+    >(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiRequest<SkillTeamGrants>(
+    getUpdateSkillTeamGrantsUrl(organizationId, skillId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...getHeaders(options?.headers),
+      },
+      body: JSON.stringify(teamGrantsChange),
+    },
+  );
+};
+
+export const getUploadSkillsUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/skill-uploads`;
+};
+
+/**
+ * Add skills in the Agent Skills format (agentskills.io): a folder whose SKILL.md starts with a name and a description, with any scripts, references and assets beside it. Send a zip of one skill folder (as Claude's Download gives it), a zip of several, or one SKILL.md on its own. Each skill becomes one of the caller's own, with its files. A Bot that offers it finds those files on its computer under skills/<slug>/, and is told the skill's name and description so it opens SKILL.md when a task calls for it. Uploading the same skill again updates it in place, and one that did not change is left as it is; nothing is made twice. A name another person already uses gets a number after it (pdf-2). A skill the format forbids (no name or description, a name that isn't lower-case letters, numbers and hyphens, a name that doesn't match its folder) and one with a file that holds a key or a password is refused, and the answer says why. The body is at most 30 MiB, and each skill at most 30 MiB once unzipped. Recorded on the audit trail.
+ * @summary Upload skills
+ */
+export const uploadSkills = async (
+  organizationId: string,
+  uploadSkillsBody: Blob | string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<SkillUpload> => {
+  return apiRequest<SkillUpload>(getUploadSkillsUrl(organizationId), {
+    ...options,
+    method: "POST",
+    body: uploadSkillsBody,
+  });
 };

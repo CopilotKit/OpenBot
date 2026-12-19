@@ -46,7 +46,7 @@ Four components make the frame. They compose in this order and nest no other way
 ```
 PageShell        the page: header (title, one-sentence description, action, backButton) then children
   PageSection    a group of unrelated decisions under a small label, a large gap above it
-    PageRows     the list: flat rows, no card, split by hairline dividers
+    PageRows     the list: rows in a card, split by hairline dividers
       Item       one row, size="sm", divided from its neighbours by <Separator />
     PageEmpty    what a section says when it has nothing to list
 ```
@@ -74,9 +74,9 @@ components above; a screen that sets its own is drifting.
 | Section → section | 48px | `PageSection` (`mt-12`) |
 | Label block → section content | 8px | `PageRows` / `PageEmpty` (`mt-2`) |
 | Controls stacked inside a section | 12px | the screen, with `gap-3` |
-| A row in `PageRows` | about 59px with a description, never under 48px | `PageRows` sets each row's `py-2` and `min-h-12` |
-| Row text → column edge | 0px: the text lines up with the label above | `PageRows` (`-mx-2`, rows `px-2`) |
-| Divider between rows | lined up with the rows' text | `PageRows`, on every horizontal `Separator` inside it |
+| A row in `PageRows` | about 60px with a description, never under 60px | `PageRows` sets each row's `py-3` and `min-h-15` |
+| Row text → card edge | 16px | `PageRows` (rows `px-4`) |
+| Divider between rows | 16px short of the card's sides, lined up with the rows' text | `PageRows`, on every horizontal `Separator` inside it |
 
 The 32px under the title is deliberately tighter than the 48px between sections: the title belongs
 to the page it introduces. Those `PageShell` selectors outrank the first child's own `mt-*`, so a
@@ -132,8 +132,8 @@ button.
 3. Group the page's decisions into `PageSection`s, each with a `title` and, where the grouping is not
    self-evident, a one-sentence `description`.
 4. Give each section one `PageRows`. Rows go inside it as `Item size="sm"`, with `<Separator />`
-   between them and none after the last. `PageRows` is a flat list with dividers, not a card and not
-   a stack of cards: gaps between rows are the wrong shape.
+   between them and none after the last. `PageRows` is one card of rows with dividers, not a stack of
+   cards: gaps between rows are the wrong shape.
 5. Read `admin/plugins/index.tsx` for the whole pattern end to end, and
    `admin/plugins/$key.tsx` or `admin/components/$name.tsx` for a screen with several sections and
    mixed row kinds.
@@ -158,7 +158,9 @@ button.
    `className="line-clamp-none"`.
 7. To make the whole row navigate or open something, pass `render`:
    `render={<button type="button" onClick={…} />}` or `render={<Link to=… />}`. A real element, so
-   the keyboard reaches it and a link can be opened in a new tab.
+   the keyboard reaches it and a link can be opened in a new tab. Such a row takes `muted` under the
+   pointer and the solid focus ring on its own: add no `hover:bg-…`. A skin or a screen that draws
+   its own hover names `[a,button]:hover:`, which replaces the row's; a plain `hover:` loses to it.
 
 **The one mistake this makes easy:** the element passed to `render` must have **no children**.
 `useRender` merges props, and children given there replace the row's own — the media, the content
@@ -236,12 +238,22 @@ Only where the request asks for a dialog (Screens, Not Dialogs).
    rounding to the artwork's corners. Pass `showCloseButton={false}` and supply a close button with
    its own backing — the built-in one is a ghost button in the foreground colour and disappears over
    a pale image.
+5. The title, and any heading that names a list under it, stay put; only the body scrolls. In a
+   dialog they go in `DialogHeader` above `DialogBody`. A sheet has no body part, so it takes
+   `SheetHeader`, then one `flex min-h-0 flex-1 flex-col overflow-y-auto` div, then `SheetFooter`, as
+   shadcn's scrollable dialog does. Never one scroller around the whole popup: a long list then takes
+   the title off the top (FOUND IN DOGFOODING, 15 Dec 2026: the New Bot sheet's list of agent
+   frameworks scrolled both its headings away). A sheet with steps keys its scroller by the step, so
+   each step opens at its top. Its layout test walks every step and every way in, not only the one
+   reported: the next question was "is this also the case for the new agent page?", and
+   `app/tests/new-bot-pinned-header-layout.test.tsx` now walks them all.
 
 ## Units
 
 The root is the browser's 16px, so Tailwind's spacing, sizes and widths are their documented values
-(`p-4` is 16px, `max-w-3xl` is 768px) and land on its 4px grid. Text is on Tailwind's own scale
-too: `text-xs` is 12px, `text-sm` 14px and body text 16px. Do not size text in px or rem by hand.
+(`p-4` is 16px, `max-w-3xl` is 768px) and land on its 4px grid. Text alone is on a 15px base:
+each step is Tailwind's times 15/16 (`theme.css`), so `text-xs` is 11.25px, `text-sm` 13.125px and
+body text 15px. Do not size text in px or rem by hand.
 
 Even so, never hardcode a pixel constant derived from a Tailwind token, and never compute a ratio
 from one. Measure the element — `offsetWidth`, `clientWidth`, a `ResizeObserver` — and scale from what
@@ -272,13 +284,14 @@ is actually on screen. The root was once 15px, and every constant taken from the
 
 | Signal | What it means | Do instead |
 |--------|---------------|------------|
-| A hand-written `rounded-lg border border-border bg-card` div wrapping rows | A card around a list, which `PageRows` no longer draws | Use `PageRows` |
+| A hand-written `rounded-lg border border-border bg-card` div wrapping rows | A second card around a list, which `PageRows` already draws | Use `PageRows` |
 | Rows separated by `gap-*` instead of `<Separator />` | A stack of cards rather than one list of rows | `<Separator />` between rows, none after the last |
 | `ItemMedia variant="icon"` on rows whose icons are one per kind of setting | A tile that repeats the title, the look this layout dropped | No media; keep tiles for app marks and file kinds |
 | A page or section description of two or more sentences | A paragraph between the title and the rows | One sentence; the rest in `learnMore` |
 | `width="wide"` or `"full"` on rows or a form | Prose width is the default for a reason; the others are for a grid of cards and a table | Leave `width` alone |
 | A `max-w-*`, `p-*` or text size invented for one screen | A fifth container width, which is what this layout exists to stop | Reach for the existing component |
 | Children on an element passed to `Item`'s `render` | They replace the row's own children; the row draws empty | Pass a childless element |
+| A dialog's or sheet's title inside the element that scrolls | A long list scrolls the title off the top | Title in the header, list in the body (Procedure 6) |
 | `bg-card` on a row inside a dialog | `--card` equals `--popover`; the row is invisible | `variant="muted"` |
 | `Item variant="outline"` and `variant="muted"` on one screen | Reads as two kinds of list and invites a distinction that is not there | One variant per screen |
 | A pixel constant matching a Tailwind rem token (672, 768, 1024) | Breaks the day a width or the root changes | Measure the element |
@@ -292,6 +305,7 @@ is actually on screen. The root was once 15px, and every constant taken from the
 | A bordered `bg-card` box drawn by hand that is not a list of rows | A card of its own, which drifts from every other card | `Card` from `components/ui/card.tsx` |
 | A corner, shadow or text size in brackets (`rounded-[20px]`, `shadow-[…]`, `text-[13px]`) | A look of its own that no token reaches | The rules in `docs/app-guidelines.md`, "The look" |
 | A `dark:` color class | A color that only one theme gets right | A token: it carries both values |
+| An app's action shown by `tool.name`, a `ref` or a slug (`GITHUB_LIST_…`, `mcp__…`), or a `<Select>` of an app's actions | A person reads an API's identifiers, in a list that can run to hundreds (FOUND IN DOGFOODING, 9 Dec 2026: Memory's Add source) | Name it with `toolInWords` and its first sentence as the line under it; a list a person picks from is a `Combobox` with search (`toolMatches`), tested with a recorded real catalogue, never two fake tools |
 
 ## Error Handling
 

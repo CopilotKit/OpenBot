@@ -1,3 +1,4 @@
+import { pollJitter } from "@openbot/shared/retry-wait";
 import type { WindowAttention } from "@/lib/desktop/window-attention";
 
 /*
@@ -14,7 +15,10 @@ import type { WindowAttention } from "@/lib/desktop/window-attention";
  * - while OpenBot Desktop is behind another app, one read every `UNFOCUSED_MS`;
  * - while the window is out of sight, none at all; it reads at once when it is looked at again.
  *
- * The server answers a client that asks at the old pace exactly as before: this only asks less.
+ * Each wait is spread at random, between three quarters of it and all of it (`pollJitter`), so windows that opened
+ * together, or came back after the same deploy, don't ask on the same beat.
+ *
+ * The server answers a client that asks at the old pace exactly as before: this asks less, all told.
  */
 
 /** How many answers in a row may come back the same before the reads slow down. */
@@ -28,18 +32,23 @@ export const UNFOCUSED_MS = 30_000;
  * How long to wait before the next read, `null` for not until the window is looked at again.
  *
  * `unchanged` is how many reads in a row answered what the one before did; `everyMs` is the pace of a read that has
- * just seen something move.
+ * just seen something move. `random` is a draw in [0, 1) for the spread; a test passes its own.
  */
 export function nextReadIn(
   attention: WindowAttention,
   unchanged: number,
   everyMs: number,
+  random: number = Math.random(),
 ): number | null {
   if (attention === "hidden") return null;
-  if (attention === "unfocused") return Math.max(UNFOCUSED_MS, everyMs);
-  if (unchanged < STEADY_READS) return everyMs;
-  return Math.min(
-    Math.max(SETTLED_MS, everyMs),
-    everyMs * 2 ** (unchanged - STEADY_READS + 1),
+  if (attention === "unfocused")
+    return pollJitter(Math.max(UNFOCUSED_MS, everyMs), random);
+  if (unchanged < STEADY_READS) return pollJitter(everyMs, random);
+  return pollJitter(
+    Math.min(
+      Math.max(SETTLED_MS, everyMs),
+      everyMs * 2 ** (unchanged - STEADY_READS + 1),
+    ),
+    random,
   );
 }

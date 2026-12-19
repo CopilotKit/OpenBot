@@ -1,7 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { buttonVariants } from "@/components/ui/button";
+import { ADD_MODEL_KEY_PATH } from "@/lib/ai-connection/paths";
+import { hostedSignInAddress } from "@/lib/auth/hosted";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { isOrganizationAdmin } from "@/lib/auth/roles";
+import { currentOrganizationId } from "@/lib/organizations/current";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
@@ -23,8 +26,37 @@ export const NO_PERSONAL_AI_CONNECTION =
 /** Where a person connects their own AI: onboarding's Connect your AI step. */
 export const CONNECT_YOUR_AI_PATH = "/onboarding?step=ai";
 
+/**
+ * Connect your AI from a conversation, coming back to it once connected. The step was opened with
+ * no `next`, so connecting ended on Home, away from the conversation that asked for it.
+ */
+export function connectYourAiHref(from: string): string {
+  return `${CONNECT_YOUR_AI_PATH}&next=${encodeURIComponent(from)}`;
+}
+
 /** Where an admin adds the key: a new credential in Admin, under Vault. */
-export const ADD_MODEL_KEY_PATH = "/admin/credentials/new";
+export { ADD_MODEL_KEY_PATH };
+
+/**
+ * What the server says on OpenBot Cloud to an admin of an organization whose access was removed
+ * (OpenBot's key for it deleted on the CopilotKit dashboard), word for word: their sign-in puts a new
+ * key in place by itself. A member is told to ask an admin, and gets no button.
+ */
+export const ORGANIZATION_ACCESS_REMOVED =
+  "OpenBot's access to this organization was removed. Sign in again to restore it.";
+
+/**
+ * Sign in again, in one press, back to this conversation in this organization: the hosted sign-in
+ * comes straight back while the person is still signed in to CopilotKit, and the server puts the
+ * organization's key back as it signs them in. A whole page load, as Connect your AI is. What
+ * ChatGPT's Reconnect and Claude Code's "Please run /login" offer for access that was taken away.
+ */
+export function signInAgainHref(from: string, organization?: string): string {
+  return hostedSignInAddress(
+    from,
+    organization ? { organizationId: organization } : undefined,
+  );
+}
 
 /**
  * Add a model key, beside the sentence that says there is none: where the admin already is when
@@ -40,11 +72,24 @@ export function AddModelKeyLink({ reason }: { reason: string }) {
     { ...currentUserQueryOptions(), enabled: reason === NO_AI_CONNECTION },
     queryClient,
   ).data;
+  if (reason === ORGANIZATION_ACCESS_REMOVED)
+    return (
+      <a
+        className={cn(buttonVariants({ size: "sm", variant: "outline" }))}
+        href={signInAgainHref(
+          window.location.pathname,
+          currentOrganizationId(),
+        )}
+      >
+        Sign in again
+      </a>
+    );
   if (reason === NO_PERSONAL_AI_CONNECTION)
     return (
       <a
         className={cn(buttonVariants({ size: "sm", variant: "outline" }))}
-        href={CONNECT_YOUR_AI_PATH}
+        // Onboarding's step has no Back; once the AI is connected it goes on to `next`, here.
+        href={connectYourAiHref(window.location.pathname)}
       >
         Connect your AI
       </a>

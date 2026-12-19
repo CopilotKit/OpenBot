@@ -1,9 +1,9 @@
 import { queryOptions } from "@tanstack/react-query";
 import type {
   SavedLogin as ApiSavedLogin,
-  SavedLoginCounts,
   SignInRequest as ApiSignInRequest,
   SignInStatus as ApiSignInStatus,
+  SavedLoginCounts,
 } from "@/lib/api/generated/model";
 import {
   getUnusableSavedLogins,
@@ -37,12 +37,25 @@ export const passwordKeys = {
   unusable: () => ["passwords", "unusable"] as const,
 };
 
+/**
+ * The statuses a sign-in ends on. Every other status is open, a new one included, so a step added
+ * later (as `approval_required` was) keeps the card waiting and the form showing rather than ending.
+ */
 export const FINAL_SIGN_IN: readonly SignInStatus[] = [
   "signed_in",
   "failed",
   "cancelled",
   "expired",
 ];
+
+/** The site as a person names it: its host, without a leading www. */
+export function signInSite(origin: string): string {
+  try {
+    return new URL(origin).host.replace(/^www\./, "");
+  } catch {
+    return origin;
+  }
+}
 
 export function signInRequestQueryOptions(id: string) {
   return queryOptions({

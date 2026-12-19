@@ -101,9 +101,12 @@ channels:
       Activity, the routines, a Bot's computer, the artifacts shared with
       them, the components, what a Bot holds, how Bots reach them, and their
       memory. One socket per signed-in
-      person and tab. The server only ever sends; anything a client sends is
-      ignored. Nothing is replayed: on opening the socket, and again on a
-      resync message, a client reads its conversations afresh over REST, and
+      person and tab. A client tells the server one thing on it: which
+      conversations it shows and whether the person can see them
+      (conversationView), so a Bot's run counts as watched only while its own
+      conversation is on screen. Anything else a client sends is ignored.
+      Nothing is replayed: on opening the socket, and again on a resync
+      message, a client reads its conversations afresh over REST, and
       whatever else it shows.
     servers:
       - $ref: "#/servers/openbot"
@@ -127,8 +130,10 @@ channels:
                 without it is sent what every release reads. The tokens this
                 socket reads: conversation-work-turn, a conversation's work
                 can name the person's own turn (ConversationWork);
-                data-changed, the socket is sent dataChanged; and
-                artifact-activity, the socket is sent artifactActivity.
+                data-changed, the socket is sent dataChanged;
+                artifact-activity, the socket is sent artifactActivity; and
+                shared-conversations, the socket is told about shared
+                conversations, which it is not sent at all without it.
             client:
               type: string
               maxLength: 200
@@ -149,6 +154,14 @@ channels:
         $ref: "#/components/messages/DataChanged"
       artifactActivity:
         $ref: "#/components/messages/ArtifactActivity"
+      conversationView:
+        $ref: "#/components/messages/ConversationView"
+      conversationTurn:
+        $ref: "#/components/messages/ConversationTurn"
+      conversationPresence:
+        $ref: "#/components/messages/ConversationPresence"
+      conversationTyping:
+        $ref: "#/components/messages/ConversationTyping"
   artifactEvents:
     address: /api/v2/organizations/{organizationId}/artifacts/{artifactId}/events
     title: Artifact events
@@ -224,12 +237,16 @@ channels:
         $ref: "#/components/messages/ScreenInputError"
       screenCursor:
         $ref: "#/components/messages/ScreenCursor"
+      screenFields:
+        $ref: "#/components/messages/ScreenFields"
       screenFrameReceived:
         $ref: "#/components/messages/ScreenFrameReceived"
       screenViewSize:
         $ref: "#/components/messages/ScreenViewSize"
       screenLossless:
         $ref: "#/components/messages/ScreenLossless"
+      screenFieldsWanted:
+        $ref: "#/components/messages/ScreenFieldsWanted"
       screenMouse:
         $ref: "#/components/messages/ScreenMouse"
       screenWheel:
@@ -628,6 +645,23 @@ operations:
       - $ref: "#/channels/conversationEvents/messages/conversationResync"
       - $ref: "#/channels/conversationEvents/messages/dataChanged"
       - $ref: "#/channels/conversationEvents/messages/artifactActivity"
+      - $ref: "#/channels/conversationEvents/messages/conversationTurn"
+      - $ref: "#/channels/conversationEvents/messages/conversationPresence"
+      - $ref: "#/channels/conversationEvents/messages/conversationTyping"
+  receiveConversationView:
+    action: receive
+    title: Hear which conversations a person has on screen
+    summary: >-
+      The conversations the app shows, and whether the person can see them,
+      sent as the socket opens and again whenever either changes.
+    security:
+      - $ref: "#/components/securitySchemes/webSession"
+      - $ref: "#/components/securitySchemes/apiKey"
+      - $ref: "#/components/securitySchemes/conversationsRead"
+    channel:
+      $ref: "#/channels/conversationEvents"
+    messages:
+      - $ref: "#/channels/conversationEvents/messages/conversationView"
   sendArtifactEvents:
     action: send
     title: Tell an artifact's open viewers that its access changed
@@ -659,6 +693,7 @@ operations:
       - $ref: "#/channels/botScreen/messages/screenError"
       - $ref: "#/channels/botScreen/messages/screenInputError"
       - $ref: "#/channels/botScreen/messages/screenCursor"
+      - $ref: "#/channels/botScreen/messages/screenFields"
   receiveBotScreenInput:
     action: receive
     title: Take a person's mouse and keyboard
@@ -673,6 +708,7 @@ operations:
       - $ref: "#/channels/botScreen/messages/screenFrameReceived"
       - $ref: "#/channels/botScreen/messages/screenViewSize"
       - $ref: "#/channels/botScreen/messages/screenLossless"
+      - $ref: "#/channels/botScreen/messages/screenFieldsWanted"
       - $ref: "#/channels/botScreen/messages/screenMouse"
       - $ref: "#/channels/botScreen/messages/screenWheel"
       - $ref: "#/channels/botScreen/messages/screenKey"
@@ -1029,6 +1065,26 @@ components:
         who else has it open, or a page's shared data.
       payload:
         $ref: "#/components/schemas/ArtifactActivity"
+    ConversationTurn:
+      name: conversationTurn
+      title: Turn
+      summary: >-
+        A Bot's turn in a shared conversation changed state: queued, started,
+        waiting, finished, stopped or withdrawn.
+      payload:
+        $ref: "#/components/schemas/ConversationTurn"
+    ConversationPresence:
+      name: conversationPresence
+      title: Presence
+      summary: Who has a shared conversation open changed. Carries the whole list.
+      payload:
+        $ref: "#/components/schemas/ConversationPresenceFrame"
+    ConversationTyping:
+      name: conversationTyping
+      title: Typing
+      summary: Somebody is typing in a shared conversation.
+      payload:
+        $ref: "#/components/schemas/ConversationTypingFrame"
     ConversationResync:
       name: conversationResync
       title: Resync
@@ -1037,6 +1093,14 @@ components:
         conversations afresh.
       payload:
         $ref: "#/components/schemas/ConversationResync"
+    ConversationView:
+      name: conversationView
+      title: Conversation view
+      summary: >-
+        The conversations this app shows now, and whether the person can see
+        them. Sent by the client.
+      payload:
+        $ref: "#/components/schemas/ConversationView"
     ScreenHello:
       name: screenHello
       title: Hello
@@ -1070,6 +1134,25 @@ components:
         the person has control, each time the shape changes.
       payload:
         $ref: "#/components/schemas/ScreenCursor"
+    ScreenFields:
+      name: screenFields
+      title: Text fields
+      summary: >-
+        Where the page's text fields are, and which one has the focus, so a
+        viewer on a touch screen can raise its keyboard when a field is tapped.
+        Sent only to a viewer that asked (fields), once at once and again each
+        time it changes.
+      payload:
+        $ref: "#/components/schemas/ScreenFields"
+    ScreenFieldsWanted:
+      name: screenFieldsWanted
+      title: Fields wanted
+      summary: >-
+        The viewer wants to be told where the page's text fields are (fields).
+        Sent once, only when hello said fields. A viewer that only watches may
+        send it too.
+      payload:
+        $ref: "#/components/schemas/ScreenFieldsWanted"
     ScreenFrameReceived:
       name: screenFrameReceived
       title: Frame received
@@ -1498,10 +1581,12 @@ components:
             person hid it, pinned it or changed how it may reach them
             (listBots, getBot, getBotLifecycle). `activity`: what a Bot is
             doing for the person changed, when a piece of its work (a
-            follow-up, a routine or a goal and their runs, a hop to another
-            Bot, a wait on the person) is scheduled, changed, handed over,
-            stopped or finished (getBotActivity); never for each message or
-            step of a turn. `routines`: a routine was made, changed or
+            follow-up, a routine or a goal and their runs, a check-in and its
+            looks, the Chief of Staff's included, a hop to another Bot, a wait
+            on the person) is scheduled, changed, handed over, started,
+            stopped or finished (getBotActivity, listCheckIns,
+            getChiefOfStaff, listProactivityActivity); never for each message
+            or step of a turn. `routines`: a routine was made, changed or
             removed, or one of its runs started or ended (listRoutines,
             listRoutineRuns). `computers`: a Bot's computer changed hands
             or is changing them (the Bot, or a person, has control; a
@@ -1601,6 +1686,121 @@ components:
             - deleted
             - policy
             - signedOut
+    ConversationTurn:
+      type: object
+      description: >-
+        A Bot's turn in a shared conversation changed state. Sent only on a
+        socket opened with the capability shared-conversations, to the
+        conversation's members, whenever a turn changes state. It is a cue to
+        read the line again (listConversationMessages) and to join the run's
+        stream (createConversationJoinToken with botId) or leave it. Nothing
+        is replayed.
+      required:
+        - conversationId
+        - organizationId
+        - turn
+      properties:
+        conversationId:
+          type: string
+          description: The shared conversation.
+        organizationId:
+          type: string
+          description: The organization it is in.
+        turn:
+          type: object
+          description: The turn that changed.
+          required:
+            - messageId
+            - botId
+            - status
+          properties:
+            messageId:
+              type: string
+              description: The Bot's line in the conversation.
+            botId:
+              type: string
+              description: The Bot whose turn it is.
+            status:
+              type: string
+              x-extensible-enum:
+                - queued
+                - running
+                - waiting
+                - completed
+                - failed
+                - stopped
+                - withdrawn
+              description: >-
+                Where the turn stands now. withdrawn is a queued turn taken
+                back before it started. Treat a state you do not know as a
+                cue to read the line again.
+            runId:
+              type: string
+              description: The run the turn is, once it has started.
+    ConversationPresenceFrame:
+      type: object
+      description: >-
+        Who has a shared conversation open changed. It carries the whole list
+        each time, so a client replaces what it shows. Sent only on a socket
+        opened with the capability shared-conversations, to the members who
+        have the conversation open (joinConversationPresence).
+      required:
+        - conversationId
+        - organizationId
+        - present
+      properties:
+        conversationId:
+          type: string
+          description: The shared conversation.
+        organizationId:
+          type: string
+          description: The organization it is in.
+        present:
+          type: array
+          maxItems: 100
+          description: The people who have it open now, longest open first.
+          items:
+            type: object
+            required:
+              - personId
+              - name
+            properties:
+              personId:
+                type: string
+                description: The person.
+              name:
+                type: string
+                description: Their name, as the conversation shows it.
+    ConversationTypingFrame:
+      type: object
+      description: >-
+        Somebody is typing in a shared conversation. Sent only on a socket
+        opened with the capability shared-conversations, to the members who
+        have the conversation open, never to the person typing. Nothing is
+        kept: stop showing it a few seconds after the last one.
+      required:
+        - conversationId
+        - organizationId
+        - typing
+      properties:
+        conversationId:
+          type: string
+          description: The shared conversation.
+        organizationId:
+          type: string
+          description: The organization it is in.
+        typing:
+          type: object
+          required:
+            - personId
+            - name
+          properties:
+            personId:
+              type: string
+              description: The person typing.
+            name:
+              type: string
+              description: Their name, as the conversation shows it.
     ArtifactActivity:
       type: object
       description: >-
@@ -1680,6 +1880,50 @@ components:
         resync:
           type: boolean
           const: true
+    ConversationView:
+      type: object
+      description: >-
+        What this app has on screen, told by the client on the socket it
+        holds: once as the socket opens, and again whenever the conversations
+        it shows or their visibility change. The server keeps the newest one
+        for the socket until the socket closes. A run the person started
+        counts as watched only while one of their sockets shows the run's
+        conversation and the person can see it, or did within about a
+        minute: a reload, a glance at another tab, or a phone locked for a
+        moment is not leaving. A run nobody watches is held to the limits of
+        one, and ends with what it found rather than waiting on a person.
+        A socket that never sends one, an app from before this message,
+        counts as watching every conversation of the person's, as every socket
+        did before. A message the server can't read is ignored, and the
+        socket keeps the last one it read.
+      required:
+        - type
+        - conversationIds
+        - visible
+      properties:
+        type:
+          type: string
+          const: conversationView
+        conversationIds:
+          type: array
+          maxItems: 20
+          description: >-
+            The conversations the app shows now (a conversation's id, as
+            listConversations answers it), or none when it shows no
+            conversation: Home, a settings page, a Bot's page with no chat.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 200
+        visible:
+          type: boolean
+          description: >-
+            Whether the person can see the app now. In a browser and in OpenBot
+            Desktop, the page's visibility (the Page Visibility API's
+            document.visibilityState is visible): false for a tab in the
+            background or a minimized window. On a phone, the app in front:
+            false while it is in the background. An app shown but hidden
+            counts as not watching.
     ScreenHello:
       type: object
       required:
@@ -1709,6 +1953,12 @@ components:
             a still page is then sent to it as one PNG frame once it has
             stopped changing, while the link carries it quickly. Absent or
             false, every frame is a JPEG, and lossless is not sent.
+        fields:
+          type: boolean
+          description: >-
+            When true, the viewer may ask where the page's text fields are
+            (fields), and is then told each time they change. Absent or false,
+            fields is not sent.
     ScreenFrame:
       type: object
       required:
@@ -1817,6 +2067,90 @@ components:
             The shape, as a CSS cursor keyword. A page's own picture of a
             cursor is sent as the keyword it falls back to, and a pointer the
             page hides as default. A shape the viewer doesn't know is default.
+    ScreenFieldBox:
+      type: object
+      required:
+        - x
+        - "y"
+        - width
+        - height
+      description: >-
+        A box on the page, in the page's own pixels: what mouse positions and
+        a frame's width and height are measured in.
+      properties:
+        x:
+          type: number
+        "y":
+          type: number
+        width:
+          type: number
+          exclusiveMinimum: 0
+        height:
+          type: number
+          exclusiveMinimum: 0
+    ScreenFields:
+      type: object
+      required:
+        - type
+        - focused
+        - editable
+      properties:
+        type:
+          type: string
+          const: fields
+        focused:
+          description: >-
+            The text field with the focus, or null when the focus is on
+            nothing a person types into.
+          oneOf:
+            - type: "null"
+            - allOf:
+                - $ref: "#/components/schemas/ScreenFieldBox"
+                - type: object
+                  required:
+                    - kind
+                  properties:
+                    kind:
+                      type: string
+                      x-extensible-enum:
+                        - text
+                        - password
+                        - email
+                        - url
+                        - tel
+                        - search
+                        - number
+                        - multiline
+                        - frame
+                      description: >-
+                        What the field takes, so the viewer shows the keyboard
+                        for it. multiline is a text area or an editable region.
+                        frame is a frame from another site, whose fields can't
+                        be read: the focus is somewhere inside it, on a field or
+                        on anything else (a captcha), so a tap there is no
+                        reason to show the keyboard. A kind the viewer doesn't
+                        know is text.
+        editable:
+          type: array
+          maxItems: 100
+          description: >-
+            Every text field a person can type into that is in view, at most
+            100: input fields that take text, text areas and editable regions,
+            not those disabled or read-only. Never a frame from another site,
+            whose fields can't be read and which may hold a captcha instead, so
+            a viewer shows the keyboard on a tap only where there is a field.
+            Each box is the part in view.
+          items:
+            $ref: "#/components/schemas/ScreenFieldBox"
+    ScreenFieldsWanted:
+      type: object
+      required:
+        - type
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          const: fields
     ScreenFrameReceived:
       type: object
       required:
@@ -2186,27 +2520,118 @@ components:
           description: >-
             A CUSTOM event's name. Any Bot may send these, built in or
             connected, and an app ignores a name it doesn't know. OpenBot's
-            own: `openbot.reconnecting`, sent while the Bot waits to try a
-            model call again after its connection dropped (more than one may
-            come in a row, one per attempt); and `openbot.reconnected`, sent
-            when the call it tried again starts answering. The app shows
-            "Reconnecting…" on the turn's live line from the first until the
+            own: `openbot.reconnecting`, sent while the Bot waits to ask its
+            model again after a call didn't get through (a rate limit, an
+            overloaded provider, a dropped connection; more than one may come
+            in a row, one per attempt); and `openbot.reconnected`, sent when
+            the call it tried again starts answering. From the first until the
             second, or until any later event of the run that is not CUSTOM, or
-            until the run ends.
+            until the run ends, the app shows a retry countdown on the turn's
+            live line, "Retrying in 8s · attempt 2/10", read from the value's
+            `retryInMs`, `attempt` and `attempts` and counting down each
+            second to "Retrying now". Without a usable `retryInMs` it shows
+            "Reconnecting…", and without `attempt` and `attempts` it leaves
+            out the attempt. A wait bounded by time rather than by a count of
+            attempts (a Bot that waits out its provider out of capacity until
+            it answers) comes without `attempt` and `attempts`,
+            with `reason` saying why, may be minutes or hours long, and is sent
+            again every 30 seconds while it lasts with the time left, so a turn
+            that waits never looks stopped. With `reason` `usage_limit` it is
+            sent once, just before the run ends on the limit's RUN_ERROR: the
+            turn goes on by itself in a new run at the reset, `retryInMs` from
+            now (the RUN_ERROR's `metadata.resumesAt` says when), and the app
+            shows when it continues ("Usage limit · continuing at 3:45 PM")
+            in place of a way to carry on, until that run starts or the
+            person writes again or stops it. An app ignores a field or a
+            `reason` it doesn't know. And
+            `openbot.model-fallback`, sent when the model declined a turn
+            (a provider's safety classifier refused it) and the turn is about
+            to be tried again on another model, the one the provider
+            recommends for the refusal's category: the app draws a note above
+            what the Bot says next, "Claude Opus 5.5 couldn't answer this, so
+            Claude Opus 4.8 answered instead.", and draws it again when the
+            conversation's events are replayed. Also sent, with `category`
+            `retired`, when the model a run is on is one its provider retired
+            and the run moves to the provider's named successor. Sent once,
+            when the conversation moves: with `forConversation` true, later
+            messages stay on the new model until the person picks a model,
+            and the note says so. Also sent, with `category` `overloaded`,
+            when the model a run is on was at capacity three times in a row
+            (an HTTP 529, or a server error that says it is overloaded) and
+            the rest of the turn moves to a fallback model; the app says
+            "Claude Opus 5.5 is in high demand right now, so Claude Sonnet
+            5.5 answered instead.", and the next message goes back to the
+            person's model. Never sent for a rate limit. And
+            `openbot.parts-not-loaded`, sent when a
+            part of the Bot it usually has (its standing instructions, the
+            person's memory, its skills, its apps, its computer, what it
+            knows about the person, or another of its tools) failed to load,
+            or took too long, as the run started, and the run went on without
+            it. The app draws a note above what the Bot says next, naming
+            each part and why ("Your apps didn't load, so the Bot answered
+            without them."), with a way to the screen that sets that part up,
+            and draws it again when the conversation's events are replayed.
+            Said once per part per run, before anything the Bot says; a part
+            that fails later in the same run is said in another one, such as
+            an app whose server didn't answer when the Bot called it ("The
+            Bot couldn't reach Notion, so it went on without it.").
           examples:
             - openbot.reconnecting
             - openbot.reconnected
+            - openbot.model-fallback
+            - openbot.parts-not-loaded
         value:
           description: >-
             A CUSTOM event's value. For `openbot.reconnecting`, an object with
             `attempt` (the attempt it waits to make, counted from 1),
             `attempts` (the most it will make) and `retryInMs` (how long until
-            it tries). For `openbot.reconnected`, an empty object.
+            it tries); or, for a wait bounded by time, `retryInMs` and
+            `reason`: `rate_limit` (the provider is limiting how many requests
+            the account can send), `provider_down` (the provider is down or
+            overloaded) or `usage_limit` (the plan's usage limit: the turn
+            goes on at its reset). For `openbot.reconnected`, an empty object. For
+            `openbot.model-fallback`, an object with `from` (the model that
+            declined), `to` (the model the turn is tried again on) and,
+            where the provider named one, `category` (its word for why, such
+            as `cyber` or `bio`; `retired` when the provider retired `from`
+            and `to` is its named successor, which the app says as "OpenAI
+            retired GPT-5 Mini, so GPT-6.1 Terra answered instead.";
+            `overloaded` when `from` was at capacity and the rest of the
+            turn went on `to`), and
+            `forConversation` (true when the conversation's later messages
+            stay on `to` until the person picks a model; absent from an
+            OpenBot that moves only the one turn). For
+            `openbot.parts-not-loaded`, an object with `parts`, a list of
+            `{ part, reason }`: `part` is one of `instructions`, `memory`,
+            `skills`, `apps`, `computer`, `profile` or `tools`, and `reason`
+            is `failed` (it couldn't be read) or `slow` (it took longer than
+            the run waits). Both lists will grow: an app reads a `part` it
+            doesn't know as "another part of the Bot", and a `reason` it
+            doesn't know as `failed`. An entry may also carry `name`, the
+            app as the person reads it ("Notion"), when one app didn't answer
+            a call during the run (its server couldn't be reached, failed, or
+            took too long); it is said then, before what the Bot says next,
+            once per app per run. An app reads a name over 80 characters, or
+            on more than one line, as no name. Never what the failure said,
+            which can carry what was being read.
           examples:
             - attempt: 1
               attempts: 4
               retryInMs: 2000
             - {}
+            - from: claude-opus-5-5
+              to: claude-opus-4-8
+              category: cyber
+              forConversation: true
+            - parts:
+                - part: apps
+                  reason: failed
+                - part: skills
+                  reason: slow
+            - parts:
+                - part: apps
+                  reason: failed
+                  name: Notion
         metadata:
           type: object
           properties:
@@ -2216,6 +2641,18 @@ components:
                 The event's id, unique in the thread and ordered. Send the
                 last one seen when joining again, and drop an id already
                 drawn.
+            resumesAt:
+              type: string
+              format: date-time
+              description: >-
+                On a RUN_ERROR for a plan's usage limit that says when it
+                resets: when the turn goes on by itself, in a new run,
+                without the person doing anything. The app shows that time
+                ("Usage limit · continuing at 3:45 PM") and no way to carry on
+                by hand; the person's next message or Stop replaces it. Absent
+                on any other RUN_ERROR, which is the person's to act on.
+              examples:
+                - "2026-12-15T15:45:30.000Z"
     ThreadControlPayload:
       type: object
       required:
@@ -2569,11 +3006,14 @@ components:
             - replaced
             - disconnected
             - shutting_down
+            - asleep
           description: >-
             replaced: a newer link from the same computer took over.
             disconnected: the computer was disconnected from OpenBot, so its
             credential no longer works. shutting_down: OpenBot is stopping;
-            dial again.
+            dial again. asleep: OpenBot put the machine it made for this
+            computer to sleep, and closes the link with code 4002; dial again.
+            A computer dials again on any other reason too.
     LinkSeat:
       type: object
       description: Who a request or a stream is for, the person and their Bot, so the computer can refuse any other.

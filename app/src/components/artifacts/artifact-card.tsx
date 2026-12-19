@@ -92,6 +92,8 @@ export function ArtifactCard({
   return (
     <Card
       className="my-2 w-full max-w-md overflow-hidden rounded-xl transition-colors hover:bg-muted"
+      // What Files and links' Show in chat looks for (`lib/channels/show-in-chat.ts`).
+      data-artifact-id={artifact.id}
       data-slot="artifact-card"
     >
       {/*

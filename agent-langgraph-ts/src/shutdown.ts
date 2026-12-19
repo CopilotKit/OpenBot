@@ -1,6 +1,6 @@
 /**
  * How the engine leaves when it is asked to stop (SIGTERM, SIGINT): it finishes the runs it is in the
- * middle of, as OpenBot's server does (server/src/shutdown.ts in openbot-backend).
+ * middle of, as OpenBot's server does.
  *
  * FOUND ON STAGING, 2026-12-05 (parity round 3, PX-30). The scheduled staging deploy rolled the
  * engine's two pods while a Bot was part way through a task. The engine exited the moment it was
@@ -21,7 +21,7 @@
  *   Temporal's worker stops polling and lets running activities finish
  *   (https://docs.temporal.io/encyclopedia/workers/worker-shutdown). Here the run is the server's:
  *   one still going at the bound is cut, and the server carries it on from where it was on another
- *   pod (run-carry-on.ts and unreachable.ts in openbot-backend), so the bound is a backstop, never
+ *   pod (on the server), so the bound is a backstop, never
  *   the only thing between a person and their answer.
  *
  * In three steps:

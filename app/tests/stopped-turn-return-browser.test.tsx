@@ -9,11 +9,13 @@ import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import { RUN_ENDED_UNHEARD } from "@/lib/copilot/quiet-run";
 import { personBody } from "./accounts-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
- * A turn that ended in an error says so, with Carry on, however the person comes back to it: in a
+ * A turn that ended in an error says so, with Continue, however the person comes back to it: in a
  * real browser, with the real conversation, against a real HTTP server on this machine that answers
  * at the API's and the runtime's addresses.
  *
@@ -22,7 +24,7 @@ import { test } from "./renderer-crash";
  * both days so the drafts are clear.", took five more, and then its model's stream broke: the run
  * ended with a RUN_ERROR two minutes in. He had gone to start another conversation meanwhile, on
  * his phone. When he came back the conversation ended on the Bot's promise, with no notice, no
- * Carry on and nothing working: "bot says it will do additional work, but actually, it stopped
+ * Continue and nothing working: "bot says it will do additional work, but actually, it stopped
  * doing work. It just got stuck there." He typed "Still running?" to find out.
  *
  * The RUN_ERROR is not in the thread's stored messages, only in the run's events. The agent kept for
@@ -353,7 +355,7 @@ async function answer(request: Request): Promise<Response | undefined> {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "stopped-turn-return.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -428,7 +430,7 @@ let origin = "";
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -439,7 +441,7 @@ beforeAll(async () => {
         return new Response(script, {
           headers: { "content-type": "text/javascript" },
         });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -466,7 +468,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 async function shoot(page: Page, name: string) {
   const classes = await page.evaluate(() =>
@@ -516,7 +518,7 @@ async function settled(page: Page) {
   await sleep(4_000);
 }
 
-/** The notice under the turn, and its Carry on. */
+/** The notice under the turn, and its Continue. */
 async function notice(page: Page) {
   const stopped = page.getByTestId("transcript-stopped");
   return {
@@ -527,8 +529,28 @@ async function notice(page: Page) {
         : null,
     carryOn:
       (await stopped.count()) > 0
-        ? await stopped.getByRole("button", { name: "Carry on" }).count()
+        ? await stopped
+            .getByRole("button", { name: "Continue", exact: true })
+            .count()
         : 0,
+  };
+}
+
+/** The notice under a turn that was stopped: its kind, its roles, and whether it offers Continue. */
+async function quietStop(page: Page) {
+  const stopped = page.getByTestId("transcript-stopped");
+  const ending = page.getByRole("group", { name: "How the turn ended" });
+  return {
+    count: await stopped.count(),
+    ending:
+      (await ending.count()) > 0
+        ? await ending.first().getAttribute("data-ending")
+        : null,
+    statuses: await stopped.getByRole("status").count(),
+    alerts: await stopped.getByRole("alert").count(),
+    carryOn: await stopped
+      .getByRole("button", { name: "Continue", exact: true })
+      .count(),
   };
 }
 
@@ -539,7 +561,7 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
         { width: 390, height: 844 },
         { width: 1280, height: 800 },
       ])
-        test(`says so with Carry on when the person comes back after it failed, the join slow, and after a reload, in ${engine}, ${theme}, ${window.width}px`, async () => {
+        test(`says so with Continue when the person comes back after it failed, the join slow, and after a reload, in ${engine}, ${theme}, ${window.width}px`, async () => {
           // The model's stream breaks three seconds into the run, while the person is elsewhere.
           scene = fresh({ breaksAfterMs: 3_000 });
           const browser = browsers.get(engine);
@@ -613,20 +635,37 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
     return page;
   }
 
+  /*
+   * A run stopped on the server ends the turn stopped, and says so once, quietly: a status, never an
+   * alert, and no Continue. It said nothing before, which left a turn that ended part way with no
+   * word of why (one notice for every way a turn ends).
+   */
   for (const engine of engines)
-    test(`a run that was stopped says nothing after a slow reload, in ${engine}`, async () => {
+    test(`a run that was stopped says so quietly, live and after a slow reload, in ${engine}`, async () => {
       scene = fresh({ ending: null });
       const page = await phone(engine);
       try {
         await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
         await send(page, ASKED);
         await settled(page);
-        expect((await notice(page)).count).toBe(0);
+        expect(await quietStop(page)).toEqual({
+          count: 1,
+          ending: "stopped",
+          statuses: 1,
+          alerts: 0,
+          carryOn: 0,
+        });
         scene.replayAfterMs = 2_500;
         await page.goto(`${origin}${HERE}?quietMs=400&theme=light`);
         await settled(page);
         await shoot(page, `stopped-turn-return-stopped-slow-${engine}`);
-        expect((await notice(page)).count).toBe(0);
+        expect(await quietStop(page)).toEqual({
+          count: 1,
+          ending: "stopped",
+          statuses: 1,
+          alerts: 0,
+          carryOn: 0,
+        });
       } finally {
         await page.close();
       }

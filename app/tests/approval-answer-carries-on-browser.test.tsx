@@ -9,8 +9,11 @@ import type { ApprovalQueueData, ApprovalSettingsData } from "@/lib/approvals";
 import { personBody } from "./accounts-api";
 import { approvalBody, approvalInboxResponse } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * An approval card in a long conversation, answered in a real browser: the answer picked is the one
@@ -441,7 +444,7 @@ async function answer(
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "carried-turn.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -518,7 +521,7 @@ let origin = "";
 beforeAll(async () => {
   if (!asked) return;
   const script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -531,7 +534,7 @@ beforeAll(async () => {
         });
       if (path === "/fixture/live")
         return json({ work: [], approvals: scene.approvals });
-      const font = join(figtree, path.split("/").pop() ?? "");
+      const font = join(inter, path.split("/").pop() ?? "");
       if (path.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (path.startsWith("/api/"))
@@ -558,7 +561,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const browser of browsers.values()) await browser.close();
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
 async function style(page: Page) {
@@ -724,7 +727,7 @@ describe.skipIf(!asked)("An approval answered in a long conversation", () => {
              * goes on: the first answer is not finished, and the thread's history doesn't hold them.
              */
             // On the turn's line, the Bot's latest words, and among its steps inside it.
-            await page.getByText(POSTED).first().waitFor({ timeout: 10_000 });
+            await page.getByText(POSTED).first().waitFor();
             await shoot(page, shot("live", "2-carrying-on"));
             expect(
               scene.requests.find((request) => request.id === "approval-launch")
@@ -738,7 +741,9 @@ describe.skipIf(!asked)("An approval answered in a long conversation", () => {
               .getByRole("button", { name: "Allow once" })
               .waitFor({ timeout: 15_000 });
             await shoot(page, shot("live", "3-next-card"));
-            expect(await card(page).textContent()).toContain("#press");
+            await expectSettled(() => card(page).textContent()).toContain(
+              "#press",
+            );
             // In view, where the person is looking: the conversation followed it in.
             expect(
               await card(page)
@@ -753,7 +758,7 @@ describe.skipIf(!asked)("An approval answered in a long conversation", () => {
                   return box.top >= room.top && box.bottom <= room.bottom;
                 }),
             ).toBe(true);
-            expect(await page.getByText(POSTED).count()).toBe(1);
+            await expectSettled(() => page.getByText(POSTED).count()).toBe(1);
             expect(await picked(page)).toEqual({
               radio: "Allow once",
               button: "Allow once",

@@ -1,11 +1,15 @@
 /*
- * The print page's styles: the app's own (Tailwind, OpenBot's tokens, Figtree) and the rules paper
+ * The print page's styles: the app's own (Tailwind, OpenBot's tokens, Inter) and the rules paper
  * needs. Nothing here is fetched from anywhere but the page's own files.
  */
 @import "tailwindcss";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/figtree";
+@import "@fontsource-variable/inter";
 @import "../theme.css";
+@import "../lib/generated/tenant-theme.css";
+/* A document's words are set as on screen: typeset, tuned as the app tunes it. */
+@import "../typeset.css";
+@import "../bot-markdown.css";
 
 /* Streamdown draws the Markdown; Tailwind only ships classes it can see used (see styles.css). */
 @source "../../node_modules/streamdown/dist/*.js";
@@ -119,19 +123,7 @@ thead {
   display: none;
 }
 
-/* A Markdown table reads like a component table (renderers/table.tsx), a row never split. */
-.print-markdown [data-streamdown="table-header"] {
-  @apply bg-muted/50;
-}
-
-.print-markdown [data-streamdown="table-header-cell"] {
-  @apply px-3 py-2 text-xs font-medium text-muted-foreground;
-}
-
-.print-markdown [data-streamdown="table-cell"] {
-  @apply px-3 py-2;
-}
-
+/* A Markdown table on paper is drawn as on screen (lib/markdown-table.tsx), a row never split. */
 .print-markdown [data-streamdown="table-row"] {
   break-inside: avoid;
 }

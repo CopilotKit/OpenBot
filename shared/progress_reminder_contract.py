@@ -1,10 +1,9 @@
 """A long job driven through a Bot's real AG-UI endpoint, for the progress reminder's tests.
 
-`shared/progress_reminder.py` is the rule: after five silent tool steps in a row, the next model
-call is sent a reminder to say a line, right after the fifth step's results, once per silent
-stretch, and never where the person can see it. A harness test checks it where it matters: the
-request bodies a scripted model provider receives, and the AG-UI events the person's screen is
-drawn from.
+Progress reminders have one home: OpenBot's server, which adds a note in the person's turn after
+five silent tool steps in a row, for every Bot it runs over AG-UI. A Bot adds none of its own, so
+it is never reminded twice. A harness test checks it where it matters: the request bodies a
+scripted model provider receives, and the AG-UI events the person's screen is drawn from.
 
 `scripted_provider(steps, lines)` is an Anthropic- and OpenAI-compatible model on 127.0.0.1 that
 answers each request with the next step of a job: an optional line for the person, then one call to
@@ -33,7 +32,7 @@ TOOL = {
     "description": "Read one record of the ledger by its id.",
     "parameters": {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
 }
-# The words of the reminder, whichever form it is sent in. Never shown to the person.
+# The words every progress reminder carries, the host's and a Bot's own alike.
 HEARD = "hasn't heard from you in a while"
 
 
@@ -186,20 +185,23 @@ def scripted_provider(steps: int, lines: set[int] | None = None) -> Iterator[tup
             ]
         )
 
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
-    thread = threading.Thread(target=server.run, daemon=True)
+    # Bound here and handed to the server, so the port is never free for another process.
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
+    thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
     thread.start()
     deadline = time.monotonic() + 10
     while not server.started and time.monotonic() < deadline:
+        # exact-wait: polls a flag on this process's own server thread.
         time.sleep(0.01)
     try:
         yield f"http://127.0.0.1:{port}", bodies
     finally:
         server.should_exit = True
         thread.join(timeout=10)
+        listener.close()
 
 
 def _thread_after(events: list[dict], before: list[dict]) -> list[dict]:
@@ -312,23 +314,51 @@ def reminders_in(body: dict) -> list[int]:
     return found
 
 
-def prefix_through_reminders(body: dict) -> str:
-    """The request's conversation up to the end of its last reminder: what must not change."""
-    sent = _sent(body)
-    end = sent.rfind(HEARD)
-    return sent[: end + len(HEARD)] if end >= 0 else ""
+def check_no_reminder_from_the_bot(bodies: list[dict], streamed: list[str]) -> None:
+    """No request a silent job made carries a progress reminder: the host sends it, not the Bot.
+
+    Red before the Bots' own copies were taken out: the request after the fifth silent step
+    carried one.
+    """
+    for at, body in enumerate(bodies):
+        assert reminders_in(body) == [], f"request {at} carried a reminder from the Bot"
+    check_never_shown(streamed)
 
 
-def check_reminder_follows(body: dict, step: int) -> None:
-    """The reminder sits right after `step`'s result: nothing of the next step comes between."""
-    sent = _sent(body)
-    result = sent.index(f"JOB_RESULT_{step}_7f3a")
-    reminder = sent.index(HEARD, result)
-    between = sent[result:reminder]
-    assert call_id(step + 1) not in between and "JOB_RESULT_" not in between[1:] and LINE not in between, between
+def check_each_request_extends_the_one_before(bodies: list[dict]) -> None:
+    """Each request begins with the one before it: its `system`, `tools` and every message it sent.
+
+    Claude Haiku, Sonnet and Opus 5.5 bind each thinking block to everything before it, and a request
+    whose `system`, `tools` or earlier messages changed after a block was made is refused, "The block
+    is bound to a different conversation" (platform.claude.com/docs/en/build-with-claude/
+    preserved-thinking, read 2026-12-12); on every model it also starts the prompt cache over. So a
+    Bot only adds to what it sends. FOUND LIVE, 12 Dec 2026: the Pydantic AI Bot on Claude Haiku 5.5
+    added a paragraph to its system prompt mid-job, and Claude refused that request and every one
+    after it.
+    """
+
+    def clean(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: clean(item) for key, item in value.items() if key != "cache_control"}
+        if isinstance(value, list):
+            return [clean(item) for item in value]
+        return value
+
+    def part(body: dict, key: str) -> str:
+        return json.dumps(clean(body.get(key)), sort_keys=True)
+
+    for at in range(1, len(bodies)):
+        before, now = bodies[at - 1], bodies[at]
+        for key in ("system", "instructions", "tools"):
+            assert part(now, key) == part(before, key), f"request {at} changed `{key}`"
+        conversation = "messages" if "messages" in before else "input"
+        sent = clean(before.get(conversation) or [])
+        assert clean((now.get(conversation) or [])[: len(sent)]) == sent, (
+            f"request {at} changed what request {at - 1} sent"
+        )
 
 
 def check_never_shown(streamed: list[str]) -> None:
-    """No run's events carry the reminder: not streamed text, not a snapshot."""
+    """No run's events carry a reminder: not streamed text, not a snapshot."""
     for text in streamed:
         assert HEARD not in text, text

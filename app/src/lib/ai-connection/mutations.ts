@@ -15,6 +15,8 @@ import type {
   PersonalAiConnection,
 } from "@/lib/api/generated/model";
 import {
+  checkAiConnection,
+  checkPersonalAiConnection,
   connectAiConnection,
   connectPersonalAiConnection,
   deleteAiConnection,
@@ -34,6 +36,7 @@ import {
   startPersonalAiSignIn,
 } from "@/lib/api/generated/models/models";
 import { idempotencyKey, organizationId } from "@/lib/api/request";
+import { channelKeys } from "@/lib/channels/queries";
 import { desktopKeys } from "@/lib/desktop/queries";
 import { inBackground } from "@/lib/in-background";
 import { modelKeys } from "@/lib/models/queries";
@@ -439,7 +442,13 @@ export function addAiConnectionMutationOptions(
   scope: ConnectionScope,
 ) {
   return mutationOptions({
-    mutationFn: async ({ input }: ConnectVariables): Promise<Connected> => {
+    mutationFn: async ({
+      input,
+      desktop,
+      onPhase,
+    }: ConnectVariables): Promise<Connected> => {
+      if (scope === "organization" && desktop && input.login === "plan")
+        return addDesktopPlan(input, onPhase);
       const connection =
         scope === "organization"
           ? await connectAiConnection(
@@ -471,6 +480,64 @@ export function addAiConnectionMutationOptions(
       readAgain(queryClient);
     },
   });
+}
+
+/**
+ * A ChatGPT or Claude plan connected beside the others inside OpenBot Desktop. Desktop runs a plan's
+ * engine only beside the default, so a plan connected there runs only as the default: it becomes the
+ * default as it is connected, in the order a switch takes (`connectAi`): the plan's engine starts
+ * (prepare), the server connects it and makes it the default, and Desktop settles to it. The other
+ * connections stay connected. When anything before that fails, Desktop settles back.
+ */
+async function addDesktopPlan(
+  input: AiConnectionInput,
+  onPhase?: (phase: ConnectPhase) => void,
+): Promise<Connected> {
+  try {
+    onPhase?.("starting");
+    await prepareAiConnection(input.provider, input.login);
+    onPhase?.("checking");
+    const added = await connectAiConnection(
+      organizationId(),
+      input,
+      { "Idempotency-Key": idempotencyKey() },
+      { fallback: FALLBACK },
+    );
+    const connection = added.isDefault
+      ? added
+      : await makeAiConnectionDefault(
+          organizationId(),
+          added.id,
+          { "Idempotency-Key": idempotencyKey() },
+          { fallback: "Couldn't make it the default. Try again." },
+        );
+    let desktopProblem: string | null = null;
+    if (connection.login) {
+      onPhase?.("finishing");
+      try {
+        await settleAiConnection({
+          provider: connection.provider,
+          login: connection.login,
+          model: connection.model,
+          endpointHost: connection.endpointHost,
+        });
+      } catch (error) {
+        desktopProblem =
+          error instanceof Error
+            ? error.message
+            : "OpenBot Desktop couldn't finish the switch.";
+      }
+    }
+    return {
+      connection,
+      desktopProblem,
+      isDefault: connection.isDefault,
+      answer: { entry: connection },
+    };
+  } catch (error) {
+    await settleBack();
+    throw error;
+  }
 }
 
 export type MakeDefaultVariables = {
@@ -559,6 +626,61 @@ export function makeDefaultAiConnectionMutationOptions(
       queryClient.setQueryData<AiConnections | null>(list, (shown) =>
         withEntry(shown, made),
       ),
+  });
+}
+
+export type CheckVariables = {
+  /** The connection's id, as the model catalogue and a conversation's `stopped` name it. */
+  connectionId: string;
+  /** Whose list it is in: a person's own is checked as theirs, the organization's by any member. */
+  scope: ConnectionScope;
+  /** The conversation the check was asked from, whose refused turns may now have run. */
+  channelId?: string;
+};
+
+/**
+ * Check a stopped connection again (checkAiConnection, checkPersonalAiConnection): one real model
+ * call with its key, once the person has added credit, raised a limit or fixed the model with the
+ * provider. The answer is the connection as it now stands: `ready`, or still not with its problem,
+ * whose sentence may now say something else.
+ *
+ * The answer goes in its list at once, and everything that follows from a connection is read again
+ * behind the screen: the model catalogue and every conversation's `stopped` (modelKeys.all), and the
+ * asking conversation's refused turns, which the server starts again once the connection works.
+ */
+export function checkAiConnectionMutationOptions(queryClient: QueryClient) {
+  return mutationOptions({
+    mutationFn: ({
+      connectionId,
+      scope,
+    }: CheckVariables): Promise<AiConnectionEntry> =>
+      scope === "personal"
+        ? checkPersonalAiConnection(
+            organizationId(),
+            "me",
+            connectionId,
+            { "Idempotency-Key": idempotencyKey() },
+            { fallback: "Couldn't check your AI. Try again." },
+          )
+        : checkAiConnection(
+            organizationId(),
+            connectionId,
+            { "Idempotency-Key": idempotencyKey() },
+            { fallback: "Couldn't check the AI. Try again." },
+          ),
+    onSuccess: (entry, { scope, channelId }) => {
+      queryClient.setQueryData<AiConnections | null>(
+        aiConnectionKeys.list(scope),
+        (list) => withEntry(list, entry),
+      );
+      readAgain(queryClient);
+      if (channelId !== undefined)
+        inBackground(
+          queryClient.invalidateQueries({
+            queryKey: channelKeys.refusedTurns(channelId),
+          }),
+        );
+    },
   });
 }
 

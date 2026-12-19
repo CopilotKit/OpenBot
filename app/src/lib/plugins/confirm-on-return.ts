@@ -7,8 +7,8 @@ import { fromDirectory } from "./provider-vocabulary";
 import { pluginKeys } from "./queries";
 
 /**
- * The consents waiting for the window to be back in front, by app key: how each is confirmed, and,
- * embedded, until when it is asked again.
+ * The consents waiting for the window to be back in front, by app key: how each is confirmed, and
+ * until when it is asked again.
  */
 const pending = new Map<
   string,
@@ -16,10 +16,10 @@ const pending = new Map<
 >();
 
 /**
- * How long an embedded consent is asked about again at each return, while the vendor's answer is
- * still "not connected": as long as a person takes over a sign-in, and no longer.
+ * How long a consent is asked about again at each return, while the vendor's answer is still "not
+ * connected": as long as a person takes over a sign-in, and no longer.
  */
-const EMBEDDED_WAIT_MS = 15 * 60_000;
+const WAIT_MS = 15 * 60_000;
 
 /** The client the last consent was started through, which refreshes the lists afterwards. */
 let client: QueryClient | null = null;
@@ -38,7 +38,9 @@ let client: QueryClient | null = null;
  * rather than asking a second time.
  *
  * Once per consent: a second consent for the same app before the window was back waits on the same
- * step. Where each action is authorized on its own, the consent ends at the verifier instead
+ * step. Asked again at each return until the vendor says it is connected, for as long as a sign-in
+ * takes (`WAIT_MS`), because the first return is not always the end of the sign-in: see
+ * `confirmPending`. Where each action is authorized on its own, the consent ends at the verifier instead
  * (`finishOnReturn` and `finishInBackground`), so nothing is confirmed here. In a browser the consent
  * comes back to the page that confirms it, so nothing waits.
  */
@@ -54,15 +56,39 @@ export function confirmOnReturn(
    */
   if (!desktopShell() && embedConfig() === undefined && !signsInInThisWindow())
     return;
-  pending.set(serverId, { confirm, until: Date.now() + EMBEDDED_WAIT_MS });
+  pending.set(serverId, { confirm, until: Date.now() + WAIT_MS });
   client = queryClient;
   listen();
 }
 
-/** One listener for every consent waiting, on whichever window this is. */
+/** One listener for every consent waiting, on whichever window this is, until none is waiting. */
 function listen(): void {
-  window.removeEventListener("focus", confirmPending);
-  window.addEventListener("focus", confirmPending, { once: true });
+  window.removeEventListener("focus", onReturn);
+  window.addEventListener("focus", onReturn);
+}
+
+/** The confirms asked at the last return, while they are being asked. */
+let round: Promise<void> | null = null;
+/** The window was back in front again while they were. */
+let returnedMeanwhile = false;
+
+/**
+ * The window is back in front: ask about every consent waiting. A return while that is still being
+ * asked (the person went back to the browser, finished and came back within a second) is not lost:
+ * the waiting consents are asked once more when it is done.
+ */
+function onReturn(): void {
+  if (round) {
+    returnedMeanwhile = true;
+    return;
+  }
+  round = confirmPending().finally(() => {
+    round = null;
+    const again = returnedMeanwhile;
+    returnedMeanwhile = false;
+    if (pending.size === 0) window.removeEventListener("focus", onReturn);
+    else if (again) onReturn();
+  });
 }
 
 /** Whether a confirm's answer says the account is there. */
@@ -104,29 +130,26 @@ async function confirmPending(): Promise<void> {
     confirms.map(([, entry]) => entry.confirm()),
   );
   /*
-   * EMBEDDED, ASKED AGAIN UNTIL IT IS THERE. The sign-in ran in a tab of the same browser, and the
-   * person may come back to the host page before they finish there: asked then, the vendor says not
-   * yet, and nothing asked again once they did finish. So a consent not answered connected waits for
-   * the next return, until its time is up. OpenBot Desktop's window is left as it was: its consent ran
-   * in another app, and coming back to the window is the end of it.
+   * ASKED AGAIN UNTIL IT IS THERE, IN OPENBOT DESKTOP AS EMBEDDED. The person may come back to the
+   * window before they finish the sign-in in their browser: to look at the conversation, to copy a
+   * code, or just by clicking it. Asked then, the vendor says not yet. Desktop used to treat that
+   * first return as the end of the sign-in, so when the person did finish and the browser sent them
+   * back, nothing was asked: the account sat at the vendor unrecorded, and the card in the
+   * conversation asked them to connect Slack again (Jerel, 8 Dec). So a consent not answered
+   * connected waits for the next return, until its time is up, wherever the window confirms it.
    */
-  if (embedConfig() !== undefined) {
-    const now = Date.now();
-    confirms.forEach(([serverId, entry], index) => {
-      const answer = answers[index];
-      // A press for the same app made meanwhile is the newer one, and stays.
-      if (
-        answer &&
-        !connected(answer) &&
-        entry.until > now &&
-        !pending.has(serverId)
-      )
-        pending.set(serverId, entry);
-    });
-    if (pending.size > 0) {
-      client = queryClient;
-      listen();
-    }
-  }
+  const now = Date.now();
+  confirms.forEach(([serverId, entry], index) => {
+    const answer = answers[index];
+    // A press for the same app made meanwhile is the newer one, and stays.
+    if (
+      answer &&
+      !connected(answer) &&
+      entry.until > now &&
+      !pending.has(serverId)
+    )
+      pending.set(serverId, entry);
+  });
+  if (pending.size > 0) client = queryClient;
   await queryClient.invalidateQueries({ queryKey: pluginKeys.all });
 }

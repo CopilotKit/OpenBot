@@ -1,0 +1,673 @@
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { type ReactNode, useId, useState } from "react";
+import { ArtifactGlimpse } from "@/components/artifacts/artifact-glimpse";
+import { KindIcon } from "@/components/artifacts/kind-icon";
+import {
+  IconChevronRight,
+  IconFiles,
+  IconLink,
+  IconMessage,
+  IconWorld,
+} from "@/components/icons";
+import { LoadingRows } from "@/components/layout/loading-rows";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import type { ConversationFileSourcePage } from "@/lib/api/generated/model";
+import { kindName } from "@/lib/artifacts/words";
+import {
+  type ArtifactItem,
+  conversationFilesQueryOptions,
+  type FileItem,
+  type FilesSections as FilesSectionsData,
+  filesSections,
+  type LinkItem,
+  type MadeItem,
+  noFiles,
+  openableUrl,
+  type SourceItem,
+  viewedFileOf,
+} from "@/lib/channels/conversation-files";
+import type { ChatPlace } from "@/lib/channels/show-in-chat";
+import { fileSize, kindLabel } from "@/lib/computers/sent-file";
+import { useOffersConversationFiles } from "@/lib/deployment/queries";
+import { failureSaid } from "@/lib/load-failure";
+import { relativeTimeShort } from "@/lib/relative-time";
+import { cn } from "@/lib/utils";
+import { FileTypeIcon } from "./file-icon";
+import { FileViewer, type ViewedFile } from "./file-viewer";
+
+/**
+ * A CONVERSATION'S FILES AND LINKS, in one place, as Claude's Activity panel, Slack's "Files & links"
+ * and iMessage's Details list them (asked for in dogfooding, 2026-12-14).
+ *
+ * In Claude's order: what was made in the chat (Claude's Outputs: the Bots' artifacts and files, the
+ * newest artifact as a larger card), the person's uploads, then what Claude lists under "Used in this
+ * session": here the links said in the conversation (Slack's and iMessage's Links, which Claude
+ * doesn't keep) and the sites the Bots read. Each newest first. Opening an item does what its card in
+ * the transcript does: a file opens in the app's file viewer with its Download, an artifact in the
+ * panel beside the conversation, a link or a page in a new tab. Every item can also be shown where it
+ * was said (Show in chat, as Slack and iMessage offer).
+ *
+ * Read from listConversationFiles, for a built-in Bot and a connected one alike: the server keeps the
+ * list from what every Bot's turn said and did.
+ */
+
+/** What opening an item does, given by where the list is drawn. */
+export type FilesActions = {
+  openArtifact: (artifactId: string) => void;
+  openFile: (file: ViewedFile) => void;
+  /** Absent where the items aren't in the transcript on screen: no Show in chat. */
+  showInChat?: (place: ChatPlace) => void;
+};
+
+/** The header's Files and links button: where the server lists them, in every conversation. */
+export const FILES_AND_LINKS = "Files and links";
+
+/**
+ * The list itself, for the panel beside the conversation, the phone's sheet and the popover over an
+ * open artifact. Read when it opens; the conversation reads it again as a turn ends.
+ */
+export function FilesAndLinksList({
+  conversationId,
+  actions,
+  compact = false,
+}: {
+  conversationId: string;
+  actions: FilesActions;
+  /** In a popover: no larger card for the newest artifact. */
+  compact?: boolean;
+}) {
+  const query = useInfiniteQuery(conversationFilesQueryOptions(conversationId));
+  if (query.isPending)
+    return (
+      <LoadingRows
+        className="p-4"
+        label="Loading this conversation's files and links"
+        media="icon"
+      />
+    );
+  if (query.isError && !query.data)
+    return (
+      <div className="flex flex-col items-start gap-3 p-4" role="alert">
+        <p className="text-destructive text-sm">{failureSaid(query.error)}</p>
+        <Button
+          onClick={() => void query.refetch()}
+          size="sm"
+          variant="outline"
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  const sections = filesSections(
+    query.data.pages.flatMap((page) => page.items),
+  );
+  if (noFiles(sections) && !query.hasNextPage) return <NoFilesYet />;
+  return (
+    <FilesSections
+      actions={actions}
+      className={compact ? "p-1" : "p-3"}
+      compact={compact}
+      sections={sections}
+    >
+      {query.hasNextPage ? (
+        <Button
+          className="self-start"
+          disabled={query.isFetchingNextPage}
+          onClick={() => void query.fetchNextPage()}
+          size="sm"
+          variant="ghost"
+        >
+          {query.isFetchingNextPage ? "Loading…" : "Show more"}
+        </Button>
+      ) : null}
+    </FilesSections>
+  );
+}
+
+/** A conversation with nothing to list, said plainly. */
+export function NoFilesYet() {
+  return (
+    <Empty className="py-10" data-slot="files-empty">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <IconFiles />
+        </EmptyMedia>
+        <EmptyTitle>No files or links yet</EmptyTitle>
+        <EmptyDescription>
+          Files, artifacts and links from this conversation show here.
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
+/**
+ * The sections themselves, from the items however they were read: the panel's query, or a Bot's
+ * `list_conversation_files` answer drawn in the chat.
+ */
+export function FilesSections({
+  sections,
+  actions,
+  compact = false,
+  className,
+  children,
+}: {
+  sections: FilesSectionsData;
+  actions: FilesActions;
+  /** No larger card for the newest artifact. */
+  compact?: boolean;
+  className?: string;
+  /** Under the sections: the panel's Show more. */
+  children?: ReactNode;
+}) {
+  const [newest, ...rest] = sections.made;
+  const lead = !compact && newest?.kind === "artifact" ? newest : undefined;
+  return (
+    <div
+      className={cn("flex flex-col gap-5", className)}
+      data-slot="files-and-links"
+    >
+      {sections.made.length > 0 ? (
+        <FilesSection count={sections.made.length} title="Made in this chat">
+          {lead ? (
+            <li>
+              <LeadArtifact actions={actions} item={lead as ArtifactItem} />
+            </li>
+          ) : null}
+          {(lead ? rest : sections.made).map((item) => (
+            <li key={`${item.kind}:${item.id}`}>
+              <MadeRow actions={actions} item={item} />
+            </li>
+          ))}
+        </FilesSection>
+      ) : null}
+      {sections.uploads.length > 0 ? (
+        <FilesSection count={sections.uploads.length} title="Uploads">
+          {sections.uploads.map((item) => (
+            <li key={item.id}>
+              <FileRow actions={actions} item={item} />
+            </li>
+          ))}
+        </FilesSection>
+      ) : null}
+      {sections.links.length > 0 ? (
+        <FilesSection count={sections.links.length} title="Links">
+          {sections.links.map((item) => (
+            <li key={item.id}>
+              <LinkRow actions={actions} item={item} />
+            </li>
+          ))}
+        </FilesSection>
+      ) : null}
+      {sections.sources.length > 0 ? (
+        <FilesSection count={sections.sources.length} title="Sites read">
+          {sections.sources.map((item) => (
+            <li key={item.id}>
+              <SourceRow actions={actions} item={item} />
+            </li>
+          ))}
+        </FilesSection>
+      ) : null}
+      {children}
+    </div>
+  );
+}
+
+/** A section: its name and how many, over its rows. */
+function FilesSection({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count: number;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-1">
+      <h3
+        className="flex items-center gap-1.5 px-2 font-medium text-sm"
+        id={id}
+      >
+        {title}
+        <span className="font-normal text-muted-foreground text-xs">
+          {count}
+        </span>
+      </h3>
+      <ul className="flex flex-col">{children}</ul>
+    </section>
+  );
+}
+
+/** The row's own press and its Show in chat, side by side: a button inside a button is no button. */
+function Row({
+  media,
+  title,
+  detail,
+  open,
+  place,
+  actions,
+}: {
+  media: ReactNode;
+  title: string;
+  detail: ReactNode;
+  /** The row's press: a button's handler, or a link's address (opened in a new tab). */
+  open: (() => void) | { href: string };
+  place: ChatPlace | null;
+  actions: FilesActions;
+}) {
+  const body = (
+    <>
+      <span className="grid size-8 shrink-0 place-items-center rounded-md bg-background text-muted-foreground ring-1 ring-border [&_svg:not([class*='size-'])]:size-4">
+        {media}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate font-medium text-sm" title={title}>
+          {title}
+        </span>
+        <span className="truncate text-muted-foreground text-xs">{detail}</span>
+      </span>
+    </>
+  );
+  const pressable =
+    "flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-1.5 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring";
+  return (
+    <div className="group/row flex items-center gap-1" data-slot="files-row">
+      {typeof open === "function" ? (
+        <button className={pressable} onClick={open} type="button">
+          {body}
+        </button>
+      ) : (
+        <a
+          className={pressable}
+          href={open.href}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          {body}
+        </a>
+      )}
+      {place && actions.showInChat ? (
+        <ShowInChat actions={actions} place={place} title={title} />
+      ) : null}
+    </div>
+  );
+}
+
+function ShowInChat({
+  title,
+  place,
+  actions,
+}: {
+  title: string;
+  place: ChatPlace;
+  actions: FilesActions;
+}) {
+  return (
+    <Button
+      aria-label={`Show ${title} in chat`}
+      className="shrink-0 text-muted-foreground hover:text-foreground"
+      onClick={() => actions.showInChat?.(place)}
+      size="icon-sm"
+      title="Show in chat"
+      variant="ghost"
+    >
+      <IconMessage />
+    </Button>
+  );
+}
+
+function placeOf(
+  item: { messageId: string | null },
+  mark: Omit<ChatPlace, "messageId">,
+): ChatPlace {
+  return { messageId: item.messageId, ...mark };
+}
+
+function MadeRow({ item, actions }: { item: MadeItem; actions: FilesActions }) {
+  return item.kind === "artifact" ? (
+    <ArtifactRow actions={actions} item={item as ArtifactItem} />
+  ) : (
+    <FileRow actions={actions} item={item as FileItem} />
+  );
+}
+
+function ArtifactRow({
+  item,
+  actions,
+}: {
+  item: ArtifactItem;
+  actions: FilesActions;
+}) {
+  const { artifact } = item;
+  return (
+    <Row
+      actions={actions}
+      detail={`${kindName(artifact.kind)} · ${relativeTimeShort(item.createdAt)}`}
+      media={<KindIcon kind={artifact.kind} />}
+      open={() => actions.openArtifact(artifact.artifactId)}
+      place={placeOf(item, { artifactId: artifact.artifactId })}
+      title={artifact.title || item.title}
+    />
+  );
+}
+
+/** The newest artifact, larger, with a glimpse of it, as Claude leads its Outputs. */
+function LeadArtifact({
+  item,
+  actions,
+}: {
+  item: ArtifactItem;
+  actions: FilesActions;
+}) {
+  const { artifact } = item;
+  const title = artifact.title || item.title;
+  return (
+    <Card
+      className="mb-1 gap-0 overflow-hidden p-0"
+      data-slot="files-lead-artifact"
+    >
+      {/* The glimpse opens it too, for the pointer; the row under it is the control. */}
+      <div
+        aria-hidden
+        className="cursor-pointer border-border border-b"
+        onClick={() => actions.openArtifact(artifact.artifactId)}
+      >
+        <ArtifactGlimpse
+          artifactId={artifact.artifactId}
+          className="h-28"
+          kind={artifact.kind}
+          title={title}
+        />
+      </div>
+      <div className="p-1">
+        <ArtifactRow actions={actions} item={item} />
+      </div>
+    </Card>
+  );
+}
+
+function FileRow({ item, actions }: { item: FileItem; actions: FilesActions }) {
+  const { file } = item;
+  return (
+    <Row
+      actions={actions}
+      detail={`${kindLabel(file.mimeType, file.name)} · ${fileSize(file.sizeBytes)} · ${relativeTimeShort(item.createdAt)}`}
+      media={<FileTypeIcon mimeType={file.mimeType} />}
+      open={() => actions.openFile(viewedFileOf(file))}
+      place={placeOf(item, { attachmentId: file.attachmentId })}
+      title={file.name || item.title}
+    />
+  );
+}
+
+function LinkRow({ item, actions }: { item: LinkItem; actions: FilesActions }) {
+  const { link } = item;
+  const href = openableUrl(link.url);
+  if (href === null) return null;
+  const said = link.count > 1 ? ` · ${link.count} times` : "";
+  return (
+    <Row
+      actions={actions}
+      detail={`${link.host}${said} · ${relativeTimeShort(link.lastSeenAt)}`}
+      media={<IconLink />}
+      open={{ href }}
+      place={placeOf(item, { url: link.url })}
+      title={item.title || link.url}
+    />
+  );
+}
+
+/** A site the Bots read, with its page count; opened, its pages, as Claude's Web search lists them. */
+function SourceRow({
+  item,
+  actions,
+}: {
+  item: SourceItem;
+  actions: FilesActions;
+}) {
+  const { source } = item;
+  const [open, setOpen] = useState(false);
+  const pages = `${source.pageCount} ${source.pageCount === 1 ? "page" : "pages"}`;
+  return (
+    <Collapsible onOpenChange={setOpen} open={open}>
+      <CollapsibleTrigger
+        className="flex w-full min-w-0 items-center gap-3 rounded-md px-2 py-1.5 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring"
+        data-slot="files-row"
+      >
+        <span className="grid size-8 shrink-0 place-items-center rounded-md bg-background text-muted-foreground ring-1 ring-border">
+          <IconWorld className="size-4" />
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate font-medium text-sm" title={source.host}>
+            {source.host}
+          </span>
+          <span className="truncate text-muted-foreground text-xs">
+            {pages} · {relativeTimeShort(item.createdAt)}
+          </span>
+        </span>
+        <IconChevronRight
+          aria-hidden
+          className={cn(
+            "size-4 shrink-0 text-muted-foreground transition-transform",
+            open && "rotate-90",
+          )}
+        />
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <ul className="ml-6 flex flex-col border-border border-l pl-2">
+          {source.pages.map((page) => (
+            <li key={`${page.url}:${page.readAt}`}>
+              <SourcePageRow actions={actions} page={page} />
+            </li>
+          ))}
+          {source.pageCount > source.pages.length ? (
+            <li className="px-2 py-1.5 text-muted-foreground text-xs">
+              And {source.pageCount - source.pages.length} more
+            </li>
+          ) : null}
+        </ul>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function SourcePageRow({
+  page,
+  actions,
+}: {
+  page: ConversationFileSourcePage;
+  actions: FilesActions;
+}) {
+  const href = openableUrl(page.url);
+  if (href === null) return null;
+  /*
+   * Under its title, where on the site the page is, unless it is the site's home page, which the
+   * site's row above already names. A page the search or fetch gave no title goes by that place,
+   * said once: its path, or the site itself for its home page.
+   */
+  let path = page.url;
+  let site = page.url;
+  try {
+    const parsed = new URL(page.url);
+    path = `${parsed.pathname}${parsed.search}`;
+    site = parsed.host.replace(/^www\./, "");
+  } catch {
+    // The address as the server kept it.
+  }
+  const home = path === "/" || path === "";
+  const title = page.title || (home ? site : path);
+  return (
+    <div className="flex items-center gap-1" data-slot="files-row">
+      <a
+        className="flex min-w-0 flex-1 flex-col rounded-md px-2 py-1.5 outline-none transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring"
+        href={href}
+        rel="noopener noreferrer"
+        target="_blank"
+      >
+        <span className="truncate text-sm" title={title}>
+          {title}
+        </span>
+        {page.title && !home ? (
+          <span className="truncate text-muted-foreground text-xs">{path}</span>
+        ) : null}
+      </a>
+      {page.messageId && actions.showInChat ? (
+        <ShowInChat
+          actions={actions}
+          place={{ messageId: page.messageId, url: page.url }}
+          title={title}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The header's button, beside the conversation's other buttons. Offered only where the server lists
+ * a conversation's files (`deployment.conversationFiles`).
+ *
+ * With nothing else beside the conversation it opens the list as a panel there, as Claude's Activity
+ * panel does (`open`, `onOpenChange`, the caller's). With an artifact or the canvas already beside
+ * it (`overPanel`), the list drops down from the button instead, as Claude's does over its side
+ * panel, and what is opened from it is opened by the caller (`actions`).
+ */
+export function FilesAndLinksButton({
+  conversationId,
+  open,
+  onOpenChange,
+  overPanel,
+  actions,
+}: {
+  conversationId: string | undefined;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  overPanel: boolean;
+  /** What opens an artifact and shows an item in the chat; a file opens in the viewer here. */
+  actions: Omit<FilesActions, "openFile">;
+}) {
+  const offered = useOffersConversationFiles();
+  const [dropped, setDropped] = useState(false);
+  const [viewing, setViewing] = useState<ViewedFile | null>(null);
+  if (!offered || conversationId === undefined) return null;
+  const icon = <IconFiles className="size-4.5" />;
+  if (!overPanel)
+    return (
+      <Button
+        aria-expanded={open}
+        aria-label={FILES_AND_LINKS}
+        className={open ? "bg-foreground/5" : undefined}
+        onClick={() => onOpenChange(!open)}
+        size="icon"
+        title={FILES_AND_LINKS}
+        variant="ghost"
+      >
+        {icon}
+      </Button>
+    );
+  // Each press closes the list first, so what it opens is in view.
+  const closing: FilesActions = {
+    openArtifact: (id) => {
+      setDropped(false);
+      actions.openArtifact(id);
+    },
+    openFile: (file) => {
+      setDropped(false);
+      setViewing(file);
+    },
+    showInChat: (place) => {
+      setDropped(false);
+      actions.showInChat?.(place);
+    },
+  };
+  return (
+    <>
+      <Popover onOpenChange={setDropped} open={dropped}>
+        <PopoverTrigger
+          render={
+            <Button
+              aria-label={FILES_AND_LINKS}
+              className={dropped ? "bg-foreground/5" : undefined}
+              size="icon"
+              title={FILES_AND_LINKS}
+              variant="ghost"
+            />
+          }
+        >
+          {icon}
+        </PopoverTrigger>
+        <PopoverContent
+          align="end"
+          className="max-h-[min(36rem,calc(100dvh-6rem))] w-80 overflow-y-auto"
+        >
+          <PopoverTitle className="px-2 pt-1">{FILES_AND_LINKS}</PopoverTitle>
+          <FilesAndLinksList
+            actions={closing}
+            compact
+            conversationId={conversationId}
+          />
+        </PopoverContent>
+      </Popover>
+      {viewing ? (
+        <FileViewer
+          file={viewing}
+          onOpenChange={(next) => {
+            if (!next) setViewing(null);
+          }}
+          open
+        />
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The list as the panel beside the conversation holds it (or a phone's sheet), with the file viewer
+ * a file in it opens.
+ */
+export function FilesAndLinksPanel({
+  conversationId,
+  actions,
+}: {
+  conversationId: string;
+  actions: Omit<FilesActions, "openFile">;
+}) {
+  const [viewing, setViewing] = useState<ViewedFile | null>(null);
+  return (
+    <>
+      <FilesAndLinksList
+        actions={{ ...actions, openFile: setViewing }}
+        conversationId={conversationId}
+      />
+      {viewing ? (
+        <FileViewer
+          file={viewing}
+          onOpenChange={(next) => {
+            if (!next) setViewing(null);
+          }}
+          open
+        />
+      ) : null}
+    </>
+  );
+}

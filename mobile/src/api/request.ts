@@ -44,8 +44,7 @@ import { createRequestHold } from "./hold";
 /**
  * A refusal from the server, with its status and the API's problem code when it gave one, whether a refusal of this
  * app as too old was for a security problem, and how long the server asked to be left alone (its Retry-After, in
- * milliseconds) when it said. `body` is the refusal as it came, when it was JSON: the members a problem carries
- * beside its sentence, such as the receipt id of an account deletion that stopped partway.
+ * milliseconds) when it said.
  */
 export class ApiError extends Error {
   constructor(
@@ -54,7 +53,6 @@ export class ApiError extends Error {
     readonly code?: string,
     readonly security = false,
     readonly retryAfterMs?: number,
-    readonly body?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "ApiError";
@@ -460,9 +458,6 @@ export async function apiRequest<T>(
       code,
       false,
       retryAfterMs,
-      body && typeof body === "object" && !Array.isArray(body)
-        ? (body as Record<string, unknown>)
-        : undefined,
     );
   }
   return body as T;

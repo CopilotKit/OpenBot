@@ -115,6 +115,9 @@ mock.module("./Mark", () => ({
 // Load after the Mark mock: BusinessBooker uses marks that Vite loads with import.meta.glob.
 const { forgetBusinessOpened } = await import("./BusinessBooker");
 const { App } = await import("./App");
+const { DATABASE_CRASHING_HEADING, databaseCrashingSaid } = await import(
+  "./Problem"
+);
 // No page replaces this one here, so the running screen comes once the window was sent to OpenBot.
 // The test of the handover itself holds it as the app does.
 const { handover } = await import("./handover");
@@ -153,6 +156,7 @@ afterEach(() => {
   // A new window: no OpenBot for Business booker has come on screen in it yet.
   forgetBusinessOpened();
   setSystemTime();
+  pinnedAt = null;
   // What the window keeps between launches (`thisComputer.ts`) is one test's own.
   localStorage.clear();
   invokeCalls = [];
@@ -189,8 +193,9 @@ function setupEvents() {
 }
 
 /**
- * The first screen's connections to an OpenBot elsewhere, as counted: screen and outcome, and
- * whether a time came with them (how long varies from run to run).
+ * The first screen's connections to an OpenBot elsewhere, as counted: screen and outcome, whether
+ * a time came with them (how long varies from run to run), and why a `failed` failed, from the
+ * closed list. Nothing else may ride along.
  */
 function connectEvents() {
   return setupEvents()
@@ -201,17 +206,25 @@ function connectEvents() {
           screen?: string;
           outcome?: string;
           duration_ms?: unknown;
+          reason?: string;
         },
     )
     .filter((event) => event.kind === "openbot_connect")
-    .map(({ screen, outcome, duration_ms, ...rest }) => {
+    .map(({ screen, outcome, duration_ms, reason, ...rest }) => {
       expect(rest).toEqual({ kind: "openbot_connect" });
       if (duration_ms !== undefined) {
         expect(Number.isInteger(duration_ms) && Number(duration_ms) >= 0).toBe(
           true,
         );
       }
-      return { screen, outcome, timed: duration_ms !== undefined };
+      // Why is said for `failed` only.
+      expect(reason === undefined).toBe(outcome !== "failed");
+      return {
+        screen,
+        outcome,
+        timed: duration_ms !== undefined,
+        ...(reason === undefined ? {} : { reason }),
+      };
     });
 }
 
@@ -408,12 +421,27 @@ async function emitProgress(payload: ProgressEvent) {
   });
 }
 
+/** Where a test that times its downloads pins the clock, before the window reads it at all. */
+const CLOCK_START = Date.UTC(2026, 11, 10, 12);
+/** The time the test has pinned, or null while the clock is the real one. */
+let pinnedAt: number | null = null;
+
+/** Freezes the clock at `CLOCK_START`, so every time the window reads is one the test set. */
+function pinClock() {
+  pinnedAt = CLOCK_START;
+  setSystemTime(pinnedAt);
+}
+
 /**
  * A download's report again, once it has run long enough for its speed to say a time from: a
- * row says no time left before 3 seconds and 5 MB (`STEADY_SECONDS`, `STEADY_BYTES`).
+ * row says no time left before 3 seconds and 5 MB (`STEADY_SECONDS`, `STEADY_BYTES`). The clock
+ * moves on from the time the test pinned, never from a real reading.
  */
 async function steadied(payload: ProgressEvent) {
-  setSystemTime(new Date(Date.now() + 3_500));
+  if (pinnedAt === null)
+    throw new Error("pinClock() before the window reads the clock");
+  pinnedAt += 3_500;
+  setSystemTime(pinnedAt);
   await emitProgress(payload);
 }
 
@@ -897,7 +925,7 @@ test("the first screen offers OpenBot (Self-Contained), then OpenBot for Busines
     "A Mac or a 64-bit Windows PC",
     "16 GB of memory or more",
     "4 CPU cores or more",
-    "40 GB of free disk space",
+    "20 GB of free disk space",
   ]);
   // Connecting to a company's own OpenBot is a link under the rows, not one of them. No booking
   // link of its own: OpenBot for Business is the booking.
@@ -1952,7 +1980,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
       "A Mac or a 64-bit Windows PC",
       "16 GB of memory or more",
       "4 CPU cores or more",
-      "40 GB of free disk space",
+      "20 GB of free disk space",
     ]);
     expect(
       within(page).getByText(
@@ -2166,7 +2194,12 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     expect((await view.findByRole("alert")).textContent).toBe(said);
     expect(connectEvents()).toEqual([
       { screen: "cloud", outcome: "started", timed: false },
-      { screen: "cloud", outcome: "failed", timed: true },
+      {
+        screen: "cloud",
+        outcome: "failed",
+        timed: true,
+        reason: "unreachable",
+      },
     ]);
     await userEvent.click(view.getByRole("button", { name: "Try again" }));
     await view.findByText("Finish signing in in your browser.");
@@ -2175,7 +2208,12 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     // Completed is the shell's to count: it is told which screen asked, and nothing else.
     expect(connectEvents()).toEqual([
       { screen: "cloud", outcome: "started", timed: false },
-      { screen: "cloud", outcome: "failed", timed: true },
+      {
+        screen: "cloud",
+        outcome: "failed",
+        timed: true,
+        reason: "unreachable",
+      },
       { screen: "cloud", outcome: "started", timed: false },
     ]);
     const signIns = invokeCalls.filter(
@@ -2443,10 +2481,23 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
   expect(setupEvents()).toEqual([
     { event: { kind: "step_viewed", step: "connect_openbot" } },
   ]);
-  // Picking Self-Contained switches the saved choice, then setup carries on as it does today.
-  await userEvent.click(
-    view.getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ }),
-  );
+  // A radio only picks (WAI-ARIA's radio group): picking Self-Contained switches nothing, signs
+  // nothing out and counts nothing until its Continue. Before, the one click did all three.
+  const selfContained = view.getByRole("radio", {
+    name: /^OpenBot \(Self-Contained\)/,
+  });
+  await userEvent.click(selfContained);
+  expect(selfContained).toHaveProperty("checked", true);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(asked().map((call) => call.command)).toEqual([
+    "connection",
+    "take_connection_notice",
+  ]);
+  expect(setupEvents()).toEqual([
+    { event: { kind: "step_viewed", step: "connect_openbot" } },
+  ]);
+  // Continue switches the saved choice, then setup carries on as it does today.
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
   await view.findByRole("button", { name: "Install" });
   const commands = asked().map((call) => call.command);
   expect(commands.indexOf("use_this_computer")).toBe(2);
@@ -2481,7 +2532,12 @@ test("going back to this computer from a saved connection says Signing out… un
   await userEvent.click(
     view.getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ }),
   );
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
   expect(await view.findByText("Signing out…")).toBeTruthy();
+  expect(view.getByRole("button", { name: "Continue" })).toHaveProperty(
+    "disabled",
+    true,
+  );
   await act(async () => signedOut());
   await view.findByRole("button", { name: "Install" });
   expect(view.queryByText("Signing out…")).toBeNull();
@@ -2698,6 +2754,7 @@ test("the first screen says nothing about usage data: that is the last screen's 
 });
 
 test("Install prepares the default Bot in the default folder, with no Bot or folder screen", async () => {
+  pinClock();
   setupRootConfiguration("/tmp/local-eval-install", async () =>
     emptyConfiguration(),
   );
@@ -3563,6 +3620,7 @@ function technicalOn(beats: Beat[]) {
 
 /** What each part of a first run said, from the first screen to OpenBot opening. */
 async function walkFirstRun(platform: "macOS" | "Windows"): Promise<Beat[]> {
+  pinClock();
   setupRootConfiguration(`/tmp/plain-walk-${platform}`, async () =>
     emptyConfiguration(),
   );
@@ -6649,6 +6707,145 @@ test("Retry after a refused start shows no refusal while the new start runs", as
   );
 });
 
+/** The one screen's buttons by name, and how many of each. */
+function counted(view: ReturnType<typeof render>, ...names: string[]) {
+  return Object.fromEntries(
+    names.map((name) => [name, view.queryAllByRole("button", { name }).length]),
+  );
+}
+
+/** The page's rows that say they failed, not the sidebar's stages. */
+function failedOnPage(view: ReturnType<typeof render>) {
+  return [...view.container.querySelectorAll("main > .sheet .step-status.bad")]
+    .length;
+}
+
+/*
+ * A Mac whose own database kept crashing, after #3960 held its update back: the window said
+ * "OpenBot is stopped / ready to reopen" over a Failed row with a Retry and the logs of its own, then
+ * a card with the logs again, and Repair installation beside Repair database. Now it is a screen of
+ * its own: what is wrong, what Repair does, Repair as the one action, the logs once. Repaired, it
+ * starts again, which runs the update it held back.
+ */
+test("a database that keeps crashing has a screen of its own, with Repair its one action, which then updates", async () => {
+  setupConnectedLocalStack(
+    "/tmp/database-crashing-screen",
+    localStatus("ready", "valid"),
+  );
+  let repaired = false;
+  withOlderDeployment(() => {
+    if (!repaired)
+      throw {
+        said: "OpenBot's database keeps crashing, so OpenBot didn't update and nothing was changed.",
+        detail:
+          "database health: killed (3 crash restarts in the window, last signal 9, 0 container restarts)",
+        repair_database: true,
+        out_of_memory: true,
+      };
+    return { from: "v0.3.0", to: "v0.3.1", moved: true };
+  });
+  const previous = invokeHandler;
+  invokeHandler = async (command, args) => {
+    if (command === "repair_database") {
+      repaired = true;
+      return "OpenBot's database is repaired. Your backup is in your OpenBot folder.";
+    }
+    return previous(command, args);
+  };
+  const view = await renderApp();
+  await view.findByRole("button", { name: "Repair database" });
+  expect(
+    view.getByRole("heading", { level: 1, name: DATABASE_CRASHING_HEADING }),
+  ).toBeTruthy();
+  expect(
+    counted(
+      view,
+      "Repair database",
+      "Retry",
+      "Try again",
+      "Repair installation",
+      "Copy logs",
+      "Save to a file",
+    ),
+  ).toEqual({
+    "Repair database": 1,
+    Retry: 0,
+    "Try again": 0,
+    "Repair installation": 0,
+    "Copy logs": 1,
+    "Save to a file": 1,
+  });
+  // No card that says something didn't finish, and no Failed row: on the page or in the sidebar,
+  // whose stage waits on the person.
+  expect(view.queryAllByRole("alert")).toHaveLength(0);
+  expect(failedOnPage(view)).toBe(0);
+  const sidebar = view.getByRole("complementary", { name: "OpenBot progress" });
+  expect(sidebar.querySelectorAll(".step-status.bad")).toHaveLength(0);
+  // Memory is read from the marker, not the sentence: the line under the heading says it.
+  expect(view.container.querySelector("main .lede")?.textContent).toBe(
+    databaseCrashingSaid({ said: "", out_of_memory: true }),
+  );
+
+  await userEvent.click(view.getByRole("button", { name: "Repair database" }));
+  await expectHandover();
+  expect(
+    invokeCalls
+      .map((call) => call.command)
+      .filter((command) =>
+        ["repair_database", "upgrade_and_start", "start_stack"].includes(
+          command,
+        ),
+      ),
+  ).toEqual(["upgrade_and_start", "repair_database", "upgrade_and_start"]);
+});
+
+/*
+ * Every failed Start on the returning screen, not only the database's: the reason was said twice,
+ * once as a row that said "OpenBot did not start." with a Retry and the logs, again in a card with
+ * the logs a second time, under "ready to reopen" and a sidebar that said something else. Now the
+ * card is the page, with one Retry and the logs once, and the sidebar and heading say it didn't
+ * start.
+ */
+test("a failed Start on the returning screen says why once, with one Retry and the logs once", async () => {
+  setupConnectedLocalStack(
+    "/tmp/failed-start-once",
+    localStatus("ready", "valid"),
+  );
+  const said =
+    "Something else on this computer is using a port OpenBot needs. Close it, or restart the computer, and try again.";
+  let starts = 0;
+  const previous = invokeHandler;
+  invokeHandler = async (command, args) => {
+    if (command === "start_stack" && starts++ === 0)
+      throw {
+        said,
+        detail: "Bind for 0.0.0.0:3010 failed: port is already allocated",
+      };
+    return previous(command, args);
+  };
+  const view = await renderApp();
+  await view.findByText(said);
+  expect(view.getAllByRole("alert")).toHaveLength(1);
+  expect(
+    counted(view, "Retry", "Try again", "Copy logs", "Save to a file"),
+  ).toEqual({ Retry: 1, "Try again": 0, "Copy logs": 1, "Save to a file": 1 });
+  // No row on the page beside the card: the sidebar names the stage that failed.
+  expect(failedOnPage(view)).toBe(0);
+  expect(view.container.querySelectorAll("main > .sheet .step")).toHaveLength(
+    0,
+  );
+  const sidebar = view.getByRole("complementary", { name: "OpenBot progress" });
+  expect(sidebar.querySelectorAll(".step-status.bad")).toHaveLength(1);
+  expect(sidebar.querySelector(".rail-title")?.textContent).toBe(
+    view.getByRole("heading", { level: 1 }).textContent,
+  );
+  expect(view.container.querySelector("main .lede")).toBeNull();
+
+  await userEvent.click(view.getByRole("button", { name: "Retry" }));
+  await expectHandover();
+  expect(starts).toBe(2);
+});
+
 test("relaunch never starts a local stack that is not exactly ready and valid", async () => {
   for (const [readiness, licence, said] of [
     [
@@ -6656,7 +6853,7 @@ test("relaunch never starts a local stack that is not exactly ready and valid", 
       "unknown",
       "OpenBot started, and hasn't said yet whether it's ready.",
     ],
-    ["ready", "expired", "The evaluation licence has expired."],
+    ["ready", "invalid", "The evaluation licence is not valid."],
     [
       "degraded",
       "valid",
@@ -6676,6 +6873,59 @@ test("relaunch never starts a local stack that is not exactly ready and valid", 
     cleanup();
     invokeCalls = [];
   }
+});
+
+/**
+ * A dogfooding Mac, 30 days after setup, on 1.2.7 and again on 1.2.18: "OpenBot is stopped. Getting
+ * OpenBot ready: Failed. The evaluation licence has expired." Retry read the same licence forever,
+ * and nothing said what to do. The relaunch now renews it, asking the person for the agreement
+ * CopilotKit wants for each renewal, and OpenBot starts.
+ */
+test("relaunch with an ended licence renews it once the person accepts, and starts", async () => {
+  let renewed = false;
+  const renewals: unknown[] = [];
+  setupConnectedLocalStack(
+    "/tmp/local-eval-licence-ended",
+    localStatus("stopped", "expired"),
+  );
+  withLocalCli({
+    local_eval_terms: {
+      status: "required",
+      accepted: false,
+      version: "developer-edition-2026-10-01-web",
+      url: "https://copilotkit.ai/legal/developer-edition",
+      organizationName: "Acme",
+    },
+    renew_local_eval: (args: { acceptedEulaVersion: string | null }) => {
+      renewals.push(args.acceptedEulaVersion);
+      if (args.acceptedEulaVersion === null)
+        return {
+          ...localStatus("unknown", "unknown"),
+          outcome: "blocked",
+          stack: null,
+          reason: "eula-acceptance-required",
+        };
+      renewed = true;
+      return localStatus("unknown", "unknown");
+    },
+    run_local_eval: () =>
+      !renewed
+        ? localStatus("stopped", "expired")
+        : localStatus("ready", "valid"),
+  });
+  const view = await renderApp();
+  const accept = await view.findByRole("button", { name: "Accept and renew" });
+  expect(renewals).toEqual([null]);
+  expect(invokeCalls.some((call) => call.command === "start_stack")).toBe(
+    false,
+  );
+  await userEvent.click(accept);
+  await waitFor(() =>
+    expect(invokeCalls.some((call) => call.command === "start_stack")).toBe(
+      true,
+    ),
+  );
+  expect(renewals).toEqual([null, "developer-edition-2026-10-01-web"]);
 });
 
 /**

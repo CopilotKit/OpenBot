@@ -40,6 +40,8 @@ type Line = {
 let lines: Line[] = [];
 /** Each read of the lines, as asked. */
 let asked: URLSearchParams[] = [];
+/** People in the group besides "me", as the server holds them now. */
+let others: { kind: "person"; id: string; name: string; email: string }[] = [];
 let originalFetch: typeof fetch;
 
 function line(index: number, status = "completed"): Line {
@@ -100,6 +102,7 @@ beforeAll(() => {
             email: "me@example.test",
             creator: true,
           },
+          ...others,
         ],
         nextCursor: null,
       });
@@ -117,6 +120,7 @@ afterAll(() => {
 beforeEach(() => {
   queryClient.clear();
   asked = [];
+  others = [];
   lines = Array.from({ length: 450 }, (_, index) => line(index));
 });
 
@@ -165,6 +169,34 @@ test("while a Bot replies, each read asks only for what follows the newest line 
   expect(now?.messages.at(-1)?.id).toBe("line-0450");
   // The older page read before is still held.
   expect(now?.messages[0]?.id).toBe("line-0250");
+});
+
+/*
+ * FOUND IN THE SETTINGS MCP V4 END-TO-END RUN. Asked in the group, a Bot took somebody out of it; its
+ * reply ended, reads stopped, and the header still counted them until the page was opened again: the
+ * reads made while a reply streams skip the members, and the last of them is the one that sees it end.
+ */
+test("the read that sees a Bot's reply end reads who is in the group, which its turn may have changed", async () => {
+  others = [
+    { kind: "person", id: "marcus", name: "Marcus", email: "m@example.test" },
+  ];
+  const now = new Date().toISOString();
+  lines[449] = { ...line(449, "running"), createdAt: now };
+  await read();
+  expect(held()?.people.map((person) => person.userId)).toEqual([
+    "me",
+    "marcus",
+  ]);
+  // While it streams, a read skips the members.
+  await read();
+  expect(asked.length).toBeGreaterThan(1);
+
+  // The Bot takes Marcus out, and its reply ends.
+  others = [];
+  lines[449] = { ...line(449), createdAt: now };
+  await read();
+
+  expect(held()?.people.map((person) => person.userId)).toEqual(["me"]);
 });
 
 test("more new lines than one page holds reads the newest page again, so nothing between is left out", async () => {

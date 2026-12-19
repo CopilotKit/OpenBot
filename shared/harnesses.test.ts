@@ -1,6 +1,10 @@
+// ci-reads: shared/marks/*.svg, .github/published-images.json
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   DEFAULT_BOT_ENGINE,
+  declaredHarness,
   HARNESSES,
   harnessForImage,
   reachedThroughMastra,
@@ -23,6 +27,7 @@ test("carries every row the desktop picker offers, in its order", () => {
     "claude-agent-sdk",
     "openai-agents-sdk",
     "strands",
+    "strands-harness",
     "ag2",
     "langroid",
     "mastra",
@@ -31,22 +36,46 @@ test("carries every row the desktop picker offers, in its order", () => {
 });
 
 /*
- * A ChatGPT plan's Bot on OpenBot Desktop: OpenAI's Agents SDK, run on the plan's Sign in with
- * ChatGPT sign-in. It runs only on that sign-in, so the web dialog, which makes Bots on whatever key
- * the deployment holds, never offers it.
+ * OpenBot runs no OpenAI Agents SDK image of its own any more: a ChatGPT plan is a way to reach the
+ * model, and its Bots run on OpenBot's own engine. The row stays because the API spec, which
+ * released apps read, still accepts `openai-agents-sdk` as the declared framework of an agent
+ * somebody runs themselves, and the server checks a declared framework against this file
+ * (`declaredHarness`). So it names no image an installer could run or a release could publish, and
+ * nothing offers it.
  */
-test("runs a ChatGPT plan on the OpenAI Agents SDK, a row the web dialog never offers", () => {
-  const engine = HARNESSES.find((h) => h.id === "openai-agents-sdk");
-  expect(engine).toMatchObject({
+test("keeps the OpenAI Agents SDK as a declared framework only: no image, offered nowhere", () => {
+  const sdk = HARNESSES.find((h) => h.id === "openai-agents-sdk");
+  expect(sdk).toMatchObject({
     name: "OpenAI Agents SDK",
-    image: "agent-openai-agents",
-    port: 4216,
-    healthPath: "/health",
-    runPath: "",
-    credential: "chatgpt-plan",
+    image: null,
+    port: null,
+    healthPath: null,
+    credential: "their-endpoint",
     webCreate: false,
   });
+  expect(declaredHarness("openai-agents-sdk")).toBe(sdk);
   expect(WEB_HARNESSES.map((h) => h.id)).not.toContain("openai-agents-sdk");
+  // An image reference by the retired engine's name is not one OpenBot publishes.
+  expect(
+    harnessForImage("ghcr.io/copilotkit/openbot-agent-openai-agents@sha256:0f"),
+  ).toBeUndefined();
+});
+
+/*
+ * A row that names an image is one an installer runs and a release must publish, so the two lists
+ * are the same list. A row left naming an image the tree no longer builds (as the OpenAI Agents SDK
+ * row would have when its engine was retired) would send the Desktop installer after an image no
+ * release has; an image published with no row is one nothing can pick.
+ */
+test("names exactly the images a release publishes", () => {
+  const published = JSON.parse(
+    readFileSync(
+      join(import.meta.dir, "..", ".github", "published-images.json"),
+      "utf8",
+    ),
+  ) as string[];
+  const named = HARNESSES.flatMap(({ image }) => (image ? [image] : []));
+  expect([...named].sort()).toEqual([...published].sort());
 });
 
 test("leads the web list with the partners people look for, keeping the rest in order", () => {
@@ -62,6 +91,7 @@ test("leads the web list with the partners people look for, keeping the rest in 
     "pydantic-ai",
     "microsoft-agent-framework",
     "strands",
+    "strands-harness",
     "ag2",
     "langroid",
     "mastra",
@@ -83,7 +113,7 @@ test("the brands with no usable mark carry none", () => {
  */
 test("offers Mastra on the web, reached through Mastra's own API", () => {
   const notOfferable = HARNESSES.filter((h) => !h.webCreate).map((h) => h.id);
-  // Only the ChatGPT plan's engine, which runs on nothing but that plan's sign-in.
+  // Only the OpenAI Agents SDK, which is kept as a declared framework and names no image.
   expect(notOfferable).toEqual(["openai-agents-sdk"]);
   expect(
     HARNESSES.filter((h) => reachedThroughMastra(h.id)).map((h) => h.id),
@@ -165,13 +195,7 @@ test("marks Antigravity as needing Google's key rather than any provider's", () 
 });
 
 test("gives every row a credential the type actually names", () => {
-  const known = [
-    "any-provider",
-    "anthropic",
-    "chatgpt-plan",
-    "google",
-    "their-endpoint",
-  ];
+  const known = ["any-provider", "anthropic", "google", "their-endpoint"];
   for (const harness of HARNESSES) {
     expect(known).toContain(harness.credential);
   }

@@ -14,10 +14,15 @@ export interface RefusedTurn {
   /** The thread the turn would have run in. */
   threadId: string;
   /**
-   * The id of the thread's message the turn came after, as the app that sent it held the thread. Null where nothing says (a routine's or a task's turn, or the first turn of a thread): draw it after the thread's messages.
+   * The id of the thread's message the turn came after, as the app that sent it held the thread; for a routine's or a task's turn, the last message of the thread's newest run before it, from the server's own record of its runs. Null where nothing before the turn is known (the first turn of a thread, or one whose earlier runs were never recorded): draw it after the thread's messages.
    * @nullable
    */
   afterMessageId: string | null;
+  /**
+   * The ids of the messages the turn came after, newest first, at most 50: afterMessageId, then the one before it as the app that sent it held the thread, and so on; then, from the server's own record of the thread's runs that started before the turn was refused, the last message each run left and the person's message it answered, newest run first. So a turn no app sent (a routine's or a task's) and a turn kept before this list existed are placed too, wherever a run before them was recorded. A message the app held may never have reached the thread (one whose own run failed before it started), and a reply's id may differ from the one the thread keeps, so a client draws the turn after the newest of these its thread holds: right after it where it is afterMessageId, otherwise at the end of that message's turn, before the next message the person sent. Only where the thread holds none of them is the turn drawn after the thread's messages. Empty where nothing before the turn is known. Absent from a server that keeps only afterMessageId.
+   * @maxItems 50
+   */
+  afterMessageIds?: string[];
   /** What the turn was for: the person's message, or what a routine or a task asked. Null when nothing was said. */
   message: RefusedTurnMessage | null;
   /** Who started the turn: the person (person), a routine, check-in or goal (routine), or a task a Bot handed the work to (task). */

@@ -329,6 +329,7 @@ export function AddressBar({
   onGo,
   onMove,
   clear,
+  end,
   className,
   readOnlyHint,
 }: {
@@ -342,6 +343,11 @@ export function AddressBar({
   onGo: (url: string) => void;
   onMove: (action: "back" | "forward" | "reload") => void;
   clear?: { disabled: boolean; ask: () => void };
+  /**
+   * Drawn after the address, where a desktop browser keeps its own tools: a Bot's browser's Developer tools. The
+   * person's own browser draws nothing there. Not disabled with the bar: what is here decides for itself.
+   */
+  end?: ReactNode;
   /** Where the bar shares its row with other controls, the row draws the border instead. */
   className?: string;
 }) {
@@ -439,6 +445,7 @@ export function AddressBar({
           )}
         </InputGroupAddon>
       </InputGroup>
+      {end ? <div className="ml-1 flex items-center">{end}</div> : null}
     </form>
   );
 }

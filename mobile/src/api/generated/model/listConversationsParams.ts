@@ -3,6 +3,7 @@
  */
 import type { ConversationLimitParameter } from "./conversationLimitParameter";
 import type { CursorParameter } from "./cursorParameter";
+import type { ListConversationsMatch } from "./listConversationsMatch";
 
 export type ListConversationsParams = {
   /**
@@ -11,6 +12,10 @@ export type ListConversationsParams = {
    * @maxLength 200
    */
   q?: string;
+  /**
+   * What q is matched against. all, the default and what a server older than it always does, is the conversation's name from its Bots, what it is called, the person's first words in it and the last thing said in it. words leaves its Bots' names out, so a conversation is found only by its own words: for a search that lists Bots beside conversations, where a Bot's name would otherwise bring every conversation with it. Read only with q. A client sends words only where getDeployment says conversationSearchWords.
+   */
+  match?: ListConversationsMatch;
   /**
    * Only the conversations this Bot takes part in, one-Bot and group alike. A Bot the caller has no conversations with answers an empty page. Cannot be combined with q.
    * @minLength 1

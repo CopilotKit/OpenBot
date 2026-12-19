@@ -6,6 +6,7 @@ import {
   IconChevronDown,
   IconPlus,
 } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageEmpty,
   PageRows,
@@ -38,6 +39,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { failureSaid } from "@/lib/load-failure";
+import { addressForOutside, usePublicAppAddress } from "@/lib/public-address";
 import {
   createGithubBindingMutationOptions,
   githubBindingsQueryOptions,
@@ -54,9 +56,17 @@ import { queryClient } from "@/query-client";
  */
 export function GithubSources() {
   const bindings = useQuery(githubBindingsQueryOptions());
+  const publicAddress = usePublicAppAddress();
   const remove = useMutation(removeGithubBindingMutationOptions(queryClient));
   const [adding, setAdding] = useState(false);
-  const error = bindings.error ?? remove.error;
+  /** The repository asked about before it is removed, kept while the dialog closes. */
+  const [dropping, setDropping] = useState<{
+    id: string;
+    repository: string;
+  } | null>(null);
+  const [asking, setAsking] = useState(false);
+  // A refused removal is said in the dialog that asked, while it is open.
+  const error = bindings.error ?? (asking ? null : remove.error);
   return (
     <PageSection
       action={
@@ -95,12 +105,20 @@ export function GithubSources() {
               {index > 0 ? <Separator /> : null}
               <RepositoryRow
                 // The server's whole address for it, on the address it gives programs; a
-                // server from before `webhookUrl` is reached where the app is open.
+                // server from before `webhookUrl` is reached on its own web address, never
+                // OpenBot Desktop's on this computer.
                 address={
                   binding.webhookUrl ??
-                  `${window.location.origin}${binding.webhookPath}`
+                  addressForOutside(binding.webhookPath, publicAddress)
                 }
-                onRemove={() => remove.mutate(binding.id)}
+                onRemove={() => {
+                  remove.reset();
+                  setDropping({
+                    id: binding.id,
+                    repository: binding.repository,
+                  });
+                  setAsking(true);
+                }}
                 removing={remove.isPending}
                 repository={binding.repository}
               />
@@ -109,6 +127,24 @@ export function GithubSources() {
         </PageRows>
       )}
       {adding ? <AddRepositoryDialog onClose={() => setAdding(false)} /> : null}
+      <ConfirmDialog
+        action="Remove"
+        error={remove.error}
+        onConfirm={() => {
+          if (!dropping) return;
+          remove.mutate(dropping.id, { onSuccess: () => setAsking(false) });
+        }}
+        onOpenChange={setAsking}
+        open={asking}
+        pending={remove.isPending}
+        pendingAction="Removing…"
+        title={`Remove ${dropping?.repository ?? "this repository"}?`}
+      >
+        <p>
+          Its events stop starting work on your goals, and its webhook secret
+          stops working. You can add it again.
+        </p>
+      </ConfirmDialog>
     </PageSection>
   );
 }

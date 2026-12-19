@@ -145,6 +145,15 @@ describe("an allowed action that was not carried out", () => {
       expect(line).not.toContain("field-notes/save_field_note");
       expect(line).not.toMatch(/the person/i);
     }
+    // A server since Dec 2026 names the tool in words: read the same way.
+    expect(
+      decisionDetails(
+        notDone(
+          "recheck_refused",
+          "Not done: This Bot has not been given “Save field note” on Field Notes. Ask the person again if it is still needed.",
+        ),
+      ),
+    ).toEqual(["The Bot no longer had this action when it came to run."]);
   });
 
   test("every way it can end reads once, without the Bot's next step", () => {

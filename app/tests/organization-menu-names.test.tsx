@@ -1,8 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { test } from "./renderer-crash";
 
 /**
  * An organization's name reads whole in the account menu's organization switcher, and the switcher
@@ -45,7 +49,7 @@ const LONG_ORGANIZATION =
   "Alexandria Montgomery-Fitzwilliam's organization for northern research";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "organization-menu-names.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -130,12 +134,14 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 type Look = {
   /** The window's width; the strip sits at its left edge. */
   window?: number;
   also?: string[];
+  /** The stored name of the person's own organization, when not the one OpenBot gives it. */
+  own?: string;
   theme?: "light" | "dark";
   /** Another browser to draw it in, for the screenshots. */
   on?: Browser;
@@ -144,14 +150,14 @@ type Look = {
 /** The strip's account avatar, styled, for a person who shares `organization` too. */
 async function open(
   organization: string,
-  { window = 1440, also = [], theme = "light", on = browser }: Look = {},
+  { window = 1440, also = [], own, theme = "light", on = browser }: Look = {},
 ): Promise<Page> {
   const page = await on.newPage({
     viewport: { width: window, height: 520 },
     deviceScaleFactor: 2,
   });
   page.on("pageerror", (error) => console.error(error));
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
@@ -161,13 +167,14 @@ async function open(
       });
     if (path === "/menu.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
-    const font = join(figtree, path.split("/").pop() ?? "");
+    const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
     return route.fulfill({ status: 404 });
   });
   const query = new URLSearchParams({ organization });
   for (const name of also) query.append("also", name);
+  if (own !== undefined) query.set("own", own);
   await page.goto(`${ORIGIN}/?${query}`);
   await page.addStyleTag({ content: css });
   await avatar(page).waitFor();
@@ -241,6 +248,7 @@ async function tooltip(page: Page): Promise<string | null> {
   // The open one: the avatar's own tooltip, from its keyboard focus, can still be fading out.
   const popup = page.locator('[data-slot="tooltip-content"][data-open]');
   try {
+    // clock: a look for something that may not come, so it stops looking after this long.
     await popup.waitFor({ state: "visible", timeout: 3_000 });
   } catch {
     return null;
@@ -293,7 +301,9 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
         await highlighted.and(page.locator(":focus")).waitFor();
         expect(await tooltip(page)).toBe(LONG_ORGANIZATION);
         // The row's own name for assistive technology is the whole name: cutting it is only paint.
-        expect(await highlighted.textContent()).toBe(LONG_ORGANIZATION);
+        await expectSettled(() => highlighted.textContent()).toBe(
+          LONG_ORGANIZATION,
+        );
 
         // On to the next row, and the tooltip goes with the highlight.
         await page.keyboard.press("ArrowDown");
@@ -344,8 +354,8 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
         });
         await page.keyboard.press("Escape");
         await openSwitcher(page);
-        expect(
-          await page.locator('[role="menuitemradio"]').allTextContents(),
+        await expectSettled(() =>
+          page.locator('[role="menuitemradio"]').allTextContents(),
         ).toEqual(["Acme", ORGANIZATION, "Personal"]);
         // Each with its avatar: initials in a square, and the person's own, round, for Personal.
         const avatars = await page
@@ -398,9 +408,9 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
         });
         await item.waitFor();
         await item.hover();
-        expect(await item.isVisible()).toBe(true);
-        expect(
-          await page.locator('[data-slot="help-version"]').innerText(),
+        await expectSettled(() => item.isVisible()).toBe(true);
+        await expectSettled(() =>
+          page.locator('[data-slot="help-version"]').innerText(),
         ).toContain("v1.0.2");
         const box = await page
           .locator('[data-slot="help-version"]')
@@ -415,6 +425,75 @@ describe.skipIf(!asked)("an organization's name in the account menu", () => {
       }
     }, 60_000);
   }
+
+  /*
+   * Seen on OpenBot Cloud: a person's own organization was named after their company by the
+   * sign-up ("CopilotKit", from their address's domain). OpenBot called it "Personal" and the
+   * CopilotKit dashboard called it "CopilotKit", beside the company's own, so one organization
+   * read as two. A name the person's own organization carries, other than the one it is given,
+   * now shows beside "Personal".
+   */
+  test("the person's own organization keeps a name it was given elsewhere beside Personal", async () => {
+    const page = await open(ORGANIZATION, {
+      window: WINDOWS[0],
+      own: "CopilotKit",
+    });
+    try {
+      await openSwitcher(page);
+      await expectSettled(() =>
+        page.locator('[role="menuitemradio"]').allTextContents(),
+      ).toEqual(["Acme", ORGANIZATION, "Personal · CopilotKit"]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test.skipIf(!shots)(
+    "screenshots of a named own organization in Chromium and WebKit, light and dark",
+    async () => {
+      if (!shots) return;
+      mkdirSync(shots, { recursive: true });
+      const { webkit } = await import("playwright-core");
+      const engines: [string, Browser][] = [
+        ["chromium", browser],
+        ["webkit", await (webkit as BrowserType).launch()],
+      ];
+      try {
+        for (const [engine, on] of engines)
+          for (const theme of ["light", "dark"] as const)
+            for (const window of [WINDOWS[0], WINDOWS[2]]) {
+              const page = await open(ORGANIZATION, {
+                window,
+                own: "CopilotKit",
+                theme,
+                on,
+              });
+              try {
+                await openSwitcher(page);
+                await row(page, "Personal · CopilotKit").waitFor();
+                await page.screenshot({
+                  path: join(
+                    shots,
+                    `organization-menu-own-named-${engine}-${theme}-${window}.png`,
+                  ),
+                  clip: {
+                    x: 0,
+                    y: 0,
+                    width: Math.min(window, 820),
+                    height: 520,
+                  },
+                  animations: "disabled",
+                });
+              } finally {
+                await page.close();
+              }
+            }
+      } finally {
+        await engines[1]?.[1].close();
+      }
+    },
+    240_000,
+  );
 
   test.skipIf(!shots)(
     "screenshots in Chromium and WebKit, light and dark, wide and narrow",

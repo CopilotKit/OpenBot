@@ -11,7 +11,7 @@ afterAll(async () => {
 
 /**
  * The mark the artifacts host serves the app's page with, read the way main.tsx reads it. The server
- * writes it (server/src/artifacts/host/routes.ts, VIEWER_SURFACE_META): the surface, and the
+ * writes it (the server, VIEWER_SURFACE_META): the surface, and the
  * artifact's organization only for somebody who may already see the artifact.
  */
 const page = (head: string) =>

@@ -1,6 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { IconKey, IconPlus } from "@/components/icons";
+import { ConfirmDialog } from "@/components/layout/confirm-dialog";
 import {
   PageAddButton,
   PageEmpty,
@@ -19,7 +21,10 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { revokeCredentialMutationOptions } from "@/lib/credentials/mutations";
-import { credentialListQueryOptions } from "@/lib/credentials/queries";
+import {
+  type CredentialStatus,
+  credentialListQueryOptions,
+} from "@/lib/credentials/queries";
 import { loadFailure } from "@/lib/load-failure";
 import { useManagePaths } from "@/lib/manage-paths";
 import { queryClient } from "@/query-client";
@@ -57,6 +62,9 @@ export function CredentialsList() {
   const revokeCredential = useMutation(
     revokeCredentialMutationOptions(queryClient),
   );
+  /** The one asked about before it is revoked, kept while the dialog closes so its title holds. */
+  const [revoking, setRevoking] = useState<CredentialStatus | null>(null);
+  const [asking, setAsking] = useState(false);
 
   if (credentials.isPending) return null;
   if (credentials.error)
@@ -106,7 +114,11 @@ export function CredentialsList() {
                 disabled={
                   Boolean(credential.revokedAt) || revokeCredential.isPending
                 }
-                onClick={() => revokeCredential.mutate(credential.id)}
+                onClick={() => {
+                  revokeCredential.reset();
+                  setRevoking(credential);
+                  setAsking(true);
+                }}
                 size="sm"
                 variant="outline"
               >
@@ -117,6 +129,26 @@ export function CredentialsList() {
           {index !== credentials.data.length - 1 && <Separator />}
         </StaggerItem>
       ))}
+      <ConfirmDialog
+        action="Revoke"
+        error={revokeCredential.error}
+        onConfirm={() => {
+          if (!revoking) return;
+          revokeCredential.mutate(revoking.id, {
+            onSuccess: () => setAsking(false),
+          });
+        }}
+        onOpenChange={setAsking}
+        open={asking}
+        pending={revokeCredential.isPending}
+        pendingAction="Revoking…"
+        title={`Revoke the ${revoking?.provider ?? ""} ${noun}?`}
+      >
+        <p>
+          Anything that uses this {noun} stops working right away. You can't
+          undo this.
+        </p>
+      </ConfirmDialog>
     </PageRows>
   );
 }

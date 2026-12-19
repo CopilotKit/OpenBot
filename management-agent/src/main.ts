@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 /** The agent's entry point in its container. */
 import { ManagementAgent } from "./agent";
+import { CertificateRenewal } from "./certificate-renewal";
 import { ManagementClient } from "./client";
 import { loadAgent } from "./config";
-import { enrolledAgent, newInstallCheck } from "./enroll";
+import { enrolledAgent, KubeSecretStore, newInstallCheck } from "./enroll";
 import { Kube } from "./kube";
 
 const log = (message: string, fields?: Record<string, unknown>) =>
@@ -26,10 +27,23 @@ const agent = await enrolledAgent(loaded, kube, {
   log,
   signal: controller.signal,
 });
-const management = new ManagementAgent(
+const client = new ManagementClient(
+  agent.config.managementUrl,
+  agent.credentials,
+);
+const management = new ManagementAgent(agent, kube, client, log);
+// The certificate is renewed before it expires, into the agent's own Secret when it has one.
+const { enrollment } = agent.config;
+management.renewal = new CertificateRenewal(
   agent,
-  kube,
-  new ManagementClient(agent.config.managementUrl, agent.credentials),
+  client,
+  enrollment
+    ? new KubeSecretStore(
+        kube,
+        agent.config.agentNamespace,
+        enrollment.credentialsSecret,
+      )
+    : null,
   log,
 );
 // The service refusing this agent's heartbeats can mean its install was retired (an admin's

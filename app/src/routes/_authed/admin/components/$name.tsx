@@ -1,3 +1,4 @@
+import { formatDateTime } from "@openbot/shared/time-text";
 import {
   type UseQueryResult,
   useMutation,
@@ -289,7 +290,7 @@ function SheetRow({
 }) {
   return (
     <Item
-      className="w-full text-left transition-colors hover:bg-muted/50"
+      className="w-full text-left"
       /*
        * No children on the render element. `useRender` merges props, and children given here would
        * replace the row's own — which is how this first drew as three empty rows. The button takes
@@ -463,7 +464,7 @@ function ComponentDetail({
            * own copy of a starter Bot among them, and names whose each one is.
            */}
           <Item
-            className="w-full text-left transition-colors hover:bg-muted/50"
+            className="w-full text-left"
             /* No children on the render element: they would replace the row's own. */
             render={
               <Link
@@ -505,7 +506,7 @@ function ComponentDetail({
           </FactRow>
           <Separator />
           <FactRow label="Last changed">
-            {new Date(component.updatedAt).toLocaleString()}
+            {formatDateTime(component.updatedAt)}
             {component.updatedBy ? ` by ${component.updatedBy}` : null}
           </FactRow>
         </PageRows>

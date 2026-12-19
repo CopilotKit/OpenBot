@@ -8,7 +8,9 @@ import type { ResetPlan } from "@/lib/bot-lifecycle/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import {
   botOperationPath,
+  botPath,
   botResponse,
+  problemResponse,
   resetResponse,
   type SentRequest,
   sentRequest,
@@ -143,18 +145,25 @@ test("unhiding a hidden Bot keeps the person on its page", async () => {
   expectOneWrite(botOperationPath("expenses", "unhide"));
 });
 
+/**
+ * The writes sent so far. A press's write is waited for by what it is, not by counting every
+ * request: the reads its success sets off may still be going out, each in its turn
+ * (`REQUESTS_AT_ONCE`, lib/client.ts), when the next half of a test starts counting.
+ */
+const writesSent = () => requests.filter((request) => request.method !== "GET");
+
 test("pinning and unpinning a Bot are the API's pin and unpin", async () => {
   serving();
   const view = draw(BOT);
   fireEvent.click(view.getByRole("switch", { name: "Pinned" }));
-  await waitFor(() => expect(requests).toHaveLength(1));
+  await waitFor(() => expect(writesSent()).toHaveLength(1));
   expectOneWrite(botOperationPath("expenses", "pin"));
   cleanup();
 
   serving();
   const pinned = draw({ ...BOT, pinned: true });
   fireEvent.click(pinned.getByRole("switch", { name: "Pinned" }));
-  await waitFor(() => expect(requests).toHaveLength(1));
+  await waitFor(() => expect(writesSent()).toHaveLength(1));
   expectOneWrite(botOperationPath("expenses", "unpin"));
 });
 
@@ -167,6 +176,60 @@ test("duplicating opens the copy", async () => {
     expect(onDuplicated).toHaveBeenCalledWith("expenses-copy"),
   );
   expectOneWrite(botOperationPath("expenses", "duplicate"));
+});
+
+/*
+ * FOUND ON OPENBOT CLOUD, 14 December 2026. The server refused a Duplicate, the page said why, and
+ * the same refusal also escaped the press as a promise nobody handled, which the app reported to
+ * OpenBot as an error of its own. A refused press is said on the page and is not an app error, for
+ * every press here that writes: Duplicate, Hidden and Delete.
+ */
+test("a refused press is said on the page, goes nowhere, and leaves no promise unhandled", async () => {
+  const unhandled: unknown[] = [];
+  const record = (reason: unknown) => unhandled.push(reason);
+  process.on("unhandledRejection", record);
+  try {
+    requests.length = 0;
+    global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const sent = sentRequest(input, init);
+      requests.push(sent);
+      return sent.method === "GET"
+        ? botResponse(BOT)
+        : problemResponse(400, "That can't be done to this Bot.");
+    }) as unknown as typeof fetch;
+    const onHidden = mock(() => {});
+    const onDuplicated = mock((_copyId: string) => {});
+    const onDeleted = mock(() => {});
+    const view = draw(BOT, { onHidden, onDuplicated, onDeleted });
+
+    fireEvent.click(view.getByRole("button", { name: /Duplicate/ }));
+    expect(await view.findByRole("alert")).toBeTruthy();
+    cleanup();
+
+    const hiding = draw(BOT, { onHidden, onDuplicated, onDeleted });
+    fireEvent.click(hiding.getByRole("switch", { name: "Hidden" }));
+    expect(await hiding.findByRole("alert")).toBeTruthy();
+    cleanup();
+
+    const deleting = draw(BOT, { onHidden, onDuplicated, onDeleted });
+    fireEvent.click(deleting.getByRole("button", { name: /^Delete/ }));
+    fireEvent.click(await deleting.findByRole("button", { name: "Delete" }));
+    expect(await deleting.findByRole("alert")).toBeTruthy();
+
+    // A rejection nobody handled is reported on the next turns of the event loop.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(unhandled).toEqual([]);
+    expect(onDuplicated).not.toHaveBeenCalled();
+    expect(onHidden).not.toHaveBeenCalled();
+    expect(onDeleted).not.toHaveBeenCalled();
+    expect(writesSent().map((request) => request.path)).toEqual([
+      botOperationPath("expenses", "duplicate"),
+      botOperationPath("expenses", "hide"),
+      botPath("expenses"),
+    ]);
+  } finally {
+    process.off("unhandledRejection", record);
+  }
 });
 
 test("a Bot an admin assigned to you reads as pinned and cannot be hidden or unpinned", () => {

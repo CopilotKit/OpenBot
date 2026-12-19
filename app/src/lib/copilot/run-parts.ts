@@ -5,14 +5,18 @@ import {
   sentByReference,
 } from "@openbot/shared/run-parts";
 import type { QueryClient } from "@tanstack/react-query";
+import { takeFirstRunAnswer } from "@/lib/copilot/first-run";
+import { afterCutResults, hasSettled } from "@/lib/copilot/live-window";
 import {
   HISTORY_READ_CEILING_MS,
+  readEveryPage,
   readThreadMessages,
 } from "@/lib/copilot/thread-messages";
 import {
   type DeploymentCapabilities,
   deploymentKeys,
 } from "@/lib/deployment/queries";
+import { keptByThePage } from "@/lib/page-memory";
 
 /**
  * THE HISTORY. A conversation read a page at a time (`thread-messages.ts`) holds only its newest
@@ -58,10 +62,15 @@ const RUN_ONLY = /\/agent\/([^/]+)\/run$/;
 /**
  * The run with every message of its conversation: the stored messages before the first one it
  * carries, then the ones it carries. Undefined when the history can't be read.
+ *
+ * `paged`: the server reads a conversation a page at a time (`runHistoryByReference`), so the
+ * history is read that way too ({@link readEveryPage}), and the server never reads and parses the
+ * whole thread for one answer. A server that doesn't page is asked for it whole, as before.
  */
 async function withWholeHistory(
   url: string,
   run: Record<string, unknown>,
+  paged: boolean,
 ): Promise<Record<string, unknown> | undefined> {
   const agentId = RUN_ONLY.exec(
     new URL(url, "http://openbot.invalid").pathname,
@@ -73,11 +82,14 @@ async function withWholeHistory(
     !Array.isArray(messages)
   )
     return undefined;
-  const stored = await readThreadMessages(
-    run.threadId,
-    decodeURIComponent(agentId),
-    { deadlineMs: HISTORY_READ_CEILING_MS },
-  );
+  const stored = paged
+    ? await readEveryPage(run.threadId, decodeURIComponent(agentId))
+    : await readThreadMessages(
+        run.threadId,
+        decodeURIComponent(agentId),
+        // whole conversation: a server that doesn't page answers all of it to any read, and a run it can't put the history back for must carry every message.
+        { deadlineMs: HISTORY_READ_CEILING_MS },
+      );
   if (stored.availability !== "ready") return undefined;
   const carried = new Set(
     messages.map((message) => (message as { id?: unknown })?.id),
@@ -191,7 +203,11 @@ function partialHistoryOf(
   if (!run || typeof url !== "string") return undefined;
   if (!RUN_ONLY.test(new URL(url, "http://openbot.invalid").pathname))
     return undefined;
-  if (typeof run.threadId !== "string" || !partOfHistory.has(run.threadId))
+  // Part of it read a page at a time, or its older steps settled off the agent (`live-window.ts`).
+  if (
+    typeof run.threadId !== "string" ||
+    !(partOfHistory.has(run.threadId) || hasSettled(run.threadId))
+  )
     return undefined;
   const first = Array.isArray(run.messages)
     ? (run.messages[0] as { id?: unknown } | undefined)
@@ -201,37 +217,87 @@ function partialHistoryOf(
     : undefined;
 }
 
+/**
+ * A run of a conversation that holds results this page cut short, from just after the last of them,
+ * and the first message it then carries; undefined for a run that carries none, and for a join.
+ */
+function withoutCutResults(
+  url: unknown,
+  run: Record<string, unknown> | undefined,
+): { run: Record<string, unknown>; historyBefore: string } | undefined {
+  if (!run || typeof url !== "string") return undefined;
+  if (!RUN_ONLY.test(new URL(url, "http://openbot.invalid").pathname))
+    return undefined;
+  if (typeof run.threadId !== "string" || !Array.isArray(run.messages))
+    return undefined;
+  const from = afterCutResults(run.threadId, run.messages);
+  if (from === undefined) return undefined;
+  const messages = run.messages.slice(from);
+  const first = (messages[0] as { id?: unknown } | undefined)?.id;
+  if (typeof first !== "string" || first === "") return undefined;
+  return { run: { ...run, messages }, historyBefore: first };
+}
+
 /** `send`, with the runs it posts sent by reference wherever the server says it takes them. */
 export function partsByReference(send: Fetch, queries: QueryClient): Fetch {
   if (wrapped.has(send)) return send;
   const existing = wrappers.get(send);
   if (existing) return existing;
   const sending: Fetch = async (url, init) => {
-    const run = runOf(url, init);
+    /*
+     * A RUN NEVER CARRIES A RESULT THIS PAGE CUT SHORT (`live-window.ts`): it starts just after the
+     * last one, and the server puts every stored message before it back in front, whole.
+     */
+    const asked = runOf(url, init);
+    /*
+     * A CONVERSATION'S FIRST RUN, ALREADY STARTED WITH THE CONVERSATION (`first-run.ts`): answered
+     * with what the server answered it, once, so the SDK joins the run going. A part the server
+     * didn't hold, or a form it refused, goes on as any run so refused does: sent again, whole.
+     */
+    const first =
+      asked && typeof url === "string" && RUN_ONLY.test(pathOf(url))
+        ? takeFirstRunAnswer(asked)
+        : undefined;
+    if (first) {
+      const answered = answerOf(first);
+      if (answered.ok) {
+        for (const hash of first.carried) held.add(hash);
+        return answered;
+      }
+      const refused = await refusalOf(answered);
+      if (refused === "needed") held.clear();
+      else if (refused === "form") formRefused = true;
+      else return answered;
+    }
+    const fromCut = withoutCutResults(url, asked);
+    const run = fromCut?.run ?? asked;
+    const request: RequestInit | undefined = fromCut
+      ? { ...init, body: JSON.stringify(fromCut.run) }
+      : init;
     const capabilities = queries.getQueryData<DeploymentCapabilities>(
       deploymentKeys.capabilities(),
     );
     const offered = capabilities?.runPartsByReference === true;
+    const historyTaken = capabilities?.runHistoryByReference === true;
     // Part of its conversation, and the first message to put the rest back in front of.
-    const historyBefore = partialHistoryOf(url, run);
+    const historyBefore = fromCut?.historyBefore ?? partialHistoryOf(url, run);
     /*
      * A run carrying part of its conversation, to a server that can't put the rest back, goes with
      * the whole history this page reads first, or not at all (see `partOfHistory`).
      */
     const sendWhole = async (): Promise<Response> => {
-      if (!run || historyBefore === undefined) return send(url, init);
-      const whole = await withWholeHistory(url, run);
+      if (!run || historyBefore === undefined) return send(url, request);
+      const whole = await withWholeHistory(url, run, historyTaken);
       if (!whole)
         throw new Error(
           "This conversation's history couldn't be read. Try again in a moment.",
         );
-      return send(url, { ...init, body: JSON.stringify(whole) });
+      return send(url, { ...request, body: JSON.stringify(whole) });
     };
     if (!run || !offered || formRefused) return sendWhole();
     // The state this page holds is the state a run ended on, which the server kept as it ended.
     const stateHeld =
       capabilities?.runStateByReference === true ? () => true : undefined;
-    const historyTaken = capabilities?.runHistoryByReference === true;
     if (historyBefore !== undefined && !historyTaken) return sendWhole();
     const post = async (whole: boolean, input = run) => {
       const { body, carried } = await byReference(
@@ -245,7 +311,10 @@ export function partsByReference(send: Fetch, queries: QueryClient): Fetch {
             : {}),
         },
       );
-      const response = await send(url, { ...init, body: JSON.stringify(body) });
+      const response = await send(url, {
+        ...request,
+        body: JSON.stringify(body),
+      });
       if (response.ok) for (const hash of carried) held.add(hash);
       return response;
     };
@@ -255,11 +324,21 @@ export function partsByReference(send: Fetch, queries: QueryClient): Fetch {
     if (refusal === "needed") {
       held.clear();
       /*
-       * Sent again with every part, and every message where it carried part of its history: the
-       * server said it doesn't hold something the run named, and which it was isn't said.
+       * Sent again with every part: the server said it doesn't hold something the run named, and
+       * which it was isn't said.
+       *
+       * THE HISTORY STAYS BY REFERENCE ON THAT FIRST TRY. The server reads a run's older history only
+       * once it holds every other part (`fillRunParts`), so a run refused for a part it no longer
+       * held (one gone after 30 days, say) goes through once that part is carried. It used to read
+       * the conversation's whole history here too, every time: a long conversation read whole,
+       * by a server that pages, for a tool list it had let go. Only a run refused again, with every
+       * part carried, is refused for its history (the store doesn't hold its first message), and
+       * goes with every message.
        */
-      if (historyBefore === undefined) return post(true);
-      const whole = await withWholeHistory(url, run);
+      const again = await post(true);
+      if (historyBefore === undefined || again.ok) return again;
+      if ((await refusalOf(again)) !== "needed") return again;
+      const whole = await withWholeHistory(url, run, historyTaken);
       if (!whole)
         throw new Error(
           "This conversation's history couldn't be read. Try again in a moment.",
@@ -275,6 +354,40 @@ export function partsByReference(send: Fetch, queries: QueryClient): Fetch {
   wrapped.add(sending);
   wrappers.set(send, sending);
   return sending;
+}
+
+function pathOf(url: string): string {
+  return new URL(url, "http://openbot.invalid").pathname;
+}
+
+/** The runtime's answer to a run, as the server handed it back with the conversation. */
+function answerOf(first: { status: number; body: unknown }): Response {
+  return new Response(JSON.stringify(first.body ?? null), {
+    status: first.status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+/**
+ * A conversation's first run in the form its run request would carry it (`first-run.ts`): its parts
+ * by reference where the server takes them, and whole otherwise, with the hashes it carries.
+ */
+export async function firstRunBody(
+  run: Record<string, unknown>,
+  queries: QueryClient,
+): Promise<{ body: Record<string, unknown>; carried: string[] }> {
+  const capabilities = queries.getQueryData<DeploymentCapabilities>(
+    deploymentKeys.capabilities(),
+  );
+  if (capabilities?.runPartsByReference !== true || formRefused)
+    return { body: run, carried: [] };
+  const { body, carried } = await byReference(run, (hash) => held.has(hash), {
+    whole: false,
+    ...(capabilities.runStateByReference === true
+      ? { stateHeld: () => true }
+      : {}),
+  });
+  return { body, carried: [...carried] };
 }
 
 /** The agents already given this. */
@@ -317,3 +430,4 @@ export function forgetHeldRunParts(): void {
   formRefused = false;
   partOfHistory.clear();
 }
+keptByThePage(forgetHeldRunParts);

@@ -6,6 +6,8 @@
  * keeps working when a deployment switches provider, and the transcript can say "Search the web"
  * instead of naming whichever vendor answered.
  */
+import { WEB_FETCH_TOOL } from "./web-fetch";
+
 export type ResearchRole = "search" | "fetch";
 
 /**
@@ -43,7 +45,7 @@ const FIRECRAWL: ResearchTools = Object.freeze({
 /**
  * The research tools on each catalogue entry, by the entry's key.
  *
- * Here rather than on the entries in `server/src/plugins/catalogue.ts` because the app labels these
+ * Here rather than on the entries in the server because the app labels these
  * tools too, and it cannot import the server. A key here that is not a catalogue entry is a test
  * failure, so the two lists cannot drift.
  */
@@ -98,8 +100,13 @@ export function researchRoleOf(ref: string): ResearchRole | null {
  * Granted tools reach a model as `mcp__<server>__<tool>`. A Bot running its own loop sees only those
  * names, not the refs the server holds, so this is how it learns whether it was offered a search
  * tool on this run.
+ *
+ * OpenBot's own page read (`openbot_web_fetch`, ./web-fetch.ts) reads pages by URL too, so it is a
+ * fetch wherever a step is sorted by what it does: drawn as the pages it read, and a page it read
+ * vouching for links on its own site as a research app's read does.
  */
 export function researchRoleOfToolName(name: string): ResearchRole | null {
+  if (name === WEB_FETCH_TOOL) return "fetch";
   if (!name.startsWith("mcp__")) return null;
   const rest = name.slice("mcp__".length);
   const separator = rest.indexOf("__");
@@ -108,6 +115,142 @@ export function researchRoleOfToolName(name: string): ResearchRole | null {
     rest.slice(0, separator),
     rest.slice(separator + 2),
   );
+}
+
+/**
+ * A PAGE A RESEARCH APP COULD NOT READ IS NEVER A SOURCE.
+ *
+ * FOUND IN THE PER-MODEL ROUND (18 Dec 2026). A Bot cited a source whose read had failed: the fetch
+ * said the page was unreadable, and a name from it still appeared as a source. Read live the same
+ * day, each research app answers a failed read as a call that worked: Firecrawl's scrape of a page
+ * that answers 404 sends the site's not-found page whole, its markdown, its title ("Exa | Search API
+ * for AI Agents") and its site name, with `metadata.statusCode: 404`; Parallel's fetch lists the page
+ * under `errors` beside `results`; Exa's says `Error fetching <url>: CRAWL_NOT_FOUND` after the pages
+ * it read. None sets `isError`, so the server wrote each asked address down as a site read, and a
+ * title from an error page reached the model as if it were the page.
+ *
+ * THE LEADERS (read 18 Dec 2026). Claude's `web_fetch` answers a failed read with an error code and no
+ * content (`web_fetch_tool_result_error`, `url_not_accessible`), and its citations point into a
+ * document that was returned (platform.claude.com/docs/en/agents-and-tools/tool-use/web-fetch-tool);
+ * Gemini's URL context gives each address its own retrieval status (`url_retrieval_status`,
+ * docs.cloud.google.com/vertex-ai/generative-ai/docs/url-context); OpenAI's citations are annotations
+ * on content it retrieved (developers.openai.com/api/docs/guides/tools-web-search). So a page that
+ * failed has nothing to cite, and is never listed as read.
+ */
+
+/** Why an object in a research answer stands for a page that was not read, or undefined. */
+export function notReadReason(value: unknown): string | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  const entry = value as Record<string, unknown>;
+  // Already marked by OpenBot (`withUnreadPagesMarked`).
+  if (typeof entry.not_read === "string") return entry.not_read;
+  const metadata =
+    entry.metadata &&
+    typeof entry.metadata === "object" &&
+    !Array.isArray(entry.metadata)
+      ? (entry.metadata as Record<string, unknown>)
+      : {};
+  const status = [
+    entry.http_status_code,
+    entry.statusCode,
+    entry.status_code,
+    metadata.statusCode,
+    metadata.status_code,
+  ].find((code): code is number => typeof code === "number");
+  if (status !== undefined && status >= 400)
+    return `the site answered ${status}${typeof metadata.error === "string" ? ` ${metadata.error}` : typeof entry.error === "string" ? ` ${entry.error}` : ""}`;
+  if (typeof entry.error_type === "string") return entry.error_type;
+  if (
+    typeof entry.status === "string" &&
+    /^(?:error|failed|failure)$/i.test(entry.status)
+  )
+    return typeof entry.error === "string" ? entry.error : entry.status;
+  return undefined;
+}
+
+/** The address an entry of a research answer is about: its own, or its metadata's. */
+function addressOf(entry: Record<string, unknown>): string | undefined {
+  const metadata =
+    entry.metadata &&
+    typeof entry.metadata === "object" &&
+    !Array.isArray(entry.metadata)
+      ? (entry.metadata as Record<string, unknown>)
+      : {};
+  for (const value of [
+    entry.url,
+    entry.link,
+    entry.id,
+    metadata.sourceURL,
+    metadata.url,
+  ])
+    if (typeof value === "string" && /^https?:\/\//i.test(value)) return value;
+  return undefined;
+}
+
+/** A page a research answer says it could not read, and why. */
+export type UnreadPage = { url: string; reason: string };
+
+/** Exa's line for a page it could not read: `Error fetching <url>: CRAWL_NOT_FOUND`. */
+const EXA_NOT_READ = /^Error fetching (https?:\/\/\S+?):\s*(.+)$/gm;
+
+function parsed(text: string): unknown {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return undefined;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A research answer with every page it could not read marked as such and holding nothing from that
+ * page: in JSON, each such entry (a not-found page's markdown and title, an error under `errors`)
+ * becomes `{ url, not_read }`; in text, Exa's own line already holds nothing of the page. With the
+ * pages it could not read, and whether it read none at all.
+ */
+export function withUnreadPagesMarked(answer: string): {
+  text: string;
+  unread: UnreadPage[];
+  readNone: boolean;
+} {
+  const unread: UnreadPage[] = [];
+  const json = parsed(answer);
+  if (json === undefined) {
+    for (const match of answer.matchAll(EXA_NOT_READ))
+      if (match[1] && match[2])
+        unread.push({ url: match[1], reason: match[2].trim() });
+    const rest = answer.replace(EXA_NOT_READ, "").trim();
+    return { text: answer, unread, readNone: unread.length > 0 && !rest };
+  }
+  let read = 0;
+  const marked = (value: unknown, depth: number): unknown => {
+    if (depth > 6) return value;
+    if (Array.isArray(value))
+      return value.map((item) => marked(item, depth + 1));
+    if (!value || typeof value !== "object") return value;
+    const entry = value as Record<string, unknown>;
+    const url = addressOf(entry);
+    const reason = url ? notReadReason(entry) : undefined;
+    if (url && reason) {
+      unread.push({ url, reason });
+      return { url, not_read: reason };
+    }
+    if (url) read += 1;
+    return Object.fromEntries(
+      Object.entries(entry).map(([key, inner]) => [
+        key,
+        key === "metadata" ? inner : marked(inner, depth + 1),
+      ]),
+    );
+  };
+  const result = marked(json, 0);
+  if (unread.length === 0) return { text: answer, unread, readNone: false };
+  return {
+    text: JSON.stringify(result, null, answer.includes("\n") ? 2 : undefined),
+    unread,
+    readNone: read === 0,
+  };
 }
 
 /**

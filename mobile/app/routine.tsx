@@ -23,16 +23,18 @@ import {
 import { headerActions } from "../src/header";
 import { IconPencil } from "../src/icons";
 import { queries } from "../src/queries";
-import { runLabel, runTone, when } from "../src/routines";
+import {
+  nextRunLine,
+  runLabel,
+  runTone,
+  startsLine,
+  when,
+} from "../src/routines";
 import { useAction } from "../src/use-action";
 import { useFocusRefresh } from "../src/use-focus-refresh";
 import { useLoad } from "../src/use-load";
 import { useLoadPages } from "../src/use-load-pages";
 import { took } from "../src/when";
-
-/** A time zone as a person says it: "America/Los_Angeles" as "Los Angeles". */
-const zoneName = (zone: string) =>
-  (zone.split("/").pop() ?? zone).replace(/_/g, " ");
 
 /**
  * One routine, as a Bot's page opens: the orb of the Bot that runs it, its name and its Bot, then
@@ -147,11 +149,7 @@ export default function RoutineScreen() {
           <Rows iconless>
             <Row
               title="Active"
-              description={
-                routine.enabled
-                  ? `Next run ${when(routine.nextRunAt)}`
-                  : "Paused"
-              }
+              description={nextRunLine(routine)}
               trailing={
                 <Toggle
                   label="Active"
@@ -163,10 +161,7 @@ export default function RoutineScreen() {
                 />
               }
             />
-            <Row
-              title="Schedule"
-              description={`${routine.schedule}, ${zoneName(routine.timezone)} time`}
-            />
+            <Row title="Schedule" description={startsLine(routine)} />
             <Row
               title="Reports in"
               description={
@@ -205,18 +200,18 @@ export default function RoutineScreen() {
               <Rows iconless>
                 {runs.data.map((run) => (
                   <View key={run.id} className="gap-0.5 px-3 py-2.5">
-                    {runLabel(run.status) ? (
+                    {runLabel(run.status, run.stopReason) ? (
                       <Text
                         variant="label"
                         tone={runTone(run.status)}
                         className="font-semibold"
                       >
-                        {runLabel(run.status)}
+                        {runLabel(run.status, run.stopReason)}
                       </Text>
                     ) : null}
                     <Text variant="caption" tone="muted">
                       {[
-                        when(run.startedAt),
+                        when(run.startedAt, routine.timezone),
                         // A skipped run did no work, so it took no time worth saying.
                         run.status !== "skipped" &&
                           took(run.startedAt, run.finishedAt) &&

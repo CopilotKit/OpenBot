@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -20,6 +20,9 @@ import {
   rustTarget,
   signingFromEnv,
 } from "./signed-build";
+
+// It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (3 ms on a laptop), at least 15 s, not bun's default 5 s.
+setDefaultTimeout(15_000);
 
 const temps: string[] = [];
 afterEach(() => {
@@ -240,6 +243,84 @@ test("a candidate with no release to pin to is not built", () => {
   );
 });
 
+// The Windows signing runner may have no bash for scripts/gh.sh, so the download is tried again
+// here, the same way: a 5xx, a rate limit or a dropped connection again, anything else at once.
+test("a candidate's release download rides out GitHub's blips, and a missing release fails at once", () => {
+  const manifest = { version: "v0.3.0-rc.1", commit: SHA, images: {} };
+  const blips = [
+    "HTTP 502: Bad Gateway (https://api.github.com/repos/CopilotKit/OpenBot/releases/tags/v0.3.0-rc.1)",
+    "You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)",
+    "error connecting to api.github.com",
+  ];
+  const { run: answer } = fakeRun(manifest);
+  const calls: string[][] = [];
+  const run: Runner = (cmd, cwd) => {
+    calls.push(cmd);
+    const blip = blips[calls.length - 1];
+    return blip ? { code: 1, stdout: "", stderr: blip } : answer(cmd, cwd);
+  };
+  const waits: number[] = [];
+  const dir = desktop(candidate);
+  const result = planSignedBuild({
+    desktop: dir,
+    platform: "win32",
+    arch: "x64",
+    overlay: "src-tauri/tauri.windows-signing.conf.json",
+    repository: "CopilotKit/OpenBot",
+    workDir: join(dir, "work"),
+    bun: "bun",
+    run,
+    wait: (seconds) => waits.push(seconds),
+    // Every wait drawn at the top of its range, so the waits are the same every run.
+    random: () => 1,
+  });
+  expect(result.pinned).toBe("v0.3.0-rc.1");
+  expect(calls.filter((cmd) => cmd[0] === "gh")).toHaveLength(4);
+  // Up to 5 s, then a rate limit's 60 s and up to a tenth more, then up to 20 s.
+  expect(waits).toEqual([5, 66, 20]);
+
+  // Drawn at random under each ceiling, so release jobs a blip hit together don't ask together.
+  const drawn: number[] = [];
+  const { run: answerAgain } = fakeRun(manifest);
+  let tries = 0;
+  planSignedBuild({
+    desktop: desktop(candidate),
+    platform: "win32",
+    arch: "x64",
+    overlay: "src-tauri/tauri.windows-signing.conf.json",
+    repository: "CopilotKit/OpenBot",
+    workDir: join(dir, "work-drawn"),
+    bun: "bun",
+    run: (cmd, cwd) => {
+      const blip = cmd[0] === "gh" ? blips[tries++] : undefined;
+      return blip
+        ? { code: 1, stdout: "", stderr: blip }
+        : answerAgain(cmd, cwd);
+    },
+    wait: (seconds) => drawn.push(seconds),
+    random: () => 0.5,
+  });
+  expect(drawn).toEqual([3, 63, 10]);
+
+  const missing: number[] = [];
+  const { run: none, calls: tried } = fakeRun();
+  expect(() =>
+    planSignedBuild({
+      desktop: desktop(candidate),
+      platform: "win32",
+      arch: "x64",
+      overlay: "src-tauri/tauri.windows-signing.conf.json",
+      repository: "CopilotKit/OpenBot",
+      workDir: join(dir, "work-missing"),
+      bun: "bun",
+      run: none,
+      wait: (seconds) => missing.push(seconds),
+    }),
+  ).toThrow(/release not found/);
+  expect(tried.filter((cmd) => cmd[0] === "gh")).toHaveLength(1);
+  expect(missing).toEqual([]);
+});
+
 test("an internal signed build is never pinned, even from a candidate's branch", () => {
   const dir = desktop({
     version: "0.3.0-rc.1-internal.gaaaaaaaaaaaa",
@@ -382,10 +463,10 @@ test("desktop-build.yml restores no cache for a release", () => {
     };
   };
   const steps = workflow.jobs.app.steps;
-  const bun = steps.find((step) => step.uses?.startsWith("oven-sh/setup-bun@"));
-  expect(bun?.with?.["no-cache"]).toBe(
+  const bun = steps.find((step) => step.uses === "$/.github/actions/setup-bun");
+  expect(bun?.with?.cache).toBe(
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the workflow's own expression, unexpanded.
-    "${{ inputs.channel == 'release' || runner.os == 'Windows' }}",
+    "${{ inputs.channel != 'release' }}",
   );
   const rust = steps.find((step) =>
     step.uses?.startsWith("Swatinem/rust-cache@"),
@@ -402,8 +483,21 @@ test("desktop-build.yml restores no cache for a release", () => {
 // Since 2026-11-11 every startup (windows-latest) run failed in setup-bun with "Unable to locate
 // executable file: C:\Users\runneradmin\.bun\bin\bun.exe": the cached bun.exe is kept relative to
 // the workspace, so one saved on a C: workspace restored beside D: on a runner whose workspace is
-// there. A Windows job installs Bun without the cache.
+// there. A Windows job installs Bun without the cache: .github/actions/setup-bun, which every job
+// installs Bun through, never hands cached-tool the cache on Windows.
 test("setup-bun on a Windows job never restores the cached Bun", () => {
+  const action = Bun.YAML.parse(
+    readFileSync(
+      join(import.meta.dir, "../../.github/actions/setup-bun/action.yml"),
+      "utf8",
+    ),
+  ) as { runs: { steps: { uses?: string; with?: Record<string, unknown> }[] } };
+  const install = action.runs.steps.find(
+    (step) => step.uses === "$/.github/actions/cached-tool",
+  );
+  expect(install?.with?.cache).toEqual(
+    expect.stringContaining("runner.os != 'Windows'"),
+  );
   for (const file of ["ci.yml", "desktop-build.yml"]) {
     const text = readFileSync(
       join(import.meta.dir, "../../.github/workflows", file),
@@ -425,14 +519,13 @@ test("setup-bun on a Windows job never restores the cached Bun", () => {
         JSON.stringify([job["runs-on"], job.strategy]),
       );
       if (!onWindows) continue;
-      for (const step of job.steps ?? []) {
-        if (!step.uses?.startsWith("oven-sh/setup-bun@")) continue;
-        expect({ file, name, noCache: step.with?.["no-cache"] }).toEqual({
+      // Bun only through the action, whose rule above holds on Windows.
+      for (const step of job.steps ?? [])
+        expect({ file, name, uses: step.uses ?? "" }).not.toEqual({
           file,
           name,
-          noCache: expect.stringContaining("runner.os == 'Windows'"),
+          uses: expect.stringMatching(/^oven-sh\/setup-bun@/),
         });
-      }
     }
   }
 });
@@ -507,7 +600,8 @@ test("Desktop macOS signing builds both Macs on the Apple silicon runner and che
     "darwin-x86_64",
   ]);
   for (const platform of platforms) {
-    expect(platform.runner).toBe("macos-15");
+    // Depot's Apple silicon macOS 15, clear of GitHub's five-macOS-job cap.
+    expect(platform.runner).toBe("depot-macos-15");
     expect(platform["rust-target"]).toBe(
       rustTarget("darwin", platform.arch) as string,
     );
@@ -520,10 +614,12 @@ test("Desktop macOS signing builds both Macs on the Apple silicon runner and che
   expect(sign.env.BUNDLE).toBe(
     `desktop/src-tauri/target/${rustTargetExpression}/release/bundle`,
   );
+  // The runner's rustup installs the standard library for the matrix's own target.
   const toolchain = sign.steps.find((step) =>
-    step.uses?.startsWith("dtolnay/rust-toolchain@"),
+    step.run?.includes("rustup toolchain install"),
   );
-  expect(toolchain?.with?.targets).toBe(rustTargetExpression);
+  expect(toolchain?.env?.RUST_TARGET).toBe(rustTargetExpression);
+  expect(toolchain?.run).toContain('--target "$RUST_TARGET"');
   // Every path into the bundle goes through BUNDLE; the untargeted one is empty now.
   for (const step of sign.steps) {
     expect(step.run ?? "").not.toContain("target/release/bundle");

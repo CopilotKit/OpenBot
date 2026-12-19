@@ -13,11 +13,14 @@ import { TaskBoardRow } from "@/components/tasks/task-row";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { statusWash } from "@/components/ui/status-tint";
 import { botsByIdQueryOptions } from "@/lib/agents/queries";
+import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import { isHeld, loadFailure, unavailableSaid } from "@/lib/load-failure";
 import {
   type ProactiveSetting,
   proactiveSettingsQueryOptions,
+  watchedSubject,
 } from "@/lib/proactive";
 import type { ReadFailure } from "@/lib/read-failure";
 import { relativeTime } from "@/lib/relative-time";
@@ -57,6 +60,11 @@ const BOTS_SHOWN = 3;
 export function NeedsYouBoard({ agentId }: { agentId?: string }) {
   const settings = useQuery(proactiveSettingsQueryOptions());
   const list = useNeedsYou(agentId);
+  // Which Bot is the person's Chief of Staff, for its header: asked only once there are finds to head.
+  const chiefOfStaffId = useQuery({
+    ...chiefOfStaffQueryOptions(),
+    enabled: list.items.length > 0,
+  }).data?.chiefOfStaff?.botId;
   // A question or an action waiting in a task's own conversation is that task waiting: one row.
   const waiting = useWaitingByBot(
     agentId,
@@ -150,7 +158,7 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
     { key: "tasks", what: "tasks", failure: list.failures.tasks },
     {
       key: "check-ins",
-      what: "check-in findings",
+      what: "what your Bots found",
       failure: list.failures.checkIns,
     },
   ].flatMap(({ failure, ...source }) =>
@@ -236,13 +244,24 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
           </Half>
         ) : null}
         {found.size ? (
-          <Half title="From check-ins">
+          <Half title="From proactivity">
             {[...found].map(([botId, items]) => {
+              /*
+               * What its check-ins watch, never the Bot's own name again: the Chief of Staff's
+               * check-in once had its name as its subject, and the header read "Chief of Staff ·
+               * watching Chief of Staff". The Chief of Staff watches no one thing; it looks across
+               * the person's Bots, and says so.
+               */
               const watched = [
                 ...new Set(
                   items
-                    .map((item) => settingOf(item.checkInId)?.subject)
-                    .filter((subject): subject is string => Boolean(subject)),
+                    .map((item) =>
+                      watchedSubject(
+                        settingOf(item.checkInId)?.subject,
+                        bot(botId)?.name,
+                      ),
+                    )
+                    .filter(Boolean),
                 ),
               ];
               return (
@@ -252,9 +271,11 @@ export function NeedsYouBoard({ agentId }: { agentId?: string }) {
                   items={items}
                   key={botId}
                   note={
-                    watched.length
-                      ? `watching ${watched.join(", ")}`
-                      : "from its check-ins"
+                    botId === chiefOfStaffId
+                      ? "looking across your Bots"
+                      : watched.length
+                        ? `watching ${watched.join(", ")}`
+                        : "from its proactivity"
                   }
                   settingOf={settingOf}
                 />
@@ -282,7 +303,7 @@ function ReadFailureNotice({
         // OpenBot holding off for now is not a failure, and isn't drawn as one (lib/load-failure.tsx).
         unavailableSaid(failure.error)
           ? "border-border bg-muted/40"
-          : "border-destructive/30 bg-destructive/5",
+          : cn("border-destructive/30", statusWash.destructive),
       )}
       data-needs-you-failure={what}
       role="alert"

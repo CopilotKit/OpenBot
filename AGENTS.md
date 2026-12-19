@@ -6,6 +6,13 @@
 or `release-policy.json`. OpenBot is live: anything a released app uses keeps working for 12 months,
 and a migration never breaks a running server.
 
+**Server first.** A change that needs the server lands in three steps, in this order: (a) a pull
+request with the API description only (the spec and its generated clients, no app code that calls
+it); (b) the server change that serves it; (c) the app code that calls it. Never app code before the
+server serves it: the required `server compatibility` check holds it until the server does. (a)
+waits, pending, until (b) is ready and green, then (a) and (b) land together. Steps:
+[CONTRIBUTING.md, "Changes the server must serve"](CONTRIBUTING.md#changes-the-server-must-serve).
+
 Before you plan a screen or a feature for OpenBot Mobile, the web app or OpenBot Desktop, read
 [docs/app-guidelines.md](docs/app-guidelines.md): the one color scheme every app keeps to, what
 OpenBot Mobile is for, and the stack it is built with.
@@ -72,6 +79,30 @@ whoever gave you the task.
   instructions, OpenBot's tools, approvals, asking the person, generative UI, and anything added
   later. Never give a built-in engine a private channel that a connected Bot can't use.
 - Prove it with a stock AG-UI agent, one that knows nothing about OpenBot, in the end-to-end test.
+
+**A feature isn't done until a Bot can explain it and use it**
+
+- Every Bot answers "how do I..." about OpenBot from two places: the screen guide served by the
+  server (`how_do_i`: each screen, and its jobs click by click), and the docs under `docs/`
+  (`search_openbot_docs`). A Bot never guesses past them.
+- So a change that adds or changes something a person sees or does (a screen, a section, a button, a
+  flow) also adds or updates its passage in `docs/` in the same pull request, and its entry in the
+  screen guide served by the server. Name both in the pull request.
+- A person can also ask their Bot to do it. Each new job in the screen guide gets an OpenBot tool,
+  built in the server's pull request, or is marked by hand for one of the guide's fixed reasons (a
+  secret, a sign-in only the person can do, deleting for everyone, and the like). Never "not yet".
+- The tool is built the way [OpenBot settings MCP
+  v2](https://app.notion.com/p/42d3aa38185281c69babf73ec312c0fa) builds them, so every Bot gets it,
+  built-in or connected over AG-UI: it acts as the person, with their own role; a change asks on the
+  approval card, showing before and after, where the approval rules say so; admin changes, changes
+  that widen access and deletes ask every time and never run in a routine; it has its own card in
+  chat, built here under `app/src/components/settings-tools/`.
+- Every route under `app/src/routes` is in `app/src/routes/-screen-guide.json`: a screen with its
+  guide topic, a page of one, an old address, or not a screen, with why. This repository's CI fails a
+  route that isn't (`app/tests/screen-guide-routes.test.ts`). A new screen's guide entry lands in the
+  server's change that moves the pin to yours, in the same sitting, and the server's guide test
+  holds every listed screen to an entry. Another test fails on a new job marked "not yet", so that list
+  only shrinks.
 
 **Stay on the task**
 

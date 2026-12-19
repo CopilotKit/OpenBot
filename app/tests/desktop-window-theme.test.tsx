@@ -1,7 +1,13 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
+import { browserBuild } from "./browser-bundle";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { setDefaultTimeout, test } from "./renderer-crash";
+
+// It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
+setDefaultTimeout(30_000);
 
 /**
  * In OpenBot Desktop the window follows the system when OpenBot does, and is pinned to light or
@@ -42,7 +48,7 @@ beforeAll(async () => {
   const found = main.match(/const APP_THEME_PAGE: &str = r#"([\s\S]*?)"#;/);
   if (!found) throw new Error("main.rs has no APP_THEME_PAGE");
   windowScript = found[1];
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "theme-follows-system.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -64,7 +70,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * OpenBot open in Desktop's window on a system set to `system`, with `chosen` saved by the Theme
@@ -104,7 +110,7 @@ async function open(
     [KEY, chosen] as const,
   );
   await page.goto(`${ORIGIN}/`);
-  await page.locator("[data-setting-shows]").waitFor({ timeout: 8000 });
+  await page.locator("[data-setting-shows]").waitFor();
   await page.evaluate(windowScript);
   return page;
 }

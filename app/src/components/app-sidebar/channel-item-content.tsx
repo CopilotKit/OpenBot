@@ -1,5 +1,6 @@
 import { ChannelAvatar, useOneOrb } from "@/components/channels/avatar";
 import { IconPinFilled } from "@/components/icons";
+import { ImportedFromMark } from "@/components/imports/imported-from";
 import type { ConversationView } from "@/lib/settings/conversation-view";
 import type { MessageListEmphasis } from "@/lib/settings/message-list";
 
@@ -18,13 +19,20 @@ import type { MessageListEmphasis } from "@/lib/settings/message-list";
  * empty on such a row with nothing unread, so every row's dot is in one column, and the pin and the
  * age line up before it. The pin used to come after the dot, and on a pinned row pushed it out of
  * the column. A row whose orb says it keeps no place for a dot. A row under its Bot in the Bots
- * panel, which has no orb, says it with two short arcs in the dot's color instead, coming out of its
- * title at the first letter's upper-left corner (`.waiting-arcs-left` in styles.css), and keeps no
- * place for a dot either.
+ * panel, which has no orb, says it with its bold title alone, as its Bot's bold name says it above
+ * it, and keeps no place for a dot either.
  *
  * A conversation a routine spoke in last, with nothing written since (`routine`), has a small clock
  * drawn inside its Bot's orb (`BotOrb`'s `startedBy`), so a routine's conversations read apart from
  * the person's own at a glance. Like the bold rim it needs a lone orb, and draws nothing elsewhere.
+ *
+ * A conversation stopped on the person (`waiting`: "Answer: What project are you planning?", from the
+ * Needs you list) says so on a line of its own under its title, in the warning colour, and ends in
+ * an amber dot in the unread dot's place: the list shows which conversations wait on you without
+ * opening the Needs you panel. Its title is bold, as an unread one's is.
+ *
+ * A conversation imported from another assistant has a small import mark before the pin, saying
+ * where it came from on hover and to a screen reader ("Imported from ChatGPT").
  *
  * While its Bot works, the row says what the Bot is doing at the right, in place of the age and in
  * the age's muted style: `status`, or "Working" while `busy`. No line is added, so a row keeps its
@@ -45,10 +53,13 @@ export function ChannelItemContent({
   status,
   unread = false,
   routine = false,
+  importedFrom,
   pinned = false,
   revealing = false,
   view = "detailed",
   avatar = true,
+  detail,
+  waiting,
 }: {
   participantIds: string[];
   name: string;
@@ -62,16 +73,22 @@ export function ChannelItemContent({
   unread?: boolean;
   /** Whether a routine spoke last and nobody has written since: a clock in the orb. */
   routine?: boolean;
+  /** The assistant an imported conversation came from ("ChatGPT"): a small import mark before the pin. */
+  importedFrom?: string;
   pinned?: boolean;
   revealing?: boolean;
   view?: ConversationView;
   /** False where the row sits under its Bot already (the Bots panel), so the orb is not said twice. */
   avatar?: boolean;
+  /** Compact only: a second, muted line under the title, for a search result (the Bots search). */
+  detail?: string;
+  /** What the conversation waits on the person for ("Answer: …"): a warning line and an amber dot. */
+  waiting?: string | null;
 }) {
   // Whether the row's orb says it is unread: one Bot's orb, drawn (a compact row under its Bot has none).
   const oneOrb = useOneOrb(participantIds);
   const onOrb = oneOrb && (view !== "compact" || avatar);
-  // Under its Bot (a compact row with no avatar), the arcs at the title's corner say it.
+  // Under its Bot (a compact row with no avatar), the bold title alone says it.
   const underItsBot = view === "compact" && !avatar;
   const unreadDot =
     onOrb || underItsBot ? null : unread ? (
@@ -82,11 +99,34 @@ export function ChannelItemContent({
     ) : (
       <span aria-hidden="true" className="size-2 shrink-0" />
     );
+  // Waiting on the person, the amber dot takes the unread dot's place: the bold title still says unread.
+  const endDot = waiting ? (
+    <span
+      aria-hidden="true"
+      className="size-2 shrink-0 rounded-full bg-warning"
+      data-slot="waiting-dot"
+    />
+  ) : (
+    unreadDot
+  );
+  const bold = unread || Boolean(waiting);
+  const waitingLine = waiting ? (
+    <span
+      className="block min-w-0 truncate text-warning text-xs"
+      data-slot="conversation-waiting"
+      title={waiting}
+    >
+      {waiting}
+    </span>
+  ) : null;
   const pin = pinned ? (
     <IconPinFilled
       className="size-3 shrink-0 text-muted-foreground"
       data-slot="pinned"
     />
+  ) : null;
+  const imported = importedFrom ? (
+    <ImportedFromMark importedFrom={{ sourceName: importedFrom }} />
   ) : null;
   /*
    * The age is for the row a person is looking at, so with a mouse it waits for the pointer or the
@@ -120,13 +160,33 @@ export function ChannelItemContent({
       {lastMessageAt}
     </span>
   ) : null;
-  const caret = revealing ? (
-    <span className="ml-0.5 inline-block h-3 w-px translate-y-px bg-foreground/70 align-middle" />
-  ) : null;
+  /*
+   * THE NAME AS DRAWN, AND THE NAME AS SAID. While a new name types in, the letters landing so far
+   * and the caret are drawn only (`aria-hidden`), and the whole name is what a screen reader reads,
+   * as Motion's own Typewriter labels itself with its full text: read mid-reveal, the row's name was
+   * a fragment ("Typical"), and a reveal that stopped short left the row named that for good.
+   */
+  const titleText =
+    revealing || displayedTitle !== title ? (
+      <>
+        <span className="sr-only">{title}</span>
+        <span aria-hidden="true" data-slot="typed-title">
+          {displayedTitle}
+          {revealing ? (
+            <span className="ml-0.5 inline-block h-3 w-px translate-y-px bg-foreground/70 align-middle" />
+          ) : null}
+        </span>
+      </>
+    ) : (
+      title
+    );
 
   if (view === "compact") {
     return (
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+      // A search result's avatar sits beside its title, at the top of its lines.
+      <div
+        className={`flex min-w-0 flex-1 gap-2 ${detail || waiting ? "items-start" : "items-center"}`}
+      >
         {avatar ? (
           <div className="shrink-0">
             <ChannelAvatar
@@ -140,40 +200,62 @@ export function ChannelItemContent({
         ) : null}
         {/*
          * Not drawn, but read out: the orb is hidden from a screen reader, so without this every row
-         * is a title and a time with no Bot. Under its Bot (no avatar) the Bot is said already.
+         * is a title and a time with no Bot. Under its Bot (no avatar) the Bot is said already, and
+         * a search result's second line says it too.
          */}
-        {avatar ? (
+        {avatar && !detail ? (
           <span className="sr-only" data-slot="bot-name">{`${name}, `}</span>
         ) : null}
-        {/*
-         * Under its Bot, something new: the waiting arcs, at the title's upper-left corner, hung
-         * from a place of no width (its `-mr-2` gives back the row's gap), so the title keeps its
-         * column.
-         */}
-        {underItsBot && unread ? (
-          <span
-            aria-hidden="true"
-            className="relative -mr-2 w-0 self-stretch"
-            data-slot="unread-arcs"
-          >
-            <span className="waiting-arcs-left" />
+        {detail || waiting ? (
+          /*
+           * A search result's lines under its title, the full width of the row: its Bot and where
+           * the search was found in it, on up to two lines so the words found are in sight in a
+           * narrow panel. The age and the marks stay on the title's line. Only a search result has
+           * them; every other compact row stays one line.
+           */
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${bold ? "font-semibold" : "font-normal"}`}
+                title={title}
+              >
+                {titleText}
+              </span>
+              {time}
+              {imported}
+              {pin}
+              {endDot}
+            </span>
+            {detail ? (
+              <span
+                className="line-clamp-2 min-w-0 break-words text-xs text-muted-foreground"
+                data-slot="conversation-detail"
+                title={detail}
+              >
+                {detail}
+              </span>
+            ) : null}
+            {waitingLine}
           </span>
-        ) : null}
-        <span
-          className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-normal"}`}
-          title={title}
-        >
-          {displayedTitle}
-          {caret}
-        </span>
-        {time}
-        {pin}
-        {unreadDot}
+        ) : (
+          <>
+            <span
+              className={`min-w-0 flex-1 truncate text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-normal"}`}
+              title={title}
+            >
+              {titleText}
+            </span>
+            {time}
+            {imported}
+            {pin}
+            {endDot}
+          </>
+        )}
       </div>
     );
   }
 
-  const primaryText = `text-sm leading-5 tracking-[-1%] ${unread ? "font-semibold" : "font-medium"}`;
+  const primaryText = `text-sm leading-5 tracking-[-1%] ${bold ? "font-semibold" : "font-medium"}`;
   const secondaryText = "text-xs text-muted-foreground";
 
   return (
@@ -196,16 +278,17 @@ export function ChannelItemContent({
             {name}
           </span>
           {time}
+          {imported}
           {pin}
-          {unreadDot}
+          {endDot}
         </div>
         <div
           className={`mt-px truncate ${emphasis === "thread" ? primaryText : secondaryText}`}
           title={title}
         >
-          {displayedTitle}
-          {caret}
+          {titleText}
         </div>
+        {waitingLine}
       </div>
     </div>
   );

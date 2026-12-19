@@ -28,6 +28,7 @@
  * something, or a press be refused, it is this calm sentence, never "Couldn't load" in red.
  */
 import type { ReactNode } from "react";
+import { statusFill } from "@/components/ui/status-tint";
 import { ClientError } from "@/lib/client";
 import { cn } from "@/lib/utils";
 
@@ -114,7 +115,7 @@ export function FailureNotice({
         "rounded-md border px-3 py-2 text-sm",
         held
           ? "border-border bg-muted/40 text-muted-foreground"
-          : "border-destructive/40 bg-destructive/10",
+          : ["border-destructive/40", statusFill.destructive],
         className,
       )}
       data-held={held ? "" : undefined}
@@ -123,6 +124,38 @@ export function FailureNotice({
       {loadFailure(error, words)}
     </p>
   );
+}
+
+/** The refusal a support session gets for something support can never do. */
+export const SUPPORT_SESSION_REFUSED = "SUPPORT_SESSION_REFUSED";
+
+/** What that refusal says when the server sent no sentence of its own. */
+const SUPPORT_REFUSED_FALLBACK =
+  "A support session can't open conversations, credentials or traces, or change support access.";
+
+/**
+ * The server's own sentence when `error` is a support session refused something support can never
+ * do (403 SUPPORT_SESSION_REFUSED), or undefined for anything else.
+ *
+ * WHY HERE. Support staff in a support session meet this on any screen that reads what they can't
+ * see: a conversation, a credential, a trace. Each screen's own "Couldn't load…" would tell them
+ * something broke, and some screens drew nothing at all. So every screen's failure line, and the
+ * error page, says the server's reason in its place: one rule, not one fix per screen.
+ */
+export function supportRefusalSaid(error: unknown): string | undefined {
+  if (!(error instanceof ClientError) || error.code !== SUPPORT_SESSION_REFUSED)
+    return undefined;
+  return error.said ?? SUPPORT_REFUSED_FALLBACK;
+}
+
+/** The support refusal's sentence for the first of `failed` that is one, if any is. */
+function refusedSaid(failed: unknown | readonly unknown[]): string | undefined {
+  const errors: readonly unknown[] = Array.isArray(failed) ? failed : [failed];
+  for (const error of errors) {
+    const said = supportRefusalSaid(error);
+    if (said) return said;
+  }
+  return undefined;
 }
 
 /** The server's own sentence for the first of `failed` that is such a 503, if any is. */
@@ -136,14 +169,17 @@ function heldSaid(failed: unknown | readonly unknown[]): string | undefined {
 }
 
 /**
- * What a screen shows for a failed read: the server's own sentence for a 503 that carries one and a
- * `Retry-After`, drawn calm and muted, and `own` otherwise, in the screen's look. Given several reads,
- * the first such 503 speaks for them all.
+ * What a screen shows for a failed read: a support session's refusal in the server's words
+ * ({@link supportRefusalSaid}); the server's own sentence for a 503 that carries one and a
+ * `Retry-After`, drawn calm and muted; and `own` otherwise, in the screen's look. Given several reads,
+ * the first such refusal or 503 speaks for them all.
  */
 export function loadFailure(
   failed: unknown | readonly unknown[],
   own: string,
 ): ReactNode {
+  const refused = refusedSaid(failed);
+  if (refused !== undefined) return refused;
   const said = heldSaid(failed);
   return said === undefined ? (
     own
@@ -212,7 +248,7 @@ export function loadFailureText(
   failed: unknown | readonly unknown[],
   own: string,
 ): string {
-  return heldSaid(failed) ?? own;
+  return refusedSaid(failed) ?? heldSaid(failed) ?? own;
 }
 
 /**

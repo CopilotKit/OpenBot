@@ -553,6 +553,70 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Teams]
+      operationId: updateTeamModels
+      summary: Add or take off some of a team's models
+      description: >-
+        Put the models named in addModels on a team's list and take the ones
+        named in removeModels off it, worked out from the list as it is
+        stored now, so a model another admin added or took off since the
+        caller read the list stays as they left it. A team that sets none
+        starts from an empty list. Each model added is one the organization's
+        model catalogue offers (getModelCatalogue with view=all); one taken
+        off may be any. One added that is already on the list, or one taken
+        off that isn't, changes nothing. A list left with no model is
+        refused: clear it with deleteTeamModels instead. Only an owner or an
+        admin of the organization can. getDeployment says listEntryChanges
+        where this is served.
+      security:
+        - webSession: []
+        - appOAuth: [organizations:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamModelsChange'
+            examples:
+              addOne:
+                summary: One model added; every other one stays.
+                value:
+                  addModels: [anthropic/claude-sonnet-5]
+      responses:
+        '200':
+          description: The team's models, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamModels'
+              examples:
+                limited:
+                  $ref: '#/components/examples/LimitedTeamModels'
+        '400':
+          $ref: '#/components/responses/InvalidTeamModels'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/TeamModelsAdminOnly'
+        '404':
+          $ref: '#/components/responses/TeamNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
     delete:
       tags: [Teams]
       operationId: deleteTeamModels
@@ -870,6 +934,31 @@ components:
           description: >-
             The models the team's people may run, as provider/model. Each one
             the organization's model catalogue offers.
+          items:
+            $ref: '#/components/schemas/TeamModelId'
+    TeamModelsChange:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: >-
+        The models to put on a team's list and to take off it. Every model
+        not named keeps its place, so a change never writes back a list read
+        before another admin's save.
+      properties:
+        addModels:
+          type: array
+          maxItems: 200
+          uniqueItems: true
+          description: >-
+            Models to put on the list, after the ones on it, as provider/model.
+            Each one the organization's model catalogue offers.
+          items:
+            $ref: '#/components/schemas/TeamModelId'
+        removeModels:
+          type: array
+          maxItems: 200
+          uniqueItems: true
+          description: Models to take off the list, as provider/model.
           items:
             $ref: '#/components/schemas/TeamModelId'
   responses:

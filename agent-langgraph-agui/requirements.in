@@ -9,7 +9,7 @@ ag-ui-langgraph==0.0.45
 langgraph==1.2.22
 langchain
 langchain-core==1.8.2
-langchain-openai==1.8.1
+langchain-openai==1.8.3
 langchain-anthropic==1.7.10
 # Not imported by the harness, but its version decides the request langchain-anthropic sends,
 # so it moves with the rest of the set rather than on its own.

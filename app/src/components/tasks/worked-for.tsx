@@ -19,12 +19,18 @@ import {
   stepsUnderWay,
   type TranscriptItem,
   useAppName,
+  useReportsDesktopActivity,
   WorkAppIcons,
   WorkingNow,
   WorkStepIcons,
 } from "@/components/channels/tool-activity";
 import { ToolLine } from "@/components/channels/tool-line";
-import { type ApprovalQueueData, approvalQueueOptions } from "@/lib/approvals";
+import {
+  type ApprovalQueueData,
+  type ApprovalRequest,
+  approvalQueueOptions,
+  conversationApprovalsQueryOptions,
+} from "@/lib/approvals";
 import { briefDuration, useSecondsSince } from "@/lib/elapsed";
 import { FolderNamesContext } from "@/lib/folders/folder-steps";
 import { researchRoleOfCall } from "@/lib/plugins/research-results";
@@ -52,14 +58,31 @@ const NOTHING_WAITING: ReadonlySet<string> = new Set();
 const NOTHING_TO_LEAVE = () => undefined;
 
 /**
- * The tool calls held for the person's approval, by id: the approval inbox's open requests, as the
- * cards under a run's line read them (`PendingApprovals`). Read from the inbox the conversation
- * already keeps loaded, and followed as it changes; with no query client, nothing waits.
+ * The tool calls the person was asked about, by id: held for their approval (the approval inbox's
+ * open requests, as the cards under a run's line read them, `PendingApprovals`), one whose
+ * conversation could not be carried on after it was decided (`left`), and one the person answered.
+ * Read from the inbox the conversation already keeps loaded and from the conversation's own list,
+ * and followed as they change; with no query client, nothing waits.
+ *
+ * WHAT THE PERSON ANSWERED STAYS IN VIEW, LIVE AND AFTER A RELOAD. It folded into the turn's line
+ * once decided, so the moment the person allowed six Slack posts at once every card left the
+ * conversation, with no "Allowed once" line where they had been, and the line above said
+ * "Reconnecting…" (found on candidate 5, PX-51, 12 Dec 2026). Opened again, the answers were behind
+ * "Worked through 12 steps". The person's own answer is part of the conversation, as their message
+ * is: Claude Code keeps a call the person allowed in its transcript with its result, and one they
+ * refused with the refusal (as observed; the Agent SDK hands the refusal back as the call's answer,
+ * code.claude.com/docs/en/agent-sdk/user-input, read 12 Dec 2026), and ChatGPT asks with an approval
+ * card in the conversation, where the action was proposed (help.openai.com/en/articles/20001495).
+ * Only the Bot's own steps fold.
  */
 export function useWaitingToolCalls(
   client: QueryClient | undefined,
+  threadId?: string,
 ): ReadonlySet<string> {
   const key = approvalQueueOptions().queryKey;
+  const hereKey = threadId
+    ? conversationApprovalsQueryOptions(threadId).queryKey
+    : null;
   // Told after a render that changed the cache, not during it: see `subscribeToQueryCache`.
   const subscribe = useCallback(
     (change: () => void) =>
@@ -69,15 +92,27 @@ export function useWaitingToolCalls(
   const inbox = useSyncExternalStore(subscribe, () =>
     client?.getQueryData<ApprovalQueueData>(key),
   );
+  const here = useSyncExternalStore(subscribe, () =>
+    hereKey ? client?.getQueryData<ApprovalRequest[]>(hereKey) : undefined,
+  );
+  /*
+   * An older conversation's answers can be past the inbox's last hundred: its own list is read too,
+   * which a folded line no longer reads for it (its cards are drawn once it is opened).
+   */
+  useEffect(() => {
+    if (client && threadId)
+      void client.prefetchQuery(conversationApprovalsQueryOptions(threadId));
+  }, [client, threadId]);
   return useMemo(() => {
-    const ids = (inbox?.requests ?? []).flatMap((request) =>
-      (request.status === "pending" || request.left) &&
-      request.action.toolCallId
-        ? [request.action.toolCallId]
-        : [],
+    const ids = [...(inbox?.requests ?? []), ...(here ?? [])].flatMap(
+      (request) =>
+        (request.status === "pending" || request.left || request.decision) &&
+        request.action.toolCallId
+          ? [request.action.toolCallId]
+          : [],
     );
     return ids.length ? new Set(ids) : NOTHING_WAITING;
-  }, [inbox]);
+  }, [inbox, here]);
 }
 
 /**
@@ -128,6 +163,7 @@ export function WorkedFor({
   work,
   last,
   conversation = false,
+  waiting,
   children,
 }: {
   threadId: string | undefined;
@@ -139,6 +175,11 @@ export function WorkedFor({
    * what its steps are doing, not how long it has been working.
    */
   conversation?: boolean;
+  /**
+   * A conversation's running turn whose Bot is waiting to ask its model again: the line says the
+   * retry countdown ("Retrying in 8s · attempt 2/10", `retryingLine`) in place of its thought.
+   */
+  waiting?: string;
   /** The folded rows, drawn as they would be on their own. */
   children: ReactNode;
 }) {
@@ -153,6 +194,7 @@ export function WorkedFor({
       text={label(work, work.running, undefined, undefined)}
       work={work}
       running={work.running}
+      {...(waiting !== undefined ? { waiting } : {})}
     >
       {children}
     </WorkLine>
@@ -161,13 +203,20 @@ export function WorkedFor({
 
 /**
  * What the Bot said last in a turn's work, said on its line while the turn runs: its newest
- * paragraph, in plain words (the marks markdown writes them with left out).
+ * paragraph, in plain words (the marks markdown writes them with left out). Its words, or a line it
+ * said about the work (a `progress` row), whichever came last.
  */
 export function latestThought(work: TurnWork): string | undefined {
   for (let at = work.rows.length - 1; at >= 0; at -= 1) {
     const item = work.rows[at]?.item;
-    if (item?.kind !== "text" || item.role !== "assistant") continue;
-    const paragraph = item.text
+    const words =
+      item?.kind === "progress"
+        ? item.text
+        : item?.kind === "text" && item.role === "assistant"
+          ? item.text
+          : undefined;
+    if (words === undefined) continue;
+    const paragraph = words
       .split(/\n\s*\n/)
       .map((part) => part.trim())
       .filter(Boolean)
@@ -245,12 +294,15 @@ function WorkLine({
   work,
   running,
   conversation = false,
+  waiting,
   children,
 }: {
   text: string;
   work: TurnWork;
   running: boolean;
   conversation?: boolean;
+  /** The retry countdown, said on the line while the Bot waits to ask its model again. */
+  waiting?: string;
   children: ReactNode;
 }) {
   /*
@@ -281,9 +333,15 @@ function WorkLine({
    * apps it has used; before it has said anything, what its steps are doing ("Using Gmail…"), or
    * "Thinking" between them. Once it has answered, the line says what it did.
    */
-  const thought = conversation && running ? latestThought(work) : undefined;
+  /*
+   * WHILE THE BOT WAITS TO ASK ITS MODEL AGAIN, THE LINE COUNTS THE WAIT DOWN. Its thought was the
+   * last thing it said before the call failed, and read as if it were still saying it.
+   */
+  const retrying = conversation && running ? waiting : undefined;
+  const thought =
+    conversation && running && !retrying ? latestThought(work) : undefined;
   const doing =
-    conversation && running && !thought
+    conversation && running && !retrying && !thought
       ? stepsDoing(
           stepsUnderWay(
             work.rows.map((row) => row.item),
@@ -305,16 +363,36 @@ function WorkLine({
   });
   // The one app the line's logo shows, if it shows one: named on the line, not again on its rows.
   const app = onlyApp(work.rows.map((row) => row.item));
+  /*
+   * A WINDOWS COMPUTER'S STEP UNDER WAY OPENS THE COMPUTER PANEL FROM HERE, the line, as its row did
+   * when the rows were drawn while the turn ran. They are drawn once the line is opened now, so the
+   * line says it for them, folded or not (`useReportsDesktopActivity`).
+   */
+  useReportsDesktopActivity(
+    running
+      ? work.rows.flatMap(({ item }) =>
+          item.kind === "tools"
+            ? item.steps
+            : item.kind === "tool"
+              ? [item]
+              : [],
+        )
+      : [],
+    running,
+  );
   return (
     <div data-slot="worked-for" data-running={running || undefined}>
       <ToolLine
         bare
         /*
-         * A finished turn's rows are drawn once it is opened: a long turn's run to thousands of
-         * steps (`useDrawnOnceOpened`). Not while it runs: a step under way reports to the computer
-         * panel from its row (`useReportsDesktopActivity`), folded or not.
+         * A TURN'S ROWS ARE DRAWN ONCE ITS LINE IS OPENED, RUNNING OR DONE: a long turn runs to
+         * thousands of steps (`useDrawnOnceOpened`). SEEN IN THE NIGHTLY SOAK, 6 to 9 December: drawn
+         * beneath the folded line while the turn ran, every step it had taken was on the page out of
+         * sight and drawn again at each of its events, 11,000 elements 18 minutes into a turn of
+         * 1,700 steps, and the tab following it crashed. Folded, the line itself says what the Bot is
+         * doing, and a step on the person's Windows computer is reported from it (above).
          */
-        drawnWhenOpened={!running}
+        drawnWhenOpened
         icon={
           apps.length ? (
             <WorkAppIcons names={apps} />
@@ -330,11 +408,14 @@ function WorkLine({
          * steps". Every word the line can start with ("Worked", "Working") is an ordinary word.
          */
         label={
+          retrying ??
           thought ??
           doing ??
           (app ? text.charAt(0).toLowerCase() + text.slice(1) : text)
         }
-        {...(app && !thought && !doing ? { lead: appName(app) } : {})}
+        {...(app && !retrying && !thought && !doing
+          ? { lead: appName(app) }
+          : {})}
         {...(thought ? { wraps: true } : {})}
         // Its thoughts and "Thinking" are said to a screen reader as they change.
         announce={conversation && running}

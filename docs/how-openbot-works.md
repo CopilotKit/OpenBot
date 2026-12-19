@@ -29,7 +29,8 @@ You write to your Bot:
 
 A **conversation** is where you give a Bot work and where it reports back. You can write, talk, or
 send a file. A conversation can hold more than one Bot, and each takes the part of the work that is
-its job.
+its job. A conversation can also be shared with other people: then its Bots work for the conversation,
+everyone in it reads every reply, and a Bot there uses nobody's own accounts.
 
 ### 2. It becomes a routine
 
@@ -44,7 +45,7 @@ the same four parts.
 | **Until** | You stop it. Or it is done, when you gave it an outcome to reach. |
 
 This one starts every Monday, acts, and runs until you stop it. A routine with an outcome to reach is
-what you would call a goal, and it shows its progress. A routine that only tells you is a check-in:
+what you would call a goal, and it shows its progress. A routine that only tells you is a proactive check, part of the Bot's Proactivity:
 it watches something that keeps changing and raises what needs you.
 
 A Bot's routines are one list, and each reads as a sentence:
@@ -64,16 +65,24 @@ picks up while working stay with that Bot.
 
 ### 4. It follows a skill
 
-A **skill** is a named way of doing a task, called with `/`. Here it is the report you approved last
-month: the columns, the order, the tone of the email. A skill is made in one of three ways: you write
-it, you show the Bot the task once and it records the steps, or OpenBot proposes one from your
-conversations.
+A **skill** is a named way of doing a task. Here it is the report you approved last month: the
+columns, the order, the tone of the email. A skill is made in one of three ways: you write it, you
+show the Bot the task once and it records the steps, or OpenBot proposes one from your conversations.
+
+Every Bot sees the title and one-liner of each skill it can use: yours, the ones on the Bot, the
+ones your admin wrote for everyone, and the ones [Automatic Learning](automatic-learning.md)
+learned. When two have the same name, yours and the Bot's come before a learned one. When a task
+fits one, the Bot reads that skill's instructions and
+follows them, without being asked, so a skill's one-liner should say when to use it. To pick a skill
+yourself, type `/` and choose it. A Bot you connect from elsewhere gets the same list and the same
+way to read a skill.
 
 ### 5. It reads the sheet through an app
 
 An **app** is a service the Bot uses as you: Google Sheets, Gmail, Notion. You connect an app once,
-on the Connections page.
-The Bot never sees your sign-in. A service that takes a key gets it from your vault.
+on the Apps page.
+The Bot never sees your sign-in. A service that gives you an API key gets it with its app, on the
+Apps page: see [Where keys go](using-openbot.md#where-keys-go).
 
 ### 6. It opens the dashboard on its computer
 
@@ -88,7 +97,10 @@ of its computer too.
 **Approvals** decide when a Bot stops and asks. Sending, sharing, posting and deleting ask every
 time. Paying is always handed to you. Everything else follows your rules: you can let ordinary
 changes happen, or be asked about each one. The Bot shows what it is about to do, and you allow it
-or not.
+or not. In Auto mode (on by default, except on an enterprise plan), OpenBot's safety check gives
+the go-ahead for safe sends and posts instead,
+and you can set one app action to always allow, always ask or never run (see
+[Approvals](approvals.md#approval-mode-manual-or-auto)).
 
 ### 8. It is all on the record
 
@@ -102,14 +114,201 @@ Bot, the Personal Assistant, which can do a bit of everything. Make another Bot 
 sources, its own schedule or its own rules. A Bot with one job builds memory and skills for that job,
 so you explain it once.
 
+### Instructions & skills
+
+Where Bot Admin is on, a Bot's page has an **Instructions & skills** tab: the files that make the Bot
+what it is, as a folder you can open. The **determined/** folder is written by the Bot's admins and
+applies to everyone who talks to the Bot.
+
+- **INSTRUCTIONS.md** is the Bot's standing instructions: its job, its tone, what it must always or
+  never do. Open it, press **Edit**, change the text and save.
+- **skills/** holds one folder per skill. A skill is the instructions for one kind of job, in its
+  **SKILL.md**, with any files that job works from beside it, such as a PDF or a template. The Bot
+  reads a skill's name and description first and opens the rest only when the job comes up. This is
+  how skills work in Claude and ChatGPT too. **New skill in determined/** adds one: a name, when to
+  use it, its instructions, and any files.
+
+A saved change reaches the Bot's next conversation; a conversation already under way keeps going as
+it started. Some skills are shared by several Bots. Editing one of those gives this Bot its own
+copy, says so before you save, and leaves the other Bots' copy as it was. A Bot set up in a file that
+the deployment owns shows its instructions without **Edit**, and says where to change them.
+
+Who may change them follows your role on the Bot (see "Roles on a Bot (Bot Admin)" in
+[coworkers.md](coworkers.md)): its owner, its Bot admins and the organization's admins edit; a User
+reads the same files and downloads them, with no **Edit**, **Delete** or **New skill**.
+
+You can also ask the Bot to do it: "add a line to the Sales Bot's instructions", or "write a skill
+for our weekly pipeline review". It shows the lines that change on an approval card first, and
+deleting a file asks every time.
+
+### Moving a conversation to another Bot
+
+A conversation with one Bot can go on with another. Right-click the conversation in the
+list, or open the Bot's panel beside it and find **This conversation**, then choose **Move to…** and
+pick the Bot. It moves at once.
+
+You can also ask any Bot, built in or connected over AG-UI, for this conversation or for one you
+name: "move this conversation to the Sales Bot", or "move my CEO talks conversation to the Sales
+Bot". It shows a card with the conversation (when it isn't this one) and the Bot it found, and the
+conversation moves only when you press **Move to** on it. The Bot never moves it by itself. If more
+than one conversation matches the words you used, the Bot asks which one you mean.
+
+The Bot you move it to gets everything said so far, and answers from then on with its own
+instructions, apps and memory. This is how ChatGPT's **Move to project** and Claude's **Move chat**
+work: the chat keeps its history and takes on the project's instructions and files.
+
+- **Who can move it.** The person whose conversation it is: the first person in it. A conversation other people are in
+  is a group conversation, which keeps its Bots (below).
+- **Which Bots.** Any Bot you can use, your own or one shared with you or your team. A Bot you can't
+  use isn't listed, and the server refuses it. A Bot connected over AG-UI is moved to exactly as a
+  built-in one is.
+- **Routines go with it.** A routine that posts into the conversation moves with it and runs as the
+  Bot it moved to from then on, as a scheduled task in ChatGPT belongs to its chat. The card says how many
+  go.
+- **Proactive checks and goals stay.** They are the first Bot's own work, done with its apps. They
+  stay with that Bot and report into your conversation with it from then on (OpenBot makes one if
+  you have none).
+- **Memory stays with each Bot.** The first Bot keeps what it knows, and the Bot it moved to answers with its
+  own memory. It has everything said in the conversation as its history.
+- **What stays put.** A group conversation keeps the Bots it began with, even one that has
+  only one Bot left, and a task's conversation stays with the Bot doing the task. To talk to
+  another Bot about it, begin a fresh one with that Bot.
+- **A Bot still working.** A Bot still replying, or a routine still running there, must finish
+  first: the server refuses the move until then. The menu and the card wait for it. Stop it to move
+  the conversation now.
+- **Files and the computer.** Files sent in the conversation go with it. What the first Bot made on
+  its computer stays there: Bots that share your computer see it, and a Bot with its own computer
+  keeps its files to itself.
+- **On the record.** Every move is on the audit trail (`conversation.bot_changed`), with the
+  routines that went with it and the proactive checks and goals that now report to the first Bot.
+
+## Working with other people
+
+A shared conversation holds people from your organization and the Bots they bring. Its Bots work for
+the conversation, not for any one person in it, so they can't use anyone's own accounts, memory or
+saved sign-ins. Ask one for something that is only yours ("check my inbox") and it says so and
+suggests a conversation of your own, unless your organization has Bot admin (your own apps, below). Shared conversations are offered to some people only, as the
+person who runs your OpenBot chooses, and an admin can turn them off for the whole organization
+(below). If you don't see them, they aren't offered to you yet, or your organization turned them
+off. Only people they're offered to can be in one.
+
+- **Starting one.** Press **New conversation** at the top of the conversation list and add people to
+  **To:** as well as Bots, then send your first message. From a group, press the number of people at
+  the top (**3 people**, say); in **People in this group**, press **Start** beside **Start a shared
+  conversation**. From a conversation with one Bot, press **Add people** in its header. Either way,
+  **To:** fills with its people and Bots; add anyone else, then send. The one you started from stays
+  as it was, and nothing said there is copied in: a shared conversation starts empty.
+- **Asking a Bot.** Start your message with @ and the Bot's name. A Bot answers only when you name
+  it, as in Slack and Microsoft Teams, so people can talk to each other without a Bot butting in. You
+  can name several Bots in one message. A message that names no Bot is for the people, unless you're
+  alone in it with one Bot: then that Bot answers.
+- **Mentioning a person.** The same @ list has the people in the conversation. Naming someone tells
+  them about the message.
+- **Watching.** Everyone sees a Bot's answer arrive as it is written, with the tools it uses. What a
+  Bot draws (a chart, a card, a picture, a file it sends) shows for everyone, as it does in a
+  conversation of your own, while it is drawn and after you come back to the conversation. The same
+  goes for a group. The header shows who has the conversation open, and a line above the box says
+  who is typing.
+- **Stopping, answering, approving.** Only the person who asked a Bot can stop it, answer its
+  question or decide what it asks to do. Everyone else sees that it is waiting, and on whom, as in
+  Claude in Slack and Microsoft Teams. To stop it, press **Stop** on its reply, or **Cancel** while it
+  is still waiting its turn. What it wrote so far stays, with a line saying who stopped it (**Stopped
+  by Ana.**, say). Its question waits above
+  the message box (**Atlas is waiting on your answer**, say): type your answer in the box and send it.
+  What it asks to do waits above the box too, on a card: choose **Allow once** or **Don't allow**,
+  then press the button that says the same. A shared conversation offers no standing answer, so it
+  asks each time.
+- **Your own apps, where your organization has Bot admin.** There, a Bot in a shared conversation
+  can use your own apps for you, such as your own inbox: ask "@Atlas check my inbox". It uses only
+  your own account, never the account of whoever started the conversation or owns the Bot, and
+  whoever asks next gets their own. The answer shows to you first, with a lock and **only you can see
+  this**; everyone else sees only that the Bot is checking your own apps. Press **Share with the
+  chat** to show it to everyone, or **Keep to me** to keep it, and they're told you kept it. If you
+  haven't connected that app, you get a card to connect your own account, which only you see. What
+  the Bot asks you while it works, and what it asks before changing anything, waits for you alone.
+  Only you can share your answer: no Bot can share it for you.
+- **People and Bots.** Press the number of people at the top to open **People in this conversation**,
+  with everyone in it and then its Bots. To add someone, type in **Add a person or a Bot**, choose
+  them under **People**, or one of your Bots under **Bots**, and press **Invite**. They see
+  everything said so far. Choosing a Bot first says that everyone here will be able to ask it. You can
+  bring in your own Bots and your organization's public ones; somebody else's private Bot only its
+  owner can bring in. The person who started it presses **Remove** beside someone to take them out,
+  and anyone presses **Leave** beside their own name to leave. The person who started it can't leave
+  while others are in it. The person who started it, or a Bot's owner, presses **Remove** beside a
+  Bot to take it out, while another remains: a conversation always keeps at least one Bot. A person
+  taken out loses the conversation at once. The conversation says who added or took out whom, and
+  who left, in a short line between the messages.
+- **If you lose access.** When someone takes you out, or the conversation is deleted, it says you no
+  longer have access. To get back in, ask someone in it to add you again.
+- **On OpenBot Mobile.** The phone has shared conversations too, for the same people. They're in
+  **Chats** with your other chats, and on a Bot's page under **Chats**. Open one to read it as it's
+  written: each message shows who wrote it, the faces at the top right show who else has it open,
+  and a line above the box says who is typing. Type @ to pick a Bot to ask or a person to mention.
+  As on the web, you can stop, answer or approve only what you asked a Bot for; anyone else sees
+  whom the Bot is waiting on.
+  - **Start one.** Press **+** on Chats, then **New group or shared conversation**, and pick Bots
+    and people (search for anyone in your organization in the field at the top); with a person and a
+    Bot in **To:**, press **Start shared conversation**. In a chat with one Bot, press **Add people**
+    at the top right. From a group, tap its name at the top and press **Start** beside **Start a
+    shared conversation**: **To:** fills with its people and Bots.
+  - **Who is in it.** Tap the name at the top of a shared conversation to open **People in this
+    conversation**: type in **Add a person or a Bot** and tap someone, or one of your Bots, to add
+    them at once. **Remove** and **Leave** ask you first, and leaving takes you back to Chats.
+  - **Mentions.** When someone mentions you, your phone gets a notification (if you allow
+    notifications); tap it to open the conversation.
+- **Asking a Bot to do it.** Any Bot, built in or connected over AG-UI, can start a shared
+  conversation for you, add or take out a person or a Bot, stop a reply you asked for, answer its
+  question with what you say, and allow or deny what a Bot is waiting on for you. Each shows a card,
+  and nothing changes until you approve it there. Starting one, adding someone, and allowing or
+  denying ask you every time, and a routine or a goal can't do them. A Bot can never allow something
+  it is waiting on itself.
+- **Turning it off.** Admins only. Press your picture at the bottom of the sidebar, choose
+  **Settings**, switch to **Admin** at the top of the Settings sidebar, open **People**, and under
+  **Working together** turn **Shared conversations** off or on. Off, nobody in your organization can
+  start or open one. On, the people your OpenBot offers them to can. You can also ask any Bot to turn
+  it off or on; it shows a card, and asks you every time.
+
+### Sharing a Bot's conversations and what it learns
+
+Where your OpenBot offers Bot admin, a Bot you manage (yours, one you're a Bot admin of, or any Bot
+if you're an admin) has a **Sharing** section on its page, with two cards. Both start off.
+
+- **Share conversations.** Turn it on and the shared conversations people start with this Bot from
+  then on reach everyone it's shared with, at their level. One-to-one chats are always private, and
+  conversations started while it was off stay private. Press the gear beside the switch to choose
+  who: **Everyone with access** can **Read** (the default) or **Read & reply**, or **Only some people
+  and teams**, each at **No access**, **Read** or **Read & reply**. The owner is a row like anyone
+  else and can be set to **No access** too.
+- **Share learning.** Turn it on and what the Bot learns from people's use reaches the others. The
+  gear sets **Teachers** (whose conversations it learns from) and **Beneficiaries** (who gets what it
+  learned): **Everyone with access**, or **Only some people and teams**, ticked one by one.
+- **One person or team.** Under **People and teams**, press **Edit** beside someone. **Shared
+  conversations** sets their level; **Learning** has two checkboxes, **Teaches** and **Benefits**.
+  While a card is off for the whole Bot, its section says so instead.
+- **Joining.** A Bot's page lists, under **Shared conversations**, the conversations it shares with
+  you. Press **Join** to step in at your level and open it, or **Open** once you're in.
+- **Read only.** At **Read** you read along live and show among who's here, but you can't post,
+  reply, add anyone or answer a Bot: in place of the message box a line says you can read it but not
+  post. **People in this conversation** tags you **Read only**. If your level is lowered while it's
+  open, the box turns into that line at once.
+- **Private.** A conversation no Bot shares shows a lock and **Private** beside its name. A shared
+  conversation its Bot shares says **Shared with people who use** and the Bot's name. The person who
+  started one presses **Keep private** to keep it to the people in it, or **Share again** to undo that.
+- **Asking a Bot to do it.** Any Bot can read or change a Bot's sharing for you, list the
+  conversations a Bot shares with you, join one, or keep one you started private. Each shows a card.
+  A change to who can see conversations waits on its card until you approve it, and a change that
+  lets you see conversations you couldn't before is on the audit trail and tells the people whose
+  conversations it opens.
+
 ## Your vault
 
-The eight are things a Bot has. The **vault** is yours. It holds your saved logins and your keys, and
-a Bot never sees what is in it: OpenBot fills the page or signs the app in, and the secret stays out
-of the conversation and out of memory.
+The eight are things a Bot has. The **vault** is yours. It holds the website logins you saved when
+a Bot signed in, and a Bot never sees what is in it: OpenBot fills the page, and the login stays out
+of the conversation and out of memory. In the personal edition it also holds the keys OpenBot itself
+runs on, such as an AI provider's key. In the team edition those are an admin's, under Admin → Vault.
 
-Apps and the computer both draw on the vault, and neither keeps secrets of its own. There is one
-place to look for a secret, to change it and to remove it.
+The vault is not the place for an API key a service gave you. That key goes with the app it is for,
+on the Apps page: see [Where keys go](using-openbot.md#where-keys-go).
 
 ### Fill a sign-in from 1Password
 
@@ -168,7 +367,7 @@ It remembers only while your Password manager is on, and **Forget** removes it.
 Each primitive can be set in two places, and nowhere else:
 
 - **Every Bot**: your default. An app you connect, a skill you write, a rule you set. What you make
-  and come back to (Routines, Memory, Skills, and apps on Connections) is in the main menu beside
+  and come back to (Routines, Memory, Skills and Apps) is in the main menu beside
   Bots. What you set once (Computer, Approvals, Activity) is in Settings.
 - **This Bot**: what one Bot has that the others don't, or what it is kept from. These are on the
   Bot's page.
@@ -200,12 +399,12 @@ there:
 | Routines | One list. Each has what, starts, does and until | Routines, in the main menu | Routines | Goals, Check-ins, responsibilities, triggers |
 | Memory | Facts about you, facts a Bot learned, which apps it learns from | Memory, in the main menu | Memory | Capabilities |
 | Skills | Skills you wrote, skills you taught, skills OpenBot proposed and their review | Skills, in the main menu | Skills | Learning, What it can do, Skills and access |
-| Apps | Connected accounts and their tools | Connections, in the main menu | Apps | plugins, connected accounts |
-| Computer | Browser, files, commands, folders on your machine | Settings → Computer | Computer | Browsers, This computer |
+| Apps | Connected accounts and their tools | Apps, in the main menu | Apps | Plugins, Connections, connected accounts |
+| Computer | Browser, files, commands, and folders on your machine where OpenBot Desktop runs OpenBot on it (not on a server, or OpenBot Desktop connected to one) | Settings → Computer | Computer | Browsers, This computer |
 | Approvals | What always asks, your rules, auto-review | Settings → Approvals | Approvals | Approval rules, "Ask before making changes" |
 | Activity | Everything allowed, refused and failed | Settings → Activity, or Admin → Activity for a team | The Bot's page | Audit |
 
-The names in the last column may stay as labels inside a page, and "goal" and "check-in" stay as
+The names in the last column may stay as labels inside a page, and "goal" and "proactive check" stay as
 words a Bot uses in conversation. They stop being places of their own. Teach a Bot stays as the page
 where you record a task; the skills it makes are listed under Skills.
 
@@ -225,7 +424,7 @@ Credentials as separate places.
 
 - **A goal with several starts.** Today a goal can have several triggers and a routine that runs it.
   Here that is one routine with several starts. Check it against goals people have made.
-- **Storage for routines.** Routines, goals and check-ins are three systems today. This page unifies
+- **Storage for routines.** Routines, goals and proactive checks are three systems today. This page unifies
   what a person sees. Whether the storage merges is a separate decision.
 - **One editor for skills.** A skill you wrote, a skill you taught and a skill OpenBot proposed each
   open in their own editor today. They are one list; whether they become one editor is not decided.

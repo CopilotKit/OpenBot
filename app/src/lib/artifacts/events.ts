@@ -1,3 +1,4 @@
+import { fullJitter } from "@openbot/shared/retry-wait";
 import { useEffect, useState } from "react";
 import { organizationId } from "@/lib/api/request";
 import { tryClient } from "@/lib/client";
@@ -87,11 +88,14 @@ export type ArtifactEventsWatch = {
   firstRetryMs?: number;
   maxRetryMs?: number;
   maxFailedHandshakes?: number;
+  /** A draw in [0, 1) for each wait (`fullJitter`); a test passes its own, so a wait is the same. */
+  random?: () => number;
 };
 
 /**
  * Holds an artifact's socket open, opening it again when it drops, each time a little later (up to
- * `maxRetryMs`). It stops for good when access ends; when the address isn't there or this person may
+ * `maxRetryMs`), at a random time under that doubling wait (`fullJitter`): a deploy drops every
+ * viewer's socket at once, and they mustn't all come back at once. It stops for good when access ends; when the address isn't there or this person may
  * not open it (`NOT_HERE`, asked after a handshake fails); and after `maxFailedHandshakes` failed
  * handshakes in a row. Before, an address that answered 404 was asked again every 30 seconds for as
  * long as the artifact was open. Answers the function that stops it.
@@ -100,6 +104,7 @@ export function watchArtifactEvents(watch: ArtifactEventsWatch): () => void {
   const first = watch.firstRetryMs ?? FIRST_RETRY_MS;
   const most = watch.maxRetryMs ?? MAX_RETRY_MS;
   const allowed = watch.maxFailedHandshakes ?? MAX_FAILED_HANDSHAKES;
+  const random = watch.random ?? Math.random;
   let socket: WebSocket | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let delay = first;
@@ -107,7 +112,7 @@ export function watchArtifactEvents(watch: ArtifactEventsWatch): () => void {
   let stopped = false;
   const again = () => {
     if (stopped) return;
-    retry = setTimeout(connect, delay);
+    retry = setTimeout(connect, fullJitter(delay, random()));
     delay = Math.min(delay * 2, most);
   };
   function connect() {

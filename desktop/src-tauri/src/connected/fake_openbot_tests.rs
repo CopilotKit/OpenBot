@@ -20,6 +20,8 @@ loopback port that answers the addresses the app uses as the real one does.
 - revocation (RFC 7009);
 - `/api/copilotkit/info` and a few `/api/v2` addresses that honour a Bearer access token and nothing else, one
   of them a stream and one a WebSocket;
+- getPerson as the real one answers it, with the release the server runs, which a test changes as an
+  admin's upgrade does (`runs`);
 - the person's own sign-in requests (read one, submit one), to a Bearer access token or, on
   organization `default`, the install token `INSTALL_TOKEN`;
 - on request, a proxy's idle close of a kept-open connection at the moment it is used.
@@ -211,6 +213,9 @@ struct State {
     sessions: HashSet<String>,
     /// Every window session ever made, in order.
     sessions_made: Vec<String>,
+    /// Whether `/desktop/signed-in` is the page from an older OpenBot, which says nothing to the
+    /// desktop when the code traded (`serve_older_signed_in_page`).
+    older_signed_in_page: bool,
     /// Redemptions, in order: the `Origin` each came with and the status it got.
     redeemed: Vec<(Option<String>, u16)>,
     /// Sign-outs of a window session, in order: the session each ended, if it was one.
@@ -230,6 +235,24 @@ struct State {
     /// The scope a token answer says it granted, when a test set one (`grants`); otherwise
     /// `GRANTED_SCOPE`.
     granted: Option<String>,
+    /// Whether the home page, shown through the relay, keeps a value in `localStorage` and reports
+    /// what it found there (`keep_at_home`).
+    keep_at_home: bool,
+    /// How many times that page was served.
+    kept_homes: usize,
+    /// What that page reported, in order.
+    kept: Vec<serde_json::Value>,
+    /// Whether the home page, shown through the relay, runs a Bot's task while the OpenBot is
+    /// updated under it (`run_at_home`, `HOME_RUNS`).
+    run_at_home: bool,
+    /// Whether the OpenBot has been updated mid-run: its release moved on, and the read of the
+    /// person's organization's `deployment` is answered "not found", as a server mid-roll answered.
+    rolled: bool,
+    /// What the running page reported, in order (`ran`).
+    ran: Vec<serde_json::Value>,
+    /// The release getPerson says the server runs (`openbotVersion`, `v1.2.10`), changed by `runs`
+    /// as an admin's upgrade changes it. None is a server built without one, which says null.
+    release: Option<String>,
 }
 
 /// The window's session cookie, as Better Auth names it on an http address (a `__Secure-` name
@@ -242,9 +265,38 @@ pub const WINDOW_SIGN_IN_PATH: &str = "/api/auth/window/sign-in";
 pub const WINDOW_SESSION_PATH: &str = "/api/auth/window/session";
 
 /// The page OpenBot serves at `/desktop/signed-in`, as the web app's route does it: the fragment
-/// read and taken off the address, the code traded for the session cookie on the same origin, and
-/// on to `next`; or, refused, the desktop told why (`window_sign_in_failed`).
+/// read and taken off the address, the code traded for the session cookie on the same origin, the
+/// desktop told so (`window_signed_in`), and on to `next`; or, refused, the desktop told why
+/// (`window_sign_in_failed`).
 const SIGNED_IN_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>OpenBot</title>
+<script>
+(async () => {
+  const given = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, "", location.pathname);
+  const tell = (reason) =>
+    window.__TAURI_INTERNALS__?.invoke("plugin:openbot-desktop|window_sign_in_failed", { reason });
+  let answered;
+  try {
+    answered = await fetch("/api/auth/window/session", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ code: given.get("code"), code_verifier: given.get("code_verifier") }),
+    });
+  } catch {
+    return tell("unreachable");
+  }
+  if (answered.ok) {
+    await window.__TAURI_INTERNALS__?.invoke("plugin:openbot-desktop|window_signed_in").catch(() => {});
+    return location.replace(given.get("next") || "/");
+  }
+  tell(answered.status === 400 ? "invalid_code" : "refused");
+})();
+</script>"#;
+
+/// The same page as an older OpenBot serves it (from 1.2.8): on to `next` once the code traded,
+/// telling the desktop nothing, or, refused, the desktop told why.
+const OLDER_SIGNED_IN_PAGE: &str = r#"<!doctype html><meta charset="utf-8"><title>OpenBot</title>
 <script>
 (async () => {
   const given = new URLSearchParams(location.hash.slice(1));
@@ -351,6 +403,99 @@ setTimeout(() => {
   link.remove();
 }, 500);
 setTimeout(report, 10000);
+</script>"#;
+
+/// Where the keeping page reports what it found.
+const KEPT_PATH: &str = "/test/kept";
+
+/// The home page shown through the relay, when it keeps (`keep_at_home`): what `localStorage` held
+/// for its origin from the launch before, reported with the origin, then this launch's own value
+/// kept in its place, and the app quit through the page's own Quit a moment later, once WebKit has
+/// had time to write it down, as the web app keeps its settings (the model picker's mode).
+const HOME_KEEPS: &str = r#"<!doctype html><meta charset="utf-8"><title>OpenBot</title>
+<p id="who">Keeping</p>
+<script>
+(async () => {
+  const key = "openbot-e2e-kept";
+  const before = localStorage.getItem(key);
+  localStorage.setItem(key, "__KEPT__");
+  await fetch("/test/kept", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ origin: location.origin, before, now: "__KEPT__" }),
+  });
+  setTimeout(() => window.__TAURI_INTERNALS__?.invoke("plugin:openbot-desktop|quit"), 2500);
+})();
+</script>"#;
+
+/// Where the running page reports how its task went.
+const RAN_PATH: &str = "/test/ran";
+
+/// The person's organization's `deployment`, as the running page reads it while its task runs.
+const OWN_DEPLOYMENT_PATH: &str = "/api/v2/organizations/org_ada/deployment";
+
+/// The OpenBot's release before and after it is updated mid-run.
+pub const RELEASE_BEFORE: &str = "v1.2.22";
+pub const RELEASE_AFTER: &str = "v1.2.23";
+
+/// How many events the task's answer streams, and how far apart.
+pub const RUN_EVENTS: u8 = 12;
+const RUN_EVENT_EVERY: Duration = Duration::from_millis(300);
+
+/**
+The home page shown through the relay, when it runs (`run_at_home`): a Bot's task, the way the web
+app holds one. It opens a conversation with a pane open (`/channel/...?watch=browser`, as the router
+does, without a page load), and the task's answer streams in. Meanwhile it reads the OpenBot's
+`deployment` every half second, as the web app's release check does, and the OpenBot is updated
+under it (`rolled`): the release moves on and the read is answered "not found", as a server mid-roll
+answered. On that answer the page does what the web app of OpenBot Desktop 1.2.22 did: it reads
+the `deployment` again at `default` without its cookies. Every report carries this load's own id, so
+a page loaded again is a second id. Once the answer has streamed in whole, it waits long enough for
+the desktop app to have loaded it again if it was going to, says so, and quits through the page's
+own Quit.
+*/
+const HOME_RUNS: &str = r#"<!doctype html><meta charset="utf-8"><title>OpenBot</title>
+<p id="who">Running</p>
+<script>
+(async () => {
+  const load = Math.random().toString(36).slice(2);
+  const report = (said, more) => fetch("/test/ran", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ load, at: location.pathname + location.search, said, ...more }),
+  }).catch(() => {});
+  if (location.pathname === "/") history.replaceState(null, "", "/channel/channel_1ed78a89?watch=browser");
+  await report("started");
+  const releases = [];
+  let askedWithoutCookies = 0;
+  const check = setInterval(async () => {
+    const read = await fetch("/api/v2/organizations/org_ada/deployment").catch(() => null);
+    if (read && read.ok) {
+      const release = (await read.json()).release;
+      if (!releases.includes(release)) releases.push(release);
+    } else if (read && read.status === 404) {
+      if (!releases.includes("not found")) releases.push("not found");
+      askedWithoutCookies += 1;
+      await fetch("/api/v2/organizations/default/deployment", { credentials: "omit" }).catch(() => {});
+    }
+  }, 500);
+  const answer = await fetch("/api/v2/run");
+  const reader = answer.body.getReader();
+  const decoder = new TextDecoder();
+  let streamed = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    streamed += decoder.decode(value, { stream: true });
+  }
+  clearInterval(check);
+  const events = streamed.split("\n\n").filter((event) => event.startsWith("data: ")).length;
+  await report("streamed", { events, releases, askedWithoutCookies });
+  setTimeout(async () => {
+    await report("still here");
+    window.__TAURI_INTERNALS__?.invoke("plugin:openbot-desktop|quit");
+  }, 5000);
+})();
 </script>"#;
 
 const HOME_SIGNED_OUT: &str =
@@ -592,6 +737,12 @@ impl FakeOpenBot {
         self.state.lock().unwrap().redeemed.clone()
     }
 
+    /// From now on `/desktop/signed-in` is the page an older OpenBot serves: it tells the desktop
+    /// when the trade fails, and nothing when it works.
+    pub fn serve_older_signed_in_page(&self) {
+        self.state.lock().unwrap().older_signed_in_page = true;
+    }
+
     /// Every window session made, in order, by its cookie's value.
     pub fn sessions_made(&self) -> Vec<String> {
         self.state.lock().unwrap().sessions_made.clone()
@@ -618,6 +769,30 @@ impl FakeOpenBot {
     /// worked.
     pub fn downloads_served(&self) -> Vec<Option<String>> {
         self.state.lock().unwrap().downloads_served.clone()
+    }
+
+    /// From now on the home page, shown through the relay, keeps a value of this launch's own in
+    /// `localStorage` and reports what it found there from the launch before (`HOME_KEEPS`), then
+    /// quits; or, with `sign_out_at_home`, signs out as the window's page does.
+    pub fn keep_at_home(&self, keeps: bool) {
+        self.state.lock().unwrap().keep_at_home = keeps;
+    }
+
+    /// What the keeping page reported, in order: `{ origin, before, now }`.
+    pub fn kept(&self) -> Vec<serde_json::Value> {
+        self.state.lock().unwrap().kept.clone()
+    }
+
+    /// From now on the home page, shown through the relay, runs a Bot's task (`HOME_RUNS`): its
+    /// answer streams in while the OpenBot is updated under it, and the page reports how it went,
+    /// then quits.
+    pub fn run_at_home(&self, runs: bool) {
+        self.state.lock().unwrap().run_at_home = runs;
+    }
+
+    /// What the running page reported, in order: `{ load, at, said, ... }`.
+    pub fn ran(&self) -> Vec<serde_json::Value> {
+        self.state.lock().unwrap().ran.clone()
     }
 
     /// The `openbot:download` events the download page heard, as it reported them.
@@ -847,6 +1022,12 @@ impl FakeOpenBot {
             answer.map(|(status, error)| (status, error.map(str::to_owned)));
     }
 
+    /// From now on the server runs `release` (`v1.2.10`), as getPerson says it: an admin upgraded
+    /// it. None is a server built without one.
+    pub fn runs(&self, release: Option<&str>) {
+        self.state.lock().unwrap().release = release.map(str::to_owned);
+    }
+
     /// The `end_session_endpoint` that `Shape::EndSession` publishes.
     pub fn end_session_endpoint(&self) -> String {
         format!("{}{END_SESSION_PATH}", self.address)
@@ -989,6 +1170,7 @@ async fn answer(
                     "authProviders": ["google"],
                     "ssoConfigured": false,
                     "ssoRequired": false,
+                    "artifactsUrl": "https://artifacts.openbot.example",
                 }),
             ),
         },
@@ -1058,11 +1240,18 @@ async fn answer(
             // so a test sees it do so.
             json(StatusCode::OK, serde_json::json!({ "success": true }))
         }
-        ("GET", super::window::SIGNED_IN_PATH) if shape == Shape::Window => Response::builder()
-            .header("content-type", "text/html; charset=utf-8")
-            .header("cache-control", "no-store")
-            .body(full(SIGNED_IN_PAGE))
-            .unwrap(),
+        ("GET", super::window::SIGNED_IN_PATH) if shape == Shape::Window => {
+            let page = if state.lock().unwrap().older_signed_in_page {
+                OLDER_SIGNED_IN_PAGE
+            } else {
+                SIGNED_IN_PAGE
+            };
+            Response::builder()
+                .header("content-type", "text/html; charset=utf-8")
+                .header("cache-control", "no-store")
+                .body(full(page))
+                .unwrap()
+        }
         ("GET", "/") if shape == Shape::Window => {
             let (sign_out, download) = {
                 let mut state = state.lock().unwrap();
@@ -1116,6 +1305,87 @@ async fn answer(
             state.page_rejections.extend(list("rejections"));
             json(StatusCode::OK, serde_json::json!({}))
         }
+        ("GET", page)
+            if shape == Shape::Current
+                && state.lock().unwrap().run_at_home
+                && (page == "/" || page.starts_with("/channel/")) =>
+        {
+            Response::builder()
+                .header("content-type", "text/html; charset=utf-8")
+                .header("cache-control", "no-store")
+                .body(full(HOME_RUNS))
+                .unwrap()
+        }
+        ("POST", RAN_PATH) if shape == Shape::Current => {
+            let body = request.into_body().collect().await.unwrap().to_bytes();
+            let said: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            state.lock().unwrap().ran.push(said);
+            json(StatusCode::OK, serde_json::json!({}))
+        }
+        ("GET", OWN_DEPLOYMENT_PATH) if shape == Shape::Current && authorized.is_some() => {
+            if state.lock().unwrap().rolled {
+                json(
+                    StatusCode::NOT_FOUND,
+                    serde_json::json!({ "status": 404, "code": "ORGANIZATION_NOT_FOUND" }),
+                )
+            } else {
+                json(
+                    StatusCode::OK,
+                    serde_json::json!({ "edition": "team", "release": RELEASE_BEFORE }),
+                )
+            }
+        }
+        ("GET", "/api/v2/run") if authorized.is_some() => {
+            // A Bot's answer, streaming in; a few events in, the OpenBot is updated under it.
+            let rolling = state.clone();
+            let events = futures_util::stream::unfold(0u8, move |sent| {
+                let rolling = rolling.clone();
+                async move {
+                    if sent == RUN_EVENTS {
+                        return None;
+                    }
+                    if sent > 0 {
+                        tokio::time::sleep(RUN_EVENT_EVERY).await;
+                    }
+                    if sent == 5 {
+                        let mut rolling = rolling.lock().unwrap();
+                        rolling.rolled = true;
+                        rolling.release = Some(RELEASE_AFTER.to_owned());
+                    }
+                    let event = Bytes::from(format!("data: {sent}\n\n"));
+                    Some((Ok::<_, Infallible>(Frame::data(event)), sent + 1))
+                }
+            });
+            Response::builder()
+                .header("content-type", "text/event-stream")
+                .header("cache-control", "no-store")
+                .body(BodyExt::boxed(StreamBody::new(events)))
+                .unwrap()
+        }
+        ("GET", "/") if shape == Shape::Current && state.lock().unwrap().keep_at_home => {
+            let (signs_out, served) = {
+                let mut state = state.lock().unwrap();
+                state.kept_homes += 1;
+                (state.sign_out_at_home, state.kept_homes)
+            };
+            let page = if signs_out {
+                HOME_SIGNS_OUT.to_owned()
+            } else {
+                // Unique to this stand-in and this load: nothing an earlier run left matches it.
+                HOME_KEEPS.replace("__KEPT__", &format!("{address}#{served}"))
+            };
+            Response::builder()
+                .header("content-type", "text/html; charset=utf-8")
+                .header("cache-control", "no-store")
+                .body(full(page))
+                .unwrap()
+        }
+        ("POST", KEPT_PATH) if shape == Shape::Current => {
+            let body = request.into_body().collect().await.unwrap().to_bytes();
+            let said: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            state.lock().unwrap().kept.push(said);
+            json(StatusCode::OK, serde_json::json!({}))
+        }
         ("GET", "/api/me") => match authorized {
             Some(_) => json(
                 StatusCode::OK,
@@ -1138,10 +1408,27 @@ async fn answer(
         ("GET", people_me)
             if people_me == format!("/api/v2/organizations/{PERSON_ORGANIZATION}/people/me") =>
         {
+            // getPerson, as the real one answers it (`GetPersonResponse`, `MePerson` in
+            // api/openapi/accounts.yaml): the whole person, and the release the server runs.
             match authorized {
                 Some(_) => json(
                     StatusCode::OK,
-                    serde_json::json!({ "person": { "email": PERSON_EMAIL } }),
+                    serde_json::json!({
+                        "person": {
+                            "id": "2fn8w1c6y4tq7h0mbe3s",
+                            "email": PERSON_EMAIL,
+                            "name": "Ada",
+                            "image": null,
+                            "role": "member",
+                            "needsName": false,
+                            "onboarding": { "step": 3, "completedAt": "2026-11-05T10:02:47.000Z" },
+                            "providers": ["google"],
+                            "lastSignedInAt": "2026-11-13T17:41:30.000Z",
+                            "revoked": false,
+                            "configuredAdmin": false,
+                        },
+                        "openbotVersion": state.lock().unwrap().release.clone(),
+                    }),
                 ),
                 None => refused(),
             }

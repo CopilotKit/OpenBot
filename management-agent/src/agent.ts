@@ -29,6 +29,7 @@ import {
   type AcceptedDesiredState,
   type Command,
   type CommandResult,
+  DESIRED_STATE_KIND,
   type DesiredState,
   type HeldManifest,
   type MaintenanceWindow,
@@ -37,6 +38,7 @@ import {
   readDesiredState,
   releaseManifestDigest,
   type SignedDesiredState,
+  type TrustedCommandKeys,
   type UpgradeState,
 } from "../../shared/management-contract";
 import {
@@ -45,10 +47,23 @@ import {
   type ReleaseManifest,
 } from "../../shared/release-manifest";
 import { BackupTargetRefused, confirmBackupTarget } from "./backup-target";
+import type { CertificateRenewal } from "./certificate-renewal";
 import type { ManagementClient } from "./client";
 import { AgentCluster } from "./cluster";
+import {
+  applyCommandKeys,
+  type CommandKeyState,
+  configuredKeys,
+  trustedKeys,
+} from "./command-keys";
 import { heartbeatIntervalMs, type ReadyAgent, upgradesOn } from "./config";
-import { ChartRefused, Flux, type FluxView, pinnedOf } from "./flux";
+import {
+  ChartRefused,
+  Flux,
+  type FluxView,
+  pinnedOf,
+  SIGNATURE_CHECK_SECONDS,
+} from "./flux";
 import { operationId, runJob } from "./jobs";
 import {
   DEPLOYMENT,
@@ -60,10 +75,20 @@ import {
 } from "./kube";
 import { internalStatusPins } from "./pins";
 import {
+  type AgentJournal,
+  agentUpgradeTarget,
+  fillAgentUpgradeJob,
+  isAgentJournal,
+  jobVerdict,
+} from "./self-upgrade";
+import {
   type AcceptedRelease,
   type AgentState,
+  type CommandLedger,
+  HANDLED_COMMANDS_MAX,
   journalBlocks,
   StateStore,
+  withoutExpired,
 } from "./state";
 import {
   collectHeartbeat,
@@ -152,6 +177,12 @@ export class ManagementAgent {
   /** The release manifest of the last signed desired state accepted, named in each heartbeat so
    * the reply can leave its text out. In memory only: after a restart the next reply carries it. */
   private held: HeldManifest | null = null;
+  /** Whether the ledger already says commands must name this install, so it is written once. */
+  private boundCommands = false;
+  /** Why the trusted command keys could not be read, if they could not; logged when it changes. */
+  private keysRefusal: string | null = null;
+  /** Renews the install's client certificate before it expires (certificate-renewal.ts). */
+  renewal?: CertificateRenewal;
   private stateLock: Promise<unknown> = Promise.resolve();
   /** The release whose last attempt was undone, and when. */
   private lastFailure: { digest: string; at: number; error: string } | null =
@@ -246,7 +277,10 @@ export class ManagementAgent {
 
   /** One read of the state ConfigMap and the Flux objects, for a heartbeat to share. */
   private async readView(): Promise<
-    TickView & { desired: () => AcceptedDesiredState | null }
+    TickView & {
+      desired: () => AcceptedDesiredState | null;
+      commandKeys: () => CommandKeyState;
+    }
   > {
     const [snapshot, flux] = await Promise.all([
       this.store.snapshot(),
@@ -290,6 +324,9 @@ export class ManagementAgent {
           error: String(error),
         });
       }
+    // The agent's own upgrade carries on across the restart it causes: before the heartbeat, so it
+    // reports upgrading rather than a journal that blocks.
+    this.resumeAgentUpgrade(view.journal);
     const heartbeat = await collectHeartbeat({
       config: this.config,
       kube: this.kube,
@@ -298,15 +335,27 @@ export class ManagementAgent {
       upgrade: this.upgradeStatus(view),
       acceptedVersion: view.state.accepted?.version ?? null,
     });
+    // Before the heartbeat, so the heartbeat already goes with a renewed certificate. Never in the
+    // heartbeat's way: the certificate it renews from is still valid.
+    await this.renewal?.renewIfDue();
     const reply = await this.client.heartbeat(
       heartbeat,
       this.held?.sha256 ?? null,
+      // Only an agent that moves its own release asks for the release's agent chart.
+      this.agent.selfUpgrade?.config.chartVersion ?? null,
     );
     // The window and the pause come from the signed desired state too; with none, nothing moves.
-    const signed = await this.signedDesired(reply.commands, view.desired);
+    const keys = await this.trusted(view.commandKeys);
+    const { signed, keys: after } = await this.signedDesired(
+      reply.commands,
+      view.desired,
+      keys,
+      view.commandKeys,
+    );
     this.serviceWindow = signed?.window ?? null;
     this.servicePaused = signed?.paused ?? false;
-    const handled = await this.handleCommands(reply.commands);
+    // A key the desired state staged or revoked counts for the commands in the same reply.
+    const handled = await this.handleCommands(reply.commands, after);
     // A command may have changed the state or the HelmRelease (a pause, a resume): read again.
     await this.reconcile(signed, handled ? undefined : view);
   }
@@ -318,11 +367,13 @@ export class ManagementAgent {
   private async signedDesired(
     commands: unknown[],
     last: () => AcceptedDesiredState | null,
-  ): Promise<SignedDesiredState | null> {
+    keys: TrustedCommandKeys,
+    keyState: () => CommandKeyState,
+  ): Promise<{ signed: SignedDesiredState | null; keys: TrustedCommandKeys }> {
     let reason: string;
     try {
       const reading = await readDesiredState(commands, {
-        publicKey: this.config.commandPublicKey,
+        keys,
         installId: this.config.installId,
         last: last(),
         held: this.held,
@@ -346,8 +397,19 @@ export class ManagementAgent {
             counter: reading.signed.counter,
             signature: reading.signed.signature,
           });
+        // The service's cut-over: from here on, a command must name this install.
+        if (reading.signed.boundCommands) await this.keepBoundCommands();
         this.refusal = null;
-        return reading.signed;
+        // Keys are staged and revoked only by a desired state that names the key that signed it.
+        const after =
+          reading.signed.commandKeys && reading.signed.keyId
+            ? await this.keepCommandKeys(
+                reading.signed.commandKeys,
+                reading.signed.keyId,
+                keyState,
+              )
+            : null;
+        return { signed: reading.signed, keys: after ?? keys };
       }
       reason = reading.reason;
     } catch (error) {
@@ -356,7 +418,51 @@ export class ManagementAgent {
     }
     if (reason !== this.refusal) this.log("desired state refused", { reason });
     this.refusal = reason;
-    return null;
+    return { signed: null, keys };
+  }
+
+  /**
+   * The command keys the agent trusts now (command-keys.ts). When they cannot be read (a
+   * command-keys.json that does not parse, or a configured key under another id), none: a revoked
+   * key must never be trusted again for want of the list that revoked it.
+   */
+  private async trusted(
+    keyState: () => CommandKeyState,
+  ): Promise<TrustedCommandKeys> {
+    try {
+      const keys = await trustedKeys(this.config, keyState());
+      this.keysRefusal = null;
+      return keys;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      if (reason !== this.keysRefusal)
+        this.log("command keys could not be read: nothing signed is trusted", {
+          reason,
+        });
+      this.keysRefusal = reason;
+      return { keys: new Map(), acceptUnkeyed: false };
+    }
+  }
+
+  /**
+   * Keeps the keys a signed desired state staged and the ids it revoked; the trusted keys after
+   * that, or null when nothing changed.
+   */
+  private async keepCommandKeys(
+    published: NonNullable<SignedDesiredState["commandKeys"]>,
+    signedBy: string,
+    keyState: () => CommandKeyState,
+  ): Promise<TrustedCommandKeys | null> {
+    const { state, changes } = await applyCommandKeys(
+      keyState(),
+      published,
+      signedBy,
+      await configuredKeys(this.config),
+    );
+    if (changes.length === 0) return null;
+    await this.store.updateCommandKeys(() => state);
+    for (const change of changes) this.log("command key", { change });
+    return this.trusted(() => state);
   }
 
   /** Runs forever: a heartbeat every interval (a minute unless the config says otherwise) with up
@@ -456,6 +562,36 @@ export class ManagementAgent {
           installed: state.accepted.version,
         });
       this.message = message;
+      return;
+    }
+    // The agent's own release first, inside the window, so the release's agent runs the product's
+    // upgrade (self-upgrade.ts). The product waits for the next heartbeat, from the new agent.
+    const agentChart = agentUpgradeTarget(
+      this.agent.selfUpgrade?.config,
+      desired,
+    );
+    if (agentChart) {
+      if (this.chartRefused(agentChart.digest)) return;
+      if (!this.insideWindow()) {
+        // The product it runs is kept as it is meanwhile.
+        if (state.accepted?.digest === candidate.digest)
+          await this.converge(state.accepted, candidate.manifest, view.flux);
+        this.waitingWindow = true;
+        this.operationTarget = desired.version;
+        this.message = `waiting for the maintenance window to upgrade the agent to chart ${agentChart.version}`;
+        return;
+      }
+      const marker: AcceptedRelease = {
+        version: `agent chart ${agentChart.version}`,
+        manifest: desired.releaseManifest,
+        digest: agentChart.digest,
+      };
+      if (this.retryLater(marker)) return;
+      this.start(desired.version, () =>
+        this.remembering(marker, () =>
+          this.upgradeAgent(agentChart, desired.version),
+        ),
+      );
       return;
     }
     if (this.chartRefused(candidate.digest)) return;
@@ -678,9 +814,16 @@ export class ManagementAgent {
    * A refused chart is remembered, so the status keeps saying why and the next heartbeats do not
    * pull it again at once.
    */
-  private async checkChart(release: AcceptedRelease) {
+  private async checkChart(
+    release: AcceptedRelease,
+    chart?: { name: string; url: string },
+  ) {
     try {
-      await this.flux.checkSignature(release.digest);
+      return await this.flux.checkSignature(
+        release.digest,
+        SIGNATURE_CHECK_SECONDS,
+        chart,
+      );
     } catch (error) {
       if (error instanceof ChartRefused) {
         this.refusedChart = {
@@ -696,6 +839,121 @@ export class ManagementAgent {
         throw new Error(this.refusedChart.message);
       }
       throw error;
+    }
+  }
+
+  // --- the agent's own release (self-upgrade.ts) ------------------------------------------------
+
+  /**
+   * Moves the agent's own Helm release to the release's agent chart: Flux pulls it by digest and
+   * checks its signature (nothing is touched for a refused one), then the chart's upgrade Job runs
+   * `helm upgrade` on the archive Flux verified. This agent is replaced while it waits; the agent
+   * that runs after the Job finishes reads its verdict (`finishAgentUpgrade`).
+   */
+  private async upgradeAgent(
+    chart: { version: string; digest: string },
+    release: string,
+  ) {
+    const self = this.agent.selfUpgrade;
+    if (!self)
+      throw new Error("this agent's chart does not set up its own upgrade");
+    const source = await this.checkChart(
+      {
+        version: `agent chart ${chart.version}`,
+        manifest: "",
+        digest: chart.digest,
+      },
+      { name: self.config.ociRepository, url: self.config.url },
+    );
+    const url = source?.status?.artifact?.url;
+    if (!url)
+      throw new Error(
+        `Flux pulled the agent chart ${chart.digest} but serves no archive of it`,
+      );
+    const operation = operationId(this.clock());
+    const job = fillAgentUpgradeJob(self.job, operation, url);
+    const journal: AgentJournal = {
+      ...this.newJournal(
+        `agent chart ${self.config.chartVersion}`,
+        `agent chart ${chart.version}`,
+      ),
+      namespace: this.config.agentNamespace,
+      release: self.config.releaseName,
+      component: "agent",
+      chart: { version: chart.version, digest: chart.digest },
+      job: job.name,
+      startedAt: this.clock().toISOString(),
+      phase: "promoting",
+      recovery: `Nothing of the product was changed. Helm put the agent's previous release back (helm history ${self.config.releaseName} -n ${this.config.agentNamespace}); the upgrade Job's log says why (kubectl -n ${this.config.agentNamespace} logs job/${job.name}). Fix the cause, then remove journal.json from the agent's state ConfigMap: the agent tries again inside the window.`,
+    };
+    // Journaled before the Job exists, so whichever agent runs next knows to wait for it.
+    await this.saveJournal(journal);
+    this.log("upgrading the agent", {
+      release,
+      chart: chart.version,
+      digest: chart.digest,
+      job: job.name,
+    });
+    await this.kube.create(job.object);
+    await this.finishAgentUpgrade(journal);
+  }
+
+  /** An agent upgrade journaled as running and no operation here: wait for its Job's verdict. */
+  private resumeAgentUpgrade(journal: PromotionJournal | null) {
+    if (this.operation || !isAgentJournal(journal)) return;
+    if (journal.phase !== "promoting") return;
+    this.start(journal.toVersion, () => this.finishAgentUpgrade(journal));
+    // So the heartbeat says upgrading, not a journal that blocks.
+    this.liveJournal = { ...journal };
+  }
+
+  /**
+   * Waits for the upgrade Job and journals its verdict. Succeeded, and this agent runs from the new
+   * chart: accepted. Failed: Helm has put the previous release back (`--rollback-on-failure`), so
+   * this is that agent, and it stops in `recovery-required` with Helm's reason. A Job that succeeded
+   * while this agent still runs from the old chart is one this agent will be replaced after; if it is
+   * not, that is a person's to look at too.
+   */
+  private async finishAgentUpgrade(journal: AgentJournal) {
+    const self = this.agent.selfUpgrade;
+    const namespace = this.config.agentNamespace;
+    const deadline =
+      Date.parse(journal.startedAt) +
+      ((self?.config.timeoutSeconds ?? 900) + 600) * 1000;
+    const stop = async (error: string) => {
+      journal.phase = "recovery-required";
+      journal.error = error;
+      await this.saveJournal(journal);
+      throw new Error(error);
+    };
+    while (true) {
+      const verdict = journal.job
+        ? await jobVerdict(this.kube, namespace, journal.job)
+        : ({ state: "missing" } as const);
+      if (
+        verdict.state === "succeeded" &&
+        self?.config.chartVersion === journal.chart.version
+      ) {
+        journal.phase = "accepted";
+        await this.saveJournal(journal);
+        this.log("the agent is upgraded", { chart: journal.chart.version });
+        return;
+      }
+      if (verdict.state === "failed")
+        return stop(
+          `the agent's own upgrade to chart ${journal.chart.version} failed, and Helm put the previous agent back: ${verdict.reason}`,
+        );
+      if (verdict.state === "missing")
+        return stop(
+          `the agent's own upgrade to chart ${journal.chart.version} has no Job (${journal.job ?? "none"}) to say how it ended`,
+        );
+      if (this.clock().getTime() > deadline)
+        return stop(
+          verdict.state === "succeeded"
+            ? `Helm upgraded the agent's release to chart ${journal.chart.version}, but the agent running is chart ${self?.config.chartVersion ?? "unknown"}`
+            : `the agent's own upgrade to chart ${journal.chart.version} did not finish in time (Job ${journal.job})`,
+        );
+      await Bun.sleep(5_000);
     }
   }
 
@@ -767,7 +1025,7 @@ export class ManagementAgent {
         return;
       }
       this.start(release.version, () =>
-        this.install(release, manifest, "install"),
+        this.install(release, manifest, "install", true),
       );
       return;
     }
@@ -880,11 +1138,17 @@ export class ManagementAgent {
     });
   }
 
-  /** First install, or taking over a running release that already is the desired one. */
+  /**
+   * First install, or taking over a running release that already is the desired one. `retry`: the
+   * agent's own first install failed and a person cleared it, so the failed release is uninstalled
+   * first when it never once deployed (Flux.uninstallNeverDeployed says why), and this is an install
+   * again. Only here, right before the retry: with none, the failure stays as it was for a person.
+   */
   private async install(
     release: AcceptedRelease,
     manifest: ReleaseManifest,
     mode: "install" | "adopt",
+    retry = false,
   ) {
     // Before the first install is recorded or Flux moved: a refused chart leaves no trace.
     await this.checkChart(release);
@@ -902,6 +1166,13 @@ export class ManagementAgent {
       journal.databaseMayHaveChanged = true;
       journal.phase = "promoting";
       await this.saveJournal(journal);
+      if (retry && (await this.flux.uninstallNeverDeployed()))
+        this.log(
+          "uninstalled the failed first install before installing again",
+          {
+            to: release.version,
+          },
+        );
       // After a failed first install, its StatefulSet pods are stuck on the failed release.
       if (mode === "install") await this.applyReleaseUnstuck(release, manifest);
       else await this.applyRelease(release, manifest);
@@ -1048,35 +1319,77 @@ export class ManagementAgent {
 
   // --- commands ------------------------------------------------------------------------------
 
-  /** Runs the reply's commands; says whether there were any. */
-  async handleCommands(commands: unknown[]) {
+  /**
+   * Runs the reply's commands; says whether there were any. A command runs only when it is signed,
+   * for this install (`readCommands`), and its id is not one already handled: ids are kept until
+   * their command expires (commands.json), and after that the command's expiry refuses it, so no
+   * command runs twice in its lifetime however many come after it.
+   */
+  async handleCommands(commands: unknown[], keys?: TrustedCommandKeys) {
+    if (
+      !commands.some(
+        (value) =>
+          !(
+            value &&
+            typeof value === "object" &&
+            (value as { kind?: unknown }).kind === DESIRED_STATE_KIND
+          ),
+      )
+    )
+      return false;
+    let ledger: CommandLedger;
+    try {
+      ledger = withoutExpired(await this.store.readLedger(), this.clock());
+    } catch (error) {
+      // Without the ids already handled, any command could be a replay: none runs.
+      this.log("commands refused: the handled commands could not be read", {
+        error: String(error),
+      });
+      return false;
+    }
     // The signed desired state rides among the commands; it is not one to run.
-    const { accepted, ignored } = await readCommands(
-      commands,
-      this.config.commandPublicKey,
-      this.clock(),
-    );
+    const { accepted, ignored } = await readCommands(commands, {
+      keys:
+        keys ?? (await this.trusted((await this.store.snapshot()).commandKeys)),
+      installId: this.config.installId,
+      requireInstall: ledger.boundCommands,
+      now: this.clock(),
+    });
     if (!accepted.length && !ignored.length) return false;
     const { state } = await this.store.read();
-    // Ids already handled, plus the ones taken in this reply: `state` is read once, so a repeated
-    // id would otherwise look fresh again.
-    const seen = new Set(state.handledCommands);
+    // Ids already handled, plus the ones taken in this reply: both are read once, so a repeated id
+    // would otherwise look fresh again. `handledCommands` is the list agents before the ledger kept.
+    const seen = new Set([
+      ...state.handledCommands,
+      ...ledger.handled.map((entry) => entry.id),
+    ]);
     const fresh = (id: string | null): id is string =>
       id !== null && !seen.has(id);
     for (const entry of ignored) {
       this.log("command ignored", { ...entry });
       // Only a command that was signed and has terminally expired is recorded: any other reason
-      // (malformed, unknown, not yet issued) could otherwise use up an id a later, correctly
-      // signed command still needs.
+      // (malformed, unknown, not yet issued, another install's) could otherwise use up an id a
+      // later, correctly signed command still needs.
       if (!fresh(entry.id) || entry.reason !== "expired") continue;
       seen.add(entry.id);
-      await this.markHandled(entry.id);
+      await this.markHandled(entry.id, null);
       await this.report(entry.id, false, `ignored: ${entry.reason}`);
     }
     for (const command of accepted) {
       if (!fresh(command.id)) continue;
       seen.add(command.id);
-      await this.markHandled(command.id);
+      try {
+        await this.markHandled(command.id, command.expiresAt);
+      } catch (error) {
+        // Not kept, so not run: a command whose id could not be kept could be run again.
+        this.log("command refused", { id: command.id, error: String(error) });
+        await this.report(
+          command.id,
+          false,
+          `refused: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        continue;
+      }
       this.log("command", { id: command.id, kind: command.kind });
       try {
         await this.execute(command);
@@ -1091,10 +1404,34 @@ export class ManagementAgent {
     return true;
   }
 
-  private markHandled(id: string) {
-    return this.updateState((state) => {
+  /**
+   * Keeps a handled command's id: in the ledger until the command expires (`expiresAt`; null for
+   * one already expired, which its expiry refuses), and in state.json's last 200, which an agent
+   * from before the ledger reads if it is ever put back. Throws, before anything runs, when the
+   * ledger is full of ids still in force.
+   */
+  private async markHandled(id: string, expiresAt: string | null) {
+    if (expiresAt !== null)
+      await this.store.updateLedger((ledger) => {
+        if (ledger.handled.length >= HANDLED_COMMANDS_MAX)
+          throw new Error(
+            `${HANDLED_COMMANDS_MAX} commands handled are still in force; try again once some expire`,
+          );
+        ledger.handled.push({ id, expiresAt });
+      }, this.clock());
+    await this.updateState((state) => {
       state.handledCommands = [...state.handledCommands, id].slice(-200);
     });
+  }
+
+  /** Sets, for good, that commands must name this install, once a signed desired state says so. */
+  private async keepBoundCommands() {
+    if (this.boundCommands) return;
+    await this.store.updateLedger((ledger) => {
+      ledger.boundCommands = true;
+    }, this.clock());
+    this.boundCommands = true;
+    this.log("commands must now name this install");
   }
 
   private async report(commandId: string, ok: boolean, reason: string) {

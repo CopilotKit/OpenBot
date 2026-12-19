@@ -29,6 +29,11 @@ import {
   readToolName,
 } from "@openbot/shared/tool-name";
 import { SEARCH_TOOLS } from "@openbot/shared/tool-search";
+import {
+  readTurnOrigin,
+  TURN_ORIGIN_ACTIVITY,
+  type TurnOrigin,
+} from "@openbot/shared/turn-origin";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "motion/react";
 import {
@@ -45,21 +50,37 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { AddModelKeyLink } from "@/components/channels/add-model-key-link";
+import {
+  BrowserWaitContext,
+  BrowserWaitFor,
+} from "@/components/computer/help-request-card";
+import { STILL_STARTING_DETAIL } from "@/components/computer/terminal-block";
+import { ChatFold } from "@/components/gallery/fold";
 import {
   ArgumentsArrivingContext,
   TurnInFlightContext,
 } from "@/components/gallery/streaming";
 import {
   IconAlertTriangle,
+  IconArrowsExchange,
   IconArrowsMaximize,
   IconBox,
+  IconBrowser,
   IconChevronDown,
   IconClock,
+  IconCornerDownRight,
   IconDownload,
+  IconEye,
+  IconHandStop,
   IconPhoto,
+  IconPlayerStop,
+  IconPlug,
+  IconRadar,
+  IconShieldExclamation,
   IconX,
 } from "@/components/icons";
 import { AddCardButton } from "@/components/plan/add-card-button";
@@ -73,12 +94,17 @@ import {
   MessageReactions,
   SentFromBot,
   TaskReport,
+  TaskSentFrom,
 } from "@/components/tasks/task-thread";
 import {
   publishThreadWork,
   threadWorkOf,
 } from "@/components/tasks/thread-work";
-import { foldTurnWork } from "@/components/tasks/turn-work";
+import {
+  actionsAfterCards,
+  actionsAfterSteps,
+  foldTurnWork,
+} from "@/components/tasks/turn-work";
 import {
   isTaskThread,
   useWaitingToolCalls,
@@ -92,6 +118,7 @@ import {
   ItemContent,
   ItemDescription,
   ItemMedia,
+  ItemTitle,
 } from "@/components/ui/item";
 import {
   MessageContent,
@@ -107,6 +134,7 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
+  useMessageScroller,
   useMessageScrollerScrollable,
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -114,14 +142,39 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   attachmentAddress,
   attachmentUrl,
+  claimedTypeOfName,
   LARGEST_PICTURE_DRAWN_INLINE,
 } from "@/lib/channels/attachments";
+import { readLiveCheckIn } from "@/lib/channels/live-check-in";
 import { readResponsibilityTurn } from "@/lib/channels/responsibility-turn";
 import { readFiring } from "@/lib/channels/routine-firing";
+import { isRunGuardNotice } from "@/lib/channels/run-guard-notice";
+import {
+  type ChatPlace,
+  findChatPlace,
+  landOn,
+  useShowInChat,
+} from "@/lib/channels/show-in-chat";
 import { readOutcome } from "@/lib/computers/activity";
-import { fileSize, kindLabel, sentFileOf } from "@/lib/computers/sent-file";
+import {
+  fileSize,
+  kindLabel,
+  sentFileOf,
+  sentFromPath,
+} from "@/lib/computers/sent-file";
 import type { CardPlace } from "@/lib/copilot/carry-on";
 import { foreignCodingCall } from "@/lib/copilot/coding-calls";
+import { useFittedArguments } from "@/lib/copilot/fitted-arguments";
+import { onReadBack, readBackCount } from "@/lib/copilot/live-window";
+import type { ModelFallback } from "@/lib/copilot/model-fallback";
+import type { PartsNotLoaded } from "@/lib/copilot/parts-not-loaded";
+import {
+  continuesAtLine,
+  type Retrying,
+  retryingAnnouncement,
+  useRetryingLine,
+} from "@/lib/copilot/reconnecting";
+import type { TurnEnding } from "@/lib/copilot/stopped-turn";
 import { ToolPlaceContext } from "@/lib/copilot/tool-place";
 import { useComponentTest } from "@/lib/copilot/tool-steps";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
@@ -144,6 +197,7 @@ import {
   SentFilesContext,
 } from "@/lib/markdown";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
+import { ownStepBody } from "@/lib/plugins/own-step-words";
 import {
   RESEARCH_RESULTS_LABELS,
   readResearchSources,
@@ -153,7 +207,10 @@ import {
   asText,
   CUT_OFF_SENTENCE,
   cutOffStep,
+  desktopStepEnding,
   forDisplay,
+  HELD_FOR_CHECK_SENTENCE,
+  heldForCheck,
   refusalOf,
   toolResultFailed,
   UNOFFERED_TOOL_SENTENCE,
@@ -166,10 +223,13 @@ import {
   slackNamesIn,
 } from "@/lib/slack/mentions";
 import { readTeamBotConsent } from "@/lib/team-bots";
+import { isDiffFile } from "@/lib/unified-diff";
 import { cn } from "@/lib/utils";
+import { isViewOnly } from "@/lib/view-only";
 import { VOICE_CHAT_ACTIVITY, type VoiceChatEntry } from "@/lib/voice/archive";
 import { AnotherAccountCard } from "./another-account-card";
 import { AppAccessCard } from "./app-access-card";
+import { oneCardPerArtifact } from "./artifact-turns";
 import {
   AttachmentLightbox,
   LightboxPicture,
@@ -179,23 +239,40 @@ import {
 } from "./attachment-view";
 import { ChannelAvatar } from "./avatar";
 import { isBrowserStep } from "./browser-activity";
+import { CanvasCard, isCanvasActivity } from "./canvas";
 import {
   attachmentModality,
+  RENDER_UI_TOOL,
   type SentAttachment,
   toVisibleChatItems,
 } from "./chat-messages";
 import { splitChatOrigin } from "./chat-origin";
+import { ChatReportAction } from "./chat-report-action";
 import type { QueuedMessage } from "./composer";
 import { transcriptColumn } from "./conversation-columns";
 import { makeArtifactAsks } from "./drawn-answers";
 import { FileTypeIcon } from "./file-icon";
+import { FileViewer } from "./file-viewer";
 import { FollowScroll, RESUME_PX, useFollowIntent } from "./follow-intent";
+import { useLandingMessage } from "./landing-message";
 import { LateRenderersContext, LateRenderersWatch } from "./late-renderers";
 import { mendedSends } from "./mended-sends";
-import { recoveredSteps } from "./recovered-steps";
+import {
+  firstUnreadAfter,
+  newestAnswerStart,
+  openOnRow,
+  readThroughOf,
+  untilThePersonMoves,
+} from "./opening-place";
 import { usePacedReveal } from "./paced-reveal";
+import { PartsNotLoadedNotice } from "./parts-not-loaded-notice";
 import { latestPlanPerTurn } from "./plan-turns";
+import { ProgressLine } from "./progress-line";
+import { recoveredSteps } from "./recovered-steps";
 import { ResearchResults } from "./research-results";
+import { ModelFallbackNotice, RunStatusLine } from "./run-status";
+import { AttachedDiffButton } from "./sent-file-card";
+import { StoppedRowContext, type StoppedRowSlot } from "./stopped-row";
 import { TeamBotConsentCard } from "./team-bot-consent";
 import {
   MakeArtifactToolbar,
@@ -222,7 +299,12 @@ import {
   useReportsDesktopActivity,
   type Waiting,
 } from "./tool-activity";
-import { ToolRenderBoundary, toolCallFinal } from "./tool-boundary";
+import {
+  ToolRenderBoundary,
+  toolCallFinal,
+  toolCallInput,
+  toolCallName,
+} from "./tool-boundary";
 import { DrawnWhenOpened, ToolLine } from "./tool-line";
 import {
   shouldDrawEarlier,
@@ -238,11 +320,17 @@ import {
   type Turn,
   turnsOf,
 } from "./transcript-turns";
+import { useBrowserWait } from "./use-browser-wait";
 import { VoiceChatCard } from "./voice-chat-card";
 
 type ChatTranscriptProps = {
   /** Server-owned thread identity, used only to correlate rendered result messages. */
   threadId?: string;
+  /**
+   * The conversation this is the transcript of: what its Files and links' Show in chat asks for
+   * (`lib/channels/show-in-chat.ts`). Absent, nothing is asked of it.
+   */
+  conversationId?: string;
   busy?: boolean;
   /**
    * The `/` commands, as JSON from each command to its name: tells a skill chip from a leading
@@ -267,6 +355,24 @@ type ChatTranscriptProps = {
   /** History has been asked for and has not arrived. Drawn only when there is nothing else to draw. */
   restoring?: boolean;
   /**
+   * Whether a Bot had said something the person had not read when the conversation was opened,
+   * asked once its history is drawn (`useOpenedUnread`). It then opens where the Bot's newest answer
+   * starts rather than at its end (`opening-place.ts`). Absent, it opens at its end.
+   */
+  unreadOnOpen?: () => boolean;
+  /**
+   * The newest message the person had on screen when they last read the conversation (the list's
+   * `lastReadMessageId`), asked with `unreadOnOpen`. With something unread it opens on the first
+   * thing a Bot said after it, the oldest unread (`firstUnreadAfter`). Null or absent, or not among
+   * the rows, it opens where the newest answer starts, as before.
+   */
+  readThroughOnOpen?: () => string | null;
+  /**
+   * Told the newest message on screen (`readThroughOf`) once history is drawn and no turn is going,
+   * and again whenever that changes: what the conversation is marked read through (`mark-read.ts`).
+   */
+  onReadThrough?: (messageId: string) => void;
+  /**
    * The message rows are for reading only: a press on anything in them, by pointer, key or form,
    * goes nowhere, whatever drew it. Only the rows: queued messages, notices and the working rows
    * stay live. See `holdPress` for how, and `ChannelChat` for why.
@@ -283,6 +389,11 @@ type ChatTranscriptProps = {
    * messages go back to the first one, and the intro is drawn above them.
    */
   older?: OlderMessages;
+  /**
+   * What's new couldn't be read, after every try at it: said over the bottom of the view, with Try
+   * again. Absent, nothing is said.
+   */
+  newer?: NewerMessages;
   /**
    * Why the last turn ended without an answer, if it did.
    *
@@ -306,10 +417,20 @@ type ChatTranscriptProps = {
    */
   stoppedNotice?: React.ReactNode;
   /**
-   * Carry on with a turn that was cut off part way, drawn as a button beside `stopped`. Absent for
+   * Continue with a turn that was cut off part way, drawn as a button beside `stopped`. Absent for
    * a turn that ended for a reason carrying on would not fix (a refusal, a Bot no longer shared).
    */
   onCarryOn?: () => void;
+  /**
+   * Stop a turn that goes on by itself at a usage limit's reset (`TurnEnding.resumesAt` on
+   * `stopped`), before it does: drawn as Stop beside the time it goes on.
+   */
+  onStopResume?: (resumesAt: number) => void;
+  /**
+   * Continue work OpenBot stopped at a limit (`isRunGuardNotice`), drawn as Continue on the note when
+   * it is the conversation's last word. Absent where nothing can be sent.
+   */
+  onContinueStopped?: () => void;
   /**
    * Send the Bot the person's ask to keep one drawn answer as an artifact, drawn as "Make this an
    * artifact" under each answer the Bot drew (`drawn-answers.ts`). Absent where nothing can be
@@ -325,17 +446,31 @@ type ChatTranscriptProps = {
   onDismissStopped?: () => void;
   /**
    * Work this conversation is waiting on that is not this tab's run: a Bot it asked, a routine.
-   * Drawn in the same slot as `Thinking`, under the last thing said, because that is where the
+   * Drawn in the same slot as `RunStatusLine`, under the last thing said, because that is where the
    * answer will appear.
    */
   working?: React.ReactNode;
   /**
-   * The Bot is waiting to try its model again after the connection dropped (`useReconnecting`).
-   * While `busy`, the turn's live line says "Reconnecting…" in place of "Thinking", under whatever
-   * the Bot said last.
+   * The Bot is waiting to ask its model again (`useReconnecting`): a rate limit, an overloaded
+   * provider, a dropped connection. While `busy`, the turn's live line counts the wait down in place
+   * of "Thinking", "Retrying in 8s · attempt 2/10" (`retryingLine`), under whatever the Bot said
+   * last. `null` or absent: it isn't waiting.
    */
-  reconnecting?: boolean;
+  reconnecting?: Retrying | null;
+  /**
+   * Turns the model declined that the Bot answered on another model instead (`useModelFallbacks`),
+   * by the ids of what it said after the switch: a notice says so above the first of them.
+   */
+  modelFallbacks?: ReadonlyMap<string, ModelFallback>;
+  /**
+   * Parts of the Bot that didn't load as a run started (`usePartsNotLoaded`), by the ids of what it
+   * said next: a note says which above the first of them.
+   */
+  partsNotLoaded?: ReadonlyMap<string, PartsNotLoaded>;
 };
+
+const NO_FALLBACKS: ReadonlyMap<string, ModelFallback> = new Map();
+const NO_PARTS_NOT_LOADED: ReadonlyMap<string, PartsNotLoaded> = new Map();
 
 /** One shared empty array, so a screen without a queue does not hand down a new one per render. */
 /** A long conversation's older messages, read a page at a time as the person scrolls back. */
@@ -386,6 +521,38 @@ function OlderMessagesRow({ older }: { older: OlderMessages }) {
   );
 }
 
+/** A read of what's new in the conversation that failed every time it was tried. */
+export type NewerMessages = {
+  /** Read what's new again. */
+  retry: () => void;
+};
+
+/**
+ * What's new couldn't be read: a reply sent from another tab or by a routine, which only that read
+ * brings in. Said in its own words (nothing earlier is missing), and only once the reads tried again
+ * by themselves have failed too (`pull` in channel-chat.tsx), with Try again as the last resort.
+ *
+ * OVER THE BOTTOM OF THE VIEW, AS THE OLDER-PAGE LINE IS OVER ITS TOP, AND FOR THE SAME REASON: it
+ * takes no room, so no row moves. Drawn over the composer's column, it took 27 px off the view and
+ * moved what the person was reading. Above the button that goes to the newest message.
+ */
+function NewerMessagesRow({ newer }: { newer: NewerMessages }) {
+  return (
+    <div
+      className="pointer-events-none absolute inset-x-0 bottom-14 z-10 flex justify-center"
+      data-newer-messages="failed"
+      role="status"
+    >
+      <div className="pointer-events-auto flex h-8 items-center gap-1 rounded-full border border-border bg-background px-3 text-muted-foreground text-sm shadow-xs">
+        <span>Couldn’t load new messages.</span>
+        <Button onClick={newer.retry} size="xs" variant="ghost">
+          Try again
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 const EMPTY_QUEUE: readonly QueuedMessage[] = [];
 const NO_REFUSALS: ReadonlyMap<string, string> = new Map();
 const NO_ARTIFACT_ASKS: ReadonlyMap<string, string> = new Map();
@@ -400,11 +567,14 @@ const NO_ARTIFACT_ASKS: ReadonlyMap<string, string> = new Map();
  * stops React's and the DOM's own listeners below it (React's capture pass runs at the root,
  * before the event reaches its target). React carries an event up its own tree, so a menu a row
  * opened into a portal is held too. The text stays readable and selectable, since selecting is not
- * a click. Links still open: following one changes nothing in the conversation.
+ * a click. Links still open: following one changes nothing in the conversation. Nor do the controls
+ * that only change what is seen (a table's Full screen, Copy and Download, a picture's Open), which
+ * work as anywhere else (`lib/view-only.ts`).
  */
 function holdPress(event: React.SyntheticEvent) {
   if (event.target instanceof Element && event.target.closest("a[href]"))
     return;
+  if (isViewOnly(event.target)) return;
   event.preventDefault();
   event.stopPropagation();
 }
@@ -516,35 +686,6 @@ export function RestoringTranscript() {
 }
 
 /**
- * The Bot has the turn and has produced nothing yet.
- *
- * THE GAP THIS FILLS IS THE WORST ONE IN THE CONVERSATION. Between pressing send and the first token
- * there was `aria-busy` and nothing else: announced to a screen reader, invisible to everybody else.
- * A person who has just asked something watches their own message sit there, and a Bot that is
- * thinking is indistinguishable from a Bot that failed silently — which this app has shipped before.
- *
- * It borrows the shimmer a running tool line uses, so "working on it" reads the same whether the
- * work is a tool call or a model that has not spoken yet.
- *
- * While the Bot waits to try its model again after the connection dropped, the same line says
- * "Reconnecting…" (`reconnecting` on the transcript). Same line and same shimmer: the Bot is still
- * on it, and the person needs nothing more than that. Only if the tries run out does the turn's
- * notice say so.
- */
-function Thinking({ reconnecting = false }: { reconnecting?: boolean }) {
-  return (
-    <p
-      className="tool-line-running text-muted-foreground text-sm"
-      // `status` rather than `alert`: this is progress, not something that interrupts what somebody
-      // is doing. The text says it, so a screen reader is told the same thing the shimmer implies.
-      role="status"
-    >
-      {reconnecting ? "Reconnecting…" : "Thinking"}
-    </p>
-  );
-}
-
-/**
  * Whether the whole conversation is in view (`conversationFitsInView`), measured again whenever the
  * view's size changes or a row is drawn, grows or goes, at most once a frame. A streamed reply
  * changes its text many times a second; the frame keeps that to one measure per paint.
@@ -594,7 +735,7 @@ function useAllInView(
 /**
  * The turn ended and no answer came.
  *
- * In the same slot as `Thinking`, and for the same reason it is there: the person is looking at the
+ * In the same slot as `RunStatusLine`, and for the same reason it is there: the person is looking at the
  * bottom of the transcript, immediately under their own message, because that is where the answer
  * was going to appear. Saying so above the composer put the explanation in a different part of the
  * screen from the gap it explains, and left the last thing in the conversation looking unfinished.
@@ -609,12 +750,25 @@ const ESCAPE_BELONGS_TO =
   'input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
 function Stopped({
+  threadId,
+  messageId,
   reason,
   onCarryOn,
+  onStopResume,
   onDismiss,
   notice,
+  history = false,
 }: {
   reason: Failure;
+  threadId?: string;
+  messageId?: string;
+  /** Stops a turn that goes on by itself at a usage limit's reset. See the transcript's. */
+  onStopResume?: (resumesAt: number) => void;
+  /**
+   * A later turn got past it: said, with nothing to press. Its way on (Sign in again, Add a model
+   * key, Add a card) fixed something that is already fixed. See `gotPast` in the transcript.
+   */
+  history?: boolean;
   /** A turn cut off part way can be carried on from here. See `onCarryOn` on the transcript. */
   onCarryOn?: () => void;
   /** Puts the notice down. See `onDismissStopped` on the transcript. */
@@ -627,6 +781,43 @@ function Stopped({
    * the server's sentence in muted words, a clock in place of the warning, and nothing to press.
    */
   const held = isHeld(reason);
+  /*
+   * A TURN THAT GOES ON BY ITSELF AT A USAGE LIMIT'S RESET says when, as Claude Code does ("Usage
+   * limit reached · Continuing automatically at 3:45pm", code.claude.com/docs/en/interactive-mode):
+   * a clock in muted ink, nothing to carry on by hand, and Stop for a person who doesn't want it to.
+   * Past that time it is said as the limit it was, until the turn the server takes up replaces it.
+   */
+  const resumesAt = (reason as TurnEnding).resumesAt;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (resumesAt === undefined) return;
+    const left = resumesAt - Date.now();
+    if (left <= 0) return;
+    const timer = setTimeout(() => setNow(Date.now()), left);
+    return () => clearTimeout(timer);
+  }, [resumesAt]);
+  const resumes =
+    !held && !history && resumesAt !== undefined && resumesAt > now;
+  /*
+   * WHAT KIND OF ENDING IT WAS, said the same way for every Bot: the run failed, the model declined
+   * to answer, or the run was stopped. A refusal reads as the model declining, never as a fault in
+   * OpenBot; a stop is no failure at all, so it is said quietly, as a status, with no warning.
+   */
+  const ending: "failed" | "declined" | "stopped" | "held" | "resumes" = held
+    ? "held"
+    : resumes
+      ? "resumes"
+      : ((reason as TurnEnding).ending ?? "failed");
+  const quiet = ending === "held" || ending === "stopped" || resumes;
+  /*
+   * A card under the row that says the row's own sentence, with its way on, takes the row's place
+   * while it is drawn (stopped-row.tsx): the stopped AI connection's card is the refusal itself.
+   */
+  const [taken, setTaken] = useState(false);
+  const slot = useMemo<StoppedRowSlot>(
+    () => ({ said: reason.message, take: setTaken, onDismiss }),
+    [reason.message, onDismiss],
+  );
   /*
    * Escape puts it down too, as it does a dialog: from its own buttons, or with nothing in
    * particular focused. Not from a field being typed in, nor from a menu or a dialog open over the
@@ -651,15 +842,22 @@ function Stopped({
    */
   const row = (
     <Item
+      aria-label="How the turn ended"
       className="w-full bg-card"
+      data-ending={ending}
       data-held={held ? "" : undefined}
       data-testid="transcript-stopped"
+      role="group"
       size="sm"
       variant="outline"
     >
       <ItemMedia variant="icon">
-        {held ? (
+        {ending === "held" || ending === "resumes" ? (
           <IconClock className="text-muted-foreground" />
+        ) : ending === "stopped" ? (
+          <IconPlayerStop className="text-muted-foreground" />
+        ) : ending === "declined" ? (
+          <IconShieldExclamation className="text-muted-foreground" />
         ) : (
           <IconAlertTriangle className="text-destructive" />
         )}
@@ -667,20 +865,60 @@ function Stopped({
       <ItemContent className="min-w-0">
         <ItemDescription
           className="line-clamp-none text-foreground text-sm"
-          role="alert"
+          role={quiet ? "status" : "alert"}
         >
-          {failureSaid(reason)}
+          {resumes && resumesAt !== undefined
+            ? continuesAtLine(resumesAt, now)
+            : failureSaid(reason)}
         </ItemDescription>
+        {/*
+         * WHAT THE BOT ITSELF SAID, collapsed under OpenBot's sentence (`RunFailure.details`). The
+         * sentence names the Bot and says what happened; a Bot's own message may be the Bot talking
+         * to the person, so it is kept, behind "Details", as the transcript keeps a goal's whole
+         * message.
+         */}
+        {(reason as TurnEnding).details ? (
+          <details className="group" data-testid="transcript-stopped-details">
+            <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md text-muted-foreground text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+              Details
+              <IconChevronDown
+                aria-hidden
+                className="size-3 transition-transform group-open:rotate-180 motion-reduce:transition-none"
+              />
+            </summary>
+            <p className="mt-1 whitespace-pre-wrap break-words text-muted-foreground text-xs">
+              {(reason as TurnEnding).details}
+            </p>
+          </details>
+        ) : null}
       </ItemContent>
       {/*
        * Nothing drawn when there is no way on: the actions below render nothing then. On a phone
        * the way on drops to a line of its own, after Dismiss, which stays beside the sentence.
        */}
       <ItemActions className="empty:hidden max-sm:order-last max-sm:basis-full">
-        {held ? null : onCarryOn ? (
-          <Button onClick={onCarryOn} size="sm" variant="outline">
-            Carry on
-          </Button>
+        {held || history ? null : resumes ? (
+          onStopResume && resumesAt !== undefined ? (
+            <Button
+              onClick={() => onStopResume(resumesAt)}
+              size="sm"
+              variant="outline"
+            >
+              Stop
+            </Button>
+          ) : null
+        ) : onCarryOn ? (
+          <>
+            <Button onClick={onCarryOn} size="sm" variant="outline">
+              Continue
+            </Button>
+            <ChatReportAction
+              kind="stopped"
+              threadId={threadId}
+              messageId={messageId}
+              reason={reason.message}
+            />
+          </>
         ) : (
           <>
             {/* A run refused because the organization needs a card is answered where it was refused. */}
@@ -711,12 +949,108 @@ function Stopped({
   );
   return notice ? (
     <div className="flex w-full flex-col items-start gap-2">
-      {row}
-      {notice}
+      {taken ? null : row}
+      <StoppedRowContext.Provider value={slot}>
+        {notice}
+      </StoppedRowContext.Provider>
     </div>
   ) : (
     row
   );
+}
+
+/**
+ * OpenBot's note under the answer of a turn it stopped (`isRunGuardNotice`): the Bot went round in
+ * circles, or a run nobody watches reached its step ceiling. The words are the server's, stored in
+ * the conversation, so the note is the same after a reload.
+ *
+ * FOUND LOOKING AT IT IN THE PRODUCT, 2026-12-09: drawn as text, it ran straight on from the Bot's
+ * answer, as one more paragraph of the Bot's reply under its Copy. Nothing showed the person that
+ * OpenBot, not the Bot, had stopped the turn. The leading agents put such a stop in a notice of the
+ * app's own beside the agent's answer: Cursor's "stopped the agent after 25 tool calls" with its
+ * Resume, Gemini CLI's loop-detection prompt, GitHub Copilot CLI's session-limit prompt.
+ *
+ * The app's notice, as `Stopped` draws it: one outlined row, its icon in the media tile, the sentence
+ * in the foreground. A raised hand in muted ink, not the warning in red: nothing failed, the answer
+ * is above, and the way on is the composer the note names. (A stop square in its tile read as a
+ * checkbox.)
+ *
+ * CONTINUE, AS THE LEADERS OFFER IT AT A LIMIT. Claude's "Claude reached its tool-use limit for this
+ * turn." comes with Continue (platform.claude.com/docs/en/build-with-claude/handling-stop-reasons,
+ * `pause_turn`), Cursor's 25-call stop with its resume, ChatGPT's cut-off answer with Continue
+ * generating. The note already says a reply carries the work on; Continue is that reply in one
+ * press, sent as the person, as Continue is for a cut-off turn, so any Bot, built-in or connected
+ * over plain AG-UI, picks the work up from what it did.
+ */
+function RunGuardNotice({
+  text,
+  onContinue,
+}: {
+  text: string;
+  /** Sends the reply that carries the stopped work on. Absent on an older stop, or while busy. */
+  onContinue?: () => void;
+}) {
+  return (
+    <Item
+      aria-label="Note from OpenBot"
+      className="w-full bg-card"
+      data-testid="run-guard-notice"
+      role="note"
+      size="sm"
+      variant="outline"
+    >
+      <ItemMedia variant="icon">
+        <IconHandStop className="text-muted-foreground" />
+      </ItemMedia>
+      <ItemContent className="min-w-0">
+        <ItemDescription className="line-clamp-none text-foreground text-sm">
+          {text}
+        </ItemDescription>
+      </ItemContent>
+      {onContinue ? (
+        // On a phone the button drops to a line of its own, as Continue's does.
+        <ItemActions className="max-sm:order-last max-sm:basis-full">
+          <Button onClick={onContinue} size="sm" variant="outline">
+            Continue
+          </Button>
+        </ItemActions>
+      ) : null}
+    </Item>
+  );
+}
+
+/**
+ * Where each thing a run said before the Bot spoke (a model switch, parts that didn't load) is drawn:
+ * above the first row that came after it, a turn's words or its first call. One note per thing said,
+ * though its ids name both a message and the calls in it.
+ */
+function placedAbove<T extends object>(
+  items: readonly TranscriptItem[],
+  saidBy: ReadonlyMap<string, T>,
+): Map<string, T> {
+  const above = new Map<string, T>();
+  if (saidBy.size === 0) return above;
+  const placed = new Set<T>();
+  const said = (id: string | undefined) =>
+    id === undefined ? undefined : saidBy.get(id);
+  for (const item of items) {
+    const step =
+      item.kind === "tools"
+        ? item.steps[0]
+        : item.kind === "tool"
+          ? item
+          : undefined;
+    const note =
+      item.kind === "text" && item.role === "assistant"
+        ? said(item.id)
+        : step
+          ? (said(step.toolCall.id) ?? said(step.messageId))
+          : undefined;
+    if (!note || placed.has(note)) continue;
+    placed.add(note);
+    above.set(item.id, note);
+  }
+  return above;
 }
 
 /**
@@ -949,15 +1283,37 @@ const UNDER_BUTTON_FADE = {
     "linear-gradient(to bottom, #000 0, #000 calc(100% - var(--scroll-fade-b, 0px)), transparent calc(100% - var(--scroll-fade-b, 0px) / 2), transparent 100%)",
 } as CSSProperties;
 
+/*
+ * AT THE END, AND FOLLOWING IT, THE BROWSER'S OWN SCROLL ANCHORING IS OFF. Anchoring keeps the row at
+ * the top of the view where it is when what is above it moves, which is right for a reader holding a
+ * place and wrong for one at the newest message. WebKit has anchoring now (Safari 27, and the WebKit
+ * Playwright drives), and on the real product it moved a long conversation that had just opened at
+ * its end 2 to 6 px back up in half the openings, a frame at a time, with no row changing size (the
+ * newest rows were still rising 6 px into place, `history-arrive`) and so nothing to send the scroller
+ * back to the end. With anchoring off there, every opening stayed at the end. Following the end is the
+ * scroller's job, so the browser stays out of it there; anywhere else anchoring stays on and helps
+ * hold the reader's place.
+ */
+const AT_THE_END: CSSProperties = { overflowAnchor: "none" };
+
 function TranscriptViewport({
   style,
   ...props
-}: ComponentProps<typeof MessageScrollerViewport>) {
+}: ComponentProps<typeof MessageScrollerViewport> & {
+  "data-following"?: boolean;
+}) {
   const more = useMessageScrollerScrollable().end;
+  const atTheEnd = props["data-following"] === true && !more;
   return (
     <MessageScrollerViewport
       {...props}
-      style={more ? { ...style, ...UNDER_BUTTON_FADE } : style}
+      style={
+        more
+          ? { ...style, ...UNDER_BUTTON_FADE }
+          : atTheEnd
+            ? { ...style, ...AT_THE_END }
+            : style
+      }
     />
   );
 }
@@ -1194,6 +1550,227 @@ function RoutineFiring({
   );
 }
 
+/**
+ * A check-in the person is watching, drawn as the event it is: a Bot looking across their apps and
+ * Bots for what needs them, such as a Chief of Staff's first look right after it was set up.
+ *
+ * Its message is the server's frame and the check-in's instruction (`shared/live-check-in.ts`), both
+ * addressed to the model. Drawn as the person's bubble, they would read as something the person told
+ * their Bot. So, as a routine firing is drawn: start-aligned and muted, with Proactivity's radar, and
+ * none of the instruction, which nobody here wrote. What it found follows as the Bot's own reply.
+ */
+function LiveCheckIn({ refused = false }: { refused?: boolean }) {
+  return (
+    <div
+      className="flex min-w-0 items-baseline gap-2 text-muted-foreground text-sm"
+      data-slot="live-check-in"
+    >
+      <IconRadar aria-hidden className="size-4 shrink-0 translate-y-0.5" />
+      <span className="min-w-0 font-medium">
+        {refused
+          ? "Couldn't look for what needs you."
+          : "Looking across your apps and Bots for what needs you."}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * What started a turn nobody typed, drawn as the event it is (`shared/turn-origin.ts`): the item the
+ * person pressed Work on it on, the routine that ran, the task their Bot handed off, what another Bot
+ * asked for on their behalf, a follow-up or a goal. The Bot was sent its instruction, and the
+ * conversation never shows that in the person's name (David, 2026-12-08). So this line says what
+ * happened, start-aligned and muted like a routine's firing, and the Bot's own words follow it.
+ *
+ * The item is the app's own outlined row (Item, xs), with Proactivity's radar as its card has, so it
+ * reads as the item and never as a message. In the narrow column it goes under the label.
+ */
+function TurnOriginLine({ origin }: { origin: TurnOrigin }) {
+  switch (origin.kind) {
+    case "routine":
+      return <RoutineFiring instruction={origin.instruction} />;
+    case "item":
+      return (
+        <OriginWithChip
+          icon={IconRadar}
+          kind="item"
+          label="You asked it to work on"
+          text={origin.title}
+        />
+      );
+    case "task":
+      return (
+        <OriginWithChip
+          icon={IconCornerDownRight}
+          kind="task"
+          // Which Bot sent it, and the way back to where it was asked for, as its brief's label had.
+          label={
+            origin.taskId ? (
+              <TaskSentFrom taskId={origin.taskId} />
+            ) : (
+              "Handed off from your conversation"
+            )
+          }
+          text={origin.title}
+        />
+      );
+    case "handoff":
+      return (
+        <OriginWithChip
+          icon={IconArrowsExchange}
+          kind="handoff"
+          label={`${origin.from} asked for this on your behalf`}
+          text={origin.task}
+        />
+      );
+    case "follow-up":
+      return (
+        <OriginWithClock
+          kind="follow-up"
+          label="Follow-up ran."
+          text={origin.reason}
+        />
+      );
+    case "goal":
+      return (
+        <OriginWithClock
+          kind="goal"
+          label="Worked on a goal."
+          note={`Trigger: ${describeTrigger(origin.trigger)}`}
+          text={origin.instruction}
+        />
+      );
+    case "passed-on":
+      return (
+        <OriginWithChip
+          icon={IconCornerDownRight}
+          kind="passed-on"
+          // The Bot that passed it on, and the way back to where it was asked, as the task's opening.
+          label={
+            origin.taskId ? (
+              <TaskSentFrom taskId={origin.taskId} />
+            ) : (
+              "Passed on from your conversation"
+            )
+          }
+          text={origin.message}
+        />
+      );
+    case "carried-on": {
+      const line = carriedOnLine(origin);
+      return (
+        <OriginWithClock
+          icon={origin.why === "app-ready" ? IconPlug : IconBrowser}
+          kind="carried-on"
+          label={line.label}
+          text={line.text}
+        />
+      );
+    }
+  }
+}
+
+/** What the person did that lets the task carry on, in their words, and where it goes on from. */
+function carriedOnLine(origin: Extract<TurnOrigin, { kind: "carried-on" }>): {
+  label: string;
+  text: string;
+} {
+  switch (origin.why) {
+    case "app-ready":
+      return {
+        label: `${origin.app ?? "The app"} is ready for this Bot.`,
+        text: "The task carries on from the step that needed it.",
+      };
+    case "handed-back":
+      return {
+        label: "You handed the Bot's browser back.",
+        text: "The task carries on from the page as it is now.",
+      };
+    case "declined":
+      return {
+        label: "You chose not to take over the Bot's browser.",
+        text: "The task carries on without it.",
+      };
+    case "typed-secret":
+      return {
+        label: "You typed what it asked for into the page.",
+        text: "The task carries on from the page as it is now.",
+      };
+  }
+}
+
+/**
+ * An origin that names something the person can recognise (the item, the task, what another Bot
+ * asked for): the label, then the thing as the app's own outlined row (Item, xs), so it reads as that
+ * thing and never as a message. Stacked, for the narrow column.
+ */
+function OriginWithChip({
+  icon: Icon,
+  kind,
+  label,
+  text,
+}: {
+  icon: typeof IconRadar;
+  kind: TurnOrigin["kind"];
+  label: ReactNode;
+  text: string;
+}) {
+  return (
+    <div
+      className="flex min-w-0 flex-col items-start gap-1.5 text-muted-foreground text-sm"
+      data-kind={kind}
+      data-slot="turn-origin"
+    >
+      <span className="font-medium [overflow-wrap:anywhere]">{label}</span>
+      <Item className="w-fit max-w-full" size="xs" variant="outline">
+        <ItemMedia variant="icon">
+          <Icon aria-hidden />
+        </ItemMedia>
+        <ItemContent>
+          <ItemTitle className="line-clamp-2 text-foreground [overflow-wrap:anywhere]">
+            {text}
+          </ItemTitle>
+        </ItemContent>
+      </Item>
+    </div>
+  );
+}
+
+/**
+ * An origin that is an event (a follow-up or a goal that ran on a clock, a task carrying on once the
+ * person acted), drawn as a routine's firing is.
+ */
+function OriginWithClock({
+  icon: Icon = IconClock,
+  kind,
+  label,
+  note,
+  text,
+}: {
+  icon?: typeof IconClock;
+  kind: TurnOrigin["kind"];
+  label: string;
+  note?: string;
+  text: string;
+}) {
+  return (
+    <div
+      className="flex min-w-0 items-baseline gap-2 text-muted-foreground text-sm"
+      data-kind={kind}
+      data-slot="turn-origin"
+    >
+      <Icon aria-hidden className="size-4 shrink-0 translate-y-0.5" />
+      <div className="min-w-0">
+        <p>
+          <span className="font-medium">{label}</span>
+          {note ? ` ${note}` : null}
+        </p>
+        <p className="whitespace-pre-wrap break-words">{text}</p>
+      </div>
+    </div>
+  );
+}
+
 /** `manual/requested` reads as "manual"; anything else keeps its event type beside the source. */
 function describeTrigger(trigger: string): string {
   const [source, type] = trigger.split("/", 2);
@@ -1261,6 +1838,37 @@ function ResponsibilityFiring({
 const ON_HOVER =
   "transition-opacity focus-within:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/message:opacity-100";
 
+/**
+ * A finished reply's actions (Copy), under the last row of its turn. Drawn by the reply's last words,
+ * or, when its turn ends on a line of steps after them, under that line (`actionsAfterSteps`).
+ */
+function ReplyActions({
+  copy,
+  messageId,
+  newestReply,
+  settled,
+  threadId,
+}: {
+  /** The reply's words, as `replyCopies` joins them. */
+  copy: string;
+  /** The reply's last words, which the toolbar is about. */
+  messageId: string;
+  newestReply: boolean;
+  settled: boolean;
+  threadId: string | undefined;
+}) {
+  return (
+    <div
+      aria-hidden={settled ? undefined : true}
+      className={cn("mt-3", !settled && "invisible", !newestReply && ON_HOVER)}
+      data-reply-actions=""
+      inert={!settled}
+    >
+      <ReplyToolbar messageId={messageId} text={copy} threadId={threadId} />
+    </div>
+  );
+}
+
 const TranscriptMessage = memo(function TranscriptMessage({
   commandLabels = "",
   copy,
@@ -1308,6 +1916,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
     live: live && !isUser,
     streaming,
   });
+  // Half-written markdown is closed only while the reply is still arriving or being revealed (`BotMarkdown`).
+  const repairing = streaming || revealed !== text;
   /*
    * Checked before anything else a person's message gets. A firing is not a person's message: the
    * chip split, the end alignment and the bubble are all wrong for it, and each one of them would
@@ -1340,6 +1950,17 @@ const TranscriptMessage = memo(function TranscriptMessage({
         <MessageContent>
           <Arriving>
             <RoutineFiring instruction={firing} refused={refused} />
+          </Arriving>
+        </MessageContent>
+      </MessageRow>
+    );
+  }
+  if (isUser && readLiveCheckIn(text) !== null) {
+    return (
+      <MessageRow align="start">
+        <MessageContent>
+          <Arriving>
+            <LiveCheckIn refused={refused} />
           </Arriving>
         </MessageContent>
       </MessageRow>
@@ -1432,7 +2053,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                  * closing token arrives, so the answer visibly rewrites itself as it lands. This
                  * closes them for the duration.
                  */
-                <div data-reply-prose="" ref={resultRef}>
+                <div ref={resultRef}>
                   {report ? (
                     /*
                      * A task the Bot handed out, saying how it went: its words, framed with the
@@ -1448,6 +2069,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                         className={REPLY_TYPESET_CLASS}
                         components={replyMarkdownComponents}
                         mode={mode}
+                        parseIncompleteMarkdown={repairing}
                         plugins={markdownPlugins}
                         remarkPlugins={replyRemarkPluginsFor(slackNames)}
                       >
@@ -1459,6 +2081,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
                       className={REPLY_TYPESET_CLASS}
                       components={replyMarkdownComponents}
                       mode={mode}
+                      parseIncompleteMarkdown={repairing}
                       plugins={markdownPlugins}
                       remarkPlugins={replyRemarkPluginsFor(slackNames)}
                     >
@@ -1498,22 +2121,13 @@ const TranscriptMessage = memo(function TranscriptMessage({
            * Bot said its next line (step-rows-layout.test.tsx).
            */}
           {!isUser && copy !== undefined && (settled || streaming) ? (
-            <div
-              aria-hidden={settled ? undefined : true}
-              className={cn(
-                "mt-3",
-                !settled && "invisible",
-                !newestReply && ON_HOVER,
-              )}
-              data-reply-actions=""
-              inert={!settled}
-            >
-              <ReplyToolbar
-                messageId={messageId}
-                text={copy}
-                threadId={threadId}
-              />
-            </div>
+            <ReplyActions
+              copy={copy}
+              messageId={messageId}
+              newestReply={newestReply}
+              settled={settled}
+              threadId={threadId}
+            />
           ) : null}
           {isUser && threadId ? (
             <MessageReactions messageId={messageId} threadId={threadId} />
@@ -1633,7 +2247,8 @@ export function sameAttachmentRow(
       attachment.attachmentId === other.attachmentId &&
       attachment.url === other.url &&
       attachment.filename === other.filename &&
-      attachment.modality === other.modality
+      attachment.modality === other.modality &&
+      attachment.notInExport === other.notInExport
     );
   });
 }
@@ -1646,6 +2261,27 @@ export const TranscriptAttachments = memo(function TranscriptAttachments({
       <MessageContent>
         <Arriving>
           <AttachmentTiles attachments={attachments} />
+        </Arriving>
+      </MessageContent>
+    </MessageRow>
+  );
+}, sameAttachmentRow);
+
+/**
+ * The files a Bot's message carries (a picture ChatGPT drew, brought from there), as one row under
+ * its words: the same tiles as a person's files, on the Bot's side of the conversation.
+ */
+export const TranscriptBotFiles = memo(function TranscriptBotFiles({
+  attachments,
+}: AttachmentRowProps) {
+  return (
+    <MessageRow align="start">
+      <MessageContent>
+        <Arriving>
+          <AttachmentTiles
+            attachments={attachments}
+            className="self-start justify-start"
+          />
         </Arriving>
       </MessageContent>
     </MessageRow>
@@ -1679,7 +2315,8 @@ function AttachmentTiles({
       )}
     >
       {attachments.map((attachment) => (
-        <li key={attachment.id}>
+        // What Files and links' Show in chat looks for (`lib/channels/show-in-chat.ts`).
+        <li data-attachment-id={attachment.attachmentId} key={attachment.id}>
           <SentAttachmentTile attachment={attachment} />
         </li>
       ))}
@@ -1706,6 +2343,53 @@ function AttachmentTiles({
  * for why the same absence is a note here and an alert there.
  */
 function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
+  if (attachment.notInExport !== undefined)
+    return (
+      <NotInExportTile
+        filename={attachment.filename}
+        product={attachment.notInExport}
+      />
+    );
+  return <StoredAttachmentTile attachment={attachment} />;
+}
+
+/**
+ * A file a conversation brought from elsewhere named and its export didn't carry
+ * (shared/imported-files.ts): the same card as a document, with its name and its kind's icon, saying
+ * where it stayed. ChatGPT and Claude keep such a file's card in the conversation; there is nothing
+ * to open or download, so the card has no button, and its dashed edge says the file isn't here.
+ * Not the destructive tile above: nothing went wrong and nothing was lost here.
+ */
+function NotInExportTile({
+  filename,
+  product,
+}: {
+  filename: string | undefined;
+  product: string;
+}) {
+  const name = filename ?? "Untitled file";
+  return (
+    <div
+      className="flex h-32 w-44 flex-col justify-between rounded-xl border border-border border-dashed bg-muted/40 p-3"
+      role="note"
+    >
+      <FileTypeIcon
+        className="size-6 text-muted-foreground"
+        mimeType={claimedTypeOfName(name)}
+      />
+      <div className="min-w-0">
+        <p className="truncate font-medium text-sm" title={filename}>
+          {name}
+        </p>
+        <p className="line-clamp-2 text-muted-foreground text-xs">
+          Not in the {product} export
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function StoredAttachmentTile({ attachment }: { attachment: SentAttachment }) {
   const [failedToLoad, setFailedToLoad] = useState(false);
   const { filename, modality, url } = attachment;
   /*
@@ -1786,17 +2470,59 @@ function SentAttachmentTile({ attachment }: { attachment: SentAttachment }) {
         <div className="flex items-start justify-between gap-2">
           <FileTypeIcon
             className="size-6 text-muted-foreground"
-            mimeType={attachment.mimeType}
+            mimeType={
+              isDiffFile(name, attachment.mimeType)
+                ? "text/x-diff"
+                : attachment.mimeType
+            }
           />
-          <Button
-            aria-label={`Download ${name}`}
-            nativeButton={false}
-            render={<a download={name} href={address} />}
-            size="icon-sm"
-            variant="outline"
-          >
-            <IconDownload />
-          </Button>
+          <div className="flex gap-1">
+            {/* A diff opens as the change itself; the tile is too small to draw one. */}
+            {isDiffFile(name, attachment.mimeType) ? (
+              <AttachedDiffButton
+                file={{
+                  name,
+                  url,
+                  ...(attachment.mimeType
+                    ? { mimeType: attachment.mimeType }
+                    : {}),
+                  ...(attachment.sizeBytes !== undefined
+                    ? { sizeBytes: attachment.sizeBytes }
+                    : {}),
+                }}
+              />
+            ) : (
+              /* Any other file opens in the app's viewer, with its Download (`FileViewer`). */
+              <FileViewer
+                file={{
+                  name,
+                  url,
+                  mimeType: attachment.mimeType ?? "",
+                  ...(attachment.sizeBytes !== undefined
+                    ? { sizeBytes: attachment.sizeBytes }
+                    : {}),
+                }}
+                trigger={
+                  <Button
+                    aria-label={`View ${name}`}
+                    size="icon-sm"
+                    variant="outline"
+                  />
+                }
+              >
+                <IconEye />
+              </FileViewer>
+            )}
+            <Button
+              aria-label={`Download ${name}`}
+              nativeButton={false}
+              render={<a download={name} href={address} />}
+              size="icon-sm"
+              variant="outline"
+            >
+              <IconDownload />
+            </Button>
+          </div>
         </div>
         <div className="min-w-0">
           {/* `title` because the tile is fixed-width and a long name is cut, not wrapped. */}
@@ -1979,15 +2705,41 @@ const TranscriptActivity = memo(function TranscriptActivity({
    * `LateRenderersWatch`, which the transcript mounts once for all of them.
    */
   useContext(LateRenderersContext);
+  // What started a turn nobody typed: the app's own line, which no Bot draws.
+  if (message.activityType === TURN_ORIGIN_ACTIVITY) {
+    const origin = readTurnOrigin(message.content);
+    return origin ? (
+      <Arriving>
+        <TurnOriginLine origin={origin} />
+      </Arriving>
+    ) : null;
+  }
   const call =
     message.activityType === VOICE_CHAT_ACTIVITY
       ? (message.content.call as VoiceChatEntry)
       : null;
+  /*
+   * An answer drawn in the canvas is drawn there, beside the conversation, and is a card here that
+   * opens it (`canvas.tsx`). CopilotKit's chat renderer draws only the chat's own surfaces, and drew
+   * nothing at all for it.
+   */
+  const generated =
+    call || isCanvasActivity(message) ? null : renderActivityMessage(message);
   const drawn = call ? (
     <VoiceChatCard call={call} />
-  ) : (
-    renderActivityMessage(message)
-  );
+  ) : isCanvasActivity(message) ? (
+    <CanvasCard message={message} />
+  ) : generated ? (
+    /*
+     * An interface a Bot generated (A2UI, or its own page) is folded to fit the chat as every card
+     * a Bot draws is (`ChatFold`): a connected Bot's long list or board stood taller than the window.
+     * Opening it in the canvas beside the conversation is the Bot's choice, drawn as `CanvasCard`.
+     */
+    <div data-slot="generated-interface">
+      {/* Show all lines up with the interface's own text, inside its frame's padding. */}
+      <ChatFold controlsClassName="pt-1 pl-4">{generated}</ChatFold>
+    </div>
+  ) : null;
   if (!drawn) return null;
 
   return (
@@ -2027,31 +2779,45 @@ const ToolCallBody = memo(function ToolCallBody({
   spokeAfter: boolean;
 }) {
   const renderToolCall = useRenderToolCall();
+  /*
+   * THE CARD IS GIVEN ITS ARGUMENTS IN THE SHAPE IT DECLARED. A model can write a list as a JSON
+   * string, or a field as the wrong kind, and a card reading it as declared threw (`parts.map` on a
+   * string, 13 December 2026). Only what the card is handed changes: the boundary, its fallback
+   * line and its retry still go by the call as it arrived.
+   */
+  const fitted = useFittedArguments(name, args);
   const toolCall = useMemo(
     () => ({
       id: toolCallId,
       type: "function" as const,
-      function: { name, arguments: args },
+      function: { name, arguments: fitted },
     }),
-    [toolCallId, name, args],
+    [toolCallId, name, fitted],
   );
 
-  // Another harness's tool under one of Claude Code's names is drawn as any other tool is.
-  const drawn = foreignCodingCall(name, args)
-    ? null
-    : renderToolCall({
-        toolCall,
-        ...(result === undefined
-          ? {}
-          : {
-              toolMessage: {
-                id: `${toolCallId}-result`,
-                role: "tool",
-                toolCallId,
-                content: result,
-              },
-            }),
-      });
+  /*
+   * Another harness's tool under one of Claude Code's names is drawn as any other tool is.
+   *
+   * So is a drawing (`render_ui`) that reaches a row: only one the runtime said drew nothing does
+   * (`toVisibleChatItems`), and CopilotKit's own renderer for it draws an empty fragment whatever the
+   * result, which left "Didn't draw an interface" unsaid and the row an empty gap.
+   */
+  const drawn =
+    foreignCodingCall(name, args) || name === RENDER_UI_TOOL
+      ? null
+      : renderToolCall({
+          toolCall,
+          ...(result === undefined
+            ? {}
+            : {
+                toolMessage: {
+                  id: `${toolCallId}-result`,
+                  role: "tool",
+                  toolCallId,
+                  content: result,
+                },
+              }),
+        });
 
   const place = useMemo(
     () => ({ toolCallId, latest, spokeAfter }),
@@ -2060,9 +2826,16 @@ const ToolCallBody = memo(function ToolCallBody({
 
   return (
     <ToolRenderBoundary
+      // A card that can't be drawn is the call's plain line, named and opening to its answer.
+      fallback={
+        <PlainToolLines
+          steps={[{ id: toolCallId, name, args, result }]}
+          place={{ toolCallId, latest }}
+        />
+      }
       final={toolCallFinal(args, result)}
-      name={name}
-      resetKey={args}
+      name={toolCallName(name)}
+      resetKey={toolCallInput(args, result)}
     >
       <ToolPlaceContext.Provider value={place}>
         {/*
@@ -2152,7 +2925,9 @@ type ToolRowProps = {
   folds?: boolean;
   /**
    * A lone step drawn as the folded line of work rather than as its own line: a send that delivered
-   * nothing and that its reply made good (`mendedSends`).
+   * nothing and that its reply made good (`mendedSends`), or any card or line of a call that didn't
+   * work and that its turn got past (`recoveredSteps`): a settings card that read "Couldn't be read"
+   * above the retry that worked.
    */
   workAlone?: boolean;
   /** The steps that didn't work and that their finished turn got past (`recoveredSteps`). */
@@ -2213,7 +2988,7 @@ export function sameToolRow(a: ToolRowProps, b: ToolRowProps): boolean {
  * above "Find free slots"; it is one more entry in the list, with its own mark. A call the app draws
  * itself (a command and its terminal) keeps its own card there.
  */
-function drawnAsSteps(
+export function drawnAsSteps(
   steps: ToolGroup["steps"],
   isDrawn: (name: string) => boolean,
   { folds, openAmongRows }: { folds: boolean; openAmongRows: boolean },
@@ -2226,7 +3001,12 @@ function drawnAsSteps(
   return openAmongRows && (name.startsWith("mcp__") || !isDrawn(name));
 }
 
-const ToolRow = memo(function ToolRow({
+/*
+ * Exported for the lines of a shared conversation and a group (`BotTurnSteps`, turn-steps.tsx): every
+ * conversation draws a Bot's tool calls through this one row, so a chart, a card or a file is the
+ * same wherever a Bot drew it.
+ */
+export const ToolRow = memo(function ToolRow({
   id,
   steps,
   active,
@@ -2242,43 +3022,105 @@ const ToolRow = memo(function ToolRow({
   const [only] = steps;
   const isDrawn = useDrawnTool();
   useReportsDesktopActivity(steps, active);
+  /*
+   * A ROW THAT THROWS IS ITS CALLS' PLAIN LINES, not the conversation's error screen. Only a lone
+   * call's own card had a boundary, and a lone call on an app became a step row (`drawnAsSteps`), so
+   * a throw anywhere in a row of steps took the whole conversation down with it.
+   */
+  const plain = steps.map((step) => ({
+    id: step.toolCall.id,
+    name: step.toolCall.function.name,
+    args: step.toolCall.function.arguments,
+    result: step.result,
+  }));
   return (
     <TurnInFlightContext.Provider value={inFlight}>
-      <Arriving>
-        {only &&
-        !workAlone &&
-        !drawnAsSteps(steps, isDrawn, {
-          folds: Boolean(folds),
-          openAmongRows: Boolean(expanded && folds),
-        }) ? (
-          <ArgumentsArrivingContext.Provider value={active}>
-            <LineWaiting.Provider value={thinking}>
-              <ToolCallBody
-                args={only.toolCall.function.arguments}
-                latest={latest}
-                name={only.toolCall.function.name}
-                result={only.result}
-                spokeAfter={spokeAfter}
-                toolCallId={only.toolCall.id}
-              />
-            </LineWaiting.Provider>
-          </ArgumentsArrivingContext.Provider>
-        ) : !expanded && steps.every(isSubtaskCall) ? (
-          // Subtasks are rows of their own, each opened to its steps (`SubtaskRows`).
-          <SubtaskRows active={active} group={{ kind: "tools", id, steps }} />
-        ) : (
-          <ToolActivity
-            active={active}
-            expanded={expanded}
-            group={{ kind: "tools", id, steps }}
-            recovered={recovered}
-            {...(thinking ? { thinking } : {})}
-          />
-        )}
-      </Arriving>
+      <ToolRenderBoundary
+        fallback={<PlainToolLines steps={plain} />}
+        final={plain.every((step) => toolCallFinal(step.args, step.result))}
+        name={only ? toolCallName(only.toolCall.function.name) : ""}
+        resetKey={plain
+          .map(
+            (step) =>
+              `${step.id}\u0001${toolCallInput(step.args, step.result)}`,
+          )
+          .join("\u0002")}
+      >
+        <Arriving>
+          {only &&
+          !workAlone &&
+          !drawnAsSteps(steps, isDrawn, {
+            folds: Boolean(folds),
+            openAmongRows: Boolean(expanded && folds),
+          }) ? (
+            <ArgumentsArrivingContext.Provider value={active}>
+              <LineWaiting.Provider value={thinking}>
+                <ToolCallBody
+                  args={only.toolCall.function.arguments}
+                  latest={latest}
+                  name={only.toolCall.function.name}
+                  result={only.result}
+                  spokeAfter={spokeAfter}
+                  toolCallId={only.toolCall.id}
+                />
+              </LineWaiting.Provider>
+              {/* A computer step with a card of its own (a command) that the computer stopped for the person. */}
+              <BrowserWaitFor steps={steps} />
+            </ArgumentsArrivingContext.Provider>
+          ) : !expanded && steps.every(isSubtaskCall) ? (
+            // Subtasks are rows of their own, each opened to its steps (`SubtaskRows`).
+            <SubtaskRows active={active} group={{ kind: "tools", id, steps }} />
+          ) : (
+            <ToolActivity
+              active={active}
+              expanded={expanded}
+              group={{ kind: "tools", id, steps }}
+              recovered={recovered}
+              {...(thinking ? { thinking } : {})}
+            />
+          )}
+        </Arriving>
+      </ToolRenderBoundary>
     </TurnInFlightContext.Provider>
   );
 }, sameToolRow);
+
+/**
+ * Calls drawn as their plain lines, each in a boundary of its own: what a card or a row of steps
+ * that threw is drawn as. A line that fails too is the failure line, named as the app names it.
+ */
+function PlainToolLines({
+  steps,
+  place,
+}: {
+  steps: readonly {
+    id: string;
+    name: string;
+    args: string;
+    result: string | undefined;
+  }[];
+  place?: CardPlace;
+}) {
+  return (
+    <div className="flex flex-col">
+      {steps.map((step) => (
+        <ToolRenderBoundary
+          final={toolCallFinal(step.args, step.result)}
+          key={step.id}
+          name={toolCallName(step.name)}
+          resetKey={toolCallInput(step.args, step.result)}
+        >
+          <ServerToolLine
+            args={step.args}
+            name={step.name}
+            {...(place ? { place } : {})}
+            {...(step.result === undefined ? {} : { result: step.result })}
+          />
+        </ToolRenderBoundary>
+      ))}
+    </div>
+  );
+}
 
 /**
  * A tool the runtime executed, drawn for the person watching.
@@ -2304,9 +3146,15 @@ export function ServerToolLine({
   const running = result === undefined;
   // Answered, and the Bot is working out its next move: this line says so (`LineWaiting`).
   const waiting = useContext(LineWaiting);
+  // A Windows step that didn't happen, waits for its computer, or ended unknown (`desktopStepEnding`).
+  const desktop = desktopStepEnding(name, result);
   // Cut off with its outcome unknown: named as it is while under way, since nobody knows it was done.
-  const interrupted = cutOffStep(result);
-  const named = readToolName(name, running || interrupted);
+  const interrupted = cutOffStep(result) || desktop === "unknown";
+  // Waiting for its computer to start: what was asked, not done yet ("Open program, not done yet").
+  const starting = desktop === "starting";
+  // Held for the check against what the Bot read: named as it was about to be, since nothing went out.
+  const held = heldForCheck(result);
+  const named = readToolName(name, running || interrupted || held);
   const role = researchRoleOfCall(name);
   const appId =
     !role && name.startsWith("mcp__") ? name.split("__")[1] : undefined;
@@ -2330,7 +3178,7 @@ export function ServerToolLine({
    *
    * The server says which it is rather than the browser inferring it from the wording, because the
    * wording is a policy message an administrator can rewrite and the first rephrasing would break
-   * any guess made here. See REFUSAL_MARKER in server/src/plugins/tools.ts.
+   * any guess made here. See REFUSAL_MARKER in the server.
    */
   const answer = result === undefined ? undefined : asText(result);
   // Behind the marker, or a step the person declined on the conversation's card. See `refusalOf`.
@@ -2339,7 +3187,9 @@ export function ServerToolLine({
   // Asked for a tool it was never offered: it didn't work, and what the runtime said was for the model.
   const unoffered = unofferedTool(result);
   const failed =
-    !refused && !interrupted && (unoffered || toolResultFailed(result));
+    !refused &&
+    !interrupted &&
+    (unoffered || toolResultFailed(result) || desktop === "failed");
   /*
    * A search with its results in reads as done. A research step is named for what it does ("Search
    * the web"), which on a line of its own, finished, read as a search still going on; folded with
@@ -2348,7 +3198,9 @@ export function ServerToolLine({
   const label =
     role === "search" && !running && !interrupted && !refused && !failed
       ? "Searched the web"
-      : named.label;
+      : starting
+        ? (ownToolAttempt(name) ?? named.label)
+        : named.label;
   /*
    * The marker is for this component, not for the reader. Left in, a refusal reads "Blocked" in the
    * label and then "Refused." again in the first two words of the body, which is the same fact three
@@ -2398,17 +3250,20 @@ export function ServerToolLine({
       : interrupted
         ? // What the Bot was told is for the Bot. The person is told what happened.
           CUT_OFF_SENTENCE
-        : unoffered
-          ? UNOFFERED_TOOL_SENTENCE
-          : refused && body
-            ? outcomeForPerson(body)
-            : answersTheModel(name)
-              ? // Written for the model. A tool search opens to the tools it found, in words.
-                name === SEARCH_TOOLS
-                ? foundToolsInWords(answer)
-                : undefined
-              : // A folder step's answer for the model (JSON, grant ids) is said in words or left out.
-                folderStepBody(name, body);
+        : held
+          ? HELD_FOR_CHECK_SENTENCE
+          : unoffered
+            ? UNOFFERED_TOOL_SENTENCE
+            : refused && body
+              ? outcomeForPerson(body)
+              : answersTheModel(name)
+                ? // Written for the model. A tool search opens to the tools it found, in words.
+                  name === SEARCH_TOOLS
+                  ? foundToolsInWords(answer)
+                  : undefined
+                : // A folder step's answer for the model (JSON, grant ids) is said in words or left out,
+                  // and so is any of OpenBot's own steps' (`ownStepBody`): never a JSON block.
+                  ownStepBody(name, folderStepBody(name, body));
   /*
    * A web search or a page read opens to the pages it found, not to the provider's JSON. The list
    * bounds itself (a few results, each cut to a few lines), so the line does not scroll around it.
@@ -2417,13 +3272,9 @@ export function ServerToolLine({
     role && shown && !refused && !failed && !interrupted
       ? readResearchSources(shown)
       : null;
-  // While the Bot thinks after this step, the line says "Thinking", its icon kept, and no detail.
-  const saying =
-    waiting === "reconnecting"
-      ? "Reconnecting…"
-      : waiting === "thinking"
-        ? "Thinking"
-        : undefined;
+  // While the Bot thinks after this step, the line says "Thinking" (or counts down a retry), its
+  // icon kept, and no detail.
+  const saying = waiting;
   if (role && sources)
     return (
       <ToolLine
@@ -2444,7 +3295,9 @@ export function ServerToolLine({
     <ToolLine
       {...((folderRefusal ?? detail) && !saying
         ? { detail: folderRefusal ?? detail }
-        : {})}
+        : starting && !saying
+          ? { detail: STILL_STARTING_DETAIL }
+          : {})}
       // A blocked step did not happen: "Blocked: Save a file", never "Blocked: Saved a file".
       {...(refused ? { attempted: ownToolAttempt(name) ?? undefined } : {})}
       // And one that did not work, where its label would say it happened: "Didn't draw an interface".
@@ -2462,6 +3315,7 @@ export function ServerToolLine({
       refused={refused}
       failed={failed}
       interrupted={interrupted}
+      notYet={starting}
       running={running || saying !== undefined}
       announce={saying !== undefined}
     >
@@ -2762,6 +3616,62 @@ function useSmoothSendScroll(
   }, [newestUserMessageId, onSend, reducedMotion, restoring, viewport]);
 }
 
+/**
+ * Opens the conversation on a row instead of its end (`opening-place.ts`), when the end would cut the
+ * row's start off, and holds it there until the person moves. Renders nothing; inside the scroller to
+ * reach it, and after it, so its layout effect runs once the scroller has landed at the end in the
+ * same commit, before anything is painted.
+ *
+ * THROUGH THE SCROLLER, NOT AROUND IT. Its own move to a message leaves it no longer following the
+ * end, so the rows the Bot is still writing below add under the person rather than carrying them
+ * down; its scroll-to-end button then shows, the way back to the newest message.
+ */
+function OpenOn({
+  id,
+  onBackToEnd,
+  onLanded,
+  onMoved,
+  viewportRef,
+}: {
+  id: string | null;
+  /**
+   * It opened on the row, off the end: the transcript stops following the end, as after a jump from
+   * the rail, so neither the scroller nor a reply being written takes the view back down.
+   */
+  onLanded: () => void;
+  /** The row it opened on gave way to one that needs no move: back to the end, following it. */
+  onBackToEnd: () => void;
+  /** The person scrolled, pressed, typed or touched: where it opened is theirs from now on. */
+  onMoved: () => void;
+  viewportRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const { scrollToMessage } = useMessageScroller();
+  useEffect(() => untilThePersonMoves(onMoved), [onMoved]);
+  /*
+   * Whether the view was moved off the end for a row: one found again (the newest turn arriving a
+   * moment late) starts from the end, as the scroller left it, and is landed on only if it needs it.
+   */
+  const movedRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (id === null || viewport === null) return;
+    const movedFor = movedRef.current;
+    movedRef.current = null;
+    const release = openOnRow(id, viewport, () => {
+      const moved = scrollToMessage(id, { align: "start" });
+      if (moved) {
+        movedRef.current = id;
+        onLanded();
+      }
+      return moved;
+    });
+    if (movedFor !== null && movedFor !== id && movedRef.current === null)
+      onBackToEnd();
+    return release;
+  }, [id, viewportRef, scrollToMessage, onLanded, onBackToEnd]);
+  return null;
+}
+
 /** The transcript's one `LateRenderersWatch`, with what it needs from the provider and the server. */
 function TranscriptRenderersWatch({
   onVersion,
@@ -2796,6 +3706,7 @@ function stepsShape(item: TranscriptItem): "list" | "line" {
 
 export function ChatTranscript({
   threadId,
+  conversationId,
   busy = false,
   commandLabels = "",
   intro,
@@ -2804,19 +3715,29 @@ export function ChatTranscript({
   onSendQueuedNow,
   queued = EMPTY_QUEUE,
   restoring = false,
+  unreadOnOpen,
+  readThroughOnOpen,
+  onReadThrough,
   readOnly = false,
   kept = false,
   older,
+  newer,
   stopped,
   refusals = NO_REFUSALS,
   stoppedNotice,
   onCarryOn,
+  onStopResume,
+  onContinueStopped,
   onMakeArtifact,
   stoppedDismissed = false,
   onDismissStopped,
   working,
-  reconnecting = false,
+  reconnecting = null,
+  modelFallbacks = NO_FALLBACKS,
+  partsNotLoaded = NO_PARTS_NOT_LOADED,
 }: ChatTranscriptProps) {
+  // Drawn again when a step's result cut short here has been read back whole (`live-window.ts`).
+  useSyncExternalStore(onReadBack, readBackCount);
   const isDrawn = useDrawnTool();
   // Which calls draw a component, so one asked for too early is left out. See `shared/tool-steps.ts`.
   const isComponent = useComponentTest();
@@ -2834,23 +3755,46 @@ export function ChatTranscript({
    */
   /* Which row each tool step was drawn in, so a row keeps its key; see `groupToolSteps`. */
   const rowIdsRef = useRef(new Map<string, string>());
-  // One plan per turn, filling in where it first appeared (`latestPlanPerTurn`).
+  // One plan per turn, filling in where it first appeared and drawn done once the Bot has answered
+  // (`latestPlanPerTurn`), and one card per artifact per turn, showing the newest version the turn
+  // reached (`oneCardPerArtifact`).
   const visible = latestPlanPerTurn(
-    dropRepeatedAppCards(toVisibleChatItems(messages, isComponent)),
+    oneCardPerArtifact(
+      dropRepeatedAppCards(toVisibleChatItems(messages, isComponent)),
+    ),
+    busy || Boolean(stopped),
   );
   const items = groupToolSteps(visible, isDrawn, rowIdsRef.current);
   // A send that delivered nothing and that its reply then made good is drawn as work (`mendedSends`).
   const mended = mendedSends(visible);
   // A step that didn't work and that its finished turn got past is not counted as an issue (`recoveredSteps`).
   const recovered = recoveredSteps(visible, busy);
-  // Task threads fold narration too. Regular conversation only folds completed tool work.
+  // Task threads and conversations alike fold only steps: what the Bot writes stays in view.
   const queryClient = useContext(QueryClientContext);
   const taskThread = isTaskThread(threadId, items, queryClient);
-  // What waits on the person's approval stays out of the fold, its card with it.
-  const waiting = useWaitingToolCalls(queryClient);
+  // What waits on the person's approval, or they answered, stays out of the fold, its card with it.
+  const approvalsWaiting = useWaitingToolCalls(queryClient, threadId);
+  // The step the Bot's computer waits on the person for, drawn as a card under its line, and kept out of the fold with it.
+  const browserWait = useBrowserWait(visible);
+  const waiting = useMemo(
+    () =>
+      browserWait
+        ? new Set([...approvalsWaiting, browserWait.toolCallId])
+        : approvalsWaiting,
+    [approvalsWaiting, browserWait],
+  );
+  /*
+   * A turn that failed has no answer: what the Bot said is the work it got to, folded under its last
+   * line as a turn still going is. A turn that was stopped keeps what it had said and done in view,
+   * as it stood when the person pressed Stop (ChatGPT and Claude keep a stopped reply as it was).
+   * Found in Chromium CI: the stopped command's own "interrupted" line went into the fold once the
+   * stop was said.
+   */
+  const unanswered =
+    Boolean(stopped) && (stopped as TurnEnding).ending !== "stopped";
   const folds = taskThread
     ? foldTurnWork(items, busy, waiting)
-    : foldTurnWork(items, busy || Boolean(stopped), waiting, "conversation");
+    : foldTurnWork(items, busy || unanswered, waiting, "conversation");
   // What the task read and made, for its Details pane beside the thread (`thread-work.ts`).
   useEffect(() => {
     if (taskThread && threadId)
@@ -2899,14 +3843,30 @@ export function ChatTranscript({
   }
   /*
    * Each finished reply's words, under its last line. A task's folded working is not what it said
-   * back, and a steer note is the person's words, not the Bot's.
+   * back, a steer note is the person's words, not the Bot's, and OpenBot's note on a turn it stopped
+   * is OpenBot's (`RunGuardNotice`): Copy copies the Bot's answer, and its actions stay under it.
    */
   const replies = replyCopies(
     items,
-    (id) => folds.inside.has(id) || readTaskReport(id)?.kind === "steer",
+    (id) =>
+      folds.inside.has(id) ||
+      readTaskReport(id)?.kind === "steer" ||
+      isRunGuardNotice(id),
   );
   // The latest reply's Copy stays shown; earlier ones show on hover (`TranscriptMessage`).
   const newestReply = [...replies.keys()].at(-1);
+  // A reply whose turn ends on a line of steps has its actions under that line, not its words.
+  const actionsAfter = actionsAfterSteps(items, replies, folds);
+  // And one whose turn ends on a card after its words has them under the card (`actionsAfterCards`).
+  const actionsUnderCard = new Map(
+    [...actionsAfterCards(items, replies, folds)].filter(
+      ([, reply]) => ![...actionsAfter.values()].includes(reply),
+    ),
+  );
+  const actionsMoved = new Set([
+    ...actionsAfter.values(),
+    ...actionsUnderCard.values(),
+  ]);
   /*
    * What "Make this an artifact" asks for each answer the Bot drew, by its row. The newest one's
    * stays shown, as the newest reply's Copy does; earlier ones show on hover.
@@ -2974,7 +3934,10 @@ export function ChatTranscript({
     // A file from the Bot's computer, or one it sent with its contents: the same answer.
     if (!isSendFileTool(item.toolCall.function.name)) return [];
     const file = sentFileOf(readOutcome(item.result));
-    return file ? [{ name: file.name, url: file.url }] : [];
+    if (!file) return [];
+    // Where it was sent from, so a link to original/a.csv is never revised/a.csv.
+    const path = sentFromPath(item.toolCall.function.arguments);
+    return [{ name: file.name, url: file.url, ...(path ? { path } : {}) }];
   });
   const sentKey = JSON.stringify(sent);
   if (sentKey !== sentRef.current.key)
@@ -3016,7 +3979,9 @@ export function ChatTranscript({
    * Bot has already said something this turn, with its words the last thing on screen. Nothing else
    * says it is still working then, so the live line comes back under them until the Bot carries on.
    */
-  const reconnectingNow = busy && reconnecting;
+  // The countdown's words, drawn again each second of the wait; `null` while not waiting.
+  const retryingWords = useRetryingLine(busy ? reconnecting : null);
+  const reconnectingNow = retryingWords !== null;
   /*
    * THINKING BETWEEN STEPS IS THE LINE'S OWN. With every step of the last line answered and the Bot
    * working out what to do next, "Thinking" was drawn as a line of its own under "Used Gmail": a
@@ -3043,11 +4008,8 @@ export function ChatTranscript({
       )) &&
     !taskWork.folds.inside.has(lastItem.id) &&
     !taskWork.folds.at.has(lastItem.id)
-      ? reconnectingNow
-        ? "reconnecting"
-        : "thinking"
+      ? (retryingWords ?? "Thinking")
       : undefined;
-
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const newestUserMessageId =
     items.findLast(
@@ -3066,10 +4028,30 @@ export function ChatTranscript({
   /* Whether the view follows a streaming reply; see `follow-intent`. */
   const follow = useFollowIntent(viewportRef, restoring);
   const { dispatch: dispatchFollow } = follow;
-  const followOnSend = useCallback(
-    () => dispatchFollow({ type: "send" }),
-    [dispatchFollow],
-  );
+  /*
+   * Where this opening put the view (`openPlace` below), kept from here so a send can see it: an
+   * opening on a row the person hasn't moved from yet.
+   */
+  const openPlaceRef = useRef<{
+    unread: boolean;
+    /** The message the person last read through, when the list said and it opened unread. */
+    readThrough: string | null;
+    untouched: boolean;
+    landed: boolean;
+    id: string | null;
+  } | null>(null);
+  const followOnSend = useCallback(() => {
+    /*
+     * NOT A SEND WHEN NOBODY HAS TOUCHED THE PAGE. The person's message arriving with the history
+     * (the question an unread answer replies to, drawn in the same commit as it) reads as a send
+     * here, and would have the view follow the end again just after the conversation opened on that
+     * answer. A send from this page always comes with a key or a press, which marks the opening
+     * touched first.
+     */
+    const place = openPlaceRef.current;
+    if (place?.landed && place.untouched) return;
+    dispatchFollow({ type: "send" });
+  }, [dispatchFollow]);
   const followOnQueued = useCallback(
     () => dispatchFollow({ type: "queued" }),
     [dispatchFollow],
@@ -3305,6 +4287,143 @@ export function ChatTranscript({
   }, [pagesFrom, goToTurnStill]);
 
   /*
+   * A row the address names (`#message-<id>`, see `landing-message.ts`): the conversation lands on
+   * it, once its history is drawn, as a jump from the rail does, instead of at its end. The way back
+   * from a screen opened from a reply carries the reply, so the person is put back where they were.
+   * Once for each address: the person scrolls on from there, and a reply arriving doesn't pull
+   * them back to it.
+   */
+  const landing = useLandingMessage();
+  const landedRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (restoring || landing === null || landedRef.current === landing) return;
+    const index = items.findIndex((item) => item.id === landing);
+    if (index === -1) return;
+    landedRef.current = landing;
+    if (index < pagesFrom) {
+      jumpRef.current = landing;
+      drawTo(index);
+      return;
+    }
+    /*
+     * A frame after the scroller has put the opened conversation at its end, as the rail's jump
+     * waits. Not cancelled when this runs again: it has landed already, and would not try again.
+     * Unmounted by then, there is no scroller and the jump does nothing.
+     */
+    window.requestAnimationFrame(() => goToTurnStill(landing));
+  }, [restoring, landing, items, pagesFrom, drawTo, goToTurnStill]);
+
+  /*
+   * SHOW IN CHAT, from the conversation's Files and links (`lib/channels/show-in-chat.ts`): every row
+   * held is drawn, the item looked for on the page, and older pages read one at a time until it is
+   * found or there are none, as Slack's and iMessage's "Show in chat" go back through a long
+   * conversation. Found, it is put in the middle of the view and ringed for a moment, and the view
+   * stops following the end, as after a jump from the rail.
+   */
+  const showingRef = useRef<ChatPlace | null>(null);
+  const [showAsked, setShowAsked] = useState(0);
+  useShowInChat(conversationId, (place) => {
+    showingRef.current = place;
+    setShowAsked((asked) => asked + 1);
+  });
+  const olderLoading = older?.reading ?? false;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: looked for again as rows arrive and pages draw.
+  useLayoutEffect(() => {
+    const place = showingRef.current;
+    if (place === null || restoring) return;
+    if (pagesFrom > 0) {
+      drawTo(0);
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      const viewport = viewportRef.current;
+      if (viewport === null || showingRef.current !== place) return;
+      const found = findChatPlace(viewport, place);
+      if (found) {
+        showingRef.current = null;
+        landOn(viewport, found);
+        dispatchFollow({ type: "jump" });
+        return;
+      }
+      if (older !== undefined && !older.failed) {
+        if (!older.reading) older.load();
+        return;
+      }
+      // Not in this conversation's transcript any more: nothing to go to.
+      showingRef.current = null;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [showAsked, items.length, pagesFrom, restoring, olderLoading]);
+
+  /*
+   * WHERE THE CONVERSATION OPENS WHEN THE ADDRESS NAMES NO ROW (`opening-place.ts`): where the Bot's
+   * newest answer starts when the person had not read it, or it is still being written, and at the
+   * end otherwise. Whether it was unread is asked once per opening.
+   *
+   * THE ANSWER IS FOUND AGAIN AS HISTORY KEEPS ARRIVING, until the person touches anything. The read
+   * taken with the join can be a moment behind, so the newest turn comes in after the conversation
+   * is drawn; opened on the answer before it, the person would have been left there, with the one
+   * they came for below. Not while a turn goes: what arrives then is that turn, written below the
+   * place it opened on. Only a row drawn: an answer longer than the opening page opens on the first
+   * of its rows that is.
+   *
+   * SEVERAL ANSWERS UNREAD OPEN ON THE OLDEST OF THEM. Where the list says which message the person
+   * last had on screen (`readThroughOnOpen`), it opens on the first thing a Bot said after that, as
+   * Slack and Teams open where you left off (`firstUnreadAfter`). Where it doesn't (a server from
+   * before it, a read that named no message, a message not among the rows), on the newest answer.
+   */
+  if (restoring) {
+    openPlaceRef.current = null;
+  } else if (openPlaceRef.current === null) {
+    const unseen = unreadOnOpen?.() === true;
+    openPlaceRef.current = {
+      unread: landing === null && (busy || unseen),
+      readThrough: unseen ? (readThroughOnOpen?.() ?? null) : null,
+      untouched: true,
+      landed: false,
+      id: null,
+    };
+  }
+  const openPlace = openPlaceRef.current;
+  if (
+    openPlace?.unread &&
+    openPlace.untouched &&
+    (openPlace.id === null || !busy)
+  ) {
+    const left =
+      openPlace.readThrough === null
+        ? undefined
+        : firstUnreadAfter(items, openPlace.readThrough);
+    const start = left === undefined ? newestAnswerStart(items) : left;
+    const index =
+      start === null ? -1 : items.findIndex((item) => item.id === start);
+    openPlace.id =
+      index === -1 ? null : (items[Math.max(index, pagesFrom)]?.id ?? null);
+  }
+  const openOn = openPlace?.id ?? null;
+  const openPlaceTouched = useCallback(() => {
+    if (openPlaceRef.current) openPlaceRef.current.untouched = false;
+  }, []);
+  const openedOnRow = useCallback(() => {
+    if (openPlaceRef.current) openPlaceRef.current.landed = true;
+    dispatchFollow({ type: "jump" });
+  }, [dispatchFollow]);
+  const openedAtEnd = useCallback(() => {
+    if (openPlaceRef.current) openPlaceRef.current.landed = false;
+    dispatchFollow({ type: "opened-at-end" });
+  }, [dispatchFollow]);
+
+  /*
+   * WHAT THE CONVERSATION IS READ THROUGH: the newest message on screen, said once history is drawn
+   * and again when a turn ends with something newer. Not while a turn goes, so a reply being written
+   * isn't marked a step at a time (Slack asks the same of its read cursor: not too often).
+   */
+  const shownThrough = restoring || busy ? null : readThroughOf(items);
+  useEffect(() => {
+    if (shownThrough !== null) onReadThrough?.(shownThrough);
+  }, [shownThrough, onReadThrough]);
+
+  /*
    * NOTHING BUT THE PLACEHOLDER UNTIL HISTORY IS COMPLETE, AND THE SCROLLER MOUNTED FRESH AFTER IT.
    *
    * History arrives in pieces: the gateway snapshot, then the stored thread merged into it, then
@@ -3372,14 +4491,66 @@ export function ChatTranscript({
     }
   }
   /*
+   * A REFUSAL A LATER TURN GOT PAST STAYS, WITHOUT ITS WAY ON. Found on staging in the key loop,
+   * 14 Dec 2026: the organization's access was restored and the next message answered, and the
+   * refusal above it still offered Sign in again, after every reload. Whatever refused it (access,
+   * a key, a plan, a connection, a Bot no longer shared) let a later turn through, so the card is
+   * history: its sentence stays where it happened, as a failed turn's does in Claude Code's
+   * transcript, and only the conversation's newest outcome offers something to press.
+   */
+  const gotPast = new Set<string>();
+  if (refusedUnder.size > 0) {
+    let answeredBelow = false;
+    for (let index = items.length - 1; index >= 0; index -= 1) {
+      const item = items[index];
+      if (item === undefined) continue;
+      if (refusedUnder.has(item.id) && answeredBelow) gotPast.add(item.id);
+      if (
+        item.kind !== "attachments" &&
+        !(item.kind === "text" && item.role === "user")
+      )
+        answeredBelow = true;
+    }
+  }
+  /*
    * `stoppedNotice` goes under the latest refusal when no other failure is drawn: a run refused
-   * because its AI connection stopped working is a refusal, said under its message.
+   * because its AI connection stopped working is a refusal, said under its message. Not under one
+   * a later turn got past.
    */
   const noticeUnder = stopped
     ? undefined
-    : items.findLast((item) => refusedUnder.has(item.id))?.id;
+    : items.findLast(
+        (item) => refusedUnder.has(item.id) && !gotPast.has(item.id),
+      )?.id;
 
-  const rowContent = (item: TranscriptItem, index: number, expanded = false) =>
+  /*
+   * Where each model switch is said: above the first row that came after it, a turn's words or its
+   * first call. One notice per switch, though its ids name both a message and the calls in it.
+   */
+  const fallbackAbove = placedAbove(items, modelFallbacks);
+  // Where each run's note of parts that didn't load is said: the same way, above what came next.
+  const partsAbove = placedAbove(items, partsNotLoaded);
+
+  const rowContent = (
+    item: TranscriptItem,
+    index: number,
+    expanded = false,
+  ) => {
+    const fallback = fallbackAbove.get(item.id);
+    const parts = partsAbove.get(item.id);
+    const body = rowBody(item, index, expanded);
+    return fallback || parts ? (
+      <div className="flex w-full flex-col gap-3">
+        {parts ? <PartsNotLoadedNotice parts={parts} /> : null}
+        {fallback ? <ModelFallbackNotice fallback={fallback} /> : null}
+        {body}
+      </div>
+    ) : (
+      body
+    );
+  };
+
+  const rowBody = (item: TranscriptItem, index: number, expanded = false) =>
     item.kind === "tools" || item.kind === "tool" ? (
       <SpeakerIndent
         speaker={
@@ -3402,9 +4573,13 @@ export function ChatTranscript({
           spokeAfter={lastBotWords > index}
           steps={item.kind === "tools" ? item.steps : [item]}
           recovered={recovered}
-          workAlone={mended.has(
-            item.kind === "tools" ? (item.steps[0]?.id ?? "") : item.id,
-          )}
+          workAlone={
+            mended.has(
+              item.kind === "tools" ? (item.steps[0]?.id ?? "") : item.id,
+            ) ||
+            // A lone call's card that didn't work and that its turn got past is the line of work.
+            (item.kind === "tool" && recovered.has(item.toolCall.id))
+          }
           {...(thinkingInLine && index === items.length - 1
             ? { thinking: thinkingInLine }
             : {})}
@@ -3412,11 +4587,22 @@ export function ChatTranscript({
       </SpeakerIndent>
     ) : item.kind === "activity" ? (
       <TranscriptActivity message={item.message} />
+    ) : item.kind === "text" &&
+      item.role === "assistant" &&
+      isRunGuardNotice(item.id) ? (
+      <RunGuardNotice
+        text={item.text}
+        // Only the conversation's last word, and only while the Bot is free: an older stop has
+        // already been carried on or answered.
+        {...(onContinueStopped && !busy && index === items.length - 1
+          ? { onContinue: onContinueStopped }
+          : {})}
+      />
     ) : item.kind === "text" ? (
       <TranscriptMessage
         threadId={threadId}
         messageId={item.id}
-        copy={replies.get(item.id)}
+        copy={actionsMoved.has(item.id) ? undefined : replies.get(item.id)}
         newestReply={item.id === newestReply}
         settled={!busy || index < turnStart}
         commandLabels={commandLabels}
@@ -3431,6 +4617,10 @@ export function ChatTranscript({
       />
     ) : item.kind === "attachments" ? (
       <TranscriptAttachments attachments={item.attachments} />
+    ) : item.kind === "files" ? (
+      <TranscriptBotFiles attachments={item.attachments} />
+    ) : item.kind === "progress" ? (
+      <ProgressLine text={item.text} />
     ) : (
       // Every member of the union is handled above. `assertNever` types `item` as
       // `never` here, so a future addition to `VisibleChatItem` fails to typecheck at
@@ -3447,19 +4637,33 @@ export function ChatTranscript({
   const rowGuard = readOnly ? READ_ONLY_ROW : LIVE_ROW;
   const renderRow = (item: TranscriptItem, index: number) => {
     const work = taskWork.folds.at.get(item.id);
+    // The reply this line ends, when its turn ends on it: its actions go under the line.
+    const replyEnded = work ? actionsAfter.get(item.id) : undefined;
+    const replyCopy =
+      replyEnded === undefined ? undefined : replies.get(replyEnded);
+    const opened = openingProps(item.id);
     if (work)
       return (
         <MessageScrollerItem
           key={work.id}
           messageId={work.id}
-          {...openingProps(item.id)}
+          {...opened}
           {...rowGuard}
+          // The actions show on hover over the turn's last row, as they do under its words.
+          className={cn(
+            opened.className,
+            replyCopy !== undefined && "group/message",
+          )}
         >
           <WorkedFor
             conversation={!taskThread}
             last={work.askId === taskWork.lastAskId}
             threadId={taskThread ? threadId : undefined}
             work={work}
+            // The running turn's line counts a retry down where it would say what the Bot thinks.
+            {...(retryingWords !== null && work.running && !stopped
+              ? { waiting: retryingWords }
+              : {})}
           >
             {work.rows.map((row, at) => {
               // Steps the Bot's words had split into rows of their own sit as one list: its words
@@ -3503,6 +4707,15 @@ export function ChatTranscript({
               );
             })}
           </WorkedFor>
+          {replyEnded !== undefined && replyCopy !== undefined ? (
+            <ReplyActions
+              copy={replyCopy}
+              messageId={replyEnded}
+              newestReply={replyEnded === newestReply}
+              settled={!busy || index < turnStart}
+              threadId={threadId}
+            />
+          ) : null}
         </MessageScrollerItem>
       );
     if (taskWork.folds.inside.has(item.id)) return null;
@@ -3516,6 +4729,10 @@ export function ChatTranscript({
     const ask = artifactAsks.get(item.id);
     const offersArtifact =
       ask !== undefined && onMakeArtifact !== undefined && !readOnly;
+    // The reply this card ends, when its turn ends on it: its actions go under the card.
+    const cardEnded = actionsUnderCard.get(item.id);
+    const cardCopy =
+      cardEnded === undefined ? undefined : replies.get(cardEnded);
     return (
       <MessageScrollerItem
         key={item.id}
@@ -3527,7 +4744,7 @@ export function ChatTranscript({
         }
         {...openingProps(item.id)}
         // The row is the hover that brings out an earlier drawn answer's action.
-        {...(offersArtifact
+        {...(offersArtifact || cardCopy !== undefined
           ? {
               className: cn(openingProps(item.id).className, "group/message"),
             }
@@ -3535,6 +4752,26 @@ export function ChatTranscript({
         {...rowGuard}
       >
         {rowContent(subtaskLists.get(item.id) ?? item, index)}
+        {cardEnded !== undefined && cardCopy !== undefined ? (
+          // Lined up with the card, under the face of the Bot that drew it where it has one.
+          <SpeakerIndent
+            speaker={
+              item.kind === "tool"
+                ? item.speaker
+                : item.kind === "tools"
+                  ? item.steps[0]?.speaker
+                  : undefined
+            }
+          >
+            <ReplyActions
+              copy={cardCopy}
+              messageId={cardEnded}
+              newestReply={cardEnded === newestReply}
+              settled={!busy || index < turnStart}
+              threadId={threadId}
+            />
+          </SpeakerIndent>
+        ) : null}
         {/*
          * Beside the drawn answer, never around it: wrapping the row once its turn ended would mount
          * the interface again, and an interface drawn in a frame would load again.
@@ -3555,6 +4792,7 @@ export function ChatTranscript({
         {refusal !== undefined ? (
           <div className="mt-6">
             <Stopped
+              history={gotPast.has(item.id)}
               notice={item.id === noticeUnder ? stoppedNotice : undefined}
               reason={{ message: refusal }}
             />
@@ -3573,191 +4811,217 @@ export function ChatTranscript({
       {hasActivities ? (
         <TranscriptRenderersWatch onVersion={setRenderersVersion} />
       ) : null}
-      <FolderNamesContext.Provider value={folders}>
-        <SentFilesContext.Provider value={sentFiles}>
-          <LateRenderersContext.Provider value={renderersVersion}>
-            <MessageScrollerProvider
-              autoScroll={follow.following}
-              scrollPreviousItemPeek={48}
-            >
-              <MessageScroller className="@container">
-                <TranscriptViewport
-                  {...follow.viewportHandlers}
-                  data-following={follow.following}
-                  onScroll={(event) => {
-                    follow.viewportHandlers.onScroll?.(event);
-                    drawEarlierNearTop(pagesFrom);
-                    readActiveTurn();
-                  }}
-                  ref={viewportRef}
-                >
-                  <MessageScrollerContent
-                    aria-busy={busy}
-                    className={cn("py-6", column)}
-                    data-transcript-column
-                    spacerClassName="order-2"
+      <BrowserWaitContext.Provider value={browserWait}>
+        <FolderNamesContext.Provider value={folders}>
+          <SentFilesContext.Provider value={sentFiles}>
+            <LateRenderersContext.Provider value={renderersVersion}>
+              <MessageScrollerProvider
+                autoScroll={follow.following}
+                scrollPreviousItemPeek={48}
+              >
+                <MessageScroller className="@container">
+                  <TranscriptViewport
+                    {...follow.viewportHandlers}
+                    data-following={follow.following}
+                    onScroll={(event) => {
+                      follow.viewportHandlers.onScroll?.(event);
+                      drawEarlierNearTop(pagesFrom);
+                      readActiveTurn();
+                    }}
+                    ref={viewportRef}
                   >
-                    {/*
-                     * THE INTRO IS THE FIRST CHILD, AND ONLY ONCE THE EARLIEST PAGE IS DRAWN. The scroller
-                     * reads "the first child moved" as rows prepended and holds the reader's place (see the
-                     * block below). Drawn while older pages are still to come, the intro would stay the
-                     * first child and every page drawn under it would be read as appended rows instead.
-                     * Drawn in the same commit as the earliest page, it is the prepend.
-                     */}
-                    {/*
-                     * A long conversation's intro comes with its first message: not while older
-                     * messages are still to be read (`older`).
-                     */}
-                    {pages.from === 0 && !older ? intro : null}
-                    {/*
-                     * DRAWN LAST, WRITTEN FIRST, AND THE SCROLLER IS WHY. Three reviewers have now arrived
-                     * at this block, worked the mechanism out from the library's bundle, and reached the
-                     * same place; it had no comment for any of them to read. This is that comment.
-                     *
-                     * `MessageScrollerContent` is `flex flex-col`, so `order` is live: the spacer takes
-                     * `order-2`, these children take `order-1`, and the transcript rows below keep the
-                     * default `0`. Visual order is therefore items, then anything parked or in flight, then
-                     * the spacer — while DOM order puts this block first.
-                     *
-                     * IT CANNOT SIMPLY BE MOVED DOWN. The scroller finds a newly appended row POSITIONALLY.
-                     * On every content change it takes `Array.from(content.children)` minus the spacer,
-                     * compares the length against the previous length, and when it grew scans FROM THE OLD
-                     * LENGTH FORWARD for the next `data-scroll-anchor="true"` (`je(a, T)` in
-                     * `@shadcn/react/dist/message-scroller`). A new row is only found when it lands at the
-                     * very end of that list. Put this block after `items.map` and every appended row lands
-                     * one slot short of the end, the scan finds this div instead, returns null, and the
-                     * caller falls through to its follow-the-bottom branch — so a new turn stops aligning
-                     * to the top of the viewport with a peek of the previous one, silently, with no test
-                     * failing.
-                     *
-                     * OLDER PAGES GO BEFORE THIS BLOCK, AND THAT IS THE SAME MECHANISM USED ON PURPOSE.
-                     * When the reader nears the top, the page before is drawn (`useTranscriptPages`). Drawn
-                     * here, ahead of this block, it moves whatever was the first child, and a first child
-                     * that moved is the scroller's own "rows were prepended" case: it puts the row the
-                     * reader was looking at back where it was (`de()`), and never runs the scan above, which
-                     * would read the shifted rows as new ones and jump to an old turn. Rows that arrive
-                     * live still go after this block, at the end, where that scan looks for them.
-                     *
-                     * ONE CASE IT DOES NOT COVER. The scroller takes one path per batch of changes, so a page
-                     * drawn above and a sent message landing in the SAME commit would be held in place and
-                     * the new turn not aligned to the top. They come from different updates (a scroll near
-                     * the top, a send at the bottom) and in practice never commit together; if they ever
-                     * do, the turn is not aligned when it arrives, and a later change that keeps the row
-                     * count can align to it then instead (the scroller's `Ge`), a beat late.
-                     *
-                     * `display: contents` IS LOAD-BEARING FOR THE SAME REASON, and not a layout trick. It
-                     * promotes these children to flex items of the column so they can carry `order`, while
-                     * the div itself stays a single, always-present entry in `content.children` — one
-                     * stable slot the row count can be offset by. Wrapping `items.map` the same way would
-                     * be the natural symmetry and is fatal: the rows would leave `content.children`
-                     * entirely and the scroller would see a transcript of two elements, neither carrying a
-                     * `data-message-id`, so nothing would register, be tracked as visible, or anchor.
-                     *
-                     * WHAT THIS COSTS, STATED RATHER THAN LEFT TO BE REDISCOVERED. `order` moves paint and
-                     * not the DOM, so it moves neither focus order nor the reading order of the enclosing
-                     * `role="log"`. A keyboard user tabbing in reaches the "Remove queued message: …"
-                     * button of every parked message before any control in the conversation, though those
-                     * lines are drawn at the very bottom (WCAG 2.4.3); a screen reader reading the log
-                     * linearly hears the parked messages, and `Stopped`, ahead of the conversation they
-                     * follow on screen (WCAG 1.3.2).
-                     *
-                     * THAT IS A KNOWN, UNPAID DEBT AND NOT AN OVERSIGHT. The fixes available from inside
-                     * this file were each tried on paper and each breaks something worse: `aria-owns` needs
-                     * a generated id per row and re-sequences only the accessibility tree, leaving tab
-                     * order inverted; positive `tabIndex` hijacks the tab sequence of the whole page;
-                     * hoisting the queue out of `MessageScrollerContent` into a sibling region — the
-                     * cleanest END STATE, since a parked message is genuinely not a log entry — puts it
-                     * outside a column that is `min-h-full`, so it lands below the fold on a short
-                     * transcript, outside the `gap-6` rhythm, and outside the spacer's height arithmetic.
-                     * Paying it properly means the scroller identifying new rows by identity rather than by
-                     * position, which is the library's to change and is worth asking for.
-                     */}
-                    <ArrivalsLiveContext.Provider value={AT_REST}>
-                      {items
-                        .slice(pages.from, pages.split)
-                        .map((item, offset) =>
-                          renderRow(item, pages.from + offset),
-                        )}
-                    </ArrivalsLiveContext.Provider>
-                    <div className="contents [&>*]:order-1">
-                      {stopped ? (
-                        stoppedDismissed ? null : (
-                          <Stopped
-                            notice={stoppedNotice}
-                            onCarryOn={onCarryOn}
-                            onDismiss={onDismissStopped}
-                            reason={stopped}
+                    <MessageScrollerContent
+                      aria-busy={busy}
+                      className={cn("py-6", column)}
+                      data-transcript-column
+                      spacerClassName="order-2"
+                    >
+                      {/*
+                       * THE INTRO IS THE FIRST CHILD, AND ONLY ONCE THE EARLIEST PAGE IS DRAWN. The scroller
+                       * reads "the first child moved" as rows prepended and holds the reader's place (see the
+                       * block below). Drawn while older pages are still to come, the intro would stay the
+                       * first child and every page drawn under it would be read as appended rows instead.
+                       * Drawn in the same commit as the earliest page, it is the prepend.
+                       */}
+                      {/*
+                       * A long conversation's intro comes with its first message: not while older
+                       * messages are still to be read (`older`).
+                       */}
+                      {pages.from === 0 && !older ? intro : null}
+                      {/*
+                       * DRAWN LAST, WRITTEN FIRST, AND THE SCROLLER IS WHY. Three reviewers have now arrived
+                       * at this block, worked the mechanism out from the library's bundle, and reached the
+                       * same place; it had no comment for any of them to read. This is that comment.
+                       *
+                       * `MessageScrollerContent` is `flex flex-col`, so `order` is live: the spacer takes
+                       * `order-2`, these children take `order-1`, and the transcript rows below keep the
+                       * default `0`. Visual order is therefore items, then anything parked or in flight, then
+                       * the spacer — while DOM order puts this block first.
+                       *
+                       * IT CANNOT SIMPLY BE MOVED DOWN. The scroller finds a newly appended row POSITIONALLY.
+                       * On every content change it takes `Array.from(content.children)` minus the spacer,
+                       * compares the length against the previous length, and when it grew scans FROM THE OLD
+                       * LENGTH FORWARD for the next `data-scroll-anchor="true"` (`je(a, T)` in
+                       * `@shadcn/react/dist/message-scroller`). A new row is only found when it lands at the
+                       * very end of that list. Put this block after `items.map` and every appended row lands
+                       * one slot short of the end, the scan finds this div instead, returns null, and the
+                       * caller falls through to its follow-the-bottom branch — so a new turn stops aligning
+                       * to the top of the viewport with a peek of the previous one, silently, with no test
+                       * failing.
+                       *
+                       * OLDER PAGES GO BEFORE THIS BLOCK, AND THAT IS THE SAME MECHANISM USED ON PURPOSE.
+                       * When the reader nears the top, the page before is drawn (`useTranscriptPages`). Drawn
+                       * here, ahead of this block, it moves whatever was the first child, and a first child
+                       * that moved is the scroller's own "rows were prepended" case: it puts the row the
+                       * reader was looking at back where it was (`de()`), and never runs the scan above, which
+                       * would read the shifted rows as new ones and jump to an old turn. Rows that arrive
+                       * live still go after this block, at the end, where that scan looks for them.
+                       *
+                       * ONE CASE IT DOES NOT COVER. The scroller takes one path per batch of changes, so a page
+                       * drawn above and a sent message landing in the SAME commit would be held in place and
+                       * the new turn not aligned to the top. They come from different updates (a scroll near
+                       * the top, a send at the bottom) and in practice never commit together; if they ever
+                       * do, the turn is not aligned when it arrives, and a later change that keeps the row
+                       * count can align to it then instead (the scroller's `Ge`), a beat late.
+                       *
+                       * `display: contents` IS LOAD-BEARING FOR THE SAME REASON, and not a layout trick. It
+                       * promotes these children to flex items of the column so they can carry `order`, while
+                       * the div itself stays a single, always-present entry in `content.children` — one
+                       * stable slot the row count can be offset by. Wrapping `items.map` the same way would
+                       * be the natural symmetry and is fatal: the rows would leave `content.children`
+                       * entirely and the scroller would see a transcript of two elements, neither carrying a
+                       * `data-message-id`, so nothing would register, be tracked as visible, or anchor.
+                       *
+                       * WHAT THIS COSTS, STATED RATHER THAN LEFT TO BE REDISCOVERED. `order` moves paint and
+                       * not the DOM, so it moves neither focus order nor the reading order of the enclosing
+                       * `role="log"`. A keyboard user tabbing in reaches the "Remove queued message: …"
+                       * button of every parked message before any control in the conversation, though those
+                       * lines are drawn at the very bottom (WCAG 2.4.3); a screen reader reading the log
+                       * linearly hears the parked messages, and `Stopped`, ahead of the conversation they
+                       * follow on screen (WCAG 1.3.2).
+                       *
+                       * THAT IS A KNOWN, UNPAID DEBT AND NOT AN OVERSIGHT. The fixes available from inside
+                       * this file were each tried on paper and each breaks something worse: `aria-owns` needs
+                       * a generated id per row and re-sequences only the accessibility tree, leaving tab
+                       * order inverted; positive `tabIndex` hijacks the tab sequence of the whole page;
+                       * hoisting the queue out of `MessageScrollerContent` into a sibling region — the
+                       * cleanest END STATE, since a parked message is genuinely not a log entry — puts it
+                       * outside a column that is `min-h-full`, so it lands below the fold on a short
+                       * transcript, outside the `gap-6` rhythm, and outside the spacer's height arithmetic.
+                       * Paying it properly means the scroller identifying new rows by identity rather than by
+                       * position, which is the library's to change and is worth asking for.
+                       */}
+                      <ArrivalsLiveContext.Provider value={AT_REST}>
+                        {items
+                          .slice(pages.from, pages.split)
+                          .map((item, offset) =>
+                            renderRow(item, pages.from + offset),
+                          )}
+                      </ArrivalsLiveContext.Provider>
+                      <div className="contents [&>*]:order-1">
+                        {stopped ? (
+                          stoppedDismissed ? null : (
+                            <Stopped
+                              notice={stoppedNotice}
+                              threadId={threadId}
+                              messageId={
+                                turnStart > 0
+                                  ? turnOf(items[turnStart - 1])
+                                  : undefined
+                              }
+                              onCarryOn={onCarryOn}
+                              onStopResume={onStopResume}
+                              onDismiss={onDismissStopped}
+                              reason={stopped}
+                            />
+                          )
+                        ) : (waitingOnTheModel || reconnectingNow) &&
+                          !thinkingInLine &&
+                          // A conversation's turn whose line is running says it on that line.
+                          !(
+                            !taskThread &&
+                            lastItem !== undefined &&
+                            taskWork.folds.inside.has(lastItem.id)
+                          ) ? (
+                          <RunStatusLine
+                            saying={retryingWords ?? "Thinking"}
+                            {...(retryingWords !== null && reconnecting
+                              ? {
+                                  announced: retryingAnnouncement(reconnecting),
+                                }
+                              : {})}
                           />
-                        )
-                      ) : (waitingOnTheModel || reconnectingNow) &&
-                        !thinkingInLine &&
-                        // A conversation's turn whose line is running says it on that line.
-                        !(
-                          !taskThread &&
-                          lastItem !== undefined &&
-                          taskWork.folds.inside.has(lastItem.id)
-                        ) ? (
-                        <Thinking reconnecting={reconnectingNow} />
-                      ) : null}
-                      {working}
-                      {queued.map((message) => (
-                        <Queued
-                          attachments={message.attachments}
-                          key={message.id}
-                          next={message.next === true}
-                          onRemove={
-                            onRemoveQueued
-                              ? () => onRemoveQueued(message.id)
-                              : undefined
-                          }
-                          onSendNow={
-                            onSendQueuedNow
-                              ? () => onSendQueuedNow(message.id)
-                              : undefined
-                          }
-                          text={message.text}
-                        />
-                      ))}
-                    </div>
-                    {items
-                      .slice(pages.split)
-                      .map((item, offset) =>
-                        renderRow(item, pages.split + offset),
-                      )}
-                  </MessageScrollerContent>
-                </TranscriptViewport>
-                <MessageScrollerButton
-                  onClick={(event) => {
-                    // Ours, not the scroller's: it would scroll before it had been told to follow again.
-                    event.preventDefault();
-                    dispatchFollow({ type: "button" });
-                  }}
-                />
-                <ScrollNewestQueuedIntoView
-                  newest={queued.at(-1)?.id ?? null}
-                  onQueued={followOnQueued}
-                />
-                {/* An older page on its way, or one that couldn't be read: over the top of the view. */}
-                {older && (older.reading || older.failed) ? (
-                  <OlderMessagesRow older={older} />
-                ) : null}
-                <FollowScroll request={follow.request} />
-                {/*
-                 * Not while every turn is in view: beside two short turns its marks read as a stray
-                 * dash in the margin, and choosing one moved nothing.
-                 */}
-                {allInView ? null : (
-                  <TranscriptRail
-                    active={activeTurn}
-                    onJump={jump}
-                    turns={turns}
+                        ) : null}
+                        {working}
+                        {queued.map((message) => (
+                          <Queued
+                            attachments={message.attachments}
+                            key={message.id}
+                            next={message.next === true}
+                            onRemove={
+                              onRemoveQueued
+                                ? () => onRemoveQueued(message.id)
+                                : undefined
+                            }
+                            onSendNow={
+                              onSendQueuedNow
+                                ? () => onSendQueuedNow(message.id)
+                                : undefined
+                            }
+                            text={message.text}
+                          />
+                        ))}
+                      </div>
+                      {items
+                        .slice(pages.split)
+                        .map((item, offset) =>
+                          renderRow(item, pages.split + offset),
+                        )}
+                    </MessageScrollerContent>
+                  </TranscriptViewport>
+                  <MessageScrollerButton
+                    onClick={(event) => {
+                      // Ours, not the scroller's: it would scroll before it had been told to follow again.
+                      event.preventDefault();
+                      dispatchFollow({ type: "button" });
+                    }}
                   />
-                )}
-              </MessageScroller>
-            </MessageScrollerProvider>
-          </LateRenderersContext.Provider>
-        </SentFilesContext.Provider>
-      </FolderNamesContext.Provider>
+                  <ScrollNewestQueuedIntoView
+                    newest={queued.at(-1)?.id ?? null}
+                    onQueued={followOnQueued}
+                  />
+                  {/* An older page on its way, or one that couldn't be read: over the top of the view. */}
+                  {older && (older.reading || older.failed) ? (
+                    <OlderMessagesRow older={older} />
+                  ) : null}
+                  {/* What's new couldn't be read: over the bottom of the view, taking no room. */}
+                  {newer ? <NewerMessagesRow newer={newer} /> : null}
+                  <FollowScroll request={follow.request} />
+                  {/* After the scroller's own landing at the end, in the same commit: before any paint. */}
+                  <OpenOn
+                    id={openOn}
+                    onBackToEnd={openedAtEnd}
+                    onLanded={openedOnRow}
+                    onMoved={openPlaceTouched}
+                    viewportRef={viewportRef}
+                  />
+                  {/*
+                   * Not while every turn is in view: beside two short turns its marks read as a stray
+                   * dash in the margin, and choosing one moved nothing.
+                   */}
+                  {allInView ? null : (
+                    <TranscriptRail
+                      active={activeTurn}
+                      onJump={jump}
+                      turns={turns}
+                    />
+                  )}
+                </MessageScroller>
+              </MessageScrollerProvider>
+            </LateRenderersContext.Provider>
+          </SentFilesContext.Provider>
+        </FolderNamesContext.Provider>
+      </BrowserWaitContext.Provider>
     </ArrivalsLive>
   );
 }

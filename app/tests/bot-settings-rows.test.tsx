@@ -16,6 +16,10 @@ import { approvalInboxResponse } from "./approvals-api";
 import { botGrantsResponse } from "./bot-grants-api";
 import { answerTeamBots, teamBotOf } from "./bots-api";
 import {
+  installDesktopShell,
+  removeDesktopShell,
+} from "./desktop-shell.fixture";
+import {
   MEMORY,
   memoryContract,
   memorySourceBody,
@@ -210,6 +214,7 @@ test("the personal edition shows Routines, Skills, Apps, Computer, Approvals and
     ...view.container.querySelectorAll('[data-slot="item-title"]'),
   ].map((title) => title.textContent);
   // Nothing else: no Memory (not offered), no Sharing (nobody to share with), no Reaching you.
+  // No Proactivity: it is a tab of the Bot's page (bot-proactivity-tab.test.tsx).
   expect(titles).toEqual([
     "Routines",
     "Skills",
@@ -241,6 +246,34 @@ test("the team edition keeps the order, with Memory, then Sharing and Reaching y
   ]);
 });
 
+test("where OpenBot lists a Bot's sign-ins, a member sees Computer, with how many sites it is signed in to", async () => {
+  serving("user");
+  const served = global.fetch;
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), "http://openbot.invalid").pathname;
+    if (path === DEPLOYMENT_PATH)
+      return Response.json({ edition: "team", botBrowserSignIns: true });
+    if (
+      path ===
+      "/api/v2/organizations/default/computers/expenses/browser/sign-ins"
+    )
+      return Response.json({
+        signIns: [
+          {
+            site: "https://app-na2.hubspot.com",
+            signedInAt: "2026-12-08T16:20:00Z",
+          },
+          { site: "https://www.notion.so", signedInAt: "2026-12-01T09:00:00Z" },
+        ],
+      });
+    return served(input, init);
+  }) as unknown as typeof fetch;
+  const view = draw({ ...BOT, mine: false, canManage: false });
+  const computer = (await view.findByText("Computer")).closest("a");
+  expect(computer?.getAttribute("href")).toBe("/bots/expenses/computer");
+  expect(await view.findByText("2 sites signed in")).toBeTruthy();
+});
+
 test("an administrator sees Sharing on somebody else's Bot", async () => {
   serving("admin");
   const view = draw({ ...BOT, mine: false });
@@ -267,6 +300,7 @@ test("the rows for routines, reach, memory and approvals say what this Bot has a
   await row("Reaching you", "Slack", "reach");
   await row("Memory", "1 source", "memory");
   await row("Approvals", "1 rule", "approvals");
+  expect(view.queryByText("Proactivity")).toBeNull();
 });
 
 /*
@@ -305,6 +339,61 @@ test("the personal edition's Setup row names the Bot's framework, not the harnes
   const view = draw(ON_HARNESS);
   expect(await view.findByText("Runs on LangChain")).toBeTruthy();
   expect(view.queryByText("agent-harness:4206")).toBeNull();
+});
+
+/**
+ * OpenBot Desktop, and what the server says of folders on this computer: `desktop` is whether OpenBot
+ * Desktop runs this OpenBot, the one place a Bot is given folders.
+ */
+function inDesktop(desktop: boolean) {
+  installDesktopShell();
+  const served = global.fetch;
+  global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input).endsWith("/people/me/host-access")
+      ? Response.json({
+          connected: desktop,
+          desktop,
+          grants: [],
+          pending: [],
+        })
+      : served(input, init)) as unknown as typeof fetch;
+}
+
+/*
+ * FOUND IN DOGFOODING (8 Dec 2026): in OpenBot Desktop connected to OpenBot Cloud, the row read
+ * "Folders on this computer, and its browser", and its page had no folders, because only an OpenBot
+ * that Desktop runs on the computer can reach it. Connected, the rows are the web's.
+ */
+test("in OpenBot Desktop connected to a server, a Bot's page offers no folders on this computer", async () => {
+  serving("user");
+  inDesktop(false);
+  try {
+    const view = draw(BOT);
+    expect(await view.findByText("Reaching you")).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(
+      view.queryByText("Folders on this computer, and its browser"),
+    ).toBeNull();
+    expect(view.container.querySelector('a[href$="/computer"]')).toBeNull();
+  } finally {
+    removeDesktopShell();
+  }
+});
+
+test("in OpenBot Desktop running OpenBot on this computer, a Bot's page offers its folders", async () => {
+  serving("user");
+  inDesktop(true);
+  try {
+    const view = draw(BOT);
+    expect(
+      await view.findByText("Folders on this computer, and its browser"),
+    ).toBeTruthy();
+    expect(view.getByText("Computer").closest("a")?.getAttribute("href")).toBe(
+      "/bots/expenses/computer",
+    );
+  } finally {
+    removeDesktopShell();
+  }
 });
 
 test("a team deployment's Setup row still shows the address", async () => {

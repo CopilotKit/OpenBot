@@ -12,6 +12,7 @@ import {
   parseExternalMessage,
   parsePageConnectDecide,
 } from "../protocol/messages";
+import { BOT_BROWSER_PAGE_TYPES, type BotBrowserControls } from "./bot-browser";
 import {
   type ConnectionLoss,
   handleConnectionMessage,
@@ -42,7 +43,13 @@ type RouterDeps = RouterHandlers &
     disconnected(): Promise<void>;
     /** The recording controller's, for a connection an approved Connect (or OpenBot Desktop's connect) replaces. */
     connectionLost(loss: ConnectionLoss): Promise<void>;
+    /** A Bot using this browser (bot-browser/index.ts): the popup's and options page's switch and Stop, the consent
+     * page, and Stop on the mark in a Bot's tab. Absent in a test of the recording alone. */
+    botBrowser?: BotBrowserControls;
   };
+
+/** What the mark on a page a Bot uses sends on the person's trusted click on Stop (content/bot-mark.ts). */
+const BOT_MARK_STOP = "bot.mark.stop";
 
 const CONNECTION_TYPES = new Set<string>([
   "page.connect.pending",
@@ -92,9 +99,24 @@ async function routePage(
   sender: chrome.runtime.MessageSender,
   deps: RouterDeps,
 ): Promise<PageResponse> {
-  if (!isOwnPage(sender)) return { ok: false, error: "Not allowed." };
   const type = messageType(raw);
+  // Stop on a Bot's mark: from the Recorder's own script in the top frame of a tab, which only a trusted click sends.
+  // A web page can't send to onMessage at all (its messages arrive at onMessageExternal).
+  if (
+    type === BOT_MARK_STOP &&
+    sender.id === chrome.runtime.id &&
+    sender.tab?.id !== undefined &&
+    sender.frameId === 0
+  ) {
+    await deps.botBrowser?.markStopped(sender.tab.id);
+    return { ok: true };
+  }
+  if (!isOwnPage(sender)) return { ok: false, error: "Not allowed." };
   if (type === null) return UNKNOWN;
+  if (BOT_BROWSER_PAGE_TYPES.has(type))
+    return deps.botBrowser
+      ? deps.botBrowser.page(raw as PageToBackground)
+      : UNKNOWN;
   const message =
     type === "page.connect.decide"
       ? parsePageConnectDecide(raw)

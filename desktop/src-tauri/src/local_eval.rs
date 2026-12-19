@@ -219,6 +219,18 @@ pub enum Reason {
     /// stopped (a dogfooding Mac on Docker Desktop, Desktop 1.1.2). OpenBot's Bots and settings
     /// stay; the conversations and memory the backend kept went with the node.
     BackendGone,
+    /// OpenBot's reading of one `local renew` failure, by the licence service's own code and words
+    /// (`licence_unverified`): it would not renew the licence that ended. It renews only a licence
+    /// it issued for the organization the CLI is signed in to now, so the usual cause is a sign-in
+    /// to another organization after setup; a licence it withdrew is the other. Retry can't change
+    /// either: the window names the licence's organization to sign in to, or says to get help.
+    /// Found on a Mac on 1.2.23, 16 Dec: four days with Retry the only way on.
+    LicenceUnverified,
+    /// OpenBot's own finding before it asks for a renewal (`organization_check`): the licence that
+    /// ends belongs to one organization and the CLI is signed in to another, as a sign-in in a
+    /// terminal leaves it. The licence service would refuse that renewal (`LicenceUnverified`), so
+    /// it isn't sent: the window names both and offers the sign-in to the licence's organization.
+    OtherOrganization,
 }
 
 impl Reason {
@@ -256,6 +268,16 @@ pub struct Report {
     pub licence: Licence,
     /// When the licence expires, as a strict ISO-8601 instant, so the window can warn ahead of it.
     pub licence_expires_at: Option<String>,
+    /// The name of the organization the licence was issued to, from its signed claims, as `local
+    /// status` reports it, when the CLI could verify the licence (`plain_name`). Shown as text, so
+    /// that the window can name the organization a renewal must be signed in to. Never its id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub licence_organization: Option<String>,
+    /// On a renewal that `OtherOrganization` or `LicenceUnverified` stopped: the name of the
+    /// organization the CLI is signed in to now, as `onboard local-terms` reports it, when it
+    /// said. With `licence_organization`, what the window names.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signed_in_organization: Option<String>,
     /// On `status`: the release this app's CLI installs, when the stack runs an older one, or the
     /// release an update the CLI did not finish was moving to. The window runs `update` once,
     /// before it starts OpenBot on that stack (see `update_due`).
@@ -272,6 +294,11 @@ pub struct Report {
     /// runs but does not answer (`checked_when_unhealthy`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shortfall: Option<Shortfall>,
+    /// What the CLI's own error names (`SetupCause::of` on `error.message`), on a report that
+    /// didn't complete. Kept on this computer: the window reads `reason`, and only the cause's name
+    /// is ever sent (desktop/TELEMETRY.md).
+    #[serde(skip)]
+    pub cause: Option<crate::setup_cause::SetupCause>,
 }
 
 impl Report {
@@ -285,9 +312,12 @@ impl Report {
             readiness: Readiness::Unknown,
             licence: Licence::Unknown,
             licence_expires_at: None,
+            licence_organization: None,
+            signed_in_organization: None,
             update_to: None,
             checks_passed: false,
             shortfall: None,
+            cause: None,
         }
     }
 }
@@ -337,10 +367,12 @@ pub struct Shortfall {
     /// That drive is this Mac's own disk (`windows::mac_drive`): "This Mac has 7.5 GB of free space".
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub mac: bool,
-    /// What is short is room for an update (`update_room`), not for a first setup: `needed_gb` is
-    /// what the update needs free where `disk_gb` was measured.
+    /// What is short is room for an update (`update_room`), not for a first setup.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub updating: bool,
+    /// With disk short: what is needed free where `disk_gb` was measured, in GiB, as the check
+    /// that found it short judged it: an update's room, setup's (`EngineCheck::disk_room`), or the
+    /// CLI's own "(requires N)".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub needed_gb: Option<String>,
 }
@@ -827,6 +859,29 @@ pub fn login_arguments(stack: &StackId) -> [&str; 5] {
 }
 
 /**
+`local renew`: a new evaluation licence for the stack, from CopilotKit, for the account signed in.
+
+The licence lasts 30 days (Intelligence `apps/ops-api/src/services/license.service.ts`) and Ops
+renews one it issued even after it has expired. The CLI saves the new one first, then applies it to
+a running stack, or leaves it for the next `local start` to apply; the stack's data stays
+(`apps/cli/src/services/local-renew.ts`).
+
+Renewal asks for the evaluation agreement again each time it is required: without
+`--accept-eula-version` the CLI renews only when Ops requires no acceptance, and otherwise answers
+`eula_acceptance_required` with nothing requested. So this is called without one to renew on
+OpenBot's own, and with the version the person accepted in OpenBot when it asked them, as setup is
+(`setup_arguments`). Their click is their acceptance; OpenBot never passes one on by itself.
+*/
+pub fn renew_arguments<'a>(stack: &'a StackId, accepted: Option<&'a EulaVersion>) -> Vec<&'a str> {
+    let mut arguments = vec!["local", "renew", "--stack", stack.as_str()];
+    if let Some(version) = accepted {
+        arguments.extend(["--accept-eula-version", version.as_str()]);
+    }
+    arguments.push("--json");
+    arguments
+}
+
+/**
 Turn what the CLI printed, and how it exited, into the facts this app keeps.
 
 `local` exits 0 with `completed`, 2 with `blocked` and 1 with `failed`. Any other code means it
@@ -842,6 +897,12 @@ pub fn normalize_setup(exit_code: i32, stdout: &[u8]) -> Result<Report, Failure>
     report("local setup", exit_code, stdout)
 }
 
+/// `local renew`, held to the same rules. A completed renewal names its stack and says nothing of
+/// readiness or the licence: the `status` after it does.
+pub fn normalize_renew(exit_code: i32, stdout: &[u8]) -> Result<Report, Failure> {
+    report("local renew", exit_code, stdout)
+}
+
 fn report(command: &str, exit_code: i32, stdout: &[u8]) -> Result<Report, Failure> {
     let wire = parse_envelope(command, exit_code, stdout)?;
     let (outcome, wire) = (wire.0, &wire.1);
@@ -854,9 +915,17 @@ fn report(command: &str, exit_code: i32, stdout: &[u8]) -> Result<Report, Failur
     } else {
         (Readiness::Unknown, (Licence::Unknown, None))
     };
+    // Only with a licence the CLI read: an unknown one carries no organization either.
+    let licence_organization = (licence != Licence::Unknown)
+        .then(|| licence_organization(wire.get("license")))
+        .flatten();
     // Believed with the readiness they came with: a malformed `readiness` carries no checks either.
     let checks_passed = readiness != Readiness::Unknown && checks_passed(wire.get("readiness"));
-    let reason = reason(outcome, wire)?;
+    let reason = if command == "local renew" && licence_unverified(outcome, wire) {
+        Some(Reason::LicenceUnverified)
+    } else {
+        reason(outcome, wire)?
+    };
     // Which resource is short, from the CLI's error, or measured when its error does not say.
     let shortfall = (reason == Some(Reason::ResourcesShort))
         .then(|| shortfall_of(wire, on_podman()))
@@ -868,6 +937,10 @@ fn report(command: &str, exit_code: i32, stdout: &[u8]) -> Result<Report, Failur
                 measured_shortfall(said)
             }
         });
+    let cause = (outcome != Outcome::Completed)
+        .then(|| wire.get("error")?.get("message")?.as_str())
+        .flatten()
+        .and_then(crate::setup_cause::SetupCause::of);
     Ok(Report {
         outcome,
         stack: reported_stack(outcome, wire)?,
@@ -875,10 +948,130 @@ fn report(command: &str, exit_code: i32, stdout: &[u8]) -> Result<Report, Failur
         readiness,
         licence,
         licence_expires_at,
+        licence_organization,
+        signed_in_organization: None,
         update_to: None,
         checks_passed,
         shortfall,
+        cause,
     })
+}
+
+/**
+The licence service's refusal to renew the licence that ended, as `local renew` passes it on: a
+failed report whose `error` is `INVALID_INPUT` with exactly the service's sentence. Both must match:
+`INVALID_INPUT` alone is any input the service refused, and a sentence alone could be anything's.
+
+The service renews only a local evaluation licence it issued, that it has not withdrawn, for the
+organization the CLI is signed in to now. Retry sends the same licence and the same sign-in, so it
+gets the same answer.
+*/
+const LICENCE_UNVERIFIED_CODE: &str = "INVALID_INPUT";
+const LICENCE_UNVERIFIED_SAID: &str =
+    "The previous local evaluation license could not be verified.";
+
+fn licence_unverified(outcome: Outcome, wire: &Map<String, Value>) -> bool {
+    let error = wire.get("error");
+    let field = |name: &str| {
+        error
+            .and_then(|error| error.get(name))
+            .and_then(Value::as_str)
+    };
+    outcome == Outcome::Failed
+        && field("code") == Some(LICENCE_UNVERIFIED_CODE)
+        && field("message").map(str::trim) == Some(LICENCE_UNVERIFIED_SAID)
+}
+
+/// The longest organization name shown, in characters, as `Terms` bounds it.
+const MAX_ORGANIZATION_NAME: usize = 200;
+
+/**
+A name from outside, as the window may show it as text: trimmed, not empty, at most
+`MAX_ORGANIZATION_NAME` characters, with no control characters and none of the invisible ones that
+turn or hide text (zero-width spaces and joiners, direction marks and overrides, the byte-order
+mark). Anything else is not shown at all, rather than shown changed.
+*/
+pub fn plain_name(name: &str) -> Option<String> {
+    let invisible = |c: char| {
+        matches!(
+            c,
+            '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}'
+        )
+    };
+    let name = name.trim();
+    (!name.is_empty()
+        && name.chars().count() <= MAX_ORGANIZATION_NAME
+        && !name.chars().any(|c| c.is_control() || invisible(c)))
+    .then(|| name.to_owned())
+}
+
+/// `license.organizationName`, as `plain_name` allows it. Its `organizationId` is never kept.
+fn licence_organization(value: Option<&Value>) -> Option<String> {
+    value?
+        .get("organizationName")?
+        .as_str()
+        .and_then(plain_name)
+}
+
+/// The organization the CLI is signed in to now, by name, when `onboard local-terms` said it: only
+/// a `required` answer names it. Signed out, not required or no answer is not known.
+pub fn signed_in_organization(terms: &Result<Terms, Failure>) -> Option<String> {
+    match terms {
+        Ok(Terms::Required {
+            organization_name, ..
+        }) => plain_name(organization_name),
+        _ => None,
+    }
+}
+
+/**
+Before a renewal: whether the licence that ends (`licence`, its organization by the last `local
+status`) belongs to another organization than the one the CLI is signed in to (`signed_in`). Then
+the renewal is not sent, since the licence service renews a licence only for the organization it
+was issued to, and the answer names both (`Reason::OtherOrganization`).
+
+The CLI keeps one sign-in for every app on the computer, so a `copilotkit login` in a terminal to
+another organization moves OpenBot's too. Found on a Mac on 1.2.23: two sign-ins in a terminal
+after the licence ended, then four days of renewals the service refused.
+
+Names are compared as they are shown. Unknown on either side is no finding: the renewal goes ahead,
+and a refusal still says so after it (`Reason::LicenceUnverified`).
+*/
+pub fn organization_check(licence: Option<&str>, signed_in: Option<&str>) -> Option<Report> {
+    let (licence, signed_in) = (licence?, signed_in?);
+    (licence != signed_in).then(|| Report {
+        outcome: Outcome::Blocked,
+        reason: Some(Reason::OtherOrganization),
+        licence_organization: Some(licence.to_owned()),
+        signed_in_organization: Some(signed_in.to_owned()),
+        ..Report::engine_not_answering()
+    })
+}
+
+/**
+A renewal, checked first (`organization_check`): `licence` is the organization of the licence that
+ends, by the last `local status`; `terms` asks the CLI which organization it is signed in to, and
+is asked only when `licence` is known; `renew` is `local renew`, sent only when the two don't
+differ. A renewal the licence service refused (`Reason::LicenceUnverified`) comes back with both
+names, for the window to say which organization renewing needs.
+*/
+pub fn renew_checked(
+    licence: Option<String>,
+    terms: impl FnOnce() -> Result<Terms, Failure>,
+    renew: impl FnOnce() -> Result<Report, Failure>,
+) -> Result<Report, Failure> {
+    let signed_in = licence
+        .as_ref()
+        .and_then(|_| signed_in_organization(&terms()));
+    if let Some(other) = organization_check(licence.as_deref(), signed_in.as_deref()) {
+        return Ok(other);
+    }
+    let mut renewed = renew()?;
+    if renewed.reason == Some(Reason::LicenceUnverified) {
+        renewed.licence_organization = licence;
+        renewed.signed_in_organization = signed_in;
+    }
+    Ok(renewed)
 }
 
 /// The stack a report names. A completed command always names one.
@@ -934,6 +1127,23 @@ pub fn normalize_login(stack: &StackId, exit_code: i32, stdout: &[u8]) -> Result
 #[serde(rename_all = "camelCase")]
 pub struct AccountSignIn {
     pub signed_in: bool,
+    /**
+    The CLI was signed in already and opened no browser (`already_authenticated`): `login` keeps a
+    sign-in that still works, in whichever organization it is. On a Mac on 1.2.24, Sign in to the
+    licence's organization answered this in two seconds, four times, and the window drew the same
+    card again each time, a press that looked like nothing.
+    */
+    pub already_signed_in: bool,
+}
+
+impl AccountSignIn {
+    /// A sign-in that ended `signed_in` or not, through the browser.
+    pub fn signed_in(signed_in: bool) -> Self {
+        Self {
+            signed_in,
+            already_signed_in: false,
+        }
+    }
 }
 
 /**
@@ -1021,14 +1231,42 @@ pub fn normalize_account_sign_in(exit_code: i32, stdout: &[u8]) -> Result<Accoun
         .map(|line| serde_json::from_str::<Value>(line).map_err(|_| Failure::InvalidJson))
         .collect::<Result<Vec<_>, _>>()?
         .into_iter()
-        .filter_map(|event| event.get("type").and_then(Value::as_str).map(str::to_owned))
-        .rfind(|kind| kind == "completed" || kind == "failed")
+        .rfind(|event| {
+            matches!(
+                event.get("type").and_then(Value::as_str),
+                Some("completed" | "failed")
+            )
+        })
         .ok_or(Failure::InvalidStatus)?;
-    let signed_in = last == "completed";
+    let signed_in = last.get("type").and_then(Value::as_str) == Some("completed");
     if signed_in != (exit_code == 0) {
         return Err(Failure::ContractMismatch);
     }
-    Ok(AccountSignIn { signed_in })
+    let already_signed_in =
+        signed_in && last.get("already_authenticated").and_then(Value::as_bool) == Some(true);
+    Ok(AccountSignIn {
+        signed_in,
+        already_signed_in,
+    })
+}
+
+/// `copilotkit logout`: the CLI forgets its sign-in on this computer. It prints no JSON; its exit
+/// code is the answer.
+pub const ACCOUNT_SIGN_OUT_ARGUMENTS: [&str; 1] = ["logout"];
+
+/**
+`logout`, so the next `login` opens the browser. `login` keeps a sign-in that still works, in
+whichever organization it is, so a licence of another organization could never be renewed by
+signing in again (`Reason::OtherOrganization`). This is the way Claude Code (`/logout`, then log in)
+and JetBrains' IDEs (Log Out, then log in to the other account) switch accounts.
+*/
+pub fn account_sign_out(cli: &PinnedCli, limits: Limits, cancel: &Cancel) -> Result<(), Failure> {
+    let (code, _) = execute(cli, &ACCOUNT_SIGN_OUT_ARGUMENTS, None, limits, cancel)?;
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(Failure::UnexpectedExit)
+    }
 }
 
 /// The evaluation agreement the licence needs, as the window shows it. No CLI prose is kept but
@@ -1095,6 +1333,10 @@ pub enum Terms {
         /// The drive is this Mac's own disk (`Shortfall::mac`).
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         mac: bool,
+        /// With disk short: what setup needs free where `disk_gb` was measured, in whole GiB
+        /// (`disk_room`), so the window says the figure that was judged.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        needed_gb: Option<String>,
         /// What was measured, for the desktop's usage data only. Never sent to the window.
         #[serde(skip)]
         measured: EngineMeasure,
@@ -1108,6 +1350,8 @@ pub struct EngineMeasure {
     pub cpus: u64,
     pub memory_bytes: u64,
     pub free_disk_bytes: Option<u64>,
+    /// What setup needs free where `free_disk_bytes` was measured (`disk_room`).
+    pub needed_disk_bytes: Option<u64>,
 }
 
 /// `onboard local-terms --json`: one object, exit 0. The address must be https; the organization
@@ -1213,7 +1457,9 @@ fn preflight_terms(preflight: Option<&Value>) -> Result<Terms, Failure> {
 
 /**
 What the Account step's sign-in check is waiting on, kept from one check to the next so the desktop
-log says each change once. The window asks every 2 seconds while no engine answers.
+log says each change once. The window asks every few seconds while no engine answers, and less
+often the longer it waits; the CLI is started only once the engine answers
+(`terms_once_engine_answers`).
 
 On a new Mac the step said "Checking your CopilotKit account…" for minutes while Install put Podman
 in, and only the CLI's own log, a failed preflight every few seconds, said why.
@@ -1255,9 +1501,16 @@ impl AccountWait {
                     checks: 1,
                     step: step.map(str::to_owned),
                 });
+                // Only the CLI's own causes are its preflight's; OpenBot's own wait asks no CLI.
+                let why = match *cause {
+                    "engine_not_answering" | "own_machine" => {
+                        format!("no engine answers yet ({cause}), so the CLI is not asked")
+                    }
+                    cause => format!("the CLI's preflight says {cause}"),
+                };
                 return Some(format!(
-                    "[account] waiting for the engine before the sign-in check: the CLI's \
-                     preflight says {cause}; install step: {step_said}"
+                    "[account] waiting for the engine before the sign-in check: {why}; install \
+                     step: {step_said}"
                 ));
             };
             wait.checks += 1;
@@ -1364,7 +1617,8 @@ fn checks_passed(value: Option<&Value>) -> bool {
 /**
 `license.state` and `license.expiresAt`, by the same rule. `expiresAt` must be present, as `null`
 or a strict instant; anything else makes the whole licence `Unknown`, so a valid state never
-travels with an expiry nobody could read. The organization and renewal fields are not kept.
+travels with an expiry nobody could read. The organization's name is read beside it
+(`licence_organization`); its id and the renewal field are not kept.
 */
 fn licence(value: Option<&Value>) -> (Licence, Option<String>) {
     const UNKNOWN: (Licence, Option<String>) = (Licence::Unknown, None);
@@ -1552,6 +1806,8 @@ fn shortfall_of(wire: &Map<String, Value>, podman: bool) -> Option<Shortfall> {
         shortfall.cpus = number(1).map(shown);
         shortfall.memory_gb = number(3).map(shown);
         shortfall.disk_gb = number(5).map(shown);
+        // What the CLI required free, which since its 15 GiB depends on the engine's disk.
+        shortfall.needed_gb = number(6).filter(|_| shortfall.disk).map(shown);
     }
     Some(shortfall)
 }
@@ -1576,37 +1832,75 @@ pub fn engine_machine() -> Option<String> {
 const GIB: u64 = 1024 * 1024 * 1024;
 
 /**
-The smallest engine OpenBot lets through before local setup: 4 CPUs, 4 GiB of memory and 40 GiB of
-free disk.
+The smallest engine OpenBot lets through before local setup: 4 CPUs and 4 GiB of memory, and the
+free disk the CLI asks for (`disk_room`).
 
 The CLI's own check wants 4 CPUs in the engine's total, whatever already runs on it, and 4 GiB of
 free memory inside a container, so an engine below those totals can never pass it. Anything larger
 is left to the CLI at Start: OpenBot's own Podman machine is 4 CPUs and 6 GiB and passes there, so
-a stricter total here would stop every Podman install. Free disk is the CLI's own 40 GiB, measured
-as it measures it, inside a container.
+a stricter total here would stop every Podman install.
 */
 pub const MIN_ENGINE_CPUS: u64 = 4;
 pub const MIN_ENGINE_MEMORY_BYTES: u64 = 4 * GIB;
-pub const MIN_ENGINE_FREE_DISK_BYTES: u64 = 40 * GIB;
 
-/// What an engine of this size is short of for local setup. Free disk that could not be measured
-/// is not judged.
-pub fn engine_shortfall(cpus: u64, memory_bytes: u64, free_disk_bytes: Option<u64>) -> Shortfall {
+/**
+What a new back end takes on disk: the CLI's own figure (`REQUIRED_DISK_GIB` in its
+`local-resources.ts`, since 19 November 2026), its images, data, an update beside it and its logs.
+It is what the computer's drive under the engine's disk must have free, since that is where the
+engine's sparse disk grows.
+
+Inside the engine the CLI also keeps free the 5% of its disk k3s evicts below
+(`needed_in_engine`). Until 1.2.24 OpenBot asked for the CLI's old 40 GiB everywhere, and stopped
+about 280 people in a month at the account step with 18 to 40 GiB free, whom the CLI it runs would
+have let through.
+*/
+pub const STACK_DISK_BYTES: u64 = 15 * GIB;
+
+/// The free disk a new back end needs inside an engine whose disk is `size` bytes, as the CLI
+/// judges it: `STACK_DISK_BYTES`, and the 5% of the disk that k3s keeps free
+/// (`nodefs.available<5%`).
+pub fn needed_in_engine(size: u64) -> u64 {
+    STACK_DISK_BYTES.saturating_add(size / 20)
+}
+
+/// What an engine with these CPUs and memory is short of for local setup. Disk is judged apart, by
+/// where it was measured (`EngineCheck::disk_room`).
+pub fn engine_shortfall(cpus: u64, memory_bytes: u64) -> Shortfall {
     Shortfall {
         cpu: cpus < MIN_ENGINE_CPUS,
         memory: memory_bytes < MIN_ENGINE_MEMORY_BYTES,
-        disk: free_disk_bytes.is_some_and(|free| free < MIN_ENGINE_FREE_DISK_BYTES),
         ..Shortfall::default()
     }
 }
 
-/// The engine's CPUs and memory as its `info` reports them: `NCPU MemTotal` on Docker,
-/// `Host.CPUs Host.MemTotal` on Podman. Anything else is no answer.
+/// Free disk beside what setup needs there, and whether it was measured on the computer's drive
+/// under the engine's disk rather than inside the engine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Room {
+    pub free: u64,
+    pub needed: u64,
+    pub on_drive: bool,
+}
+
+impl Room {
+    pub fn short(&self) -> bool {
+        self.free < self.needed
+    }
+}
+
+/**
+The engine's CPUs and memory as its `info` reports them: `NCPU MemTotal` on Docker,
+`Host.CPUs Host.MemTotal` on Podman. Anything else is no answer.
+
+So is a zero: an engine has at least one CPU and some memory. Engines have answered `info` with a
+`MemTotal` of 0, some with 0 CPUs too, and those were judged and sent as too small, about 25 people
+in a month (December 2026). Not measured is not judged.
+*/
 pub fn parse_engine_size(output: &str) -> Option<(u64, u64)> {
     let mut fields = output.split_whitespace();
-    let cpus = fields.next()?.parse().ok()?;
-    let memory = fields.next()?.parse().ok()?;
-    fields.next().is_none().then_some((cpus, memory))
+    let cpus: u64 = fields.next()?.parse().ok()?;
+    let memory: u64 = fields.next()?.parse().ok()?;
+    (fields.next().is_none() && cpus > 0 && memory > 0).then_some((cpus, memory))
 }
 
 /// A filesystem as `df -Pk` reports it, in bytes.
@@ -1846,7 +2140,7 @@ impl EngineCheck {
     }
 
     /**
-    The back end's own disk is nearly full, by k3s's lines rather than the CLI's 40 GiB: its node
+    The back end's own disk is nearly full, by k3s's lines rather than the CLI's figure: its node
     says `DiskPressure`, which k3s raises below 5% free (`evictionHard`), or less than 15% is free,
     where the kubelet starts removing the images it is not running (`imageGCHighThresholdPercent`
     85). A relaunched back end runs none yet, so that is when it loses them.
@@ -1861,11 +2155,36 @@ impl EngineCheck {
             .is_some_and(|disk| u128::from(disk.free) * 100 < u128::from(disk.size) * 15)
     }
 
-    /// Below the CLI's 40 GiB, or below the kubelet's image line.
+    /// Below what setup needs (`disk_room`), or below the kubelet's image line.
     fn low_on_disk(&self) -> bool {
-        self.free_disk()
-            .is_some_and(|free| free < MIN_ENGINE_FREE_DISK_BYTES)
-            || self.below_image_line()
+        self.disk_room().is_some_and(|room| room.short()) || self.below_image_line()
+    }
+
+    /**
+    The free disk that counts for a new back end, beside what it needs there, as the CLI judges
+    it: inside the engine, `needed_in_engine` of its disk; on the computer's drive under the
+    engine's sparse disk, `STACK_DISK_BYTES`, which is what the disk grows by there. Of the two,
+    the one short, the drive first, since that is what the person frees; else the one with less to
+    spare. Nothing when neither was measured.
+    */
+    fn disk_room(&self) -> Option<Room> {
+        let in_engine = self.disk.map(|disk| Room {
+            free: disk.free,
+            needed: needed_in_engine(disk.size),
+            on_drive: false,
+        });
+        let on_drive = self.drive.as_ref().map(|drive| Room {
+            free: drive.free,
+            needed: STACK_DISK_BYTES,
+            on_drive: true,
+        });
+        if let Some(room) = on_drive.filter(Room::short) {
+            return Some(room);
+        }
+        [in_engine, on_drive]
+            .into_iter()
+            .flatten()
+            .min_by_key(|room| room.free.saturating_sub(room.needed))
     }
 
     /**
@@ -1880,9 +2199,7 @@ impl EngineCheck {
     /// The free disk that counts is the drive's, under the machine's disk: what ran short is on
     /// this computer's drive, not inside the machine.
     fn free_on_drive(&self) -> bool {
-        self.drive
-            .as_ref()
-            .is_some_and(|drive| Some(drive.free) == self.free_disk())
+        self.disk_room().is_some_and(|room| room.on_drive)
     }
 
     /// Podman on Windows, whose machine runs in WSL.
@@ -1893,14 +2210,22 @@ impl EngineCheck {
     /// What is short, with the numbers. Anything not measured is not judged.
     fn shortfall(&self) -> Shortfall {
         let (cpus, memory) = self.size.unwrap_or((u64::MAX, u64::MAX));
-        let free = self.free_disk();
-        let mut short = engine_shortfall(cpus, memory, free);
+        let room = self.disk_room();
+        let free = room.map(|room| room.free);
+        let mut short = engine_shortfall(cpus, memory);
+        short.disk = room.is_some_and(|room| room.short());
         short.podman = self.podman;
         short.wsl = self.wsl();
         short.recovering = self.recovering();
         short.nearly_full = self.nearly_full();
         short.disk |= short.nearly_full;
         if short.disk {
+            // k3s's own line is inside the engine: what is free there, beside what setup needs there.
+            let (free, needed) = match self.disk.filter(|_| short.nearly_full) {
+                Some(disk) => (Some(disk.free), Some(needed_in_engine(disk.size))),
+                None => (free, room.map(|room| room.needed)),
+            };
+            short.needed_gb = needed.map(whole_gib);
             short.disk_gb = free.map(gib);
             short.disk_size_gb = self
                 .disk
@@ -1952,18 +2277,27 @@ impl EngineCheck {
             None => {}
         }
         let short = self.shortfall();
-        let mut verdict: Vec<&str> = Vec::new();
+        let mut verdict: Vec<String> = Vec::new();
         if short.cpu {
-            verdict.push("CPUs");
+            verdict.push("CPUs".to_owned());
         }
         if short.memory {
-            verdict.push("memory");
+            verdict.push("memory".to_owned());
         }
         if short.disk {
             verdict.push(if short.nearly_full {
-                "disk (nearly full)"
+                "disk (nearly full)".to_owned()
             } else {
-                "disk (OpenBot needs 40 GiB free)"
+                let room = self.disk_room();
+                format!(
+                    "disk (OpenBot needs {} GiB free {})",
+                    short.needed_gb.as_deref().unwrap_or("?"),
+                    if room.is_some_and(|room| room.on_drive) {
+                        "on the drive"
+                    } else {
+                        "in the engine"
+                    }
+                )
             });
         }
         let verdict = if short.recovering && verdict.is_empty() {
@@ -2007,7 +2341,7 @@ fn log_check(when: &str, check: &EngineCheck) {
 /**
 The onboarding check of the engine, before the account screen asks about the agreement:
 `Some(Terms::EngineTooSmall)` for an engine below `MIN_ENGINE_CPUS`, `MIN_ENGINE_MEMORY_BYTES` or
-`MIN_ENGINE_FREE_DISK_BYTES` free. An engine that is not known yet or does not answer is not judged
+what the CLI asks free (`EngineCheck::disk_room`). An engine that is not known yet or does not answer is not judged
 here; the CLI's own check still runs at Start.
 */
 pub fn engine_size_terms() -> Option<Terms> {
@@ -2020,13 +2354,18 @@ pub fn engine_size_terms_measured() -> Option<(EngineMeasure, Option<Terms>)> {
     let address = cli_engine()?;
     let check = EngineCheck::of(&address);
     let (cpus, memory) = check.size?;
-    let free = check.free_disk();
+    let room = check.disk_room();
+    let free = room.map(|room| room.free);
     let measured = EngineMeasure {
         cpus,
         memory_bytes: memory,
         free_disk_bytes: free,
+        needed_disk_bytes: room.map(|room| room.needed),
     };
-    let short = engine_shortfall(cpus, memory, free);
+    let short = Shortfall {
+        disk: room.is_some_and(|room| room.short()),
+        ..engine_shortfall(cpus, memory)
+    };
     // While the person is asked to free space, the downloads behind the step hold, so they do not
     // fill the disk meanwhile: on Windows F free space went from 15.0 to 11.0 GB on this step.
     if short.disk {
@@ -2049,6 +2388,9 @@ pub fn engine_size_terms_measured() -> Option<(EngineMeasure, Option<Terms>)> {
         mac: short.disk
             && check.drive_named()
             && check.drive.as_ref().is_some_and(|drive| drive.mac),
+        needed_gb: room
+            .filter(|_| short.disk)
+            .map(|room| whole_gib(room.needed)),
         measured,
         drive: check.drive.and_then(|drive| drive.drive),
     };
@@ -2062,10 +2404,17 @@ pub fn engine_free_disk() -> Option<u64> {
     EngineCheck::of(&cli_engine()?).free_disk()
 }
 
+/// The free disk the account step's check judges, beside what setup needs there
+/// (`EngineCheck::disk_room`), on the engine the back end runs on: what held downloads wait for.
+/// Nothing when no engine is known or its disk is not measured.
+pub fn engine_disk_room() -> Option<Room> {
+    EngineCheck::of(&cli_engine()?).disk_room()
+}
+
 /**
 A shortfall whose CLI error did not say which resource, measured here instead: CPUs and memory from
 the engine's `info` against the CLI's 4 and 4 GiB, and free disk inside a container, and on the drive
-under a Podman machine's disk, against its 40 GiB.
+under a Podman machine's disk, against the CLI's 15 GiB.
 */
 fn measured_shortfall(shortfall: Shortfall) -> Shortfall {
     let Some(address) = cli_engine() else {
@@ -2082,17 +2431,18 @@ fn measured_shortfall(shortfall: Shortfall) -> Shortfall {
 The engine checked around a call that starts the back end, `local start`, `local update` or `local
 setup`.
 
-Before it, the check is only logged: an existing back end can run on less than the CLI's 40 GiB, and
+Before it, the check is only logged: an existing back end can run on less than the CLI asks free, and
 the CLI enforces that only at a first setup. After a call that failed, it is checked again, with the
 back end's node asked whether it is short of disk, and anything short becomes the report's reason
 with its numbers, so the card names it and says where to raise or free it. A failure the CLI already
-named, or one OpenBot stopped, keeps its own words.
+named, one whose error names a cause other than disk or memory, or one OpenBot stopped, keeps its own
+words.
 
 On OpenBot's own machine on Windows, its dead port rules are cleared before the call, so the back end
 it starts is not reached through rules for its containers' addresses from before
 (`acquire::readied_for_backend`).
 
-Except a setup on a drive that is short: the CLI measures its 40 GiB inside a container, where the
+Except a setup on a drive that is short: the CLI measures its free disk inside a container, where the
 sparse disk of Docker Desktop or a Podman machine on Windows shows about a terabyte free whatever the
 drive under it has. Windows G had 938.3 GiB in a container and 15 GB on C:, and the setup took C:
 down to 11.8 GB. That setup is not started: the report says the drive is short, with its numbers,
@@ -2131,11 +2481,20 @@ fn checked_call(
     }
     let result = crate::acquire::readied_for_backend(Some(&address), call);
     let unexplained = match &result {
+        // A plain failure whose error names nothing, or names the disk or memory running out. One
+        // that names another cause is that cause, whatever is short beside it: a Mac's `local
+        // start` on 1.2.23 failed on "CLI sign-in service startup timed out.", and its card said
+        // the disk was short, from this check.
         Ok(report) => {
+            use crate::setup_cause::SetupCause;
             report.outcome == Outcome::Failed
                 && matches!(
                     report.reason,
                     None | Some(Reason::LocalCommandFailed | Reason::Unrecognized)
+                )
+                && matches!(
+                    report.cause,
+                    None | Some(SetupCause::DiskFull | SetupCause::OutOfMemory)
                 )
         }
         // The back end ran and stopped without a report OpenBot can use. One OpenBot stopped, or
@@ -2188,7 +2547,7 @@ pub fn drive_short() -> Option<Shortfall> {
 ROOM FOR AN UPDATE, checked before an update does anything: before the back end's `local update`
 (`checked_call`) and before OpenBot's own update stops, backs up or downloads (`upgrade::run`).
 
-The first setup's 40 GiB is what the back end needs free before it is installed. An installation
+What the first setup asks free is what the back end needs before it is installed. An installation
 already uses part of that, so an update is held to what the update itself writes, beside what is
 there, until it removes what it replaced:
 
@@ -2237,7 +2596,7 @@ fn whole_gib(bytes: u64) -> String {
 /// frees, and what runs out first.
 fn update_shortfall(check: &EngineCheck, needs: u64) -> Shortfall {
     let (cpus, memory) = check.size.unwrap_or((u64::MAX, u64::MAX));
-    let mut short = engine_shortfall(cpus, memory, None);
+    let mut short = engine_shortfall(cpus, memory);
     short.podman = check.podman;
     short.wsl = check.wsl();
     short.updating = true;
@@ -2303,9 +2662,12 @@ fn short_of_drive(shortfall: Shortfall) -> Report {
         readiness: Readiness::Unknown,
         licence: Licence::Unknown,
         licence_expires_at: None,
+        licence_organization: None,
+        signed_in_organization: None,
         update_to: None,
         checks_passed: false,
         shortfall: Some(shortfall),
+        cause: None,
     }
 }
 
@@ -2672,6 +3034,15 @@ impl Limits {
         Self::for_action(Action::Start)
     }
 
+    /// `local renew`: one request to Ops, then, on a running stack, the backend's API restarted
+    /// with the new licence and waited on for up to five and a half minutes by the CLI itself.
+    pub fn for_renew() -> Self {
+        Self {
+            timeout: Duration::from_secs(10 * 60),
+            ..Self::for_action(Action::Status)
+        }
+    }
+
     /// The CopilotKit account sign-in waits on a person approving it in their browser.
     pub fn for_account_sign_in() -> Self {
         Self {
@@ -2984,11 +3355,36 @@ const INHERITED: &[&str] = &[
  */
 static ENGINE: std::sync::Mutex<Option<crate::engine::Address>> = std::sync::Mutex::new(None);
 
+/// Told the engine each time the app settles on it (`when_engine_used`).
+type EngineUsed = Box<dyn Fn(crate::engine::Engine) + Send + Sync>;
+static ENGINE_USED: std::sync::Mutex<Option<EngineUsed>> = std::sync::Mutex::new(None);
+
 /// Run the CLI on the engine OpenBot runs on.
 pub fn use_engine(address: &crate::engine::Address) {
     *ENGINE
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(address.clone());
+    if let Some(tell) = ENGINE_USED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+    {
+        tell(address.engine);
+    }
+}
+
+/**
+`tell` is given the engine every time the app settles on one (`use_engine`): setup's engine check,
+Start, the relaunch that started a stopped machine, and the CLI's own first call. Every way the app
+finds its engine passes through `use_engine`, so whatever must know the engine (the usage data's
+engine, for one) learns it here rather than at each of them. Seen on Windows: a relaunch started
+OpenBot's stopped Podman machine without the check that recorded the engine, and every event after
+it said no engine at all.
+*/
+pub fn when_engine_used(tell: impl Fn(crate::engine::Engine) + Send + Sync + 'static) {
+    *ENGINE_USED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Box::new(tell));
 }
 
 /// Whether the app has said which engine OpenBot runs on.
@@ -2997,6 +3393,21 @@ pub fn engine_known() -> bool {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .is_some()
+}
+
+/// How long the engine has to answer `engine_answers_now` before it counts as not answering.
+const ENGINE_PROBE_LIMIT: Duration = Duration::from_secs(5);
+
+/**
+Whether the engine OpenBot runs on answers right now: the engine's own `version`, a local call that
+sends nothing anywhere and starts no CLI. False when no engine is known yet (`use_engine`).
+*/
+pub fn engine_answers_now() -> bool {
+    let address = ENGINE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    address.is_some_and(|address| address.responds_within(ENGINE_PROBE_LIMIT) == Some(true))
 }
 
 /// What the CLI is told about its engine. Addresses and a name; nothing here is a secret.
@@ -3351,6 +3762,7 @@ fn waited_uncancelled(wait: Duration, cancel: &Cancel) -> bool {
         if cancel.requested() {
             return false;
         }
+        // exact-wait: retries this machine's own engine starting its node.
         std::thread::sleep(Duration::from_millis(100));
     }
     !cancel.requested()
@@ -3636,7 +4048,7 @@ fn logs_its_ending(arguments: &[&str]) -> bool {
         arguments,
         [
             "local",
-            "setup" | "start" | "update" | "stop" | "delete" | "connect",
+            "setup" | "start" | "update" | "stop" | "delete" | "connect" | "renew",
             ..
         ]
     )
@@ -3811,6 +4223,7 @@ fn execute_child(
         if Instant::now() >= deadline {
             return Err(stop_tree(&mut child, limits.grace, Failure::Timeout));
         }
+        // exact-wait: polls its own CLI child process output.
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -4139,6 +4552,7 @@ fn stop_tree(child: &mut Child, grace: Duration, failure: Failure) -> Failure {
         unsafe { libc::killpg(group, libc::SIGTERM) };
         let until = Instant::now() + grace;
         while Instant::now() < until && !matches!(exited(child), Ok(true)) {
+            // exact-wait: polls its own CLI child process exiting.
             std::thread::sleep(Duration::from_millis(20));
         }
         // SAFETY: as above. The leader is still unreaped, so the id is still this group's.
@@ -4271,6 +4685,7 @@ pub fn close_for_quit_reporting(finishing: impl FnOnce()) -> bool {
         } else if RUNNING.load(Ordering::SeqCst) == 0 || Instant::now() >= until {
             break;
         }
+        // exact-wait: waits for this app's own CLI children.
         std::thread::sleep(Duration::from_millis(20));
     }
     let waited = finishing.is_none();
@@ -4521,7 +4936,61 @@ fn one_at_a_time<T>(
     if timeout.is_zero() {
         return Err(Failure::Timeout);
     }
-    call(Limits { timeout, ..limits })
+    // Its turn: the CLI's log from here on is this call's, so the step it says failed is too.
+    let attempt = attempt_of(cancel);
+    let log = crate::local_update::cli_log().map(crate::local_update::FailedStepLog::at_end_of);
+    let answered = call(Limits { timeout, ..limits });
+    if let (Some(attempt), Some(log)) = (attempt, log) {
+        remember_failed_step(attempt, log.last_failed());
+    }
+    answered
+}
+
+/// The attempt a call's cancel belongs to, as `Attempt::register` listed it.
+fn attempt_of(cancel: &Cancel) -> Option<String> {
+    in_flight()
+        .iter()
+        .find(|(_, listed, _)| Arc::ptr_eq(&listed.0, &cancel.0))
+        .map(|(attempt, _, _)| attempt.clone())
+}
+
+/// The last step each recent attempt's CLI calls logged as failed (`failed_step`). A few only:
+/// the window asks for its attempt's right after the call returns.
+static FAILED_STEPS: std::sync::Mutex<Vec<(String, crate::local_update::FailedStep)>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn failed_steps() -> std::sync::MutexGuard<'static, Vec<(String, crate::local_update::FailedStep)>>
+{
+    FAILED_STEPS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A call under `attempt` ended: the step it logged as failed is the attempt's, and a call that
+/// logged none leaves what an earlier call under the same attempt said.
+fn remember_failed_step(attempt: String, failed: Option<crate::local_update::FailedStep>) {
+    let Some(failed) = failed else {
+        return;
+    };
+    let mut held = failed_steps();
+    held.retain(|(remembered, _)| remembered != &attempt);
+    held.push((attempt, failed));
+    let excess = held.len().saturating_sub(8);
+    held.drain(..excess);
+}
+
+/**
+The last step the CLI logged as failed during the calls made under `attempt`, taken: the window's
+failed `local setup`, `start`, `update` or `connect` sends it with its `setup_failed`
+(`desktop_telemetry::SetupFailure::with_cli_step`). The CLI's `local_command_failed` and an exit
+before it could report say nothing more; its log says which step it was on.
+*/
+pub fn take_failed_step(attempt: &str) -> Option<crate::local_update::FailedStep> {
+    let mut held = failed_steps();
+    let index = held
+        .iter()
+        .position(|(remembered, _)| remembered == attempt)?;
+    Some(held.remove(index).1)
 }
 
 /// Run against the CLI this build has installed, with the default limits for `action`.
@@ -5854,13 +6323,22 @@ fn setup_followed(
 }
 
 /// The CopilotKit account sign-in against the installed CLI, always with a new code. While it
-/// waits, `shown_sign_in_page` answers for `attempt` with the page the CLI opened.
-pub fn account_sign_in_installed(attempt: &str) -> Result<AccountSignIn, Failure> {
+/// waits, `shown_sign_in_page` answers for `attempt` with the page the CLI opened. With
+/// `switch_account`, the CLI signs out first (`account_sign_out`), in the same turn, so the sign-in
+/// opens the browser even while another organization's sign-in still works.
+pub fn account_sign_in_installed(
+    attempt: &str,
+    switch_account: bool,
+) -> Result<AccountSignIn, Failure> {
     let showing = ShowingSignIn(attempt.to_owned());
     let attempt = Attempt::register(attempt);
     let saved_code = crate::local_update::cli_saved_sign_in_code();
     one_at_a_time(&attempt.0, Limits::for_account_sign_in(), |limits| {
         let cli = installed()?;
+        if switch_account {
+            account_sign_out(&cli, limits, &attempt.0)?;
+            log::info!("[account] signed out first, to sign in to another organization");
+        }
         account_sign_in(
             &cli,
             saved_code.as_deref(),
@@ -6137,12 +6615,66 @@ pub fn shown_sign_in_page(attempt: &str) -> Option<SignInPage> {
         .map(|(_, page)| page.clone())
 }
 
-/// The evaluation agreement against the installed CLI.
+/// The evaluation agreement against the installed CLI, asked only while its engine answers
+/// (`terms_once_engine_answers`).
 pub fn terms_installed(attempt: &str) -> Result<Terms, Failure> {
-    let attempt = Attempt::register(attempt);
-    one_at_a_time(&attempt.0, Limits::for_action(Action::Status), |limits| {
+    terms_once_engine_answers(engine_answers_now, || {
+        let attempt = Attempt::register(attempt);
+        one_at_a_time(&attempt.0, Limits::for_action(Action::Status), |limits| {
+            let cli = installed()?;
+            terms(&cli, limits, &attempt.0)
+        })
+    })
+}
+
+/**
+The agreement from the CLI, asked only once the engine answers (`engine_answers`); until then, that
+the engine is not ready, with no CLI started.
+
+`onboard local-terms` runs the CLI's Docker preflight first and records it in the CLI's usage data
+each time. The Account step asks every few seconds while it waits for an engine, and with none
+answering every ask was a failed preflight in the CLI's usage data, up to 1,800 an hour from one Mac.
+Podman Desktop and Rancher
+Desktop wait the same way: a cheap check of the engine on a timer, and the heavier work only once
+it answers.
+*/
+pub fn terms_once_engine_answers(
+    engine_answers: impl FnOnce() -> bool,
+    ask_the_cli: impl FnOnce() -> Result<Terms, Failure>,
+) -> Result<Terms, Failure> {
+    if !engine_answers() {
+        return Ok(Terms::EngineNotReady {
+            cause: "engine_not_answering",
+        });
+    }
+    ask_the_cli()
+}
+
+/// `local renew` for `stack`, with the agreement version the person accepted when they accepted one
+/// (`renew_arguments`).
+pub fn renew(
+    cli: &PinnedCli,
+    stack: &StackId,
+    accepted: Option<&EulaVersion>,
+    limits: Limits,
+    cancel: &Cancel,
+) -> Result<Report, Failure> {
+    let (code, bytes) = execute(cli, &renew_arguments(stack, accepted), None, limits, cancel)?;
+    normalize_renew(code, &bytes)
+}
+
+/// `local renew` against the installed CLI, after any call already running has finished.
+pub fn renew_installed(
+    attempt: &str,
+    stack: &StackId,
+    accepted: Option<&EulaVersion>,
+) -> Result<Report, Failure> {
+    let id = attempt;
+    let attempt = Attempt::register(id);
+    one_at_a_time(&attempt.0, Limits::for_renew(), |limits| {
+        let _trail = Trail::begin(id, TrailKind::Other);
         let cli = installed()?;
-        terms(&cli, limits, &attempt.0)
+        renew(&cli, stack, accepted, limits, &attempt.0)
     })
 }
 
@@ -6645,7 +7177,8 @@ mod tests {
             "state": licence,
             "expiresAt": expires_at,
             "organizationId": SECRET,
-            "organizationName": SECRET,
+            // Kept, by name only, so the window can name it (`licence_organization`).
+            "organizationName": "Acme",
             "renewal": "none"
         });
         input
@@ -6759,12 +7292,62 @@ mod tests {
             report.licence_expires_at.as_deref(),
             Some("2026-10-25T18:04:05.000Z")
         );
-        // Organization, renewal and check names are not kept.
+        // The organization's name is kept; its id, the renewal and check names are not.
         let serialized = serde_json::to_value(&report).unwrap();
         assert_eq!(serialized["readiness"], "ready");
         assert_eq!(serialized["licence"], "valid");
         assert_eq!(serialized["licenceExpiresAt"], "2026-10-25T18:04:05.000Z");
+        assert_eq!(serialized["licenceOrganization"], "Acme");
         assert!(!exposes_secret(&report));
+    }
+
+    /// The licence's organization comes from outside and is shown as text: kept only as one plain,
+    /// bounded name, and only with a licence the CLI read. Its id is never kept.
+    #[test]
+    fn a_licence_keeps_only_a_plain_bounded_organization_name() {
+        let named = |name: Value| {
+            let mut input = canonical("ready", "expired", json!("2026-12-12T18:04:05.000Z"));
+            input["license"]["organizationName"] = name;
+            status(&input).unwrap()
+        };
+        assert_eq!(
+            named(json!("  Globex Corporation "))
+                .licence_organization
+                .as_deref(),
+            Some("Globex Corporation")
+        );
+        assert_eq!(
+            named(json!("CopilotKit🪁")).licence_organization.as_deref(),
+            Some("CopilotKit🪁")
+        );
+        for refused in [
+            json!(null),
+            json!(""),
+            json!("   "),
+            json!(42),
+            json!("a\nb"),
+            json!("a\u{0007}b"),
+            // Text that turns or hides what is around it.
+            json!("Globex\u{202E}moc.evil"),
+            json!("Glo\u{200B}bex"),
+            json!("\u{FEFF}Globex"),
+            json!("x".repeat(201)),
+        ] {
+            let report = named(refused.clone());
+            assert_eq!(report.licence_organization, None, "{refused}");
+            assert_eq!(report.licence, Licence::Expired, "{refused}");
+        }
+        assert_eq!(
+            named(json!("x".repeat(200)))
+                .licence_organization
+                .map(|name| name.len()),
+            Some(200)
+        );
+        // A licence the CLI could not read names no organization.
+        let mut unread = canonical("ready", "revoked", Value::Null);
+        unread["license"]["organizationName"] = json!("Globex");
+        assert_eq!(status(&unread).unwrap().licence_organization, None);
+        assert!(!exposes_secret(&named(json!("Globex"))));
     }
 
     #[test]
@@ -7249,6 +7832,278 @@ mod tests {
             )
         );
         assert_eq!(fixture.cwd(), installation.canonicalize().unwrap());
+    }
+
+    /// `local renew`, as the CLI pinned in `desktop/intelligence-cli.json` prints it
+    /// (Intelligence `apps/cli/src/commands/local.ts`, the `renew` action).
+    fn renewed(applied: bool) -> String {
+        json!({
+            "version": 1,
+            "command": "local renew",
+            "status": "completed",
+            "stack": envelope()["stack"],
+            "renewal": { "applied": applied },
+            "nextAction": if applied { Value::Null } else { json!({ "reason": "stack_stopped" }) },
+            "error": null,
+            "diagnostics": []
+        })
+        .to_string()
+    }
+
+    /// An expired licence was a dead end: nothing in OpenBot asked CopilotKit for a new one, so
+    /// Retry read the same expired licence forever (a dogfooding Mac, 1.2.7 to 1.2.18). `local
+    /// renew` asks first with no acceptance, which renews only where none is required, and passes
+    /// an agreement version only when the person accepted it.
+    #[test]
+    fn renew_asks_for_the_stack_and_passes_only_an_accepted_agreement() {
+        let stack = StackId::parse("local-abc123").unwrap();
+        let blocked =
+            setup_blocked("eula_acceptance_required").replace("local setup", "local renew");
+        let fixture = Fixture::new("local-eval-renew-blocked", &format!("2\n{blocked}"));
+        let report = renew(
+            &fixture.cli(),
+            &stack,
+            None,
+            Limits::for_renew(),
+            &Cancel::default(),
+        )
+        .unwrap();
+        assert_eq!(report.outcome, Outcome::Blocked);
+        assert_eq!(report.reason, Some(Reason::EulaAcceptanceRequired));
+        assert_eq!(
+            fixture.argv().unwrap(),
+            "local\nrenew\n--stack\nlocal-abc123\n--json"
+        );
+
+        let fixture = Fixture::new(
+            "local-eval-renew-accepted",
+            &format!("0\n{}", renewed(false)),
+        );
+        let version = EulaVersion::parse("developer-edition-2026-10-01-web").unwrap();
+        let report = renew(
+            &fixture.cli(),
+            &stack,
+            Some(&version),
+            Limits::for_renew(),
+            &Cancel::default(),
+        )
+        .unwrap();
+        assert_eq!(report.outcome, Outcome::Completed);
+        assert_eq!(report.stack.unwrap().id.as_str(), "local-abc123");
+        // A renewal says nothing about the licence itself: the status after it does.
+        assert_eq!(report.licence, Licence::Unknown);
+        assert_eq!(
+            fixture.argv().unwrap(),
+            "local\nrenew\n--stack\nlocal-abc123\n--accept-eula-version\ndeveloper-edition-2026-10-01-web\n--json"
+        );
+        // How it ended is in the log, as for every call that changes the stack.
+        assert!(last_ending().is_some_and(|entry| entry.starts_with("[local renew] finished")));
+
+        // Another command's report is not a renewal.
+        assert_eq!(
+            normalize_renew(
+                0,
+                renewed(true)
+                    .replace("local renew", "local start")
+                    .as_bytes()
+            ),
+            Err(Failure::UnexpectedCommand)
+        );
+        // Signed out: the CLI's own reason, so the window offers the sign-in.
+        let signed_out =
+            setup_blocked("authentication_required").replace("local setup", "local renew");
+        assert_eq!(
+            normalize_renew(2, signed_out.as_bytes()).unwrap().reason,
+            Some(Reason::AuthenticationRequired)
+        );
+    }
+
+    /// `local renew` refused by the licence service, as the CLI pinned in
+    /// `desktop/intelligence-cli.json` printed it on a Mac on 1.2.23 (16 Dec), after Accept and
+    /// renew: exit 1, `failed`, `INVALID_INPUT` and the service's own sentence.
+    fn renew_refused(code: &str, message: &str) -> String {
+        json!({
+            "version": 1,
+            "command": "local renew",
+            "status": "failed",
+            "stack": null,
+            "nextAction": { "reason": "local_command_failed" },
+            "error": { "code": code, "message": message },
+            "diagnostics": []
+        })
+        .to_string()
+    }
+
+    /// A renewal the licence service refused was read as any failure, and the window offered Retry,
+    /// which sent the same licence and the same sign-in and got the same refusal: four days locked
+    /// out. Only the service's own code and sentence together are this refusal.
+    #[test]
+    fn a_renewal_the_licence_service_refused_is_its_own_reason() {
+        let refused = renew_refused(
+            "INVALID_INPUT",
+            "The previous local evaluation license could not be verified.",
+        );
+        let report = normalize_renew(1, refused.as_bytes()).unwrap();
+        assert_eq!(report.outcome, Outcome::Failed);
+        assert_eq!(report.reason, Some(Reason::LicenceUnverified));
+        assert_eq!(
+            serde_json::to_value(report.reason).unwrap(),
+            "licence-unverified"
+        );
+        // Through the CLI, as a renewal runs it.
+        let fixture = Fixture::new("local-eval-renew-unverified", &format!("1\n{refused}"));
+        let report = renew(
+            &fixture.cli(),
+            &StackId::parse("local-abc123").unwrap(),
+            Some(&EulaVersion::parse("developer-edition-2026-10-01-web").unwrap()),
+            Limits::for_renew(),
+            &Cancel::default(),
+        )
+        .unwrap();
+        assert_eq!(report.reason, Some(Reason::LicenceUnverified));
+
+        // Anything else stays the CLI's own reason, which keeps Retry.
+        for (code, message) in [
+            ("INVALID_INPUT", "The license token is malformed."),
+            ("INVALID_INPUT", "The previous local evaluation license"),
+            (
+                "LOCAL_COMMAND_FAILED",
+                "The previous local evaluation license could not be verified.",
+            ),
+        ] {
+            let other = renew_refused(code, message);
+            assert_eq!(
+                normalize_renew(1, other.as_bytes()).unwrap().reason,
+                Some(Reason::LocalCommandFailed),
+                "{code}: {message}"
+            );
+        }
+        // Another command's failure with the same words is not a refused renewal.
+        assert_eq!(
+            normalize(
+                Action::Start,
+                1,
+                refused.replace("local renew", "local start").as_bytes()
+            )
+            .unwrap()
+            .reason,
+            Some(Reason::LocalCommandFailed)
+        );
+    }
+
+    /// The pre-check before a renewal: the licence's organization against the CLI's sign-in. Two
+    /// names that differ stop the renewal with both named; one unknown, or the same, lets it go.
+    #[test]
+    fn a_renewal_for_another_organization_than_the_sign_in_is_not_sent() {
+        let other = organization_check(Some("Globex"), Some("Acme")).unwrap();
+        assert_eq!(other.outcome, Outcome::Blocked);
+        assert_eq!(other.reason, Some(Reason::OtherOrganization));
+        let said = serde_json::to_value(&other).unwrap();
+        assert_eq!(said["reason"], "other-organization");
+        assert_eq!(said["licenceOrganization"], "Globex");
+        assert_eq!(said["signedInOrganization"], "Acme");
+        assert_eq!(organization_check(Some("Acme"), Some("Acme")), None);
+        assert_eq!(organization_check(None, Some("Acme")), None);
+        assert_eq!(organization_check(Some("Globex"), None), None);
+
+        // The sign-in's organization is only what `onboard local-terms` named, as a plain name.
+        let required = |name: &str| {
+            Ok(Terms::Required {
+                accepted: true,
+                version: "v1".into(),
+                url: "https://copilotkit.ai/legal/developer-edition".into(),
+                organization_name: name.into(),
+            })
+        };
+        assert_eq!(
+            signed_in_organization(&required("Acme")).as_deref(),
+            Some("Acme")
+        );
+        assert_eq!(signed_in_organization(&required("Ac\u{202E}me")), None);
+        assert_eq!(signed_in_organization(&Ok(Terms::SignedOut)), None);
+        assert_eq!(signed_in_organization(&Ok(Terms::NotRequired)), None);
+        assert_eq!(signed_in_organization(&Err(Failure::Timeout)), None);
+    }
+
+    /// Before a renewal, the sign-in's organization is asked only when the licence names one, and a
+    /// renewal for another organization is never sent; a refused one comes back with both names.
+    #[test]
+    fn a_renewal_is_checked_against_the_sign_in_before_it_is_sent() {
+        use std::cell::Cell;
+        let signed_in_to = |name: &'static str| {
+            move || -> Result<Terms, Failure> {
+                Ok(Terms::Required {
+                    accepted: true,
+                    version: "v1".into(),
+                    url: "https://copilotkit.ai/legal/developer-edition".into(),
+                    organization_name: name.into(),
+                })
+            }
+        };
+        let refused = || {
+            normalize_renew(
+                1,
+                renew_refused(
+                    "INVALID_INPUT",
+                    "The previous local evaluation license could not be verified.",
+                )
+                .as_bytes(),
+            )
+        };
+
+        // Another organization: no renewal is sent.
+        let sent = Cell::new(0);
+        let other = renew_checked(Some("Globex".into()), signed_in_to("Acme"), || {
+            sent.set(sent.get() + 1);
+            refused()
+        })
+        .unwrap();
+        assert_eq!(sent.get(), 0);
+        assert_eq!(other.reason, Some(Reason::OtherOrganization));
+        assert_eq!(other.licence_organization.as_deref(), Some("Globex"));
+        assert_eq!(other.signed_in_organization.as_deref(), Some("Acme"));
+
+        // The same organization: sent, and a refusal carries both names.
+        let same = renew_checked(Some("Acme".into()), signed_in_to("Acme"), || {
+            sent.set(sent.get() + 1);
+            refused()
+        })
+        .unwrap();
+        assert_eq!(sent.get(), 1);
+        assert_eq!(same.reason, Some(Reason::LicenceUnverified));
+        assert_eq!(same.licence_organization.as_deref(), Some("Acme"));
+        assert_eq!(same.signed_in_organization.as_deref(), Some("Acme"));
+
+        // No organization on the licence: the sign-in isn't asked, and the renewal goes ahead.
+        let asked = Cell::new(false);
+        let unknown = renew_checked(
+            None,
+            || {
+                asked.set(true);
+                Ok(Terms::SignedOut)
+            },
+            || normalize_renew(0, renewed(true).as_bytes()),
+        )
+        .unwrap();
+        assert!(!asked.get());
+        assert_eq!(unknown.outcome, Outcome::Completed);
+        assert_eq!(unknown.licence_organization, None);
+
+        // A sign-in that has ended is the CLI's to say: the renewal goes ahead and says it.
+        let signed_out = renew_checked(
+            Some("Globex".into()),
+            || Ok(Terms::SignedOut),
+            || {
+                normalize_renew(
+                    2,
+                    setup_blocked("authentication_required")
+                        .replace("local setup", "local renew")
+                        .as_bytes(),
+                )
+            },
+        )
+        .unwrap();
+        assert_eq!(signed_out.reason, Some(Reason::AuthenticationRequired));
     }
 
     /// The ending `execute_watching` logged on this thread, taken.
@@ -10966,7 +11821,7 @@ fn main() {
                 &Cancel::default(),
                 &mut |_| {}
             ),
-            Ok(AccountSignIn { signed_in: true })
+            Ok(AccountSignIn::signed_in(true))
         );
         assert_eq!(
             current.argv().as_deref(),
@@ -10982,7 +11837,7 @@ fn main() {
                 &Cancel::default(),
                 &mut |_| {}
             ),
-            Ok(AccountSignIn { signed_in: true })
+            Ok(AccountSignIn::signed_in(true))
         );
         assert_eq!(older.argv().as_deref(), Some("login\n--json"));
 
@@ -11225,18 +12080,21 @@ fn main() {
         );
         assert_eq!(
             normalize_account_sign_in(0, completed.as_bytes()),
-            Ok(AccountSignIn { signed_in: true })
+            Ok(AccountSignIn::signed_in(true))
         );
         assert_eq!(
             normalize_account_sign_in(
                 0,
                 b"{\"already_authenticated\":true,\"type\":\"completed\"}\n"
             ),
-            Ok(AccountSignIn { signed_in: true })
+            Ok(AccountSignIn {
+                signed_in: true,
+                already_signed_in: true
+            })
         );
         assert_eq!(
             normalize_account_sign_in(1, b"{\"type\":\"failed\",\"error\":\"denied\"}\n"),
-            Ok(AccountSignIn { signed_in: false })
+            Ok(AccountSignIn::signed_in(false))
         );
         // An outcome that disagrees with how it exited is not believed.
         assert_eq!(
@@ -11275,7 +12133,8 @@ fn main() {
     }
 
     /// A fresh Mac failed at Start with "stopped with an error partway through": Docker had 10
-    /// CPUs and 20.5 GiB, but its virtual disk was full, against the CLI's 40 GiB free. The CLI's
+    /// CPUs and 20.5 GiB, but its virtual disk was full. The CLI asks 15 GiB and 5% of the engine's
+    /// disk, and says that figure as "(requires N)", which is kept to say beside it. The CLI's
     /// `nextAction.reason` is only `local_command_failed`; its `error` says which resource is short,
     /// and the window is told that one.
     #[test]
@@ -11290,8 +12149,8 @@ fn main() {
         for (code, message, short) in [
             (
                 "LOCAL_DOCKER_RESOURCES_SHORT",
-                "Docker available resources: 9.871234 CPUs (requires 4), 18.9 GiB RAM available (requires 4), 0 GiB free storage (requires 40). Stop other container workloads or increase Docker resources, then retry local setup.",
-                Shortfall { disk: true, ..numbers("9.8", "18.9", "0") },
+                "Docker available resources: 9.871234 CPUs (requires 4), 18.9 GiB RAM available (requires 4), 0 GiB free storage (requires 18.2). Stop other container workloads or increase Docker resources, then retry local setup.",
+                Shortfall { disk: true, needed_gb: Some("18.2".into()), ..numbers("9.8", "18.9", "0") },
             ),
             (
                 "LOCAL_DOCKER_RESOURCES_SHORT",
@@ -11300,8 +12159,8 @@ fn main() {
             ),
             (
                 "LOCAL_DOCKER_RESOURCES_SHORT",
-                "Docker available resources: 3.5 CPUs (requires 4), 2.9 GiB RAM available (requires 4), 12 GiB free storage (requires 40). Docker memory: 3.8 GiB total, 2.9 GiB available to new containers (requires 4 GiB available). Docker keeps part of its memory limit for itself, so raise Docker's memory limit by at least 3 GiB (Docker Desktop: Settings > Resources > Memory), or stop other containers, raise the CPUs or storage named above, then retry local setup.",
-                Shortfall { cpu: true, memory: true, disk: true, ..numbers("3.5", "2.9", "12") },
+                "Docker available resources: 3.5 CPUs (requires 4), 2.9 GiB RAM available (requires 4), 12 GiB free storage (requires 18.2). Docker memory: 3.8 GiB total, 2.9 GiB available to new containers (requires 4 GiB available). Docker keeps part of its memory limit for itself, so raise Docker's memory limit by at least 3 GiB (Docker Desktop: Settings > Resources > Memory), or stop other containers, raise the CPUs or storage named above, then retry local setup.",
+                Shortfall { cpu: true, memory: true, disk: true, needed_gb: Some("18.2".into()), ..numbers("3.5", "2.9", "12") },
             ),
             (
                 "LOCAL_DOCKER_MEMORY_SHORT",
@@ -11318,7 +12177,7 @@ fn main() {
             1,
             &refused_for_resources(
                 "LOCAL_DOCKER_RESOURCES_SHORT",
-                "Docker available resources: 9.871234 CPUs (requires 4), 18.9 GiB RAM available (requires 4), 0 GiB free storage (requires 40). Stop other container workloads or increase Docker resources, then retry local setup.",
+                "Docker available resources: 9.871234 CPUs (requires 4), 18.9 GiB RAM available (requires 4), 0 GiB free storage (requires 18.2). Stop other container workloads or increase Docker resources, then retry local setup.",
             ),
         )
         .unwrap();
@@ -11328,7 +12187,7 @@ fn main() {
             wire["shortfall"],
             json!({
                 "podman": false, "cpu": false, "memory": false, "disk": true,
-                "cpus": "9.8", "memoryGb": "18.9", "diskGb": "0"
+                "cpus": "9.8", "memoryGb": "18.9", "diskGb": "0", "neededGb": "18.2"
             })
         );
         // A probe that measured nothing is not a shortfall the person can fix in Settings.
@@ -11349,110 +12208,81 @@ fn main() {
     }
 
     /// The onboarding check stops only an engine that can never pass the CLI's check at Start:
-    /// fewer than 4 CPUs, under 4 GiB of memory, or under 40 GiB of free disk. OpenBot's own
-    /// 4 CPU, 6 GiB Podman machine passes. Free disk is measured as the CLI measures it, with
-    /// `df -Pk /` in a container.
+    /// fewer than 4 CPUs, under 4 GiB of memory, or less free disk than the CLI asks (15 GiB and 5%
+    /// of the engine's disk inside it, 15 GiB on the drive under it). OpenBot's own 4 CPU, 6 GiB
+    /// Podman machine passes. Free disk is measured as the CLI measures it, with `df -Pk /` in a
+    /// container.
     #[test]
     fn a_small_or_full_engine_is_caught_before_local_setup() {
         const GB: u64 = 1_000_000_000;
-        let roomy = Some(100 * GB);
         // `docker info --format '{{.NCPU}} {{.MemTotal}}'` on Docker Desktop.
-        for (said, free, cpu, memory, disk) in [
+        for (said, cpu, memory) in [
             // OpenBot's own Podman machine: 4 CPUs and 6144 MiB, as `podman info` reports it. The
             // CLI's check passes on it, so this check must too.
-            (
-                "4 6262661120
-",
-                roomy,
-                false,
-                false,
-                false,
-            ),
+            ("4 6262661120\n", false, false),
             // 4 CPUs and 8 GB, as Docker Desktop reports an 8 GB limit.
-            (
-                "4 8217473024
-",
-                roomy,
-                false,
-                false,
-                false,
-            ),
+            ("4 8217473024\n", false, false),
             // Fewer than 4 CPUs can never meet the CLI's 4.
-            (
-                "3 8217473024
-",
-                roomy,
-                true,
-                false,
-                false,
-            ),
-            (
-                "6 4113829888
-",
-                roomy,
-                false,
-                true,
-                false,
-            ),
-            // 10 CPUs and 20.5 GiB with a full disk: the case that happened.
-            (
-                "10 22011707392
-",
-                Some(0),
-                false,
-                false,
-                true,
-            ),
-            (
-                "10 22011707392
-",
-                Some(39 * GIB),
-                false,
-                false,
-                true,
-            ),
-            // 6 CPUs, 8 GB and 40 GiB free, and a larger one, are enough.
-            (
-                "6 8217473024
-",
-                Some(40 * GIB),
-                false,
-                false,
-                false,
-            ),
-            (
-                "18 16745730048
-",
-                roomy,
-                false,
-                false,
-                false,
-            ),
-            // Free disk that could not be measured is not judged.
-            (
-                "18 16745730048
-",
-                None,
-                false,
-                false,
-                false,
-            ),
+            ("3 8217473024\n", true, false),
+            ("6 4113829888\n", false, true),
+            ("18 16745730048\n", false, false),
         ] {
             let (cpus, bytes) = parse_engine_size(said).unwrap();
-            let short = engine_shortfall(cpus, bytes, free);
-            assert_eq!(
-                (short.cpu, short.memory, short.disk),
-                (cpu, memory, disk),
-                "{said} {free:?}"
-            );
+            let short = engine_shortfall(cpus, bytes);
+            assert_eq!((short.cpu, short.memory), (cpu, memory), "{said}");
         }
-        assert!(!engine_shortfall(MIN_ENGINE_CPUS, 8 * GB, roomy).named());
+        assert!(!engine_shortfall(MIN_ENGINE_CPUS, 8 * GB).named());
+        // Free disk, judged as the CLI judges it (`local-resources.ts` since 19 November 2026).
+        let room = |size_gib: u64, free: u64, drive: Option<u64>| {
+            EngineCheck {
+                size: Some((10, 22_011_707_392)),
+                disk: Some(Disk {
+                    size: size_gib * GIB,
+                    free,
+                }),
+                drive: drive.map(|free| crate::windows::MachineDrive {
+                    free,
+                    drive: Some("C:".into()),
+                    mac: false,
+                }),
+                ..EngineCheck::default()
+            }
+            .shortfall()
+        };
+        // 10 CPUs and 20.5 GiB with Docker Desktop's 64 GiB disk full: the case that happened.
+        let full = room(64, 0, None);
+        assert!(full.disk);
+        assert_eq!(full.needed_gb.as_deref(), Some("19"));
+        // 30 GiB free of 64 GiB is enough: the CLI asks 15 GiB and 3.2 GiB. OpenBot asked 40 GiB
+        // until 1.2.24 and turned such a Mac away at the account step.
+        assert!(!room(64, 30 * GIB, None).disk);
+        assert!(!room(64, 19 * GIB, None).disk);
+        // 18 GiB of 64 is below the CLI's 18.2.
+        assert!(room(64, 18 * GIB, None).disk);
+        // A roomy engine on a C: with 13.2 GiB free: the drive is short, and named.
+        let drive = room(1006, 941 * GIB, Some(13 * GIB + GIB / 5));
+        assert!(drive.disk && drive.free_on_drive);
+        assert_eq!(drive.needed_gb.as_deref(), Some("15"));
+        // 30 GiB on C: is enough now.
+        assert!(!room(1006, 941 * GIB, Some(30 * GIB)).disk);
+        // Free disk that could not be measured is not judged.
+        let unmeasured = EngineCheck {
+            size: Some((18, 16_745_730_048)),
+            ..EngineCheck::default()
+        }
+        .shortfall();
+        assert!(!unmeasured.named());
+        // An engine whose `info` answered no memory, or no CPUs: not measured, so not judged
+        // (about 25 people in a month were told their engine was too small this way).
         for unread in [
             "",
             "4",
             "four 8217473024",
             "4 8217473024 extra",
             "-1 8217473024",
+            "0 0",
+            "2 0",
+            "0 8217473024",
         ] {
             assert_eq!(parse_engine_size(unread), None, "{unread:?}");
         }
@@ -11491,14 +12321,16 @@ overlay 164506208 20481024 135620148 14% /
                 disk_gb: Some("1".into()),
                 free_on_drive: false,
                 mac: false,
+                needed_gb: Some("19".into()),
                 measured: EngineMeasure {
                     cpus: 8,
                     memory_bytes: 8 * GIB,
                     free_disk_bytes: Some(GIB),
+                    needed_disk_bytes: Some(needed_in_engine(64 * GIB)),
                 },
             })
             .unwrap(),
-            json!({ "status": "engine-too-small", "podman": false, "cpu": false, "memory": false, "disk": true, "diskGb": "1" })
+            json!({ "status": "engine-too-small", "podman": false, "cpu": false, "memory": false, "disk": true, "diskGb": "1", "neededGb": "19" })
         );
         assert_eq!(
             serde_json::to_value(Terms::EngineTooSmall {
@@ -11511,6 +12343,7 @@ overlay 164506208 20481024 135620148 14% /
                 disk_gb: None,
                 free_on_drive: false,
                 mac: false,
+                needed_gb: None,
                 measured: EngineMeasure::default(),
             })
             .unwrap(),
@@ -11605,6 +12438,67 @@ overlay 164506208 20481024 135620148 14% /
                 "[account] sign-in check failed after 1.0s: Timeout",
             ]
         );
+        // OpenBot's own wait, where no CLI was asked, is not put down to the CLI's preflight.
+        let mut wait = AccountWait::default();
+        assert_eq!(
+            wait.heard(
+                start,
+                took,
+                &Ok(Terms::EngineNotReady {
+                    cause: "engine_not_answering"
+                }),
+                None
+            )
+            .as_deref(),
+            Some(
+                "[account] waiting for the engine before the sign-in check: no engine answers yet \
+                 (engine_not_answering), so the CLI is not asked; install step: none running"
+            )
+        );
+    }
+
+    /**
+    Macs ran `onboard local-terms` up to 1,800 times an hour, each a Docker preflight the CLI records
+    in its usage data, mostly failed: the Account step asked every 2 seconds while no engine
+    answered, and with Install stopped and the window closed (it only hides) it never stopped. The
+    CLI is now started only once the engine answers. An idle half hour of the window's asks with no
+    engine, through the real CLI process path, starts the CLI not once; the first ask after the
+    engine answers starts it once.
+    */
+    #[test]
+    fn an_idle_account_step_with_no_engine_never_starts_the_cli() {
+        let no_engine =
+            include_str!("../test-fixtures/local-eval/onboard-local-terms-no-engine.json").trim();
+        let required = r#"{"command":"onboard local-terms","status":"required","accepted":false,"version":"v1","url":"https://copilotkit.ai/legal/developer-edition","organizationName":"CopilotKit"}"#;
+        // The CLI's own answer with no engine: its preflight failed, and it said so in usage data.
+        let fixture = Fixture::new(
+            "local-eval-terms-idle",
+            &format!("sequence\n0\n{no_engine}"),
+        );
+        let cli = fixture.cli();
+        let cancel = Cancel::default();
+        let engine_answers = std::cell::Cell::new(false);
+        let ask = || {
+            terms_once_engine_answers(
+                || engine_answers.get(),
+                || terms(&cli, short(Duration::from_secs(30)), &cancel),
+            )
+        };
+        // Half an hour of the window asking every 2 seconds, the most often it ever has.
+        for _ in 0..(30 * 60 / 2) {
+            assert!(matches!(ask(), Ok(Terms::EngineNotReady { .. })));
+        }
+        assert_eq!(fixture.calls(), 0, "the CLI ran while no engine answered");
+
+        // The engine answers, and the CLI's preflight passes.
+        std::fs::write(
+            fixture.root.join("scenario"),
+            format!("sequence\n0\n{required}"),
+        )
+        .unwrap();
+        engine_answers.set(true);
+        assert!(matches!(ask(), Ok(Terms::Required { .. })));
+        assert_eq!(fixture.calls(), 1);
     }
 
     /**
@@ -12086,10 +12980,12 @@ fn main() {
                 disk_gb: None,
                 free_on_drive: false,
                 mac: false,
+                needed_gb: None,
                 measured: EngineMeasure {
                     cpus: 2,
                     memory_bytes: 22011707392,
                     free_disk_bytes: None,
+                    needed_disk_bytes: None,
                 },
             })
         );
@@ -12108,10 +13004,12 @@ fn main() {
                 disk_gb: None,
                 free_on_drive: false,
                 mac: false,
+                needed_gb: None,
                 measured: EngineMeasure {
                     cpus: 2,
                     memory_bytes: 22011707392,
                     free_disk_bytes: drive(1200).map(|drive| drive.free),
+                    needed_disk_bytes: Some(STACK_DISK_BYTES),
                 },
             })
         );
@@ -12210,7 +13108,7 @@ fn main() {
     /**
     1.0.0 on Windows, a used install on OpenBot's own Podman machine with 30.5 GiB free inside it:
     Quit, then a relaunch. The CLI checks resources only at a first setup, and an existing back end
-    can run on less than its 40 GiB, so a start that finishes is let through. The log warns, with the
+    can run on less than the CLI asks free, so a start that finishes is let through. The log warns, with the
     numbers, and nothing else changes.
     */
     #[test]
@@ -12243,7 +13141,7 @@ fn main() {
     The same start, failed: the card said only "The back end stopped with an error partway through"
     while k3s, short of disk, had removed 13 of the back end's 15 images. A start that fails is
     checked again with the node asked, and the report names the disk with its numbers, for Podman on
-    Windows, and for Docker short of the CLI's 40 GiB or with its node under disk pressure.
+    Windows, and for Docker short of what the CLI asks free or with its node under disk pressure.
     */
     #[test]
     fn a_start_that_fails_short_of_disk_names_the_disk_with_its_numbers() {
@@ -12270,7 +13168,7 @@ fn main() {
             json!({
                 "podman": true, "cpu": false, "memory": false, "disk": true,
                 "diskGb": "30.5", "nearlyFull": true, "diskSizeGb": "1006.8",
-                "wsl": true, "drive": "C:"
+                "neededGb": "66", "wsl": true, "drive": "C:"
             })
         );
         assert_eq!(
@@ -12281,11 +13179,11 @@ fn main() {
             ]
         );
 
-        // Docker Desktop with 30 GiB of a 64 GiB disk free: below the CLI's 40 GiB.
+        // Docker Desktop with 18 GiB of a 64 GiB disk free: below the CLI's 15 GiB and 3.2 GiB.
         lab.engine(
             crate::engine::Engine::Docker,
             DOCKER_INFO,
-            &df(64 * KIB_PER_GIB, 30 * KIB_PER_GIB),
+            &df(64 * KIB_PER_GIB, 18 * KIB_PER_GIB),
             Some(&nodes(false)),
             None,
         );
@@ -12293,15 +13191,18 @@ fn main() {
         assert_eq!(wire["reason"], json!("resources-short"));
         assert_eq!(
             wire["shortfall"],
-            json!({ "podman": false, "cpu": false, "memory": false, "disk": true, "diskGb": "30" })
+            json!({
+                "podman": false, "cpu": false, "memory": false, "disk": true, "diskGb": "18",
+                "neededGb": "19"
+            })
         );
         assert_eq!(
             checks_logged().last().unwrap(),
-            "WARN [local check] after local start failed: 10 CPUs and 20.5 GiB of memory, 30 GiB free of 64 GiB in a container, no disk pressure; short of disk (OpenBot needs 40 GiB free)"
+            "WARN [local check] after local start failed: 10 CPUs and 20.5 GiB of memory, 18 GiB free of 64 GiB in a container, no disk pressure; short of disk (OpenBot needs 19 GiB free in the engine)"
         );
 
         // Docker on a 1.8 TiB disk with 160 GiB free, its node under DiskPressure: nearly full
-        // by k3s's own line, though above the CLI's 40 GiB.
+        // by k3s's own line, though above what the CLI asks free.
         lab.engine(
             crate::engine::Engine::Docker,
             DOCKER_INFO,
@@ -12315,10 +13216,72 @@ fn main() {
             wire["shortfall"],
             json!({
                 "podman": false, "cpu": false, "memory": false, "disk": true,
-                "diskGb": "160", "nearlyFull": true, "diskSizeGb": "1827.9"
+                "diskGb": "160", "nearlyFull": true, "diskSizeGb": "1827.9",
+                "neededGb": "107"
             })
         );
         checks_logged();
+    }
+
+    /**
+    A signed Mac on 1.2.23: `local start` failed after 181 s on the CLI's own "CLI sign-in service
+    startup timed out.", and the card said "This Mac has 26.8 GB of free space, and OpenBot needs 40
+    GB", from the check made after the failure. A failure whose error names a cause other than disk
+    or memory keeps it, however short the engine is; one that names the disk, or nothing, is still
+    checked and named with its numbers.
+    */
+    #[test]
+    fn a_start_that_fails_on_another_cause_is_never_said_to_be_short_of_disk() {
+        if crate::test_support::isolated_process(
+            "local_eval::tests::a_start_that_fails_on_another_cause_is_never_said_to_be_short_of_disk",
+        ) {
+            return;
+        }
+        let lab = StartLab::new("start-fails-on-sign-in");
+        // Docker Desktop with 18 GiB of a 64 GiB disk free: short of the CLI's 15 GiB and 5%.
+        lab.engine(
+            crate::engine::Engine::Docker,
+            DOCKER_INFO,
+            &df(64 * KIB_PER_GIB, 18 * KIB_PER_GIB),
+            Some(&nodes(false)),
+            None,
+        );
+        let failed_with = |message: &str| {
+            let mut failed: Value = serde_json::from_str(&start_failed()).unwrap();
+            failed["error"]["message"] = json!(message);
+            format!("1\n{failed}")
+        };
+
+        // The 1.2.23 Mac's error, word for word.
+        let report = lab.start(&failed_with("CLI sign-in service startup timed out."));
+        assert_eq!(report.outcome, Outcome::Failed);
+        assert_eq!(report.reason, Some(Reason::LocalCommandFailed));
+        assert_eq!(report.shortfall, None);
+        assert_eq!(
+            report.cause,
+            Some(crate::setup_cause::SetupCause::SignInTimedOut)
+        );
+        let wire = serde_json::to_value(&report).unwrap();
+        assert_eq!(wire["reason"], json!("local-command-failed"));
+        assert!(wire.get("shortfall").is_none(), "{wire}");
+        assert!(wire.get("cause").is_none(), "{wire}");
+        assert!(
+            checks_logged()
+                .iter()
+                .all(|line| !line.contains("after local start failed")),
+            "a failure with its own cause is not checked again"
+        );
+
+        // A failure that names the disk, and one that names nothing, are checked and named.
+        for message in [
+            "write /var/lib/docker/tmp/GetImageBlob123: no space left on device",
+            "Local stack-services-ready failed (exit 1). Run `copilotkit local status` and retry the failed step.",
+        ] {
+            let wire = serde_json::to_value(lab.start(&failed_with(message))).unwrap();
+            assert_eq!(wire["reason"], json!("resources-short"), "{message}");
+            assert_eq!(wire["shortfall"]["disk"], json!(true), "{message}");
+            checks_logged();
+        }
     }
 
     /**
@@ -12359,7 +13322,7 @@ fn main() {
 
     /**
     On Windows the machine's disk is a sparse virtual disk of about a terabyte, so a container sees
-    941 GiB free while the drive that holds it has 30. The drive is what runs out: it is checked,
+    941 GiB free while the drive that holds it has 13. The drive is what runs out: it is checked,
     the smaller figure counts, and the card says to free space on that drive. The account step's
     check before a first setup reads the drive too.
     */
@@ -12376,7 +13339,7 @@ fn main() {
             PODMAN_INFO,
             &df(WSL_DISK, 941 * KIB_PER_GIB),
             Some(&nodes(false)),
-            drive(300),
+            drive(130),
         );
         let wire = serde_json::to_value(lab.start(&format!("1\n{}", start_failed()))).unwrap();
         assert_eq!(wire["reason"], json!("resources-short"));
@@ -12384,23 +13347,35 @@ fn main() {
             wire["shortfall"],
             json!({
                 "podman": true, "cpu": false, "memory": false, "disk": true,
-                "diskGb": "30", "wsl": true, "drive": "C:", "freeOnDrive": true
+                "diskGb": "13", "neededGb": "15", "wsl": true, "drive": "C:", "freeOnDrive": true
             })
         );
         assert_eq!(
             checks_logged(),
             [
-                "WARN [local check] before local start: 4 CPUs and 5.8 GiB of memory, 941 GiB free of 1006.8 GiB in a container, 30 GiB free on C:; short of disk (OpenBot needs 40 GiB free)",
-                "WARN [local check] after local start failed: 4 CPUs and 5.8 GiB of memory, 941 GiB free of 1006.8 GiB in a container, 30 GiB free on C:, no disk pressure; short of disk (OpenBot needs 40 GiB free)",
+                "WARN [local check] before local start: 4 CPUs and 5.8 GiB of memory, 941 GiB free of 1006.8 GiB in a container, 13 GiB free on C:; short of disk (OpenBot needs 15 GiB free on the drive)",
+                "WARN [local check] after local start failed: 4 CPUs and 5.8 GiB of memory, 941 GiB free of 1006.8 GiB in a container, 13 GiB free on C:, no disk pressure; short of disk (OpenBot needs 15 GiB free on the drive)",
             ]
         );
         assert_eq!(
             serde_json::to_value(engine_size_terms()).unwrap(),
             json!({
                 "status": "engine-too-small", "podman": true, "cpu": false, "memory": false,
-                "disk": true, "wsl": true, "drive": "C:", "diskGb": "30", "freeOnDrive": true
+                "disk": true, "wsl": true, "drive": "C:", "diskGb": "13", "neededGb": "15",
+                "freeOnDrive": true
             })
         );
+        // 30 GiB on C: is enough: the CLI asks 15 GiB there. OpenBot asked 40 GiB until 1.2.24
+        // and stopped such a PC at the account step.
+        lab.engine(
+            crate::engine::Engine::Podman,
+            PODMAN_INFO,
+            &df(WSL_DISK, 941 * KIB_PER_GIB),
+            Some(&nodes(false)),
+            drive(300),
+        );
+        assert_eq!(engine_size_terms(), None);
+        checks_logged();
     }
 
     /// F's 16 CPUs and 30.8 GiB, a container whose `df` OpenBot can't read, and `tenths` of a GiB
@@ -12438,7 +13413,7 @@ fn main() {
         assert_eq!(serde_json::to_value(engine_size_terms()).unwrap(), window);
         assert_eq!(
             checks_logged(),
-            ["WARN [local check] before local setup: 16 CPUs and 30.8 GiB of memory, free disk not measured, 13.2 GiB free on C:; short of disk (OpenBot needs 40 GiB free)"]
+            ["WARN [local check] before local setup: 16 CPUs and 30.8 GiB of memory, free disk not measured, 13.2 GiB free on C:; short of disk (OpenBot needs 15 GiB free on the drive)"]
         );
         // A machine whose own disk is what ran short, with room on C:, is never said as C:'s.
         lab.engine(
@@ -12469,7 +13444,7 @@ fn main() {
         windows_f(&lab, 132);
         assert!(engine_size_terms().is_some());
         assert!(crate::early_downloads::held_for_room());
-        // What the held downloads look at: the same free disk, below the same 40 GiB.
+        // What the held downloads look at: the same free disk, below the same 15 GiB.
         assert_eq!(engine_free_disk(), Some(132 * GIB / 10 + GIB / 100));
         windows_f(&lab, 970);
         assert_eq!(engine_size_terms(), None);
@@ -12649,15 +13624,16 @@ fn main() {
             serde_json::to_value(engine_size_terms()).unwrap(),
             json!({
                 "status": "engine-too-small", "podman": false, "cpu": false, "memory": false,
-                "disk": true, "drive": "C:", "diskGb": "13.9", "freeOnDrive": true
+                "disk": true, "drive": "C:", "diskGb": "13.9", "neededGb": "15",
+                "freeOnDrive": true
             })
         );
         assert_eq!(
             checks_logged(),
-            ["WARN [local check] before local setup: 16 CPUs and 30.8 GiB of memory, 938.3 GiB free of 1006.8 GiB in a container, 13.9 GiB free on C:; short of disk (OpenBot needs 40 GiB free)"]
+            ["WARN [local check] before local setup: 16 CPUs and 30.8 GiB of memory, 938.3 GiB free of 1006.8 GiB in a container, 13.9 GiB free on C:; short of disk (OpenBot needs 15 GiB free on the drive)"]
         );
         assert!(crate::early_downloads::held_for_room());
-        // What the held downloads look at is C:, below the same 40 GiB.
+        // What the held downloads look at is C:, below the same 15 GiB.
         assert_eq!(engine_free_disk(), Some(14_999_998_464));
         // "filler deleted at 04:46:16; C: free 97796845568 bytes (97.8 GB)"
         windows_g(&lab, 97_796_845_568);
@@ -12668,7 +13644,7 @@ fn main() {
     /**
     Windows G again: C: was filled after the account step had passed, while the license agreement
     was on screen. Then the back end's setup, "Preparing a place on this computer" and "Setting up
-    your data", took C: from 14.5 to 11.8 GB in 90 seconds: the CLI checks its 40 GiB inside the
+    your data", took C: from 14.5 to 11.8 GB in 90 seconds: the CLI checks its free disk inside the
     container, which showed 938.3 GiB. A setup on a drive that short is not started. It says what
     is free on C:, the downloads hold, and once there is room the setup runs.
     */
@@ -12694,7 +13670,7 @@ fn main() {
                 "updateTo": null, "checksPassed": false,
                 "shortfall": {
                     "podman": false, "cpu": false, "memory": false, "disk": true,
-                    "diskGb": "13.9", "drive": "C:", "freeOnDrive": true
+                    "diskGb": "13.9", "neededGb": "15", "drive": "C:", "freeOnDrive": true
                 }
             })
         );
@@ -12818,7 +13794,7 @@ fn main() {
             json!({
                 "podman": true, "cpu": false, "memory": false, "disk": true,
                 "diskGb": "30.5", "nearlyFull": true, "diskSizeGb": "1006.8",
-                "wsl": true, "drive": "C:"
+                "neededGb": "66", "wsl": true, "drive": "C:"
             })
         );
 

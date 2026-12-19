@@ -3,8 +3,10 @@ import { join } from "node:path";
 import type { Server, ServerWebSocket } from "bun";
 import type { Browser } from "playwright-core";
 import { ownBrowsersAsked } from "./browser-engines";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * AN OPEN ARTIFACT'S SOCKET STOPS ASKING AN ADDRESS THAT ISN'T THERE.
@@ -32,7 +34,7 @@ let browser: Browser;
 
 beforeAll(async () => {
   if (!asked) return;
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "artifact-events-socket.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -48,7 +50,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** A server whose artifact socket behaves as said, counting what the page asked of it. */
 function serve(behaviour: Behaviour): {

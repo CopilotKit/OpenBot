@@ -102,6 +102,32 @@ type LocalState = {
   securityFloor?: string;
   /** When the security floor was last read from its feed. */
   securityFloorCheckedAt?: number;
+  /** "Let your Bots use this browser": `on` once the person allowed it on the Recorder's own page, the popup or the
+   * options page. Absent or `off`: a Bot's task is answered declined, after asking the person (background/bot-browser). */
+  botBrowser?: "on" | "off";
+};
+/** One conversation whose Bot uses this browser (background/bot-browser/sessions.ts). */
+export type BotSession = {
+  sessionId: string;
+  botName: string;
+  /** The OpenBot the session's tasks came from: a session belongs to one connection. */
+  openbotUrl: string;
+  /** The tabs the Recorder opened for it, in the order it opened them. */
+  tabIds: number[];
+  /** Their tab group, once there is one. */
+  groupId?: number;
+  /** When the person pressed Stop (or closed its last tab): its tasks are answered stopped for a while after. */
+  stoppedAt?: number;
+  /** When the person pressed Don't allow on the consent page for it. */
+  declinedAt?: number;
+};
+/** The task waiting on the person's answer on the Recorder's own consent page (pages/allow). */
+export type BotConsentAsk = {
+  taskId: string;
+  botName: string;
+  openbotUrl: string;
+  site: string;
+  askedAt: number;
 };
 export type PendingConnect = {
   origin: string;
@@ -138,6 +164,12 @@ type SessionState = {
   /** The live recording's held steps as they are now (recording.ts): what a restarted service worker takes up. The copy
    * in storage.local, written less often, is for after a browser quit. Absent while nothing is held. */
   heldSteps?: HeldSteps;
+  /** The conversations whose Bot uses this browser now, or was stopped lately, by session id. */
+  botSessions?: Record<string, BotSession>;
+  /** The consent page's question, while it waits on the person. */
+  botConsent?: BotConsentAsk;
+  /** No Bot's task is asked for before this time (an OpenBot from before browser tasks is asked again much later). */
+  botPollAfter?: number;
 };
 const isString = (value: unknown): value is string => typeof value === "string";
 
@@ -233,7 +265,7 @@ function checked<K extends keyof LocalState>(
     return (isDrainRecord(value) ? value : undefined) as LocalState[K];
   if (key === "heldSteps")
     return (isHeldSteps(value) ? value : undefined) as LocalState[K];
-  if (key === "narration")
+  if (key === "narration" || key === "botBrowser")
     return (
       value === "on" || value === "off" ? value : undefined
     ) as LocalState[K];

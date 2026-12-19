@@ -192,10 +192,13 @@ export function receivedInvitationLine(invitation: ReceivedInvitation): string {
   }
 }
 
-/** The link that opens an invitation, for the inviter to pass on. */
+/**
+ * The link that opens an invitation, for the inviter to pass on. On this OpenBot's own web address
+ * (`usePublicAppAddress`), or a path where it has none.
+ */
 export function invitationLink(
   invitationId: string,
-  origin: string = window.location.origin,
+  origin: string | null,
 ): string {
-  return `${origin}/invitations/${encodeURIComponent(invitationId)}`;
+  return `${origin ?? ""}/invitations/${encodeURIComponent(invitationId)}`;
 }

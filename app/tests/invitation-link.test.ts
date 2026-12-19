@@ -1,42 +1,37 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import {
   invitationIn,
   rememberInvitationLink,
   takeInvitationLink,
 } from "../src/lib/organizations/invitation-link";
+import { refuseStorage } from "./refused-storage";
 
 /**
  * An invitation's link is kept while its person signs in, and followed once.
  *
  * The rule that matters is what may be kept: an invitation's own address and nothing else, so a
  * link can never choose where a person lands after signing in.
+ *
+ * Kept in the tab's own `sessionStorage`, a real one (happy-dom's), which every test finds empty
+ * (tests/support/each-test-starts-clean.ts).
  */
 
-const kept = new Map<string, string>();
-const realStorage = globalThis.sessionStorage;
-
-beforeEach(() => {
-  kept.clear();
-  Object.defineProperty(globalThis, "sessionStorage", {
-    configurable: true,
-    value: {
-      getItem: (key: string) => kept.get(key) ?? null,
-      setItem: (key: string, value: string) => void kept.set(key, value),
-      removeItem: (key: string) => void kept.delete(key),
-    },
-  });
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://127.0.0.1/" });
+});
+afterAll(async () => {
+  await GlobalRegistrator.unregister();
 });
 
-afterEach(() => {
-  Object.defineProperty(globalThis, "sessionStorage", {
-    configurable: true,
-    value: realStorage,
-  });
-});
+const KEY = "openbot.invitation-link";
 
 describe("an invitation's link across sign-in", () => {
   test("is remembered when a signed-out person opens it, and followed once", () => {
     rememberInvitationLink("/invitations/5b0f6f0e-6f0b-4c0e-9d57-0d6f3a5f9a11");
+    expect(window.sessionStorage.getItem(KEY)).toBe(
+      "5b0f6f0e-6f0b-4c0e-9d57-0d6f3a5f9a11",
+    );
     expect(takeInvitationLink()).toBe("5b0f6f0e-6f0b-4c0e-9d57-0d6f3a5f9a11");
     // Home after that is home.
     expect(takeInvitationLink()).toBeUndefined();
@@ -60,20 +55,16 @@ describe("an invitation's link across sign-in", () => {
   });
 
   test("something else written where the link is kept is not followed", () => {
-    kept.set("openbot.invitation-link", "../admin");
+    window.sessionStorage.setItem(KEY, "../admin");
     expect(takeInvitationLink()).toBeUndefined();
-    kept.set("openbot.invitation-link", "abc/accept");
+    window.sessionStorage.setItem(KEY, "abc/accept");
     expect(takeInvitationLink()).toBeUndefined();
   });
 
-  test("a tab with no storage loses the link and nothing else", () => {
-    Object.defineProperty(globalThis, "sessionStorage", {
-      configurable: true,
-      get() {
-        throw new Error("storage is blocked");
-      },
-    });
+  test("a tab whose storage is refused keeps the link in memory for this page, and nothing throws", () => {
+    refuseStorage("sessionStorage", "Chrome");
     expect(() => rememberInvitationLink("/invitations/abc")).not.toThrow();
+    expect(takeInvitationLink()).toBe("abc");
     expect(takeInvitationLink()).toBeUndefined();
   });
 

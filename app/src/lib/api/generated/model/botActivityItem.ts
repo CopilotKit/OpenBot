@@ -25,4 +25,9 @@ export interface BotActivityItem {
   stoppable: boolean;
   /** A follow-up that can still be cancelled. */
   cancellable: boolean;
+  /**
+   * On a run of this Bot's that paused at its limit and waits on the caller to say whether it goes on, the id answerPausedRun takes. It is on the caller's Tasks list too, answered there or in its conversation when `channelId` names one. Null otherwise, and absent from a server that predates it.
+   * @nullable
+   */
+  pausedRunId?: string | null;
 }

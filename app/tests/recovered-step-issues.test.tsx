@@ -15,6 +15,7 @@ import { ChatTranscript } from "@/components/channels/chat-transcript";
 import { forgetOpenedLines } from "@/components/channels/tool-line";
 import { ComputerTools } from "@/lib/copilot/computer-tools";
 import { readableTurns } from "@/lib/copilot/thread-messages";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import {
   DRAFTS_DONE,
   EMAIL_DONE,
@@ -56,7 +57,7 @@ afterAll(async () => {
   server.close();
   await settleReactWork();
   GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 function draw(stored: unknown[], busy = false) {
   const { messages, unreadable } = readableTurns(stored);
@@ -113,9 +114,11 @@ test("a read that failed on its absolute path, made good by the Google Doc after
   expect(await view.findByText(DRAFTS_DONE)).toBeTruthy();
   expect(view.queryByText(ISSUES)).toBeNull();
   const line = view
-    .getAllByText(/ran a command/)
-    .find((element) => element.textContent?.includes("Googlesheets"));
+    .getAllByText(/ran a command/i)
+    .find((element) => element.textContent?.includes("Google Sheets"));
   if (!line) throw new Error("no line of work");
+  // The miss the turn got past is not counted as a file read either (`countedSteps`).
+  expect(line.textContent).not.toMatch(/read \d+ files?/i);
   fireEvent.click(line);
   const steps = within(await view.findByRole("list", { name: "Tool steps" }));
   expect(steps.getAllByText("Didn't work")).toHaveLength(1);

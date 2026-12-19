@@ -42,10 +42,10 @@ import {
   ruleAt,
   ruleIs,
   ruleLabel,
+  ruleChangeOf,
   ruleOnItsOwn,
   ruleText,
   withoutRule,
-  withRuleReplaced,
 } from "@/lib/boundaries/rules";
 import { saveActionPolicyMutationOptions } from "@/lib/computers/mutations";
 import { translatePolicyRule } from "@/lib/computers/policy-translate";
@@ -55,6 +55,7 @@ import {
   policyDryRunQueryOptions,
 } from "@/lib/computers/queries";
 import { type Failure, failureOf, failureSaid } from "@/lib/load-failure";
+import { useDraft } from "@/lib/use-draft";
 
 /** How long the rule has to rest before it is replayed, as on Add rule. */
 const PREVIEW_DELAY_MS = 400;
@@ -101,8 +102,12 @@ function RulePage() {
       </PageShell>
     );
   }
-  // Keyed by what decides the rule, so a saved change starts the editor and its preview afresh.
-  return <RuleDetail key={ruleText(rule)} policy={policy} rule={rule} />;
+  /*
+   * Keyed by the address, not by the rule's text: another admin's change to this rule, read while
+   * someone types here, must not start the editor afresh and lose what they typed. The editor keeps
+   * what was typed and follows the saved rule only where nothing was (`useDraft`).
+   */
+  return <RuleDetail key={index} policy={policy} rule={rule} />;
 }
 
 function RuleDetail({
@@ -131,10 +136,12 @@ function RuleDetail({
    */
   const reach = useQuery(policyDryRunQueryOptions(withoutRule(policy, rule)));
 
+  // This rule alone, by its id: every other rule stays as it is in force.
   const remove = () =>
-    savePolicy.mutate(withoutRule(policy, rule), {
-      onSuccess: () => void navigate({ to: "/admin/boundaries" }),
-    });
+    savePolicy.mutate(
+      { kind: "remove", ruleId: rule.id },
+      { onSuccess: () => void navigate({ to: "/admin/boundaries" }) },
+    );
 
   return (
     <PageShell backButton={BACK} description={description} title={label.name}>
@@ -294,7 +301,13 @@ function RuleEditor({
   const queryClient = useQueryClient();
   const savePolicy = useMutation(saveActionPolicyMutationOptions(queryClient));
   const current = ruleText(rule);
-  const [draft, setDraft] = useState(current);
+  /*
+   * What is typed over the rule as saved. Untouched, it follows the rule when another admin changes
+   * it; typed in, it keeps what was typed (lib/use-draft.ts).
+   */
+  const text = useDraft({ text: current });
+  const draft = text.values.text;
+  const setDraft = (next: string) => text.set("text", next);
   const [written, setWritten] = useState<WrittenRule | null>(null);
   const [rewriting, setRewriting] = useState(false);
   // The error itself, not its words, so a hold is drawn calmly (lib/load-failure.tsx).
@@ -357,7 +370,7 @@ function RuleEditor({
   };
 
   const reset = () => {
-    setDraft(current);
+    text.discard();
     setWritten(null);
     setProblem(null);
   };
@@ -368,12 +381,22 @@ function RuleEditor({
     // The sentence the new text was written from, while it is still what was written.
     const english =
       written && written.rule.trim() === trimmed ? written.text : null;
+    // This rule's new text alone, by its id: its place, and every other rule, stay as in force.
     savePolicy.mutate(
       {
-        ...withRuleReplaced(policy, rule, trimmed, english),
-        ...(english ? { authoring: { source: "english", text: english } } : {}),
+        kind: "change",
+        ruleId: rule.id,
+        change: {
+          ...ruleChangeOf(rule, trimmed, english),
+          ...(english
+            ? { authoring: { source: "english", text: english } }
+            : {}),
+        },
       },
-      { onError: (thrown: Error) => setProblem(thrown) },
+      {
+        onError: (thrown: Error) => setProblem(thrown),
+        onSuccess: () => setWritten(null),
+      },
     );
   };
 

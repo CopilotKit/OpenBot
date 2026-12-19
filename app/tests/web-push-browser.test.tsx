@@ -3,8 +3,10 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserContext, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { waitUntil } from "../../tests/support/wait-until";
 import { servedHeaders } from "../serve";
 import { ME_PATH, meResponse } from "./accounts-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { notificationsResponse } from "./notifications-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
@@ -14,6 +16,8 @@ import {
   type WebPushServer,
   webPushResponse,
 } from "./web-push-api";
+import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Push notifications in this browser, in a real browser: Settings, Notifications' "Notifications in
@@ -64,7 +68,7 @@ const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "web-push.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],
@@ -166,7 +170,7 @@ const browsers: Browser[] = [];
 beforeAll(async () => {
   if (!asked) return;
   script = await bundle();
-  const figtree = join(packageDir("@fontsource-variable/figtree"), "files");
+  const inter = join(packageDir("@fontsource-variable/inter"), "files");
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -180,8 +184,8 @@ beforeAll(async () => {
         return new Response(Bun.file(join(APP, "public", "sw.js")), {
           headers: servedHeaders("/sw.js"),
         });
-      // Figtree, which the app's stylesheet asks for at ./files/: the widths are the app's own.
-      const font = join(figtree, url.pathname.split("/").pop() ?? "");
+      // Inter, which the app's stylesheet asks for at ./files/: the widths are the app's own.
+      const font = join(inter, url.pathname.split("/").pop() ?? "");
       if (url.pathname.startsWith("/files/") && existsSync(font))
         return new Response(Bun.file(font));
       if (url.pathname.startsWith("/api/")) {
@@ -242,7 +246,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await Promise.all(browsers.map((browser) => browser.close()));
   await server?.stop(true);
-});
+}, BROWSER_TEARDOWN_MS);
 
 /**
  * The Push API's subscribe and getSubscription, answering as Chromium's do. The subscription is
@@ -425,14 +429,6 @@ function removals(): Seen[] {
   );
 }
 
-async function until(check: () => boolean, what: string) {
-  const deadline = Date.now() + 10_000;
-  while (!check()) {
-    if (Date.now() > deadline) throw new Error(`never happened: ${what}`);
-    await Bun.sleep(50);
-  }
-}
-
 /** The key's bytes, as the browser compares them. */
 function keyBytes(key: string): number[] {
   return [...Buffer.from(key.replace(/-/g, "+").replace(/_/g, "/"), "base64")];
@@ -449,10 +445,12 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
         permission: "granted-by-browser",
       });
       const toggle = page.getByRole("switch", { name: TITLE });
-      expect(await toggle.getAttribute("aria-checked")).toBe("false");
+      await expectSettled(() => toggle.getAttribute("aria-checked")).toBe(
+        "false",
+      );
 
       await toggle.click();
-      await until(() => saves().length === 1, "the subscription is saved");
+      await waitUntil(() => saves().length === 1, "the subscription is saved");
       await page.getByRole("switch", { name: TITLE, checked: true }).waitFor();
       const [save] = saves();
       const id = save?.path.slice(WEB_PUSH_SUBSCRIPTIONS_PATH.length + 1);
@@ -483,7 +481,10 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
       expect(pushServer.saved.size).toBe(1);
 
       await toggle.click();
-      await until(() => removals().length === 1, "the subscription is removed");
+      await waitUntil(
+        () => removals().length === 1,
+        "the subscription is removed",
+      );
       await page.getByRole("switch", { name: TITLE, checked: false }).waitFor();
       expect(removals()[0]?.path).toBe(save?.path);
       expect(pushServer.saved.size).toBe(0);
@@ -505,10 +506,10 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
         permission: "granted-by-browser",
       });
       await page.getByRole("switch", { name: TITLE }).click();
-      await until(() => saves().length === 1, "the subscription is saved");
+      await waitUntil(() => saves().length === 1, "the subscription is saved");
 
       await page.reload();
-      await until(() => saves().length === 2, "it is saved again on start");
+      await waitUntil(() => saves().length === 2, "it is saved again on start");
       await style(page);
       const [first, again] = saves();
       expect(again?.path).toBe(first?.path);
@@ -534,7 +535,7 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
           registrations.set(one.scopeURL, one.registrationId);
       });
       await cdp.send("ServiceWorker.enable");
-      await until(
+      await waitUntil(
         () => registrations.has(`${origin}/`),
         "the service worker's registration is known",
       );
@@ -676,9 +677,9 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
           exact: false,
         })
         .waitFor();
-      expect(await page.getByRole("switch", { name: TITLE }).isDisabled()).toBe(
-        true,
-      );
+      await expectSettled(() =>
+        page.getByRole("switch", { name: TITLE }).isDisabled(),
+      ).toBe(true);
       await context.close();
     }, 60_000);
   },
@@ -709,7 +710,7 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
         shows: OFFER,
       });
       await page.getByRole("button", { name: "Enable notifications" }).click();
-      await until(() => saves().length === 1, "the subscription is saved");
+      await waitUntil(() => saves().length === 1, "the subscription is saved");
       await page
         .getByText(OFFER, { exact: true })
         .waitFor({ state: "detached" });
@@ -740,7 +741,7 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
         shows: BOT_ROW,
       });
       await page.getByRole("button", { name: "Turn on" }).click();
-      await until(() => saves().length === 1, "the subscription is saved");
+      await waitUntil(() => saves().length === 1, "the subscription is saved");
       await page
         .getByText(BOT_ROW, { exact: true })
         .waitFor({ state: "detached" });
@@ -762,13 +763,15 @@ describe.skipIf(!asked || !engines.includes("chromium"))(
         const row = page
           .getByText(shows, { exact: true })
           .locator("xpath=ancestor::*[@data-slot='item'][1]");
-        expect(await row.innerText()).toContain(
+        await expectSettled(() => row.innerText()).toContain(
           "add OpenBot to your Home Screen first",
         );
-        expect(await row.innerText()).toContain("iOS 16.4 or later");
-        expect(await page.getByRole("button", { name: button }).count()).toBe(
-          0,
+        await expectSettled(() => row.innerText()).toContain(
+          "iOS 16.4 or later",
         );
+        await expectSettled(() =>
+          page.getByRole("button", { name: button }).count(),
+        ).toBe(0);
         await context.close();
       }
     }, 60_000);
@@ -827,9 +830,13 @@ describe.skipIf(!asked)("notifications in this browser, on screen", () => {
             expect(rowBox).toBeTruthy();
             if (state === "home-screen") {
               // On an iPhone in Safari, what to do first, and no switch that would fail.
-              expect(await toggle.count()).toBe(0);
-              expect(await row.innerText()).toContain("Add to Home Screen");
-              expect(await row.innerText()).toContain("iOS 16.4 or later");
+              await expectSettled(() => toggle.count()).toBe(0);
+              await expectSettled(() => row.innerText()).toContain(
+                "Add to Home Screen",
+              );
+              await expectSettled(() => row.innerText()).toContain(
+                "iOS 16.4 or later",
+              );
             } else {
               const box = await toggle.boundingBox();
               expect(box && rowBox).toBeTruthy();
