@@ -1453,8 +1453,13 @@ fn saved_connected_startup_ignores_missing_native_resources() {
         .err()
         .expect("the manifest is missing");
     let detail = missing.detail.as_deref().unwrap_or_default();
+    let not_found = if cfg!(windows) {
+        "The system cannot find the file specified"
+    } else {
+        "No such file or directory"
+    };
     assert!(
-        detail.starts_with("manifest.json: ") && detail.contains("No such file or directory"),
+        detail.starts_with("manifest.json: ") && detail.contains(not_found),
         "expected the missing-manifest problem, got {missing:?}"
     );
     let shell = Shell::default();
