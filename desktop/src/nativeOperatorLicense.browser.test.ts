@@ -428,7 +428,9 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
             value: { status: "valid", expiresAt: "2040-02-01T00:00:00Z" },
           });
         }, late === "never answers");
-        await page.getByRole("button", { name: "Install", exact: true }).click();
+        await page
+          .getByRole("button", { name: "Install", exact: true })
+          .click();
         const field = page.getByLabel("Operator-issued license", {
           exact: true,
         });
