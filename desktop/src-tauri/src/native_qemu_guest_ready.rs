@@ -495,7 +495,8 @@ fn denied(explanation: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::PermissionDenied, explanation)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
     use std::process::{Child, Command, Stdio};

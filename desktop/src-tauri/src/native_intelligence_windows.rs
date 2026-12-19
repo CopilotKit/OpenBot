@@ -691,7 +691,8 @@ fn migrations_bin(bun: &Path, name: &str) -> PathBuf {
 }
 
 fn thread_capture_phase(steps: &Steps<'_>, pgoptions: &str, sql: &str) -> Result<(), Problem> {
-    let mut delay = Duration::from_secs(1);
+    let mut backoff =
+        openbot_desktop_lib::backoff::Backoff::new(Duration::from_secs(1), Duration::from_secs(8));
     for attempt in 1..=10 {
         let output = quiet::output_within(
             steps.psql(pgoptions).args([
@@ -723,8 +724,7 @@ fn thread_capture_phase(steps: &Steps<'_>, pgoptions: &str, sql: &str) -> Result
             // App API finishes the same bootstrap in the background with retries.
             return Ok(());
         }
-        thread::sleep(delay);
-        delay = (delay * 2).min(Duration::from_secs(8));
+        thread::sleep(backoff.next_wait());
     }
     Ok(())
 }
