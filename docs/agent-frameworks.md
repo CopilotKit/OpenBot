@@ -397,6 +397,7 @@ the same, and your Bot's calls start the same way.
 | `openbotModel` | To an engine this deployment runs, and to a connected Bot that declared `openbot.modelGateway` and an admin let use OpenBot's models | The model OpenBot chose for the run. |
 | `openbotModelRoute` | The same | How the run reaches that model: `via`, `token`, `refresh`, `policy`, and for a connected Bot `url`, the gateway's address. |
 | `openbotOrganization` | Only to an engine this deployment runs | The organization the run is in. |
+| `openbotHarnessProfile` | Only to OpenBot's own engine, for a built-in Bot | Which of the engine's per-model setups the run uses: `claude`, `gpt` or `default`. A connected Bot runs its own harness and is never sent it. |
 | `openbotUnattended` | Only to an engine this deployment runs | `true` when nobody watches the run, such as a routine or a task. |
 
 OpenBot sets each of these itself. A value a request carries under any of these names is replaced or

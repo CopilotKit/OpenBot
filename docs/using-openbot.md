@@ -394,7 +394,8 @@ files icon, beside the canvas and the Computer). It lists, newest first:
 - **Links**: each web address said in the conversation, by you or a Bot, once, with its site and
   how many times it was said.
 - **Sites read**: the websites a Bot read with a web search or by opening a page, each with how many
-  of its pages it read. Open a site to see those pages.
+  of its pages it read. Open a site to see those pages. A page that didn't load (the site refused
+  it, or it wasn't there) isn't listed as read: a Bot never has a page it couldn't open to cite.
 
 On a computer the list opens in the panel beside the conversation. When an artifact or the canvas
 is already there, it drops down from the button instead. On a phone it opens as a sheet.
