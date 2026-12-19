@@ -196,7 +196,17 @@ jobs:
       HOST_TARGET: ${{ inputs.host_target }}
       CHANNEL: ${{ inputs.channel }}
       SEQUENCE: ${{ inputs.sequence }}
+      FIRST_ON_CHANNEL: ${{ inputs.first_on_channel }}
+      PUBLIC_KEY: ${{ vars.OPENBOT_GUEST_PUBLIC_KEY }}
     steps:
+      # The script checks, right before the channel moves, that it still moves forward.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Ruby
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ruby
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: native-guest-${{ inputs.host_target }}-${{ inputs.channel }}-${{ inputs.sequence }}
@@ -247,6 +257,23 @@ jobs:
             exit 1
           fi
           check_served "$numbered" "$want"
+
+          # Right before the channel moves, read what it serves now. A re-run of an older run's
+          # publish job uploads that run's kept artifact, so the sign job's check is not enough: the
+          # script refuses unless this descriptor still moves the channel forward, or is already what
+          # it serves, and checks the live descriptor's signature. Runs share the concurrency group,
+          # so nothing publishes between this read and the upload.
+          # not cached: the channel's live state, read fresh right before it changes
+          status=$(curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 300 --connect-timeout 20 \
+            --silent --show-error --proto '=https' --write-out '%{http_code}' \
+            --output "$RUNNER_TEMP/live-descriptor.json" "$DOWNLOADS_ORIGIN/$current")
+          case "$status:$FIRST_ON_CHANNEL" in
+            200:*) channel_state=(--published-descriptor "$RUNNER_TEMP/live-descriptor.json") ;;
+            403:true | 404:true) channel_state=(--first-on-channel) ;;
+            *) echo "The live descriptor answered HTTP $status (first_on_channel: $FIRST_ON_CHANNEL); refusing to publish" >&2; exit 1 ;;
+          esac
+          ruby "$GITHUB_WORKSPACE/desktop/scripts/publish-native-guest.rb" --check-upload "$current" "${channel_state[@]}" \
+            --host-target "$HOST_TARGET" --channel "$CHANNEL" --expect-public-key "$PUBLIC_KEY"
 
           # Last: the channel's current descriptor, short-cached, then invalidated and checked.
           aws s3 cp "$current" "s3://$DOWNLOADS_BUCKET/$current" --content-type application/json \
