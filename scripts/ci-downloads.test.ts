@@ -710,6 +710,39 @@ exec git-upload-pack "$@"
     expect(readFileSync(count, "utf8").trim()).toBe("2");
     expect(fileAt("v1", "api/openapi.yaml", git)).toBe("openapi: 3.1.0 # v1\n");
   });
+
+  test("a connection that stalls is stopped and tried again, not waited out (main's API spec, 19 Dec 2026)", () => {
+    // One try stalled for curl's 300 s and the step was cancelled before a second. Here the far end
+    // answers nothing on the first connection: the try is stopped at its limit and the next reads it.
+    const count = join(
+      shallow,
+      "..",
+      `${shallow.split("/").pop()}-stall-count`,
+    );
+    const wrapper = join(
+      shallow,
+      "..",
+      `${shallow.split("/").pop()}-stall-upload-pack.sh`,
+    );
+    writeFileSync(
+      wrapper,
+      `#!/bin/sh
+n=$(( $(cat "${count}" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "${count}"
+if [ "$n" -eq 1 ]; then
+  exec sleep 30
+fi
+exec git-upload-pack "$@"
+`,
+      { mode: 0o755 },
+    );
+    run(shallow, "config", "remote.origin.uploadpack", wrapper);
+    const git = gitIn(shallow);
+    // Without a limit this test would wait out the stall and fail on its own time limit.
+    fetchRefs(["refs/tags/v1"], git, noWait, Math.random, 2);
+    expect(readFileSync(count, "utf8").trim()).toBe("2");
+    expect(fileAt("v1", "api/openapi.yaml", git)).toBe("openapi: 3.1.0 # v1\n");
+  });
 });
 
 describe("the retries themselves", () => {
@@ -1434,9 +1467,11 @@ echo '{"ok":true}'`,
  */
 type CheckoutStep = {
   id?: string;
+  name?: string;
   if?: string;
   uses?: string;
   run?: string;
+  env?: Record<string, string>;
   with?: Record<string, unknown>;
   "continue-on-error"?: unknown;
   "timeout-minutes"?: unknown;
@@ -1451,15 +1486,21 @@ const afterFirst = (step: CheckoutStep | undefined, id: string | undefined) =>
     `steps.${id}.outcome == 'failure'`,
     `always() && steps.${id}.outcome == 'failure'`,
   ].includes(String(step?.if ?? "").trim());
+// The folder comes from `${{ github.workspace }}`, which only the runner fills in, never from
+// $GITHUB_WORKSPACE: tests run workflow steps' scripts with the job's environment, and in CI that
+// names this very checkout. Anywhere else the folder is empty or unset, and `:?` stops the command.
+const WORKSPACE = ["$", "{{ github.workspace }}"].join("");
+const CLEAR = ['rm -rf "$', '{FIRST_TRY:?}/.git"'].join("");
 const clearing = (first: CheckoutStep) =>
-  `rm -rf "$GITHUB_WORKSPACE${first.with?.path ? `/${String(first.with.path)}` : ""}/.git"`;
+  `${WORKSPACE}${first.with?.path ? `/${String(first.with.path)}` : ""}`;
 const clears = (
   step: CheckoutStep | undefined,
   first: CheckoutStep | undefined,
 ) =>
   first !== undefined &&
   afterFirst(step, first.id) &&
-  String(step?.run ?? "").trim() === clearing(first);
+  String(step?.run ?? "").trim() === CLEAR &&
+  step?.env?.FIRST_TRY === clearing(first);
 const secondTry = (step: CheckoutStep | undefined, id: string | undefined) =>
   isCheckout(step) && afterFirst(step, id);
 function needsSecondTry(step: CheckoutStep): string | undefined {
@@ -1503,7 +1544,7 @@ export function checkoutProblems(where: string, text: string): string[] {
       const clear = steps[i + 1];
       if (!clears(clear, step)) {
         found.push(
-          `${at}: not followed by a step clearing it for the second try (if: steps.${id}.outcome == 'failure', run: ${clearing(step)})`,
+          `${at}: not followed by a step clearing it for the second try (if: steps.${id}.outcome == 'failure', FIRST_TRY: ${clearing(step).replace(WORKSPACE, "<workspace>")})`,
         );
         return;
       }
@@ -1545,6 +1586,60 @@ describe("a checkout actions/checkout cannot retry is tried again", () => {
     expect(partial).toBeGreaterThan(20);
   });
 
+  test("a clearing step run anywhere but on the runner deletes nothing, though $GITHUB_WORKSPACE names a checkout", () => {
+    // Tests that run workflow steps' scripts pass on the job's environment, where $GITHUB_WORKSPACE
+    // is this very checkout: a step reading its folder from there would delete it mid-suite.
+    const work = mkdtempSync(join(tmpdir(), "clearing-step-"));
+    try {
+      const repo = join(work, "repo");
+      mkdirSync(join(repo, ".git", "objects"), { recursive: true });
+      const sub = join(repo, "ci");
+      mkdirSync(join(sub, ".git"), { recursive: true });
+      const steps = tracked()
+        .filter((path) =>
+          /^\.github\/(workflows|actions)\/.+\.ya?ml$/.test(path),
+        )
+        .flatMap((path) => {
+          const doc = (Bun.YAML.parse(readFileSync(join(ROOT, path), "utf8")) ??
+            {}) as {
+            jobs?: Record<string, { steps?: CheckoutStep[] }>;
+            runs?: { steps?: CheckoutStep[] };
+          };
+          return [
+            ...Object.values(doc.jobs ?? {}).flatMap((job) => job?.steps ?? []),
+            ...(doc.runs?.steps ?? []),
+          ].filter((step) => step.name === "Clear the first try's checkout");
+        });
+      expect(steps.length).toBeGreaterThan(20);
+      const run = (script: string, env: Record<string, string>) =>
+        Bun.spawnSync(["bash", "-c", script], {
+          cwd: repo,
+          env: { ...process.env, GITHUB_WORKSPACE: repo, ...env },
+          stdout: "pipe",
+          stderr: "pipe",
+        });
+      for (const step of steps) {
+        const script = String(step.run);
+        // The step's env as written, as expanded with nothing for the expression, and left out.
+        const literal = step.env ?? {};
+        const blank = Object.fromEntries(
+          Object.entries(literal).map(([key, value]) => [
+            key,
+            value.replace(/\$\{\{[^}]*\}\}/g, ""),
+          ]),
+        );
+        for (const env of [literal, blank, {}]) run(script, env);
+        expect(existsSync(join(repo, ".git", "objects"))).toBe(true);
+        expect(existsSync(join(sub, ".git"))).toBe(true);
+      }
+      // The control: a step reading $GITHUB_WORKSPACE deletes the checkout.
+      run('rm -rf "$GITHUB_WORKSPACE/.git"', {});
+      expect(existsSync(join(repo, ".git"))).toBe(false);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
   test("the rule catches the checkout that failed watched workflows (#4330), and its kin", () => {
     const watched = `
 jobs:
@@ -1560,7 +1655,7 @@ jobs:
     expect(checkoutProblems("ci.yml", watched)).toEqual([
       "ci.yml watched step 1: a partial checkout has no id",
       "ci.yml watched step 1: a partial checkout without continue-on-error: true",
-      "ci.yml watched step 1: not followed by a step clearing it for the second try (if: steps.<id>.outcome == 'failure', run: rm -rf \"$GITHUB_WORKSPACE/.git\")",
+      "ci.yml watched step 1: not followed by a step clearing it for the second try (if: steps.<id>.outcome == 'failure', FIRST_TRY: <workspace>)",
     ]);
     const kin = `
 jobs:
@@ -1573,7 +1668,9 @@ jobs:
         with: &v
           sparse-checkout: scripts/cancelled-by.ts
       - if: always() && steps.checkout.outcome == 'failure'
-        run: rm -rf "$GITHUB_WORKSPACE/.git"
+        env:
+          FIRST_TRY: \${{ github.workspace }}
+        run: rm -rf "\${FIRST_TRY:?}/.git"
       - if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: *v
@@ -1584,7 +1681,9 @@ jobs:
         with:
           submodules: true
       - if: steps.sub.outcome == 'failure'
-        run: rm -rf "$GITHUB_WORKSPACE/.git"
+        env:
+          FIRST_TRY: \${{ github.workspace }}
+        run: rm -rf "\${FIRST_TRY:?}/.git"
       - if: steps.sub.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1607,7 +1706,9 @@ jobs:
           path: pipeline
           sparse-checkout: scripts/gh.sh
       - if: steps.pipeline.outcome == 'failure'
-        run: rm -rf "$GITHUB_WORKSPACE/.git"
+        env:
+          FIRST_TRY: \${{ github.workspace }}
+        run: rm -rf "\${FIRST_TRY:?}/.git"
       - if: steps.pipeline.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: *p
@@ -1616,14 +1717,14 @@ jobs:
       "ci.yml verify step 1: runs after a failure, but its second try's if has no status function, so a failed job skips it",
       "ci.yml verify step 4: the second try's inputs differ from the first's",
       "ci.yml verify step 4: the second try's timeout differs from the first's",
-      "ci.yml verify step 7: not followed by a step clearing it for the second try (if: steps.bare.outcome == 'failure', run: rm -rf \"$GITHUB_WORKSPACE/.git\")",
+      "ci.yml verify step 7: not followed by a step clearing it for the second try (if: steps.bare.outcome == 'failure', FIRST_TRY: <workspace>)",
       "ci.yml verify step 8: a checkout with submodules has no id",
       "ci.yml verify step 8: a checkout with submodules without continue-on-error: true",
-      "ci.yml verify step 8: not followed by a step clearing it for the second try (if: steps.<id>.outcome == 'failure', run: rm -rf \"$GITHUB_WORKSPACE/.git\")",
-      "ci.yml verify step 9: not followed by a step clearing it for the second try (if: steps.pipeline.outcome == 'failure', run: rm -rf \"$GITHUB_WORKSPACE/pipeline/.git\")",
+      "ci.yml verify step 8: not followed by a step clearing it for the second try (if: steps.<id>.outcome == 'failure', FIRST_TRY: <workspace>)",
+      "ci.yml verify step 9: not followed by a step clearing it for the second try (if: steps.pipeline.outcome == 'failure', FIRST_TRY: <workspace>/pipeline)",
       "ci.yml verify step 11: a partial checkout has no id",
       "ci.yml verify step 11: a partial checkout without continue-on-error: true",
-      "ci.yml verify step 11: not followed by a step clearing it for the second try (if: steps.<id>.outcome == 'failure', run: rm -rf \"$GITHUB_WORKSPACE/pipeline/.git\")",
+      "ci.yml verify step 11: not followed by a step clearing it for the second try (if: steps.<id>.outcome == 'failure', FIRST_TRY: <workspace>/pipeline)",
     ]);
     const fixed = `
 jobs:
@@ -1637,7 +1738,9 @@ jobs:
       - name: Clear the first try's checkout
         if: steps.checkout.outcome == 'failure'
         shell: bash
-        run: rm -rf "$GITHUB_WORKSPACE/.git"
+        env:
+          FIRST_TRY: \${{ github.workspace }}
+        run: rm -rf "\${FIRST_TRY:?}/.git"
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

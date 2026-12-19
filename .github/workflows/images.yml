@@ -195,7 +195,9 @@ jobs:
         if: steps.checkout.outcome == 'failure'
         timeout-minutes: 1
         shell: bash
-        run: rm -rf "$GITHUB_WORKSPACE/.git"
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
@@ -251,7 +253,9 @@ jobs:
         if: steps.checkout-2.outcome == 'failure'
         timeout-minutes: 1
         shell: bash
-        run: rm -rf "$GITHUB_WORKSPACE/.git"
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
@@ -294,7 +298,9 @@ jobs:
         if: steps.checkout.outcome == 'failure'
         timeout-minutes: 1
         shell: bash
-        run: rm -rf "$GITHUB_WORKSPACE/ci/.git"
+        env:
+          FIRST_TRY: ${{ github.workspace }}/ci
+        run: rm -rf "${FIRST_TRY:?}/.git"
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
@@ -507,7 +513,9 @@ jobs:
         if: steps.checkout.outcome == 'failure'
         timeout-minutes: 1
         shell: bash
-        run: rm -rf "$GITHUB_WORKSPACE/.git"
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
       # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
       # out: once more here (scripts/ci-downloads.test.ts).
       - name: Check out again, the first try having failed
