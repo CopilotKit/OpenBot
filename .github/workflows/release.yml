@@ -11,8 +11,10 @@ on:
         required: true
         type: choice
         options: [patch, minor, major]
-      # A stable release goes straight from main. A candidate or beta is cut onto `release/X.Y`
-      # first, and a final turns the last candidate on that branch into the release itself.
+      # Every release is published from its own `release/X.Y` branch, never from main. A stable
+      # release, or the first candidate or beta, is cut from a commit on main onto that branch, and
+      # its release PR goes into the branch. A final turns the last candidate on the branch into the
+      # release itself. Main is never frozen: it keeps taking pull requests the whole time.
       kind:
         description: What to release
         required: false
@@ -20,7 +22,7 @@ on:
         type: choice
         options: [stable, rc, beta, final]
       from:
-        description: The commit on main to cut the first candidate or beta from, as a full commit SHA or a branch name (default the tip). A short SHA does not work.
+        description: The commit on main to cut the release branch from, for a stable release or the first candidate or beta, as a full commit SHA or a branch name (default main's tip). A short SHA does not work.
         required: false
         default: ""
         type: string
@@ -62,8 +64,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      # To read CI's runs at this commit (.github/actions/main-green), and to start the release
-      # freeze (Release freeze, below).
+      # To read CI's runs at this commit (.github/actions/main-green), and to start Release signing.
       actions: write
     steps:
       - name: Secrets this job reads are set
@@ -73,32 +74,22 @@ jobs:
           required: CI_APP_PRIVATE_KEY
         env:
           CI_APP_PRIVATE_KEY: ${{ secrets.CI_APP_PRIVATE_KEY != '' }}
-      # Nothing ships from here: the release PR's own required checks run CI on its tree, and
-      # Publish release ships it only on green CI there, reusing main's run when one passed
-      # (scripts/release-ci-gate.ts). So the cut does not wait for main's CI, which took 6 and 12
-      # minutes for 1.2.17 and 1.2.18. It refuses only a commit whose CI already went red.
-      - uses: $/.github/actions/main-green
-        # A release branch's commit has no run of main's CI; Publish release's own gate holds its
-        # release to green CI (scripts/release-ci-gate.ts).
-        if: github.ref == 'refs/heads/main'
-        with:
-          mode: cut
-      # `from` picks where a new release branch starts. Anywhere else it would be ignored, and an
-      # input that is silently ignored is one somebody believes was used.
+      # `from` picks the commit on main a release branch is cut from. Anywhere else it would be
+      # ignored, and an input that is silently ignored is one somebody believes was used.
       - name: Check the inputs
         env:
           KIND: ${{ inputs.kind }}
           FROM: ${{ inputs.from }}
         run: |
           set -euo pipefail
-          if [ -n "$FROM" ] && { [ "$GITHUB_REF" != refs/heads/main ] || { [ "$KIND" != rc ] && [ "$KIND" != beta ]; }; }; then
-            echo "::error::'from' only applies to the first candidate or beta, run from main."
+          if [ -n "$FROM" ] && { [ "$GITHUB_REF" != refs/heads/main ] || [ "$KIND" = final ]; }; then
+            echo "::error::'from' only applies to a stable release or the first candidate or beta, run from main."
             exit 1
           fi
-          # A stable release comes from main. A release branch carries one line of candidates, and
-          # what leaves it as a stable version is the final that finishes them.
+          # A stable release is cut from main onto its release branch. A release branch carries one
+          # line of candidates, and what leaves it as a stable version is the final that finishes them.
           if [ "$KIND" = stable ] && [ "$GITHUB_REF" != refs/heads/main ]; then
-            echo "::error::A stable release is cut from main. From $GITHUB_REF_NAME, cut a candidate, a beta or the final."
+            echo "::error::A stable release is cut from main onto its release branch. From $GITHUB_REF_NAME, cut a candidate, a beta or the final."
             exit 1
           fi
           # A final finishes a candidate, and candidates live on their release branch, never on main.
@@ -116,6 +107,20 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: $/.github/actions/setup-bun
+      - id: from
+        name: The commit this release is cut from
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      # Nothing ships from here: Publish release ships the release only on green CI on its tree,
+      # reusing main's run when one passed (scripts/release-ci-gate.ts). So the cut does not wait for
+      # main's CI, which took 6 and 12 minutes for 1.2.17 and 1.2.18. It refuses only a commit whose
+      # CI already went red: the commit the release branch is cut from.
+      - uses: $/.github/actions/main-green
+        # A release branch's commit has no run of main's CI; Publish release's own gate holds its
+        # release to green CI (scripts/release-ci-gate.ts).
+        if: github.ref == 'refs/heads/main'
+        with:
+          sha: ${{ steps.from.outputs.sha }}
+          mode: cut
       # Two open release PRs would each carry a version computed before the other existed, and
       # whichever merged second would publish notes that skip a release. Every open PR, all pages,
       # through scripts/gh.sh, which tries a timeout, a 5xx or a rate limit again (a github-script
@@ -177,20 +182,25 @@ jobs:
             exit 1
           fi
 
+          # Run from main, a release is cut onto its release branch from a commit on main, so the
+          # branch holds nothing main never had: a stable release, or the first candidate or beta.
+          # A stable release whose branch exists already (a patch, X.Y.1 after X.Y.0) brings that
+          # commit of main into the branch: everything on main ships, as for X.Y.0.
           new_branch=""
-          if [ "$KIND" = rc ] || [ "$KIND" = beta ]; then
-            if [ "$GITHUB_REF" = refs/heads/main ]; then
-              # The first candidate or beta starts the release branch. It starts from a commit on
-              # main, so the branch holds nothing main never had.
-              git merge-base --is-ancestor HEAD origin/main || {
-                echo "::error::$(git rev-parse HEAD) is not on main."
-                exit 1
-              }
+          update_branch=""
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            git merge-base --is-ancestor HEAD origin/main || {
+              echo "::error::$(git rev-parse HEAD) is not on main."
+              exit 1
+            }
+            if git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then
               # A branch that already exists has candidates on it, and the next one belongs there.
-              if git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then
+              if [ "$KIND" != stable ]; then
                 echo "::error::$branch already exists. To cut the next candidate or beta, run from it."
                 exit 1
               fi
+              update_branch=$branch
+            else
               new_branch=$branch
             fi
           fi
@@ -224,6 +234,7 @@ jobs:
           fi
           {
             echo "new_branch=$new_branch"
+            echo "update_branch=$update_branch"
             echo "sha=$(git rev-parse HEAD)"
           } >> "$GITHUB_OUTPUT"
 
@@ -284,22 +295,24 @@ jobs:
           {
             echo "## Release v$VERSION"
             echo
-            echo "Merging this publishes the image, tags the commit and creates the GitHub Release."
+            echo "Merging this into its release branch publishes the image, tags the commit and"
+            echo "creates the GitHub Release. Main stays open the whole time; the merge back to main"
+            echo "opens once it is published."
             echo
-            echo "This merges itself once every required check passes, when it was cut with"
-            echo "\`bash scripts/release-cut.sh\` (docs/releasing.md). Its \`release freeze\` check"
-            echo "passes only once the OpenBot server images and release files at v$VERSION, the"
-            echo "tag backend-images.env now names, are published, so nothing merges it before them."
+            echo "\`bash scripts/release-cut.sh\` merges it as you once every check on it has passed"
+            echo "(docs/releasing.md). Its \`release freeze\` check passes only once the OpenBot server"
+            echo "images and release files at v$VERSION, the tag backend-images.env now names, are"
+            echo "published, so nothing merges it before them."
             echo
             echo "Before it merges:"
             echo "- [ ] The notes below describe what a deployment does differently"
             echo "- [ ] The smoke journey passed against a licensed deployment, and the result is"
             echo "      pasted in a comment: \`bash scripts/start.sh && bun run test:smoke\`,"
             echo "      with OPENBOT_SMOKE_COOKIE set to a signed-in session (docs/releasing.md)."
-            echo "      Auto-merge does not wait for this: run it while the images are published."
+            echo "      The cut does not wait for this: run it while the images are published."
             echo
             echo "Merging checks this commit before it builds: the full suite, or, when this PR"
-            echo "changes only the release files, main's passing CI on the commit it merges onto."
+            echo "changes only the release files, main's passing CI on the commit it was cut from."
             echo "There is nothing to check about CI here. The journey is the part CI cannot do: it"
             echo "needs a licence, and a licence belongs to the machine it was issued for."
             echo
@@ -318,24 +331,14 @@ jobs:
           git --no-pager diff -- package.json CHANGELOG.md backend-images.env desktop/src-tauri/Cargo.toml desktop/src-tauri/Cargo.lock desktop/intelligence-cli.json
           cat /tmp/pr-body.md
 
-      # The first candidate or beta needs its branch before a PR can target it. It is made through
-      # the API with this run's token, so the checkout never holds a credential.
-      - name: Cut the release branch
-        if: steps.prepare.outputs.new_branch != '' && !inputs.dry_run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ steps.prepare.outputs.new_branch }}
-          SHA: ${{ steps.prepare.outputs.sha }}
-        run: |
-          set -euo pipefail
-          bash scripts/gh.sh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$BRANCH" -f "sha=$SHA"
-
       # Pushed and opened with the CI App's token: a push or pull request GITHUB_TOKEN makes starts
       # no workflow, and a dispatched run never counts for main's rules, so the release PR sat with
       # no checks until a person closed and reopened it (1.2.18's). An App token's push and
       # pull request start the pull_request checks as a person's do
       # (https://docs.github.com/en/actions/concepts/security/github_token). The publish path still
-      # runs the full suite against the release commit before it builds anything.
+      # runs the full suite against the release commit before it builds anything. Workflows write:
+      # the release branch is cut from a commit of main that may be behind main's tip, and a token
+      # without it cannot make a ref whose .github/workflows differ from main's (scripts/release-refs.ts).
       - id: ci-app
         if: '!inputs.dry_run'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -344,6 +347,50 @@ jobs:
           private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
+          permission-workflows: write
+
+      # The release branch, before a PR can target it: made at the commit of main the release is cut
+      # from, through the API, so the checkout never holds a credential.
+      - name: Cut the release branch
+        if: steps.prepare.outputs.new_branch != '' && !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ steps.ci-app.outputs.token }}
+          BRANCH: ${{ steps.prepare.outputs.new_branch }}
+          SHA: ${{ steps.prepare.outputs.sha }}
+        run: |
+          set -euo pipefail
+          bash scripts/gh.sh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$BRANCH" -f "sha=$SHA"
+          echo "Cut $BRANCH at $SHA."
+
+      # A stable patch on a release branch that exists already takes everything on main up to the
+      # commit it is cut from: one commit on top of the branch whose tree is exactly that commit's,
+      # so the release is what main's CI tested. Not a merge: the merge back to main is squashed, so
+      # main does not hold the branch's history, and a merge conflicts wherever main changed a file
+      # again after a fix was cherry-picked. Every fix lands on main first and the previous release's
+      # merge back brought its version to main, so main's tree holds everything the branch does. The
+      # branch only moves forward (no force), so its history stays.
+      - name: Bring main into the release branch
+        if: steps.prepare.outputs.update_branch != '' && !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ steps.ci-app.outputs.token }}
+          BRANCH: ${{ steps.prepare.outputs.update_branch }}
+          SHA: ${{ steps.prepare.outputs.sha }}
+          VERSION: v${{ steps.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          ref="heads/$BRANCH"
+          tree="$(bash scripts/gh.sh api "$repo/git/commits/$SHA" --jq .tree.sha)"
+          tip="$(bash scripts/gh.sh api "$repo/git/ref/$ref" --jq .object.sha)"
+          if [ "$(bash scripts/gh.sh api "$repo/git/commits/$tip" --jq .tree.sha)" = "$tree" ]; then
+            echo "$BRANCH already holds main's tree at $SHA."
+            exit 0
+          fi
+          commit="$(bash scripts/gh.sh api "$repo/git/commits" -f "tree=$tree" -f "parents[]=$tip" \
+            -f "message=Bring main at $SHA into $BRANCH for $VERSION" --jq .sha)"
+          bash scripts/gh.sh api -X PATCH "$repo/git/refs/$ref" -f "sha=$commit" -F force=false >/dev/null
+          echo "$BRANCH now holds main's tree at $SHA, as $commit."
+
       - name: Open the release PR
         id: release-pr
         if: '!inputs.dry_run'
@@ -374,20 +421,5 @@ jobs:
           bash scripts/gh.sh workflow run release-signing.yml -R "$GITHUB_REPOSITORY" \
             --ref "release/publish/$VERSION" -f version="$VERSION"
           echo "Started Release signing for $VERSION on release/publish/$VERSION."
-
-      # A stable release, or the final that finishes a candidate, is cut: from now until it is
-      # Latest, main takes only this release's own pull requests, in this repository and in those
-      # released with it (scripts/release-freeze.ts). Started here, after its PR is open, so the
-      # switch's sweep gives that PR its passing check. A dispatch, so the freeze is switched by
-      # main's own workflow, the one a person runs by hand to turn it off. A candidate or beta
-      # never becomes Latest, so it freezes nothing.
-      - name: Freeze main for the release
-        if: '!inputs.dry_run && (inputs.kind == ''stable'' || inputs.kind == ''final'')'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: v${{ steps.prepare.outputs.version }}
-        run: |
-          set -euo pipefail
-          bash scripts/gh.sh workflow run release-freeze.yml -R "$GITHUB_REPOSITORY" --ref main \
-            -f action=on -f version="$VERSION"
-          echo "Started the release freeze for $VERSION: main takes only its own pull requests until it is Latest."
+      # Nothing freezes main. The release is its own branch, and main keeps taking pull requests
+      # from the cut to Latest and after (docs/releasing.md, scripts/release-never-main.test.ts).

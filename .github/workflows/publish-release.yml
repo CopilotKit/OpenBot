@@ -1,12 +1,13 @@
 name: Publish release
 
 # Merging a release PR is the trigger. Nothing here is dispatched by hand, so a published release is
-# always a reviewed commit on main, and the tag is created by this workflow rather than by a person
-# with a terminal.
+# always a reviewed commit on its release branch, and the tag is created by this workflow rather than
+# by a person with a terminal.
 #
-# Stable releases merge into main. Candidates and betas merge into their own `release/X.Y` branch,
-# and so does the final cut from a candidate, so those branches are watched too. The release PRs'
-# own branches live under `release/publish/`, which `release/**` would also match, so they are
+# Every release, stable, candidate, beta or final, merges into its own `release/X.Y` branch, cut from
+# a commit on main; nothing is released from main, and main is never frozen (docs/releasing.md).
+# main stays in the trigger only so `classify` can refuse a release PR merged into it. The release
+# PRs' own branches live under `release/publish/`, which `release/**` would also match, so they are
 # left out: a push to a PR branch is never a release.
 on:
   push:
@@ -102,6 +103,13 @@ jobs:
     if: needs.metadata.outputs.is_release == 'true'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10 # two API calls per ref
+    # Holds CI_APP_PRIVATE_KEY, the CI App's key (scripts/bot-prs.test.ts). A release is published
+    # from its release branch while main stays open, so main's workflows may have moved on since the
+    # branch was cut, and this run's token is then refused the tag (HTTP 403). The App's token, which
+    # holds the workflows permission, makes it instead (scripts/release-refs.ts). A tag the App makes
+    # is a push other workflows see: Desktop macOS signing's run on it waits for its reviewers, and is
+    # not needed when the release was signed at its cut.
+    environment: ci-app
     permissions:
       contents: write
     steps:
@@ -136,9 +144,17 @@ jobs:
       - uses: $/.github/actions/setup-bun
         with:
           cache: "false"
+      - id: ci-app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
       - name: Create the tag and the release's branches
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_REFS_WORKFLOWS_TOKEN: ${{ steps.ci-app.outputs.token }}
           VERSION: ${{ needs.metadata.outputs.version }}
           PRERELEASE: ${{ needs.metadata.outputs.prerelease }}
         run: |
@@ -973,9 +989,9 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # A final cut from a candidate is published from `release/X.Y`, so main has not seen it: the
-  # version bump, the changelog section and any fix made while the candidates were tested are all
-  # on the release branch only. This opens the PR that brings them home. It is a PR and not a push,
+  # A stable release, or a final cut from a candidate, is published from `release/X.Y`, so main has
+  # not seen it: the version bump and the changelog section are on the release branch only (a fix
+  # lands on main first and is cherry-picked onto the branch). This opens the PR that brings them home. It is a PR and not a push,
   # so a person reviews it, and it only opens, so a conflict is a conflict for a person to resolve.
   # A PR opened with the workflow's token does not start CI, so the body says to push or close and
   # reopen it before merging.
@@ -1120,7 +1136,9 @@ jobs:
           bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$MERGE_BRANCH" \
             --title "Merge $BRANCH back into main" --body "$body"
 
-  # A stable release is cut from main, and its release PR pinned `backend-images.env` to the release's
+  # Nothing is released from main any more (`classify` refuses it), so this never runs; the merge
+  # back above puts main's own `backend-images.env` back. What it did, for a release merged into main:
+  # the release PR pinned `backend-images.env` to the release's
   # version, so a checkout of the release runs the OpenBot images of that release. main runs the
   # images built from main (`main`), so this opens the PR that sets the line to `main` again
   # (scripts/release-main-images.sh). It writes `main` rather than copying the line from the commit
