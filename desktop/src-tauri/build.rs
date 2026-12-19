@@ -247,9 +247,19 @@ where
 
 fn verify_windows_native_bundle(directory: &std::path::Path, bytes: &[u8], target: &str) {
     use sha2::{Digest, Sha256};
-    use std::collections::BTreeSet;
     use std::io::Seek as _;
 
+    // Serde can also read a derived struct from a positional sequence.
+    let json: serde_json::Value = serde_json::from_slice(bytes)
+        .unwrap_or_else(|error| panic!("invalid Windows native vNext manifest: {error}"));
+    assert!(
+        json.get("files")
+            .and_then(serde_json::Value::as_object)
+            .is_some_and(|files| files.values().all(serde_json::Value::is_object)),
+        "the Windows native vNext manifest and resource records must be JSON objects"
+    );
+    drop(json);
+    // Deserialize the original bytes so duplicate keys are still visible.
     let manifest: WindowsNativeManifest = serde_json::from_slice(bytes)
         .unwrap_or_else(|error| panic!("invalid Windows native vNext manifest: {error}"));
     assert!(
@@ -267,13 +277,7 @@ fn verify_windows_native_bundle(directory: &std::path::Path, bytes: &[u8], targe
             .is_some_and(|file| file.executable),
         "the Windows native vNext manifest needs embedded PostgreSQL at database/bin/postgres.exe"
     );
-    let mut names = BTreeSet::new();
-    for name in files.keys() {
-        assert!(
-            name.split('/').all(windows_native_component) && names.insert(name.to_lowercase()),
-            "unsafe or ambiguous Windows native vNext resource path {name:?}"
-        );
-    }
+    verify_windows_native_paths(files.keys().map(String::as_str));
 
     let mut pending = vec![(directory.to_path_buf(), String::new())];
     while let Some((directory, prefix)) = pending.pop() {
@@ -341,6 +345,31 @@ fn verify_windows_native_bundle(directory: &std::path::Path, bytes: &[u8], targe
     );
 }
 
+fn verify_windows_native_paths<'a>(names: impl Iterator<Item = &'a str>) {
+    use std::collections::{btree_map::Entry, BTreeMap};
+
+    let mut paths = BTreeMap::from([(String::from("manifest.json"), ("manifest.json", true))]);
+    for name in names {
+        assert!(
+            name.split('/').all(windows_native_component),
+            "unsafe or ambiguous Windows native vNext resource path {name:?}"
+        );
+        let ancestors = name.match_indices('/').map(|(at, _)| (&name[..at], false));
+        for (path, is_file) in ancestors.chain(std::iter::once((name, true))) {
+            match paths.entry(path.to_lowercase()) {
+                Entry::Vacant(entry) => {
+                    entry.insert((path, is_file));
+                }
+                Entry::Occupied(entry) if !is_file && *entry.get() == (path, false) => {}
+                Entry::Occupied(entry) => panic!(
+                    "unsafe or ambiguous Windows native vNext resource path {name:?}: {path:?} conflicts with {:?}",
+                    entry.get().0
+                ),
+            }
+        }
+    }
+}
+
 fn windows_native_component(name: &str) -> bool {
     if name.is_empty()
         || name.ends_with(['.', ' '])
@@ -397,6 +426,10 @@ fn windows_native_metadata(path: &std::path::Path) -> std::fs::Metadata {
 fn windows_native_amd64_pe(file: &mut std::fs::File) -> std::io::Result<bool> {
     use std::io::{Read as _, Seek as _, SeekFrom};
 
+    const FILE_EXECUTABLE_IMAGE: u16 = 0x0002;
+    const SIGNATURE_AND_COFF_LEN: u64 = 24;
+    const MIN_PE32_PLUS_OPTIONAL_HEADER_LEN: u64 = 112;
+
     let mut dos = [0; 64];
     file.read_exact(&mut dos)?;
     if &dos[..2] != b"MZ" {
@@ -409,11 +442,33 @@ fn windows_native_amd64_pe(file: &mut std::fs::File) -> std::io::Result<bool> {
     file.seek(SeekFrom::Start(offset))?;
     let mut header = [0; 26];
     file.read_exact(&mut header)?;
+    let section_count = u16::from_le_bytes([header[6], header[7]]);
     let optional_header_size = u64::from(u16::from_le_bytes([header[20], header[21]]));
-    Ok(&header[..6] == b"PE\0\0\x64\x86"
-        && header[24..26] == [0x0b, 0x02]
-        && optional_header_size >= 112
-        && offset + 24 + optional_header_size <= file.metadata()?.len())
+    let characteristics = u16::from_le_bytes([header[22], header[23]]);
+    let mut section = [0; 40];
+    let table_start = offset + SIGNATURE_AND_COFF_LEN + optional_header_size;
+    let table_end = table_start + u64::from(section_count) * section.len() as u64;
+    let file_size = file.metadata()?.len();
+    if &header[..6] != b"PE\0\0\x64\x86"
+        || header[24..26] != [0x0b, 0x02]
+        || optional_header_size < MIN_PE32_PLUS_OPTIONAL_HEADER_LEN
+        || characteristics & FILE_EXECUTABLE_IMAGE == 0
+        || section_count == 0
+        || table_end > file_size
+    {
+        return Ok(false);
+    }
+
+    file.seek(SeekFrom::Start(table_start))?;
+    for _ in 0..section_count {
+        file.read_exact(&mut section)?;
+        let raw_size = u64::from(u32::from_le_bytes(section[16..20].try_into().unwrap()));
+        let raw_start = u64::from(u32::from_le_bytes(section[20..24].try_into().unwrap()));
+        if raw_size != 0 && (raw_start < table_end || raw_start + raw_size > file_size) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /**
