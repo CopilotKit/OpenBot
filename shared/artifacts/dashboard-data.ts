@@ -67,7 +67,10 @@ export function filteredRows(
     .map((filter) => ({
       filter,
       index: columnIndex(dataset, filter.field),
-      value: state[filter.id]?.trim() ?? "",
+      value:
+        filter.type === "search"
+          ? (state[filter.id]?.trim() ?? "")
+          : (state[filter.id] ?? ""),
     }))
     .filter((entry) => entry.index >= 0 && entry.value !== "");
   if (active.length === 0) return dataset.rows;
