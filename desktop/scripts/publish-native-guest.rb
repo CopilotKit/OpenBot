@@ -25,6 +25,11 @@
 # forward from the live descriptor (--published-descriptor, whose signature it checks too), or is
 # already exactly what the channel serves. A re-run of an older run's publish job, with its kept
 # artifact, must not move the channel back.
+#
+# Every descriptor this script reads or writes (the live one, the one to upload, and its own signed
+# output) goes through verified_descriptor, which reads it with Desktop's verifier's rules (all but
+# the checks against Desktop's bundled policy), so a "moves forward" decision is never made on bytes
+# Desktop would read differently or not at all.
 
 require "base64"
 require "digest"
@@ -33,6 +38,7 @@ require "json"
 require "open3"
 require "openssl"
 require "optparse"
+require "strscan"
 
 TARGETS = {
     "aarch64-apple-darwin" => "aarch64-unknown-linux-gnu",
@@ -40,6 +46,7 @@ TARGETS = {
 }.freeze
 MAX_SEQUENCE = (1 << 53) - 1
 MAX_U32 = (1 << 32) - 1
+MAX_U64 = (1 << 64) - 1
 DECIMAL = /\A(?:0|[1-9][0-9]*)\z/
 OCTET = /\A(?:0|[1-9][0-9]{0,2})\z/
 HOST_LABEL = /\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z/
@@ -85,39 +92,198 @@ unless options[:published_descriptor].nil? ^ options[:first_on_channel].nil?
     abort "Give exactly one of --published-descriptor or --first-on-channel"
 end
 
-# A signed descriptor envelope's payload, only if its signature verifies with the base64 Ed25519
-# public key given. Desktop verifies the same way (native_guest_delivery.rs).
-def verified_payload(bytes, public_key, what)
-    raw = Base64.strict_decode64(public_key.to_s.strip)
+# Strict JSON, read the way Desktop's serde_json reads it: RFC 8259 only, UTF-8, a repeated key in
+# an object refused, at most 128 levels deep. Ruby's JSON.parse keeps the last of a repeated key and
+# skips /* */ comments (json 2.9), so the same bytes could read as sequence 2 here while every
+# Desktop refuses them. The json gem has no switch for either in the versions the workflow's apt
+# Ruby may bring, so this small reader is the one place a descriptor is parsed.
+class StrictJSON
+    Error = Class.new(StandardError)
+    SPACE = /[ \t\n\r]*/
+    NUMBER = /-?(?:0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/
+    ESCAPES = { '"' => '"', "\\" => "\\", "/" => "/", "b" => "\b", "f" => "\f", "n" => "\n", "r" => "\r",
+                "t" => "\t" }.freeze
+    DEPTH = 128
+
+    def self.parse(bytes)
+        text = bytes.dup.force_encoding(Encoding::UTF_8)
+        raise Error, "it is not UTF-8 text" unless text.valid_encoding?
+        new(text).document
+    end
+
+    def initialize(text)
+        @scanner = StringScanner.new(text)
+        @depth = 0
+    end
+
+    def document
+        result = value
+        @scanner.skip(SPACE)
+        refuse("it is not JSON: unexpected text") unless @scanner.eos?
+        result
+    end
+
+    private
+
+    def refuse(message)
+        raise Error, "#{message} at byte #{@scanner.pos}"
+    end
+
+    def value
+        @scanner.skip(SPACE)
+        if @scanner.skip(/\{/) then nested { object }
+        elsif @scanner.skip(/\[/) then nested { array }
+        elsif @scanner.skip(/"/) then string
+        elsif @scanner.skip(/true/) then true
+        elsif @scanner.skip(/false/) then false
+        elsif @scanner.skip(/null/) then nil
+        elsif (number = @scanner.scan(NUMBER))
+            @scanner[1] || @scanner[2] ? Float(number) : Integer(number, 10)
+        else
+            refuse("it is not JSON: unexpected text")
+        end
+    end
+
+    def nested
+        @depth += 1
+        refuse("it is nested too deeply") if @depth > DEPTH
+        result = yield
+        @depth -= 1
+        result
+    end
+
+    def object
+        result = {}
+        @scanner.skip(SPACE)
+        return result if @scanner.skip(/\}/)
+        loop do
+            @scanner.skip(SPACE)
+            refuse("it is not JSON: expected a key") unless @scanner.skip(/"/)
+            key = string
+            refuse("duplicate key #{key.inspect}") if result.key?(key)
+            @scanner.skip(SPACE)
+            refuse("it is not JSON: expected :") unless @scanner.skip(/:/)
+            result[key] = value
+            @scanner.skip(SPACE)
+            next if @scanner.skip(/,/)
+            return result if @scanner.skip(/\}/)
+            refuse("it is not JSON: expected , or }")
+        end
+    end
+
+    def array
+        result = []
+        @scanner.skip(SPACE)
+        return result if @scanner.skip(/\]/)
+        loop do
+            result << value
+            @scanner.skip(SPACE)
+            next if @scanner.skip(/,/)
+            return result if @scanner.skip(/\]/)
+            refuse("it is not JSON: expected , or ]")
+        end
+    end
+
+    # After the opening quote. Raw control characters and lone surrogates are refused, as serde does.
+    def string
+        result = +""
+        loop do
+            if (plain = @scanner.scan(/[^"\\\x00-\x1f]+/)) then result << plain
+            elsif @scanner.skip(/"/) then return result
+            elsif @scanner.skip(/\\u([0-9a-fA-F]{4})/)
+                unit = @scanner[1].hex
+                if (0xD800..0xDBFF).cover?(unit) && @scanner.skip(/\\u([dD][c-fC-F][0-9a-fA-F]{2})/)
+                    unit = 0x10000 + ((unit - 0xD800) << 10) + (@scanner[1].hex - 0xDC00)
+                elsif (0xD800..0xDFFF).cover?(unit)
+                    refuse("it is not JSON: a lone surrogate")
+                end
+                result << unit.chr(Encoding::UTF_8)
+            elsif @scanner.skip(%r{\\(["\\/bfnrt])}) then result << ESCAPES.fetch(@scanner[1])
+            else
+                refuse("it is not JSON: a bad string")
+            end
+        end
+    end
+end
+
+DescriptorError = Class.new(StandardError)
+ENVELOPE_FIELDS = %w[payload signature].freeze
+DESCRIPTOR_FIELDS = %w[kind version sequence minimum_eligible_sequence channel host_target guest_target
+                       compatibility asset].freeze
+COMPATIBILITY_FIELDS = %w[minimum_launcher firmware boot_policy data_layout].freeze
+ASSET_FIELDS = %w[byte_length sha256 uri].freeze
+
+# An object with exactly these fields, as serde's deny_unknown_fields structs read it.
+def fields(value, names, what)
+    raise DescriptorError, "#{what} must be a JSON object" unless value.is_a?(Hash)
+    unknown = value.keys - names
+    raise DescriptorError, "#{what} has an unknown field #{unknown.first.inspect}" unless unknown.empty?
+    missing = names - value.keys
+    raise DescriptorError, "#{what} has no #{missing.first.inspect}" unless missing.empty?
+    value
+end
+
+def within?(value, range)
+    value.is_a?(Integer) && range.cover?(value)
+end
+
+# A signed descriptor envelope's payload, only if Desktop's GuestPolicy::verify
+# (native_guest_delivery.rs) would accept it for this host target and channel: at most 64 KiB; an
+# object of exactly a base64 payload and a base64 64-byte Ed25519 signature over it by the given
+# key; a payload object of exactly Desktop's fields, with the types and ranges it reads them into.
+# Desktop also checks the asset URL and the compatibility against its bundled policy, which this
+# script does not have here. Both the live descriptor and the one to upload are read through this.
+def verified_descriptor(bytes, public_key, what, host_target, channel)
+    raw = begin
+        Base64.strict_decode64(public_key.to_s.strip)
+    rescue ArgumentError
+        ""
+    end
     abort "The guest public key must be 32 bytes of base64" unless raw.bytesize == 32
     verifier = OpenSSL::PKey.read(ED25519_SPKI_PREFIX + raw)
-    envelope = JSON.parse(bytes)
+    raise DescriptorError, "it is larger than Desktop reads" if bytes.bytesize > DOCUMENT_LIMIT
+    envelope = fields(StrictJSON.parse(bytes), ENVELOPE_FIELDS, "the envelope")
+    raise DescriptorError, "the envelope's payload and signature must be text" unless envelope.values.all?(String)
     payload_bytes = Base64.strict_decode64(envelope.fetch("payload"))
     signature = Base64.strict_decode64(envelope.fetch("signature"))
     unless signature.bytesize == 64 && verifier.verify(nil, signature, payload_bytes)
         abort "The #{what} is not signed by the guest key Desktop trusts"
     end
-    JSON.parse(payload_bytes)
-rescue JSON::ParserError, ArgumentError, KeyError, TypeError, OpenSSL::PKey::PKeyError => error
-    abort "The #{what} cannot be read: #{error.message}"
+    payload = fields(StrictJSON.parse(payload_bytes), DESCRIPTOR_FIELDS, "the payload")
+    compatibility = fields(payload.fetch("compatibility"), COMPATIBILITY_FIELDS, "the compatibility")
+    asset = fields(payload.fetch("asset"), ASSET_FIELDS, "the asset")
+    unless payload["kind"] == "openbot-native-guest" && payload["host_target"] == host_target &&
+        payload["channel"] == channel
+        abort "The #{what} is for #{payload['host_target']} #{payload['channel']} (#{payload['kind']}), " \
+            "not #{host_target} #{channel}"
+    end
+    sequence = payload["sequence"]
+    {
+        "its version is not 1" => within?(payload["version"], 1..1),
+        "its sequence is not from 1 to #{MAX_SEQUENCE}" => within?(sequence, 1..MAX_SEQUENCE),
+        "its minimum eligible sequence is not from 1 to its sequence" =>
+            within?(sequence, 1..MAX_SEQUENCE) && within?(payload["minimum_eligible_sequence"], 1..sequence),
+        "its guest target is not #{TARGETS[host_target]}" => payload["guest_target"] == TARGETS[host_target],
+        "its minimum launcher is not from 1 to #{MAX_U32}" => within?(compatibility["minimum_launcher"], 1..MAX_U32),
+        "its compatibility names are not text" =>
+            compatibility.values_at("firmware", "boot_policy", "data_layout").all?(String),
+        "its asset size is not from 1 to #{MAX_U64}" => within?(asset["byte_length"], 1..MAX_U64),
+        "its asset sha256 is not 64 lowercase hex digits" => asset["sha256"].is_a?(String) && SHA256.match?(asset["sha256"]),
+        "its asset uri is not text" => asset["uri"].is_a?(String),
+    }.each { |reason, ok| raise DescriptorError, reason unless ok }
+    payload
+rescue DescriptorError, StrictJSON::Error, ArgumentError, OpenSSL::PKey::PKeyError => error
+    abort "The #{what} is not one Desktop accepts: #{error.message}"
 end
 
 # The channel only moves forward. Desktop keeps a floor per installation only, so a new install
 # would take a lower sequence (an older guest) or a lower security floor without complaint. Compare
-# with the descriptor the channel serves now, once its signature verifies; --first-on-channel says
+# with the descriptor the channel serves now, once Desktop would accept it; --first-on-channel says
 # nothing is published yet.
 def check_moves_forward(path, public_key, host_target, channel, sequence, minimum)
-    published = verified_payload(File.read(path), public_key, "published descriptor")
-    unless published["kind"] == "openbot-native-guest" && published["host_target"] == host_target &&
-        published["channel"] == channel
-        abort "The published descriptor is for #{published['host_target']} #{published['channel']} " \
-            "(#{published['kind']}), not #{host_target} #{channel}"
-    end
-    was_sequence = published["sequence"]
-    was_minimum = published["minimum_eligible_sequence"]
-    unless was_sequence.is_a?(Integer) && was_minimum.is_a?(Integer)
-        abort "The published descriptor has no integer sequence and minimum eligible sequence"
-    end
+    published = verified_descriptor(File.binread(path), public_key, "published descriptor", host_target, channel)
+    was_sequence = published.fetch("sequence")
+    was_minimum = published.fetch("minimum_eligible_sequence")
     unless sequence > was_sequence
         abort "The sequence #{sequence} is not higher than the published #{was_sequence}"
     end
@@ -129,14 +295,9 @@ end
 if options[:check_upload]
     missing = %i[host_target channel expect_public_key].reject { |key| options[key] }
     abort "--check-upload needs #{missing.map { |key| "--#{key.to_s.tr('_', '-')}" }.join(', ')}" unless missing.empty?
-    upload = File.read(options.fetch(:check_upload))
+    upload = File.binread(options.fetch(:check_upload))
     public_key = options.fetch(:expect_public_key)
-    payload = verified_payload(upload, public_key, "descriptor to upload")
-    unless payload["kind"] == "openbot-native-guest" && payload["host_target"] == options[:host_target] &&
-        payload["channel"] == options[:channel] && payload["sequence"].is_a?(Integer) &&
-        payload["minimum_eligible_sequence"].is_a?(Integer)
-        abort "The descriptor to upload is not a #{options[:host_target]} #{options[:channel]} guest descriptor"
-    end
+    payload = verified_descriptor(upload, public_key, "descriptor to upload", options[:host_target], options[:channel])
     published = options[:published_descriptor]
     if published && File.binread(published) == upload
         puts "The channel already serves sequence #{payload['sequence']}"
@@ -301,14 +462,12 @@ payload = {
 }
 payload_bytes = JSON.generate(payload)
 signature = key.sign(nil, payload_bytes)
-abort "Expected a 64-byte Ed25519 signature" unless signature.bytesize == 64
-verifier = OpenSSL::PKey.read(spki)
-abort "The new signature does not verify" unless verifier.verify(nil, signature, payload_bytes)
 envelope = JSON.generate({
     "payload" => Base64.strict_encode64(payload_bytes),
     "signature" => Base64.strict_encode64(signature),
 }) + "\n"
-abort "The signed descriptor is larger than Desktop accepts" if envelope.bytesize > DOCUMENT_LIMIT
+# Read back what was signed exactly as the upload check and Desktop will read it.
+verified_descriptor(envelope, public_key, "signed descriptor", host_target, channel)
 File.write(File.join(descriptors, "#{sequence}.json"), envelope)
 File.write(File.join(channel_root, "descriptor.json"), envelope)
 
