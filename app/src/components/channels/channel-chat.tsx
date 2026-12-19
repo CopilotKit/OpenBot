@@ -44,6 +44,7 @@ import {
 } from "@/components/channels/composer/kept-first-message";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
+import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { LostBotNotice } from "@/components/channels/lost-bot-notice";
@@ -4792,7 +4793,7 @@ export function ChannelChat({
             // What waits as queued goes once the conversation is free (`askFreeFirst`).
             freeToSend={freeToSend}
             // An unsent reply stays with this conversation when somebody looks at another one.
-            draftKey={`conversation:${channel.id}`}
+            draftKey={conversationDraftKey(channel.id)}
             composerOpening={composerOpenings}
             attachmentLimits={attachmentLimits}
             starterSuggestions={

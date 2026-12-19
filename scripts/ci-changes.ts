@@ -1894,6 +1894,7 @@ function liveDeps(
           if (!present()) {
             historyCommand([
               "git",
+              // not a download: an optional read inside the history's time budget; a miss skips this tree
               "fetch",
               "--no-tags",
               "--filter=blob:none",

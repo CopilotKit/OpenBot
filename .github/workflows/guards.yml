@@ -56,12 +56,31 @@ jobs:
       issues: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &guards-checkout
           # The pull request's own head (on a dispatch, its branch's head), merged onto main below.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *guards-checkout
       # Onto the pull request's own base (scripts/guard-base.sh): main for a pull request into main,
       # as always; harness-cc's tip for one into harness-cc, where it lands.
       - name: The pull request on main's tip
@@ -78,9 +97,7 @@ jobs:
             exit 1
           fi
           echo "TIP=the pull request merged onto ${base} at ${tip:0:9}" >> "$GITHUB_ENV"
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       # Go for the go test fixture (scripts/flaky-tests-runners.test.ts), pinned here, never the
       # runner image's: the image's older Go fetched the fixture's newer toolchain from Go's module
       # proxy on every run, and on 17 Dec 2026 that fetch failed this check on pull request after

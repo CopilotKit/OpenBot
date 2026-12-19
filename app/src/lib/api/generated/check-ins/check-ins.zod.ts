@@ -926,6 +926,12 @@ export const ListCheckInItemsResponse = zod.object({
             .describe(
               "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today.",
             ),
+          conversationId: zod
+            .string()
+            .nullish()
+            .describe(
+              "Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.",
+            ),
         })
         .describe(
           "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -1100,6 +1106,12 @@ export const GetCheckInItemResponse = zod.object({
         .describe(
           "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today.",
         ),
+      conversationId: zod
+        .string()
+        .nullish()
+        .describe(
+          "Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.",
+        ),
     })
     .describe(
       "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -1232,6 +1244,12 @@ export const StartCheckInItemResponse = zod.object({
         .describe(
           "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today.",
         ),
+      conversationId: zod
+        .string()
+        .nullish()
+        .describe(
+          "Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.",
+        ),
     })
     .describe(
       "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -1245,7 +1263,7 @@ export const StartCheckInItemResponse = zod.object({
 });
 
 /**
- * Start an item the way this server takes work on. Where the server runs tasks in conversations of their own, it becomes a task, as startCheckInItem makes one, and `task` names it. Where it does not, no task and no conversation is made: the item is started, and `conversation` names the caller's own conversation with the item's Bot (made if they have none yet) and the message to send there as the caller's own, so the Bot works on it in that conversation like any other request. Sent `startInConversation`, the server starts the Bot on the item in that conversation itself, nothing is sent in the caller's name, and `conversation.started` says so. One that is no longer open, or is somebody else's, is refused.
+ * Start an item the way this server takes work on. Where the server runs tasks in conversations of their own, it becomes a task, as startCheckInItem makes one, and `task` names it. Where it does not, no task is made: the item is started, and `conversation` names a new conversation of the caller's own with the item's Bot, made for this item alone (the item's `conversationId` from then on), and the message to send there as the caller's own, so the Bot works on it in that conversation like any other request. Each item gets its own, so the work on one never shares a conversation with another's. A server from before answered the caller's one conversation with the Bot, shared by every item. Sent `startInConversation`, the server starts the Bot on the item in that conversation itself, nothing is sent in the caller's name, and `conversation.started` says so; sent it again for an item already started in its own conversation, the server starts nothing more and answers that same conversation, `started` true. Any other item that is no longer open, or one that is somebody else's, is refused.
  * @summary Work on an item
  */
 
@@ -1286,7 +1304,7 @@ export const WorkOnCheckInItemBody = zod
       .boolean()
       .optional()
       .describe(
-        "Where the item goes to the caller's own conversation with its Bot, start the Bot on it there now, with the item as the Bot's instruction and nothing sent in the caller's name, and answer with `conversation.started` true. Absent or false, the caller is answered with the message to send, as before. Ignored where the item becomes a task.",
+        "Where the item goes to a conversation of the caller's own with its Bot, start the Bot on it there now, with the item as the Bot's instruction and nothing sent in the caller's name, and answer with `conversation.started` true. Absent or false, the caller is answered with the message to send, as before. Ignored where the item becomes a task.",
       ),
   })
   .describe(
@@ -1384,6 +1402,12 @@ export const WorkOnCheckInItemResponse = zod
           .describe(
             "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today.",
           ),
+        conversationId: zod
+          .string()
+          .nullish()
+          .describe(
+            "Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.",
+          ),
       })
       .describe(
         "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -1402,7 +1426,7 @@ export const WorkOnCheckInItemResponse = zod
         id: zod
           .string()
           .describe(
-            "The caller's conversation with the item's Bot, that Bot alone.",
+            "The caller's conversation with the item's Bot, that Bot alone, made for this item: a new one the first time, the same one after. A server from before answered the caller's one conversation with the Bot, shared by every item.",
           ),
         message: zod
           .string()
@@ -1418,7 +1442,7 @@ export const WorkOnCheckInItemResponse = zod
       })
       .nullable()
       .describe(
-        "Where this server runs no tasks, the caller's own conversation with the item's Bot and what to send there. Null when the item became a task.",
+        "Where this server runs no tasks, the caller's own conversation with the item's Bot, made for this item, and what to send there. Null when the item became a task.",
       ),
   })
   .describe(
@@ -1550,6 +1574,12 @@ export const DismissCheckInItemResponse = zod.object({
         .optional()
         .describe(
           "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today.",
+        ),
+      conversationId: zod
+        .string()
+        .nullish()
+        .describe(
+          "Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.",
         ),
     })
     .describe(
@@ -1706,6 +1736,12 @@ export const GiveCheckInItemFeedbackResponse = zod.object({
         .optional()
         .describe(
           "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today.",
+        ),
+      conversationId: zod
+        .string()
+        .nullish()
+        .describe(
+          "Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.",
         ),
     })
     .describe(

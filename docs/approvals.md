@@ -112,6 +112,14 @@ A command shows the command itself, whole, and the heading says whose computer i
 command on Scout's computer" is the Bot's own computer, never yours. A command in a folder on your
 own computer names the folder.
 
+A card that asks to share something private names who it goes to in its heading. Work given to
+another person's Bot reads "Share your private information with Sam Rivera's Bot “Pipeline”". Under
+it, a sentence says that Bot would do part of the work for you, and that Sam Rivera can read the
+instructions it gets. The instructions are written for that Bot, so they show only when you press
+**Show the instructions**. A post to a channel or a group conversation is named by where it goes, and
+shows the text those people would read. The card reads the same in the web app, OpenBot Desktop and
+OpenBot Mobile.
+
 Under the heading, one sentence says why the card asks, in plain words: which kind of action it is,
 which rule asks, or that Auto-review checked it against your request and your rules and wants you
 to confirm it. Auto-review's own reasoning is written for a model, so it isn't on the card. OpenBot
@@ -128,6 +136,21 @@ card show as they happen, with no reload, for any Bot.
 | **Allow for this conversation** | The Bot does it now, and does the same action again in this conversation without asking: the same Bot, the same tool, the same place and the same account. It doesn't reach another conversation, another Bot or another tool. It ends when you turn it off (the line above the message box says what is allowed, with **Turn off**) or delete the conversation. |
 | **Always allow for this Bot** | The Bot does it now, and does the same action again in any conversation from now on without asking: the same Bot, the same tool (in your own browser, the same site) and the same account. Another Bot still asks. It is saved as one of your rules in Settings → Approvals, which names the Bot, and you can remove it there. The answered card says **Always allowed for** and the Bot's name. |
 | **Deny** | The Bot doesn't do it, and is told you said no. |
+
+A card offers only the answers OpenBot will take from you on that action, in the web app, OpenBot
+Desktop, OpenBot Mobile and an approval card in Slack or Teams alike. Where an answer isn't there,
+it's because you can't give it on that card:
+
+- a link the Bot found (below), or something that asks every time;
+- **Always allow for this Bot** when your admin switched **Custom rules** off for you;
+- **Allow for this conversation** and **Always allow for this Bot** when your admin switched custom
+  rules off for the whole organization, or in a shared conversation, where an approval covers one
+  action;
+- **Allow once** in a shared conversation you can read but not post in: you can stop the action
+  there, not allow it.
+
+In a shared conversation only the person who asked the Bot gets the card; everyone else sees which
+Bot is waiting on whom, with nothing to press.
 
 Every action run under one of these answers is still on the audit trail. A conversation answer's
 row says **Allowed for this conversation**.
