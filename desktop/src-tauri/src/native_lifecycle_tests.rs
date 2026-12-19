@@ -513,7 +513,14 @@ fn prove_delivered_guest_boot(profile: &native_vnext::Profile, root: &Path) {
         "the managed base must be the verified download"
     );
     let image_tool = profile
-        .verified_resource("computer-vm/bin/qemu-img", true)
+        .verified_resource(
+            if cfg!(windows) {
+                "computer-vm/bin/qemu-img.exe"
+            } else {
+                "computer-vm/bin/qemu-img"
+            },
+            true,
+        )
         .unwrap();
     let info = |path: &Path| -> serde_json::Value {
         let output = std::process::Command::new(&image_tool)
