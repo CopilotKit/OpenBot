@@ -187,9 +187,12 @@ fn a_verified_floor_and_identity_are_enforced_after_reopen() {
     let root = GuestCache::create();
     let cache = AcquisitionCache::open(&root.0, policy(&trusted)).unwrap();
     let descriptor = payload();
-    cache
-        .record_verified(&cache.policy.verify(&signed(&trusted, &descriptor)).unwrap())
-        .unwrap();
+    let verified = cache.policy.verify(&signed(&trusted, &descriptor)).unwrap();
+    // Checking a guest before its download changes nothing; committing it binds floor and identity.
+    cache.check_eligible(&verified).unwrap();
+    assert!(!cache.directory.join("state.json").exists());
+    let image = cache.directory.join(format!("{}.qcow2", verified.sha256()));
+    cache.commit_image(&verified, None, &image).unwrap();
     drop(cache);
 
     let reopened = AcquisitionCache::open(&root.0, policy(&trusted)).unwrap();
@@ -198,14 +201,14 @@ fn a_verified_floor_and_identity_are_enforced_after_reopen() {
     older["minimum_eligible_sequence"] = json!(9);
     let older = reopened.policy.verify(&signed(&trusted, &older)).unwrap();
     assert!(
-        matches!(reopened.record_verified(&older), Err(DeliveryError::Unsafe(detail)) if detail.contains("verified floor"))
+        matches!(reopened.check_eligible(&older), Err(DeliveryError::Unsafe(detail)) if detail.contains("verified floor"))
     );
 
     let mut changed = descriptor;
     changed["asset"]["sha256"] = json!("a".repeat(64));
     let changed = reopened.policy.verify(&signed(&trusted, &changed)).unwrap();
     assert!(
-        matches!(reopened.record_verified(&changed), Err(DeliveryError::Unsafe(detail)) if detail.contains("different identity"))
+        matches!(reopened.check_eligible(&changed), Err(DeliveryError::Unsafe(detail)) if detail.contains("different identity"))
     );
 }
 
@@ -305,7 +308,7 @@ fn real_https_guest_fixture_resumes_and_selects_verified_cache() {
             fs::read(fixture.resources.join(format!("descriptors/{name}.json"))).unwrap();
         let signed = cache.policy.verify(&envelope).unwrap();
         assert!(
-            matches!(cache.record_verified(&signed), Err(DeliveryError::Unsafe(detail)) if detail.contains(cause)),
+            matches!(cache.check_eligible(&signed), Err(DeliveryError::Unsafe(detail)) if detail.contains(cause)),
             "recorded the signed {name} vector"
         );
     }
@@ -417,6 +420,166 @@ fn the_bundled_inspector_refuses_guests_that_are_not_standalone_qcow2() {
         matches!(super::verify_qcow(&fixture.qemu, &raw), Err(DeliveryError::Unsafe(detail)) if detail.contains("refused"))
     );
     println!("G1 bundled inspector refused a backed QCOW2 and a raw image");
+}
+
+/// A loopback HTTPS feed whose mode file picks what it publishes: guest A (sequence 10, floor 10),
+/// guest B (sequence 11, floor 11) served whole, cut at half (`b-cut`) or trickled (`b-slow`), or
+/// nothing (`offline`).
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+struct UpdateFeed {
+    resources: PathBuf,
+    qemu: PathBuf,
+    mode: PathBuf,
+    policy_sha: String,
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+impl UpdateFeed {
+    fn configured() -> Self {
+        let required = |name: &str| {
+            std::env::var_os(name)
+                .unwrap_or_else(|| panic!("the update feed fixture requires {name}"))
+        };
+        Self {
+            resources: required("OPENBOT_FX3_FIXTURES").into(),
+            qemu: required("OPENBOT_FX3_QEMU_IMG").into(),
+            mode: required("OPENBOT_FX3_FEED_MODE").into(),
+            policy_sha: required("OPENBOT_FX3_POLICY_SHA256").into_string().unwrap(),
+        }
+    }
+
+    fn publish(&self, mode: &str) {
+        fs::write(&self.mode, mode).unwrap();
+    }
+
+    fn cache(&self, root: &GuestCache) -> AcquisitionCache {
+        let policy = GuestPolicy::from_bundled_resource(
+            &self.resources.join("guest-delivery.json"),
+            &self.policy_sha,
+        )
+        .unwrap();
+        let ca = fs::read(self.resources.join("tls/fixture-ca.pem")).unwrap();
+        let client = super::guest_client(Some(&ca)).unwrap();
+        AcquisitionCache::with_client(&root.0, policy, client).unwrap()
+    }
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn installation_floor(root: &GuestCache) -> u64 {
+    let state: Value =
+        serde_json::from_slice(&fs::read(root.0.join("guest-cache/state.json")).unwrap()).unwrap();
+    state["floor"].as_u64().unwrap()
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn describe(start: &Result<GuestSelection, DeliveryError>) -> String {
+    match start {
+        Ok(GuestSelection::VerifiedCache(image)) => {
+            format!("cached guest sequence {}", image.descriptor().sequence())
+        }
+        Ok(GuestSelection::CompatibleCandidate(image)) => {
+            format!(
+                "downloaded guest sequence {}",
+                image.descriptor().sequence()
+            )
+        }
+        Err(error) => format!("refused: {error}"),
+    }
+}
+
+#[test]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[ignore = "uses the private FX3 loopback HTTPS update feed"]
+fn a_failed_guest_update_keeps_the_ready_guest_and_its_floor() {
+    let feed = UpdateFeed::configured();
+    let root = GuestCache::create();
+    feed.publish("a");
+    let first = feed.cache(&root).select(&feed.qemu, &()).unwrap();
+    assert_eq!(first.into_image().descriptor().sequence(), 10);
+    assert_eq!(installation_floor(&root), 10);
+
+    // B raises the floor to 11, but its download fails part way.
+    feed.publish("b-cut");
+    let error = feed.cache(&root).refresh(&feed.qemu, &()).unwrap_err();
+    assert!(
+        matches!(error, DeliveryError::RetryableMissing(_)),
+        "{error}"
+    );
+    let floor = installation_floor(&root);
+    feed.publish("offline");
+    let start = feed.cache(&root).select(&feed.qemu, &());
+    println!(
+        "FX3(a) after the failed B download: floor {floor}; offline Start {}",
+        describe(&start)
+    );
+    let Ok(GuestSelection::VerifiedCache(kept)) = start else {
+        panic!("the offline Start lost the ready guest A")
+    };
+    assert_eq!(kept.descriptor().sequence(), 10);
+    assert_eq!(floor, 10, "the floor rose before B was ready");
+
+    // Once B is verified and committed, it raises the floor and the next Start boots it.
+    feed.publish("b");
+    let updated = feed.cache(&root).refresh(&feed.qemu, &()).unwrap();
+    assert_eq!(updated.map(|image| image.descriptor().sequence()), Some(11));
+    assert_eq!(installation_floor(&root), 11);
+    feed.publish("offline");
+    let next = feed.cache(&root).select(&feed.qemu, &());
+    println!(
+        "FX3(a) after B committed: floor {}; offline Start {}",
+        installation_floor(&root),
+        describe(&next)
+    );
+    let Ok(GuestSelection::VerifiedCache(next)) = next else {
+        panic!("the offline Start did not find the committed guest B")
+    };
+    assert_eq!(next.descriptor().sequence(), 11);
+}
+
+#[test]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[ignore = "uses the private FX3 loopback HTTPS update feed in slow mode"]
+fn start_uses_the_ready_guest_while_a_guest_update_downloads() {
+    use std::time::{Duration, Instant};
+
+    let feed = UpdateFeed::configured();
+    let root = GuestCache::create();
+    feed.publish("a");
+    feed.cache(&root).select(&feed.qemu, &()).unwrap();
+
+    feed.publish("b-slow");
+    let background = {
+        let cache = feed.cache(&root);
+        let qemu = feed.qemu.clone();
+        std::thread::spawn(move || {
+            cache
+                .refresh(&qemu, &())
+                .map(|image| image.map(|image| image.descriptor().sequence()))
+        })
+    };
+    std::thread::sleep(Duration::from_secs(3));
+    let began = Instant::now();
+    let start = feed.cache(&root).select(&feed.qemu, &());
+    let waited = began.elapsed();
+    println!(
+        "FX3(b) Start during the B download: {} after {:.1} s",
+        describe(&start),
+        waited.as_secs_f64()
+    );
+    let Ok(GuestSelection::VerifiedCache(running)) = start else {
+        panic!("Start could not use the ready guest A while B downloaded")
+    };
+    assert_eq!(running.descriptor().sequence(), 10);
+    assert!(waited < Duration::from_secs(10), "Start waited {waited:?}");
+
+    let finished = background.join().unwrap();
+    println!(
+        "FX3(b) background update finished: {:?}; floor {}",
+        finished.as_ref().map_err(ToString::to_string),
+        installation_floor(&root)
+    );
+    assert_eq!(finished.unwrap(), Some(11));
+    assert_eq!(installation_floor(&root), 11);
 }
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
