@@ -153,15 +153,20 @@ license](using-openbot.md#set-up-openbot-desktop-with-a-deployment-license).
   only after a read answered a status other than "preparing". While Install prepares, the shell
   answers "preparing", so on a first install the screen shows only the problem and **Retry**, and
   the form shows when a Retry gets an answer. An installation prepared earlier answers its license
-  status at once, so its form stays, and the person can import while Install still prepares. A
-  successful import wins over every status read that started before the import answered. That
-  read's answer, its failure and its 10-second wait do not change the screen. A read that starts
-  after the import answered counts as usual. A read that fails or times out never hides a verified
-  license: the screen keeps "Deployment license verified." and **Continue**, with no problem and
-  no **Retry**. The answer "OpenBot could not verify the prepared native installation." also
-  shows **Retry**. A failed import shows its problem. If the import stopped a status read that
-  had not answered, it also shows **Retry** to read the status again. Otherwise it shows no
-  **Retry**. A failed preparation shows **Retry preparation** instead.
+  status at once, so its form stays, and the person can import while Install still prepares. An
+  import makes every status read that started before the import answered out of date, whether the
+  import succeeds or fails. That read's answer, its failure and its 10-second wait never change the
+  screen after the import answers. A read that starts after the import answered counts as usual:
+  its answer updates the screen, and its failure or timeout shows with **Retry**. The one
+  exception is a verified license: a read that fails or times out never hides it, so the screen
+  keeps "Deployment license verified." and **Continue**, with no problem and no **Retry**. The
+  window logs that failure (`console.warn`). The answer "OpenBot could not verify the prepared
+  native installation." also shows **Retry**. A failed import always shows its problem, also beside
+  a verified license, and the form stays so the person can import again. If the import made a
+  status read out of date, the screen also shows **Retry** to read the status again. A read that
+  failed during the import keeps its problem. Otherwise a failed import shows no **Retry**. The
+  import's problem stays until the next import: a good answer to **Retry** clears only what a
+  status read said. A failed preparation shows **Retry preparation** instead.
 - **Native Start and Finishing setup.** Continue on AI calls `start_stack` for the native root
   (`startNative` in `desktop/src/App.tsx`). Finishing setup says "Starting the local services…",
   then "OpenBot's local services are running." with **Open OpenBot** (`show_openbot`) and the
