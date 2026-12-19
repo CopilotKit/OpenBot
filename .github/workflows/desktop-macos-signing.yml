@@ -32,6 +32,11 @@ on:
         type: boolean
         default: false
         required: false
+      native-guest-stage:
+        description: Use the approved Self-Contained guest stage for Apple Silicon
+        type: boolean
+        default: false
+        required: false
   # Release signing (release-signing.yml) calls this at the cut, on the release PR's branch, beside
   # Desktop Windows signing, so every signing job of the release waits for its approval in one run
   # and one review approves them all. It attaches nothing: Publish release attaches what it signed.
@@ -46,6 +51,10 @@ on:
         default: ""
         required: false
       make-latest:
+        type: boolean
+        default: false
+        required: false
+      native-guest-stage:
         type: boolean
         default: false
         required: false
@@ -345,8 +354,12 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.signing-mode == 'developer-id') ||
       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
     environment: macos-signing
-    runs-on: ${{ matrix.platform.runner }}
+    # Native resources require macOS 27.2. Depot's macOS 27 image runs this version.
+    runs-on: ${{ inputs.native-guest-stage == true && matrix.platform.arch == 'arm64' && 'depot-macos-27' || matrix.platform.runner }}
     timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -496,6 +509,74 @@ jobs:
           set -euo pipefail
           bun desktop/scripts/desktop-version.ts "$(bash scripts/release-build-kind.sh)"
           cat desktop/build-version.json
+      - name: Prepare approved native guest input
+        id: native_guest
+        if: inputs.native-guest-stage == true && matrix.platform.arch == 'arm64'
+        shell: ruby {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RUN_ID: ${{ vars.OPENBOT_NATIVE_MAC_INPUT_RUN_ID }}
+          INPUT_ARTIFACT_ID: ${{ vars.OPENBOT_NATIVE_MAC_INPUT_ARTIFACT_ID }}
+          SPEC_PIN: ${{ vars.OPENBOT_NATIVE_MAC_STAGE_SPEC_SHA256 }}
+        run: |
+          require "digest"
+          require "fileutils"
+          require "find"
+          require "json"
+          require "open3"
+          require "tmpdir"
+
+          run_id, artifact_id, pin = ENV.values_at("INPUT_RUN_ID", "INPUT_ARTIFACT_ID", "SPEC_PIN")
+          abort "Approved native guest artifact and spec pin are required" unless
+              [run_id, artifact_id].all? { |id| /\A[1-9][0-9]*\z/.match?(id.to_s) } &&
+              /\A[0-9a-f]{64}\z/.match?(pin.to_s)
+          repo_id = Integer(ENV.fetch("GITHUB_REPOSITORY_ID"))
+          api = "repos/#{ENV.fetch("GITHUB_REPOSITORY")}/actions/artifacts/#{artifact_id}"
+          output, status = Open3.capture2("bash", "scripts/gh.sh", "api", api)
+          abort "Could not read native guest artifact metadata" unless status.success?
+          artifact = JSON.parse(output)
+          run = artifact.fetch("workflow_run")
+          zip_pin = artifact.fetch("digest")
+          abort "Native guest artifact does not belong to the approved same-repository run" unless
+              artifact["id"] == Integer(artifact_id) && artifact["expired"] == false &&
+              run["id"] == Integer(run_id) && run["repository_id"] == repo_id &&
+              run["head_repository_id"] == repo_id && /\Asha256:[0-9a-f]{64}\z/.match?(zip_pin)
+
+          File.umask(0o077)
+          root = Dir.mktmpdir("openbot-native-guest-", File.realpath(ENV.fetch("RUNNER_TEMP")))
+          begin
+              zip = File.join(root, "artifact.zip")
+              File.open(zip, "wb") { |file| system("bash", "scripts/gh.sh", "api", "#{api}/zip", out: file, exception: true) }
+              abort "Native guest artifact digest changed" unless "sha256:#{Digest::SHA256.file(zip).hexdigest}" == zip_pin
+              clean_env = { "PATH" => "/usr/bin:/bin" }
+              archive = File.join(root, "native-guest-inputs.tar")
+              system(clean_env, "/usr/bin/tar", "-xf", zip, "-C", root, "native-guest-inputs.tar",
+                  unsetenv_others: true, exception: true)
+              abort "Expected a regular native guest input archive" unless File.lstat(archive).file?
+
+              input = File.join(root, "input")
+              Dir.mkdir(input, 0o700)
+              system(clean_env, "/usr/bin/tar", "-xpf", archive, "-C", input, "--no-same-owner", "--no-acls",
+                  "--no-xattrs", "--no-fflags", unsetenv_others: true, exception: true)
+              Find.find(input) do |path|
+                  entry = File.lstat(path)
+                  abort "Native guest input contains unexpected file attributes" unless
+                      (entry.file? || entry.directory?) && (entry.mode & 0o7000).zero?
+              end
+              spec = File.join(input, "stage-spec.json")
+              abort "Native guest spec differs from its approved SHA-256" unless
+                  File.lstat(spec).file? && Digest::SHA256.file(spec).hexdigest == pin
+              record = JSON.parse(File.binread(spec))
+              abort "Native guest spec does not identify the artifact source revision" unless
+                  record["source_sha"] == run.fetch("head_sha")
+              File.chmod(0o700, input)
+              File.chmod(0o600, spec)
+              File.open(ENV.fetch("GITHUB_OUTPUT"), "a") do |file|
+                  file.puts("root=#{root}", "spec=#{spec}", "pin=#{pin}")
+              end
+          ensure
+              FileUtils.remove_entry_secure(root) if $!
+          end
       # The overlay carries `createUpdaterArtifacts` and the `app, dmg` targets, and only this job
       # passes it. The .dmg is what a person downloads and the .app is what becomes the
       # `.app.tar.gz` the updater installs; asking for the dmg alone would leave no .app to verify,
@@ -509,6 +590,8 @@ jobs:
         id: build
         env:
           ARCH: ${{ matrix.platform.arch }}
+          OPENBOT_NATIVE_MAC_STAGE_SPEC: ${{ steps.native_guest.outputs.spec }}
+          OPENBOT_NATIVE_MAC_STAGE_SPEC_SHA256: ${{ steps.native_guest.outputs.pin }}
           # To read the release's container-images.json when this build is a candidate.
           GH_TOKEN: ${{ github.token }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -590,6 +673,7 @@ jobs:
       - name: Verify the app is built for its architecture
         env:
           LIPO_ARCH: ${{ matrix.platform.lipo-arch }}
+          NATIVE_GUEST_STAGE: ${{ steps.native_guest.outputs.spec != '' }}
         run: |
           set -euo pipefail
           ROSETTA_CHECK=1 desktop/scripts/verify-mac-arch.sh "$BUNDLE/macos/OpenBot.app" "$LIPO_ARCH"
@@ -600,6 +684,11 @@ jobs:
           trap 'hdiutil detach "$mount"' EXIT
           desktop/scripts/verify-mac-arch.sh "$mount/OpenBot.app" "$LIPO_ARCH"
           codesign --verify --deep --strict --verbose=2 "$mount/OpenBot.app"
+          if [ "$NATIVE_GUEST_STAGE" = true ]; then
+            app="$mount/OpenBot.app"
+            test ! -e "$app/Contents/Resources/native-vnext/computer-vm/base.qcow2"
+            "$app/Contents/MacOS/openbot-desktop" --self-contained-native-preflight
+          fi
       # Named by architecture because both builds produce `OpenBot.app.tar.gz`, and latest.json
       # points at one URL per platform. A pinned build made no updater archive.
       - name: Collect the artifacts
@@ -621,10 +710,18 @@ jobs:
           ls -l signed
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: openbot-macos-signed-${{ matrix.platform.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.native_guest.outputs.spec != '' && 'openbot-native-macos-qualified' || 'openbot-macos-signed' }}-${{ matrix.platform.target }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: signed/
           if-no-files-found: error
           retention-days: 14
+      - name: Remove the native guest input
+        if: always() && steps.native_guest.outputs.root != ''
+        shell: ruby {0}
+        env:
+          NATIVE_INPUT_ROOT: ${{ steps.native_guest.outputs.root }}
+        run: |
+          require "fileutils"
+          FileUtils.remove_entry_secure(ENV.fetch("NATIVE_INPUT_ROOT"))
       # Always, and by name rather than by pattern: a signing key left unlocked in a keychain on a
       # runner that is about to be reused is the one piece of this that does not clean itself up.
       - name: Remove the temporary keychain
@@ -659,7 +756,7 @@ jobs:
       group: release-attach-${{ inputs.release-tag || github.ref_name }}
       cancel-in-progress: false
     if: >-
-      !cancelled() && needs.sign.result == 'success' &&
+      !cancelled() && inputs.native-guest-stage != true && needs.sign.result == 'success' &&
       (needs.checks.result == 'success' ||
        (needs.checks.result == 'skipped' && needs.reuse.outputs.passed == 'true')) &&
       ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||

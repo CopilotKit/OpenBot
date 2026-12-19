@@ -32,6 +32,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=PATH");
     build_identity();
     bundled_cli();
+    bundled_native_vnext();
     onepassword_helper();
     pin_deployment();
     // The one way the OpenBot app's own page reaches the shell: an inline plugin whose commands get
@@ -144,6 +145,330 @@ fn main() {
             ),
     )
     .expect("the Tauri build failed")
+}
+
+fn bundled_native_vnext() {
+    use sha2::{Digest, Sha256};
+    const NAME: &str = "OPENBOT_BUNDLED_NATIVE_VNEXT";
+    const WINDOWS_TARGET: &str = "x86_64-pc-windows-msvc";
+    println!("cargo:rerun-if-env-changed={NAME}");
+    match std::env::var(NAME).as_deref() {
+        Err(std::env::VarError::NotPresent) => return,
+        Ok("1") => {}
+        _ => panic!("{NAME} must be unset or 1"),
+    }
+    let target = std::env::var("TARGET");
+    let windows_native = target.as_deref() == Ok(WINDOWS_TARGET);
+    if !windows_native {
+        assert_eq!(
+            target.as_deref(),
+            Ok("aarch64-apple-darwin"),
+            "{NAME} requires aarch64-apple-darwin"
+        );
+    }
+    let path = "native-vnext/manifest.json";
+    let directory = std::path::Path::new("native-vnext");
+    if windows_native {
+        println!("cargo:rerun-if-changed={}", directory.display());
+        assert!(
+            windows_native_metadata(directory).is_dir()
+                && windows_native_metadata(std::path::Path::new(path)).is_file(),
+            "the Windows native vNext build needs a resource directory and manifest file"
+        );
+    } else {
+        println!("cargo:rerun-if-changed={path}");
+    }
+    let manifest =
+        std::fs::read(path).expect("the native vNext build needs native-vnext/manifest.json");
+    if windows_native {
+        verify_windows_native_bundle(directory, &manifest, WINDOWS_TARGET);
+    }
+    println!(
+        "cargo:rustc-env=OPENBOT_BUNDLED_NATIVE_VNEXT_MANIFEST_SHA256={:x}",
+        Sha256::digest(manifest)
+    );
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WindowsNativeManifest {
+    version: u32,
+    target: String,
+    provider: String,
+    intelligence_commit: String,
+    #[serde(deserialize_with = "read_windows_native_resources")]
+    files: std::collections::BTreeMap<String, WindowsNativeResource>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WindowsNativeResource {
+    sha256: String,
+    executable: bool,
+}
+
+fn read_windows_native_resources<'de, D>(
+    deserializer: D,
+) -> Result<std::collections::BTreeMap<String, WindowsNativeResource>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::de::{Error as _, MapAccess, Visitor};
+    use std::collections::{btree_map::Entry, BTreeMap};
+
+    struct Resources;
+
+    impl<'de> Visitor<'de> for Resources {
+        type Value = BTreeMap<String, WindowsNativeResource>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("native vNext resources with unique paths")
+        }
+
+        fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+            let mut files = BTreeMap::new();
+            while let Some((path, resource)) = map.next_entry()? {
+                match files.entry(path) {
+                    Entry::Vacant(entry) => entry.insert(resource),
+                    Entry::Occupied(entry) => {
+                        return Err(M::Error::custom(format_args!(
+                            "duplicate native vNext resource path {:?}",
+                            entry.key()
+                        )));
+                    }
+                };
+            }
+            Ok(files)
+        }
+    }
+
+    deserializer.deserialize_map(Resources)
+}
+
+fn verify_windows_native_bundle(directory: &std::path::Path, bytes: &[u8], target: &str) {
+    use sha2::{Digest, Sha256};
+    use std::io::Seek as _;
+
+    // Serde can also read a derived struct from a positional sequence.
+    let json: serde_json::Value = serde_json::from_slice(bytes)
+        .unwrap_or_else(|error| panic!("invalid Windows native vNext manifest: {error}"));
+    assert!(
+        json.get("files")
+            .and_then(serde_json::Value::as_object)
+            .is_some_and(|files| files.values().all(serde_json::Value::is_object)),
+        "the Windows native vNext manifest and resource records must be JSON objects"
+    );
+    drop(json);
+    // Deserialize the original bytes so duplicate keys are still visible.
+    let manifest: WindowsNativeManifest = serde_json::from_slice(bytes)
+        .unwrap_or_else(|error| panic!("invalid Windows native vNext manifest: {error}"));
+    assert!(
+        manifest.version == 1
+            && manifest.target == target
+            && manifest.provider == "embedded-postgres"
+            && manifest.intelligence_commit.len() == 40
+            && manifest.intelligence_commit.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "the Windows native vNext manifest needs version 1, {target}, embedded-postgres and a full Intelligence commit"
+    );
+    let mut files = manifest.files;
+    assert!(
+        files
+            .get("database/bin/postgres.exe")
+            .is_some_and(|file| file.executable),
+        "the Windows native vNext manifest needs embedded PostgreSQL at database/bin/postgres.exe"
+    );
+    verify_windows_native_paths(files.keys().map(String::as_str));
+
+    let mut pending = vec![(directory.to_path_buf(), String::new())];
+    while let Some((directory, prefix)) = pending.pop() {
+        for entry in std::fs::read_dir(&directory).unwrap_or_else(|error| {
+            panic!(
+                "could not read Windows native vNext resources in {}: {error}",
+                directory.display()
+            )
+        }) {
+            let entry = entry.expect("could not enumerate Windows native vNext resources");
+            let component = entry.file_name();
+            let component = component
+                .to_str()
+                .filter(|name| windows_native_component(name))
+                .expect("unsafe filename in Windows native vNext resources");
+            let name = format!("{prefix}{component}");
+            let path = entry.path();
+            let metadata = windows_native_metadata(&path);
+            if metadata.is_dir() {
+                pending.push((path, format!("{name}/")));
+                continue;
+            }
+            assert!(
+                metadata.is_file(),
+                "invalid Windows native vNext resource {name}"
+            );
+            if name == "manifest.json" {
+                continue;
+            }
+            let resource = files
+                .remove(&name)
+                .unwrap_or_else(|| panic!("undeclared Windows native vNext resource {name}"));
+            let native_extension = path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| {
+                    extension.eq_ignore_ascii_case("exe") || extension.eq_ignore_ascii_case("dll")
+                });
+            let mut file = std::fs::File::open(path).unwrap_or_else(|error| {
+                panic!("could not open Windows native vNext resource {name}: {error}")
+            });
+            if resource.executable || native_extension {
+                assert!(
+                    windows_native_amd64_pe(&mut file).unwrap_or(false),
+                    "Windows native vNext executable {name} must be an AMD64 PE32+ image"
+                );
+                file.rewind()
+                    .expect("could not rewind the Windows native vNext executable");
+            }
+            let mut digest = Sha256::new();
+            std::io::copy(&mut file, &mut digest).unwrap_or_else(|error| {
+                panic!("could not hash Windows native vNext resource {name}: {error}")
+            });
+            let digest = format!("{:x}", digest.finalize());
+            assert_eq!(
+                resource.sha256, digest,
+                "Windows native vNext resource {name} does not match its manifest digest"
+            );
+        }
+    }
+    assert!(
+        files.is_empty(),
+        "the Windows native vNext bundle is missing declared resources: {:?}",
+        files.keys().collect::<Vec<_>>()
+    );
+}
+
+fn verify_windows_native_paths<'a>(names: impl Iterator<Item = &'a str>) {
+    use std::collections::{btree_map::Entry, BTreeMap};
+
+    let mut paths = BTreeMap::from([(String::from("manifest.json"), ("manifest.json", true))]);
+    for name in names {
+        assert!(
+            name.split('/').all(windows_native_component),
+            "unsafe or ambiguous Windows native vNext resource path {name:?}"
+        );
+        let ancestors = name.match_indices('/').map(|(at, _)| (&name[..at], false));
+        for (path, is_file) in ancestors.chain(std::iter::once((name, true))) {
+            match paths.entry(path.to_lowercase()) {
+                Entry::Vacant(entry) => {
+                    entry.insert((path, is_file));
+                }
+                Entry::Occupied(entry) if !is_file && *entry.get() == (path, false) => {}
+                Entry::Occupied(entry) => panic!(
+                    "unsafe or ambiguous Windows native vNext resource path {name:?}: {path:?} conflicts with {:?}",
+                    entry.get().0
+                ),
+            }
+        }
+    }
+}
+
+fn windows_native_component(name: &str) -> bool {
+    if name.is_empty()
+        || name.ends_with(['.', ' '])
+        || name
+            .chars()
+            .any(|character| character.is_ascii_control() || "<>:\"/\\|?*".contains(character))
+    {
+        return false;
+    }
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    !matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) && !["COM", "LPT"].into_iter().any(|prefix| {
+        stem.strip_prefix(prefix).is_some_and(|suffix| {
+            matches!(
+                suffix,
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        })
+    })
+}
+
+fn windows_native_metadata(path: &std::path::Path) -> std::fs::Metadata {
+    let metadata = std::fs::symlink_metadata(path).unwrap_or_else(|error| {
+        panic!(
+            "could not read Windows native vNext metadata for {}: {error}",
+            path.display()
+        )
+    });
+    assert!(
+        !metadata.file_type().is_symlink(),
+        "Windows native vNext resource {} must not be a link",
+        path.display()
+    );
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        const REPARSE_POINT: u32 = 0x400;
+        assert!(
+            metadata.file_attributes() & REPARSE_POINT == 0,
+            "Windows native vNext resource {} must not be a reparse point",
+            path.display()
+        );
+    }
+    metadata
+}
+
+fn windows_native_amd64_pe(file: &mut std::fs::File) -> std::io::Result<bool> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+
+    const FILE_EXECUTABLE_IMAGE: u16 = 0x0002;
+    const SIGNATURE_AND_COFF_LEN: u64 = 24;
+    const MIN_PE32_PLUS_OPTIONAL_HEADER_LEN: u64 = 112;
+
+    let mut dos = [0; 64];
+    file.read_exact(&mut dos)?;
+    if &dos[..2] != b"MZ" {
+        return Ok(false);
+    }
+    let offset = u64::from(u32::from_le_bytes(dos[60..64].try_into().unwrap()));
+    if offset < dos.len() as u64 {
+        return Ok(false);
+    }
+    file.seek(SeekFrom::Start(offset))?;
+    let mut header = [0; 26];
+    file.read_exact(&mut header)?;
+    let section_count = u16::from_le_bytes([header[6], header[7]]);
+    let optional_header_size = u64::from(u16::from_le_bytes([header[20], header[21]]));
+    let characteristics = u16::from_le_bytes([header[22], header[23]]);
+    let mut section = [0; 40];
+    let table_start = offset + SIGNATURE_AND_COFF_LEN + optional_header_size;
+    let table_end = table_start + u64::from(section_count) * section.len() as u64;
+    let file_size = file.metadata()?.len();
+    if &header[..6] != b"PE\0\0\x64\x86"
+        || header[24..26] != [0x0b, 0x02]
+        || optional_header_size < MIN_PE32_PLUS_OPTIONAL_HEADER_LEN
+        || characteristics & FILE_EXECUTABLE_IMAGE == 0
+        || section_count == 0
+        || table_end > file_size
+    {
+        return Ok(false);
+    }
+
+    file.seek(SeekFrom::Start(table_start))?;
+    for _ in 0..section_count {
+        file.read_exact(&mut section)?;
+        let raw_size = u64::from(u32::from_le_bytes(section[16..20].try_into().unwrap()));
+        let raw_start = u64::from(u32::from_le_bytes(section[20..24].try_into().unwrap()));
+        if raw_size != 0 && (raw_start < table_end || raw_start + raw_size > file_size) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /**

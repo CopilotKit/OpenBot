@@ -811,6 +811,61 @@ out, the bar waits until it's done.
 In OpenBot Desktop, when the app itself has an update, its own bar shows instead. Its **Update and
 restart** brings the new version of both.
 
+## Set up OpenBot Desktop with a deployment license
+
+Some OpenBot Desktop builds for Apple silicon Macs run OpenBot (Self-Contained) natively, with
+no container engine. In place of the account step, they ask for a deployment license that your
+operator issued for the installation. Setup goes like this:
+
+1. **Where OpenBot runs.** Choose **OpenBot (Self-Contained)**. Under **What this computer needs**,
+   these builds ask for **10 GB of free disk space for setup** on a first setup. Other builds,
+   Windows, and a Mac where this installation was already prepared ask for **20 GB of free disk
+   space**. Press **Install**. The installer does not include the Computer image. OpenBot
+   downloads it at the first Start (step 4).
+2. **Deployment license.** The screen says "Preparing the local installation…" while OpenBot gets
+   ready. Then paste the license your operator issued into **Operator-issued license** and press
+   **Import license**. Once it says "Deployment license verified.", press **Continue**. If the saved
+   license has expired, the screen says so: import a new one. If preparing fails, the screen says
+   why, with **Retry preparation**. The window stays blank while OpenBot checks the installation.
+   If the check gets no answer within 10 seconds, or fails, the screen says **Checking this
+   installation** and shows the problem, such as "OpenBot did not hear back from the local
+   installation.". Press **Retry** to check again. When the check works, the problem goes away.
+   OpenBot also checks again when preparing finishes. If that check gets no answer or fails, the
+   license screen stays and shows the problem with **Retry**. On a first install, press **Retry**:
+   when the check works, **Operator-issued license** shows and you can import the license. If this
+   computer was set up before, **Operator-issued license** already shows beside **Retry**, and you
+   can import the license at once. Once the screen says "Deployment license verified.", a check
+   that started before the import finished does not change it, and a check that fails or gets no
+   answer does not hide it: press **Continue**. If an import fails, the screen says why, also when
+   a license was verified before, and you can import again. If a check was running during the
+   import, **Retry** also shows, to check again. The reason the import failed stays on the screen
+   until you import again.
+3. **AI.** Choose an AI provider and give its key, as on any other setup.
+4. **Finishing setup.** OpenBot starts its local services ("Starting the local services…"). When it
+   says "OpenBot's local services are running.", press **Open OpenBot**. The usage-data choice is on
+   this screen too. If starting fails, the screen says why, with **Retry**, or **Back** to change
+   the AI provider.
+
+   On the first Start, OpenBot first downloads and checks its Computer image (about 2 GB). This
+   step can take several minutes. **Stop**, or quitting OpenBot, ends the download. The next Start
+   continues from where the download stopped only when the download server allows it. If it does
+   not, the next Start downloads the image again from the beginning. If Start fails because of the
+   image, the screen shows one of these problems:
+
+   - "OpenBot could not download its Computer. Check your connection and try again.": the download
+     did not finish. Check your connection, then press **Retry**.
+   - "Update Desktop for the newer Agent Computer.": the Computer image needs a newer version of
+     OpenBot Desktop. Update OpenBot Desktop, then start again.
+   - "OpenBot refused the downloaded Computer image.": the image did not pass OpenBot's checks, so
+     OpenBot does not use it. Tell your operator.
+
+Later, **Start** in the Status window starts the local services again, for example after they
+stopped on their own.
+
+OpenBot checks for a newer Computer image when it opens, and then every 12 to 18 minutes. It
+downloads a newer image in the background, beside the Computer that runs now. The next Start uses
+the newer image. Before the first Start has downloaded an image, these checks do nothing.
+
 ## When OpenBot Desktop's license can't renew
 
 OpenBot Desktop, running on your computer, uses a free license that lasts 30 days. Two weeks before
