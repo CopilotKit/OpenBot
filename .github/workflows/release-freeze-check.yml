@@ -1,17 +1,17 @@
 name: Release freeze check
 
-# The check "release freeze" on every pull request into main (scripts/release-freeze.ts): it passes
-# while no release is in progress, and while one is, from its cut until it is Latest, only for that
-# release's own pull requests. Required by a ruleset on main with nobody on its bypass list, so not
-# even an admin merge gets past it. Release freeze (release-freeze.yml) runs it again on each open
-# pull request when the freeze goes on or off.
+# The check "release freeze" on every pull request into main or a release branch. Main is never
+# frozen, so on any other pull request it passes at once (scripts/release-freeze.ts). Its work is the
+# release PR's: that PR goes into its release/X.Y branch, and this check holds it until what it
+# publishes is there (below). Required by a ruleset on main with nobody on its bypass list.
 #
-# It reads the pull request's branch name and labels through the API, and runs only this script.
 # (A pull request's own workflows run from its branch, so one could change this file; holding that
 # too needs the check to come from a GitHub App instead, the follow-up to this.)
 on:
   pull_request:
-    branches: [main]
+    # The release PR goes into its release branch; `release/publish/*` are the release PRs' own
+    # branches, never a base.
+    branches: [main, "release/**", "!release/publish/**"]
     types:
       [
         opened,
@@ -49,9 +49,9 @@ concurrency:
 # what it releases is published: the OpenBot server, computer and supervisor images at the tag
 # backend-images.env names, and their signed release files, exactly as Publish release reads them.
 # Merging it is the publish, and the publish stops without them. This check is required with nobody
-# on its bypass list, so the release PR cannot merge before them, by hand or by auto-merge, and
-# auto-merge merges it the moment they are there (docs/releasing.md). It waits up to 25 minutes;
-# past that it fails, and Release freeze's sweep runs it again once they are published.
+# on its bypass list on main; on a release branch, `bash scripts/release-cut.sh` merges the release
+# PR only once this check has passed on it (docs/releasing.md). It waits up to 25 minutes; past that
+# it fails, and Release freeze's sweep runs it again once they are published.
 # Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
 # `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
 defaults:

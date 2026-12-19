@@ -38,6 +38,15 @@ const BOT_PR_JOBS: Record<string, string[]> = {
   "timings-refresh.yml": ["refresh"],
 };
 /**
+ * Jobs that name ci-app without opening a pull request, with why. `release refs` tags a release
+ * published from its release branch while main stays open: once main's workflows have moved on since
+ * the branch was cut, the workflow's token is refused the tag, and the App's token, with the
+ * workflows permission, makes it (scripts/release-refs.ts). It runs on a push, never a pull request.
+ */
+const REF_JOBS: Record<string, string[]> = {
+  "publish-release.yml": ["refs"],
+};
+/**
  * Jobs that open a pull request without the CI App, with why. The upstream upgrade runs in a
  * downstream copy of OpenBot, which has its own upgrade App and never this repository's key.
  */
@@ -232,6 +241,8 @@ describe("a bot's pull request starts main's required checks", () => {
             );
     }
     expect(wrong).toEqual([]);
-    expect(named.sort()).toEqual(listed(BOT_PR_JOBS));
+    expect(named.sort()).toEqual(
+      [...listed(BOT_PR_JOBS), ...listed(REF_JOBS)].sort(),
+    );
   });
 });

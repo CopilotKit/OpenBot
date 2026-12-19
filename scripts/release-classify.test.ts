@@ -35,6 +35,12 @@ const OTHER_SHA = "9ac77339d160fc5a83d4d2b91d3b09736e0fc25e";
 const released = JSON.parse(
   readFileSync(join(FIXTURES, "pulls-v1.2.24.json"), "utf8"),
 ) as Pull[];
+// The same release PR as merged into its release branch, where every release now merges
+// (docs/releasing.md, "Release branches").
+const releasedOnBranch = released.map((pull) => ({
+  ...pull,
+  base: { ref: "release/1.2" },
+}));
 const notReleased = JSON.parse(
   readFileSync(join(FIXTURES, "pulls-not-release.json"), "utf8"),
 ) as Pull[];
@@ -179,15 +185,22 @@ async function runClassify(api: string, sha: string, ref = "refs/heads/main") {
 
 describe("Publish release's classify, through the retry", () => {
   test("GitHub's 500 once, then its answer: the release is classified, not failed", async () => {
-    const github = standIn([answers.serverError, () => answers.ok(released)]);
+    const github = standIn([
+      answers.serverError,
+      () => answers.ok(releasedOnBranch),
+    ]);
     stops.push(github.stop);
-    const run = await runClassify(github.url, RELEASE_SHA);
+    const run = await runClassify(
+      github.url,
+      RELEASE_SHA,
+      "refs/heads/release/1.2",
+    );
     expect(run.code).toBe(0);
     expect(run.outputs).toEqual({
       is_release: "true",
       version: "v1.2.24",
       prerelease: "false",
-      final_from_candidate: "false",
+      final_from_candidate: "true",
     });
     // The same request twice, with the run's token, and the retry said in the log.
     expect(github.asked).toEqual([
@@ -235,11 +248,18 @@ describe("Publish release's classify, through the retry", () => {
           ...more,
         },
       ] as Pull[];
-    expect(classify(released, at("main"))).toEqual({
+    // A stable release is published from its release branch, and a release PR merged into main
+    // stops the run: nothing is ever released from main.
+    expect(classify(releasedOnBranch, at("release/1.2"))).toEqual({
       release: true,
       version: "v1.2.24",
       prerelease: false,
-      finalFromCandidate: false,
+      finalFromCandidate: true,
+    });
+    expect(classify(released, at("main"))).toEqual({
+      release: "refused",
+      message:
+        "v1.2.24 was merged into main, but it can only be released from release/1.2, never main.",
     });
     expect(classify(notReleased, at("main", OTHER_SHA)).release).toBe(false);
     expect(classify([], at("main")).release).toBe(false);
@@ -263,20 +283,20 @@ describe("Publish release's classify, through the retry", () => {
       prerelease: false,
       finalFromCandidate: true,
     });
-    // A candidate merged into main, or into another line's branch, stops the run.
+    // A candidate merged into main, or a release into another line's branch, stops the run.
     expect(
       classify(pr("release/publish/v1.3.0-rc.2", "main"), at("main")),
     ).toEqual({
       release: "refused",
       message:
-        "v1.3.0-rc.2 was merged into main, but it can only be released from release/1.3.",
+        "v1.3.0-rc.2 was merged into main, but it can only be released from release/1.3, never main.",
     });
     expect(
       classify(pr("release/publish/v1.3.0", "release/1.4"), at("release/1.4")),
     ).toEqual({
       release: "refused",
       message:
-        "v1.3.0 was merged into release/1.4, but it can only be released from main or release/1.3.",
+        "v1.3.0 was merged into release/1.4, but it can only be released from release/1.3, never main.",
     });
     // Not this release: a fork's branch, no label, merged elsewhere, or as another commit.
     const fork = pr("release/publish/v1.2.24", "main", {
