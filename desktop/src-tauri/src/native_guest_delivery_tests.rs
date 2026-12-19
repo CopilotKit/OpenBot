@@ -224,11 +224,30 @@ fn real_https_guest_fixture_resumes_and_selects_verified_cache() {
 
     let cache = fixture.cache(&root);
     let descriptor = fixture.descriptor(&cache);
-    let bad_key = fs::read(fixture.resources.join("descriptors/unrecognized-key.json")).unwrap();
-    assert!(matches!(
-        cache.policy.verify(&bad_key),
-        Err(DeliveryError::Unsafe(_))
-    ));
+    for (name, cause) in [
+        ("unrecognized-key", "bundled guest key"),
+        ("wrong-channel", "outside the bundled guest policy"),
+        ("wrong-host-target", "outside the bundled guest policy"),
+        ("wrong-guest-target", "outside the bundled guest policy"),
+    ] {
+        let envelope =
+            fs::read(fixture.resources.join(format!("descriptors/{name}.json"))).unwrap();
+        assert!(
+            matches!(cache.policy.verify(&envelope), Err(DeliveryError::Unsafe(detail)) if detail.contains(cause)),
+            "accepted the signed {name} vector"
+        );
+    }
+    for name in ["future-launcher", "wrong-firmware"] {
+        let envelope =
+            fs::read(fixture.resources.join(format!("descriptors/{name}.json"))).unwrap();
+        assert!(
+            matches!(
+                cache.policy.verify(&envelope),
+                Err(DeliveryError::DesktopUpdateRequired(_))
+            ),
+            "accepted the signed {name} vector"
+        );
+    }
 
     let error = cache
         .acquire_with_waits(&fixture.qemu, &(), &[])
@@ -277,6 +296,20 @@ fn real_https_guest_fixture_resumes_and_selects_verified_cache() {
     );
     assert_eq!(assets[1]["if_range"], assets[0]["etag"]);
 
+    // The installation now holds sequence 10 at floor 10: older and conflicting signed guests stay out.
+    for (name, cause) in [
+        ("below-floor", "verified floor"),
+        ("equal-sequence-other-image", "different identity"),
+    ] {
+        let envelope =
+            fs::read(fixture.resources.join(format!("descriptors/{name}.json"))).unwrap();
+        let signed = cache.policy.verify(&envelope).unwrap();
+        assert!(
+            matches!(cache.record_verified(&signed), Err(DeliveryError::Unsafe(detail)) if detail.contains(cause)),
+            "recorded the signed {name} vector"
+        );
+    }
+
     drop(cache);
     let offline = AcquisitionCache::open(&root.0, fixture.policy()).unwrap();
     let log_before = fs::read(&fixture.log).unwrap();
@@ -311,6 +344,79 @@ fn real_https_guest_fixture_refuses_changed_bytes_before_promotion() {
         .exists());
     assert!(cache.cached(None, &fixture.qemu).unwrap().is_none());
     println!("G1 changed HTTPS asset was refused at the signed digest before promotion");
+}
+
+#[test]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[ignore = "uses the private G1 neutral TLS fixture in long mode"]
+fn real_https_guest_fixture_refuses_more_than_the_signed_length() {
+    let fixture = HttpsFixture::configured();
+    let root = GuestCache::create();
+    let cache = fixture.cache(&root);
+    let descriptor = fixture.descriptor(&cache);
+    let error = cache
+        .acquire_with_waits(&fixture.qemu, &(), &[])
+        .unwrap_err();
+    assert!(
+        matches!(error, DeliveryError::Unsafe(detail) if detail.contains("more than the signed length"))
+    );
+    assert!(!cache
+        .directory
+        .join(format!("{}.qcow2", descriptor.sha256()))
+        .exists());
+    assert_eq!(
+        fs::metadata(
+            cache
+                .directory
+                .join(format!("{}.partial", descriptor.sha256()))
+        )
+        .unwrap()
+        .len(),
+        0
+    );
+    assert!(cache.cached(None, &fixture.qemu).unwrap().is_none());
+    println!("G1 HTTPS asset longer than the signed length was refused before promotion");
+}
+
+#[test]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[ignore = "uses the pinned bundled qemu-img"]
+fn the_bundled_inspector_refuses_guests_that_are_not_standalone_qcow2() {
+    let fixture = HttpsFixture::configured();
+    let root = GuestCache::create();
+    let base = root.0.join("base.qcow2");
+    let overlay = root.0.join("overlay.qcow2");
+    let raw = root.0.join("raw.img");
+    for args in [
+        vec!["create", "-q", "-f", "qcow2", base.to_str().unwrap(), "4M"],
+        vec![
+            "create",
+            "-q",
+            "-f",
+            "qcow2",
+            "-F",
+            "qcow2",
+            "-b",
+            base.to_str().unwrap(),
+            overlay.to_str().unwrap(),
+        ],
+    ] {
+        assert!(std::process::Command::new(&fixture.qemu)
+            .args(args)
+            .status()
+            .unwrap()
+            .success());
+    }
+    fs::write(&raw, vec![0x41; GUEST_BYTES]).unwrap();
+
+    super::verify_qcow(&fixture.qemu, &base).unwrap();
+    assert!(
+        matches!(super::verify_qcow(&fixture.qemu, &overlay), Err(DeliveryError::Unsafe(detail)) if detail.contains("standalone QCOW2"))
+    );
+    assert!(
+        matches!(super::verify_qcow(&fixture.qemu, &raw), Err(DeliveryError::Unsafe(detail)) if detail.contains("refused"))
+    );
+    println!("G1 bundled inspector refused a backed QCOW2 and a raw image");
 }
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
