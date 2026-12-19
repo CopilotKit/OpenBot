@@ -15,7 +15,11 @@ const DESCRIPTOR_KIND: &str = "openbot-native-guest";
 const DOCUMENT_LIMIT: u64 = 64 * 1024;
 const STATE_LIMIT: u64 = 256 * 1024;
 const MAX_SEQUENCE: u64 = (1 << 53) - 1;
+#[cfg(not(test))]
 const LOCK_WAIT: Duration = Duration::from_secs(30);
+/// Tests wait less, so a fixture download can outlast the wait the way a real one does.
+#[cfg(test)]
+const LOCK_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Debug)]
 pub enum DeliveryError {
