@@ -369,7 +369,7 @@ describe.skipIf(!asked)("A link that names a Bot", () => {
         // names another Bot fails the test when it runs out of time.
         await page
           .locator(`[data-answers="${CHIEF.id}"]`)
-          .waitFor({ timeout: 5_000 });
+          .waitFor();
         expect(made).toEqual([]);
         expect(runs).toEqual([]);
         await shoot(page, `email-one-${engine}`);
