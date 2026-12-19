@@ -20659,12 +20659,10 @@ mod tests {
         app.state::<Shell>()
             .stopped_in_session
             .store(true, std::sync::atomic::Ordering::SeqCst);
-        let configured = serde_json::to_value(already_configured(
-            app.handle().clone(),
-            root.to_string_lossy().into_owned(),
-        ))
-        .unwrap();
+        let configured =
+            already_configured(app.handle().clone(), root.to_string_lossy().into_owned());
         std::fs::remove_dir_all(root).unwrap();
+        let configured = serde_json::to_value(configured.unwrap()).unwrap();
         assert_eq!(configured["launch"]["harness"]["id"], "mastra");
         assert_eq!(configured["autoStart"], false);
     }
