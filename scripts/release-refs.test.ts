@@ -317,7 +317,9 @@ if (rest[0] === "-X" && rest[1] === "POST" && rest[2] === repo + "/git/refs") {
   const field = (name) => rest.find((arg) => arg.startsWith(name + "="))?.slice(name.length + 1);
   const ref = field("ref"); const sha = field("sha");
   const main = state.branches[state.defaultBranch];
-  if (state.workflows[sha] !== state.workflows[main]) err(403, "Resource not accessible by integration");
+  // A token with the workflows permission (the CI App's, state.workflowsToken) may make it anyway.
+  if (state.workflows[sha] !== state.workflows[main] && !(state.workflowsToken && process.env.GH_TOKEN === state.workflowsToken))
+    err(403, "Resource not accessible by integration");
   if (state.refs[ref]) err(422, "Reference already exists");
   state.refs[ref] = sha; save(); out({ ref, object: { sha } });
 }
@@ -360,6 +362,8 @@ type State = {
   appears?: Record<string, { after: number; sha: string }>;
   messages: Record<string, string>;
   pulls: Record<string, unknown>;
+  /** The one token GitHub lets make a ref whose workflows differ from main's. */
+  workflowsToken?: string;
 };
 
 function github(state: Partial<State>) {
@@ -448,6 +452,31 @@ describe("release-refs.ts create", () => {
     expect(result.out).toContain(
       `git push origin ${RELEASE}:refs/tags/v1.2.15`,
     );
+    gh.done();
+  });
+
+  // Releases come from release/X.Y while main stays open (docs/releasing.md), so main's workflows
+  // can move on between the cut and the merge, and the workflow's token is refused the tag.
+  test("a release branch behind main's workflows is tagged with the CI App's token, and the run's token is tried first", () => {
+    const gh = github({
+      branches: { main: MOVED },
+      workflowsToken: "ghs_ci-app",
+    });
+    const result = gh.runWith(
+      {
+        env: {
+          GH_TOKEN: "ghs_run",
+          RELEASE_REFS_WORKFLOWS_TOKEN: "ghs_ci-app",
+        },
+      },
+      "create",
+      RELEASE,
+      "refs/tags/v1.3.0",
+    );
+    expect(result.status).toBe(0);
+    expect(gh.refs()).toEqual({ "refs/tags/v1.3.0": RELEASE });
+    expect(result.out).toContain("with the CI App's token");
+    expect(gh.calls().filter((call) => call.includes("POST"))).toHaveLength(2);
     gh.done();
   });
 

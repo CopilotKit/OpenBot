@@ -8,6 +8,123 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.3.0
+
+**Before upgrading.**
+
+- **Changed: on AWS, the server's role needs `s3:DeleteObjectVersion` on the artifacts prefix.** Deleting an artifact, a person's account or an organization deletes every version of its artifacts, and on a versioned bucket that takes this permission. Without it the server still starts, logs `object-store-step-refused` naming the missing permission, and posts it to the operators' alert channel where one is set, but every such deletion fails until it is granted. The Terraform module and the chart's README now grant it, on the artifacts prefix only.
+- **Added: an optional bucket rule for a model's reasoning.** With object storage set up, the server now keeps each model call's reasoning in the bucket instead of the database (see Running OpenBot). Add a lifecycle rule that expires `<prefix>reasoning-by-call/` after 30 days, as the chart's README and the Terraform modules for AWS, Google Cloud and Azure now do. Without it those objects are kept.
+
+**Running OpenBot.**
+
+- **Fixed: a LangGraph engine near its memory limit could run out of memory and cut every run on it.** It now turns away a run it has no room for and says it is busy, and the run is tried again a moment later, on that engine or another one. Before, an engine already near its limit took on the runs another engine had just dropped, and ran out of memory too.
+- **Fixed: OpenBot told people to ask an admin to turn on a feature no admin could turn on.** When a feature isn't set up where your OpenBot runs, such as Slack on OpenBot Cloud, OpenBot now says it isn't available on this OpenBot yet, on the web and in OpenBot Mobile. Where a company runs OpenBot itself, whoever runs it sees **Set it up** beside it. When an admin turned a feature off for you, OpenBot says so, and an admin gets **Open Permissions**. A Bot's Reaching you names only the ways this OpenBot offers.
+- **Fixed: the server's own messages sent people to an admin for features no admin could turn on.** When artifact storage, connecting apps, Microsoft sign-in or the LangGraph engine isn't set up where OpenBot runs, the server now says it isn't available on this OpenBot, and the deployment answer lists what isn't set up and who can set it up.
+- **Fixed: a Bot still busy in a conversation could make the server ask for that conversation again and again, without end.** A message, a routine, a check-in, a message from another Bot or a task report waiting on a busy conversation now waits with growing pauses, for a fixed time, then stops. A person's message gives up after about 4 minutes and says so in the conversation: "The Bot was still busy in this conversation after about 4 minutes, so this couldn't go on and nothing more was done. Ask again once the Bot has answered." Before, the repeated asks could load the database heavily.
+- **Changed: OpenBot's database grows much more slowly.** A paused turn's saved copy of the conversation is let go once its approval or sign-in is answered. Working state a conversation hasn't touched for 2 days, and kept tool results past their expiry, are swept every hour in every organization. An app OpenBot ships no longer keeps a copy of its tool list per organization, and every Bot holds the Routines and OpenBot settings tools without a stored grant for each one. Migration `0320_context_rooms_idle_index` adds one index for the sweep, built without locking the table.
+- **Changed: with object storage set up, a model's reasoning is kept in the bucket, not the database.** This holds for every model and every Bot. An install with no object storage keeps it in the database as before. A server from the release before keeps reading what it wrote during a rolling upgrade.
+- **Fixed: deleting an account or an organization could get stuck when the server wasn't allowed to delete old versions of artifacts.** The server's start-up check now reports any step its own identity is refused on its bucket, such as deleting a version or listing files, instead of ignoring it. Reads and writes that are refused still stop the start, as before.
+- **Fixed: a server could report memory pressure, or stop taking new work, over memory it could free at once.** It now frees what it can once, then judges how full it is.
+- **Fixed: a server that crashed as it started restarted every few seconds and checked its Intelligence connection again each time.** A restart now waits longer after each crash, from 1 second up to 60, at random, and five minutes of serving resets the wait. A passed check is kept for up to an hour in the container. To force a fresh check, recreate the container or remove `intelligence-check.json` from its run directory.
+
+**API.**
+
+- **Added: `openbot.parts-not-loaded`.** A run says, as an AG-UI CUSTOM event, which part of its Bot didn't load as it started (instructions, memory, skills, apps, its computer, what it knows about the person, or other tools) and whether it failed or was slow, and names an app that didn't answer a call mid-run. Any Bot may send it; an app ignores it until it draws it.
+- **Added: `notSetUp` on the deployment answer (`getDeployment`).** It names the features this OpenBot doesn't have set up, such as Slack, Microsoft Teams or text messages, and who can set them up, so an app says a feature isn't available here and doesn't send anybody to an admin who can't turn it on.
+- **Added: `allowedDecisions` on each approval.** It lists the answers `decideApproval` accepts on that approval from the person reading it, in the order a card offers them, so a card can offer exactly those. Missing from older servers.
+- **Changed: Work on it gives each item a conversation of its own.** Where a server runs no task threads, `workOnCheckInItem` answers a new conversation with the item's Bot, made for that item, instead of the person's one conversation with the Bot. Working on the same item again answers the same conversation.
+- **Added: `conversationId` on a check-in item.** It names the conversation the item's work goes on in, once Work on it started it there.
+
+**Conversations.**
+
+- **Added: a note when part of a Bot didn't load.** When a Bot answers without part of what it usually has (your instructions, memory, skills, apps, its computer, what it knows about you, or other tools) because it failed to load or took too long, a note above the answer says which, with a button to the screen that sets it up. An app the Bot couldn't reach while it worked is named. Your next message tries again by itself.
+- **Fixed: a message that starts with a Bot's name went to your default Bot.** A message such as "Chief of Staff, plan my week", "hi Research, …" or "ask Research to …" goes to that Bot again, including from a link that types it into Home's box. The line above the box names the Bot it will go to. A message that names two Bots asks you to pick one with @.
+- **Added: links that open a Bot with a message ready to send.** `/chief-of-staff?ask=…` opens your own Chief of Staff's conversation with the words in its box, and `/?bot=chief-of-staff&ask=…` does the same on Home, whoever opens the link. Any conversation takes `?ask=` too. Nothing is sent until you send it.
+
+**AI providers.**
+
+- **Fixed: an AI router's "Top up your Wallet" refusal was read as a wrong key.** Routers that answer 403 `insufficient_user_quota` ("Wallet required for this model. Top up your Wallet") are now read as an account out of credit, so the person is told to add credit instead of to check their key.
+- **Added: Gemini Helium.** Google's new Gemini Helium is in the model picker on every Bot engine that runs Google models.
+- **Added: Gemini Helium for built-in Bots.** Google's new model is in the model picker for OpenBot's own Bots too.
+
+**Chief of Staff.**
+
+- **Fixed: Look now went grey and said nothing.** It now reads Looking… until the look ends, wherever you go meanwhile. Then it says what it found, with Open to see it on All tasks, or that nothing from it needs you, or why it couldn't look.
+- **Fixed: items in the morning brief, on All tasks and in Needs you couldn't be opened.** Every item now opens where you act on it. A question, task or approval opens its conversation. Something a Bot found opens in the app it came from, such as an email in Gmail. A run paused at its limit opens its row on All tasks, with Keep going and Stop here. An item with nowhere to open is plain text and no longer looks clickable.
+- **Fixed: approvals your Chief of Staff asks during a look had nowhere to be answered.** They now wait in your Chief of Staff's conversation, with the usual approval card, so the brief opens them there.
+- **Fixed: your Chief of Staff's scheduled looks could pile up the same "Share private information with" card again and again.** A look nobody watches now asks once while that card is still open, and the Bot carries on. The card now says whose Bot the information would go to, and so do the Tasks list, notifications and Activity.
+- **Fixed: a check-in's helper found OpenBot's own tools and was then refused every call to them.** A run that may use only some tools is now offered only those, when it searches for tools and in the screen guide. What a check-in may read is unchanged.
+
+- **Fixed: your Chief of Staff asked Bots with nothing to read to look, on every sweep.** A Bot that can read no app you connected (only web search, Routines or settings) is no longer asked. You're told once that it can't look, and told again only if it later gains and then loses its apps. A Bot you connected over AG-UI is still asked, since its own agent holds its data.
+
+**Routines.**
+
+- **Fixed: a goal's Run now said nothing.** It now says the run started, and that it shows under Runs.
+- **Fixed: a Bot you connected didn't pause at the cost limit on a check-in or routine whose steps were app calls.** Every step's cost is now counted as it happens, so such a run pauses and waits under Needs you, as a built-in Bot's does.
+
+**Onboarding.**
+
+- **Changed: a new look for setting up OpenBot.** On a wide window, a preview beside the setup screens shows your workspace take shape as you add your name, organization, AI and apps. Where your OpenBot supports it, you can add more than one AI provider. Your first task recaps your setup and opens your first conversation with the Bot at work.
+- **Added: popular apps in OpenBot Cloud's setup.** Connect up to ten popular apps, such as Gmail, Google Calendar and Slack, while you set up. Which apps are offered follows your organization's rules for apps.
+
+**Privacy.**
+
+- **Added: where product usage data is on, setup reports each screen shown and left, and how long it took.** Nothing you type is sent, and an app added by its address is reported only as custom.
+- **Fixed: a deleted person's name and id stayed on the artifact versions they made.** Deleting an account now removes them from every version, which then reads as by Deleted user. The content and history are kept.
+- **Changed: where product usage data is on, a computer that slept or paused no longer sends an error report about a held server.** Real holds send one kind of report, whichever jobs were running.
+
+**Bots.**
+
+- **Fixed: a Bot whose AI provider failed part way through an answer stopped with nothing said, or until you pressed Continue.** The Bot now asks again by itself and finishes the turn, on every provider, including the errors Google, OpenRouter and OpenAI send in the middle of an answer. Words it already said aren't said twice, and a tool call cut off part way is never run.
+- **Fixed: a Bot on the LangGraph TS engine ran tools with nothing filled in when its model asked for several at once.** Each call's arguments now reach the Bot, however the AI provider streams them.
+- **Changed: built-in Bots on Claude and on GPT each work the way their model works best.** Each now has a harness of its own: how its working rules are worded, how long its answers are, and how it checks its work before it answers. On 49 tasks scored against Claude and ChatGPT on the same models, a built-in Bot on Claude Opus 5.5 got 42 of 47 fully right against Claude's 35, and was 18.8% faster. A built-in Bot on GPT-6.2 Sol got 38 of 49 fully right against ChatGPT's 37, and was 24.4% faster. Other models, and Bots you connect, keep the harness they had.
+- **Changed: a Bot on Claude asks once for what only you can say.** When a draft needs something only you know, such as a salary or a start date, it looks in your apps first, then asks for all of it at once, instead of leaving blanks to fill in. It also says which reading of an unclear word it took.
+- **Changed: a Bot on GPT gives a verdict that matches its evidence.** It checks each part of your request before its final answer, says when an item fits two groups, asks once for values only you can give, and keeps its answers short.
+- **Fixed: a page a Bot couldn't open could be listed as read or cited as a source.** Now it never is, for every Bot.
+- **Fixed: a Bot on an OpenAI model waited when its request went quiet before it started answering.** It now sends the request again by itself, on a fresh connection.
+- **Changed: a new conversation with a Bot reads its shared start from the AI provider's cache.** What every conversation with a Bot starts with (its instructions, your memory, its skills and its tool guidance) now comes first and is marked for the provider's cache, on Claude and on GPT, so a new conversation reads it back instead of sending it again, which is quicker and costs less. Each later step keeps the same layout, so it reads the step before back too. What the Bot is told doesn't change. This holds for every Bot, connected ones included.
+- **Changed: a Bot's helpers on Claude and on GPT start from their Bot's cache.** A helper now opens with its Bot's tools in the same order, so its first call reads what its Bot already sent instead of writing it all again. In a check by hand on Claude, a helper's first call went from reading none of its start from cache to reading 87% of it. A Bot on Claude now uses helpers only for work too big for one conversation, never to split one app's data between them, and writes nothing while it waits for them.
+- **Fixed: on Claude, a conversation could break for good and ask you to start a new one.** A note OpenBot adds part way through a conversation could land where Claude refuses it, and every retry sent the same thing. Notes now go where Claude takes them, and a request any AI provider refuses as malformed is mended once and sent again. This holds for every Bot on Claude, connected ones included.
+- **Added: a Bot gives an app's times on your clock.** When an app answers with times in another time zone, OpenBot adds each on your own clock, so the Bot tells you when something is in your time. The app's own answer is kept as it was. This holds for every Bot.
+- **Fixed: on a ChatGPT plan, a Bot that asked for several tools at once ran each with nothing filled in.** Each call's arguments now reach the tool and the Bot, however the plan's service sends them. This holds for every Bot, connected ones included.
+- **Fixed: a run whose AI provider kept failing could end quietly, or be recorded as a success with nothing said.** When a run's last call to the AI failed and the Bot said nothing after it, the run now ends saying the provider had a problem and what to do, and is recorded as failed. Retries are unchanged.
+- **Fixed: a long run compacted a second time could forget what its early steps found.** A second compaction now starts from the first one's summary and what came after it, never from the raw history.
+- **Fixed: after you pressed Stop or Send now, a Bot's helpers could read "Not completed" for good, and the Bot was told they had finished.** They now read Stopped, or Not started for one that never began, and the Bot is told they were stopped.
+- **Fixed: when a turn failed, its helpers kept going and ended with a different error.** A failed turn now stops its helpers, and each ends with the turn's own reason. How a stopped helper ended is kept for every server, so a reload elsewhere shows it too.
+- **Fixed: asked to connect your own agent, a Bot said a key was required and wrote out steps of its own.** It now says why connecting an agent is yours to do, says the key is optional, and links to New Bot with your agent's address filled in.
+- **Fixed: a Bot's Activity could list the same items in a different order from one look to the next.** Items at the same time are now always in the same order.
+
+**Approvals.**
+
+- **Fixed: an approval card offered answers OpenBot then refused.** A card now offers only the answers OpenBot will take from you, on the web, OpenBot Desktop and OpenBot Mobile. A card for a link your Bot found no longer offers Always allow for this Bot, and nor does any card when your admin has switched Custom rules off for you. With custom rules switched off for your organization, no card offers an answer that lasts. In a shared conversation you can read but not post in, your card offers only Don't allow. Before, these were offered and then refused.
+- **Fixed: an approval card in Slack or Microsoft Teams could save an Always allow that Custom rules being off should have refused.** One rule now decides which answers OpenBot takes on an approval, from whom, wherever it is answered, and every approval lists those answers so no card offers another. With custom rules switched off for the organization, an answer for the conversation or for always is no longer taken and then ignored.
+- **Fixed: auto mode's quick first check failed on every OpenAI key, so every action went to the slower, costlier review.** It works on OpenAI again.
+- **Fixed: when auto mode's safety check was refused by its AI provider for credit, a wallet, a key or a quota, every step said "The safety check couldn't be reached".** It now says the check couldn't run and what the person has to fix, and stops asking that provider until it could have changed, at most every ten minutes.
+
+**Organizations.**
+
+- **Fixed: a person in two organizations could see a Bot's question from one organization in the other's Needs you, Tasks list and counts, as from "Your Bot".** Answering it there opened "This conversation was deleted". Every list of what waits on a person now shows only the organization they are working in, for questions, hand-offs between Bots, paused runs, Activity and notices.
+
+**Apps.**
+
+- **Fixed: a Bot looking up a Slack channel was told nothing came back when Slack had more pages.** An empty page that isn't the last now says so, and how to read the next one, for every app. A count of what an app searched through is no longer read as a count of matches.
+- **Fixed: when an app needed something set up inside it, a Bot was told the connection works and said nothing useful.** For example, a calendar not linked in Notion, or issues turned off for a GitHub repository. The Bot is now told to tell you what to set up and where, and offers no Reconnect, since the sign-in is fine.
+- **Fixed: a Bot was stopped from posting to the one channel it had read, and pasted the post into the chat instead.** OpenBot now counts the distinct places that fit, not every result that names one, asks which one at most once per place in a run, and lets the Bot's next try through.
+- **Fixed: on a server with several organizations, removing an app in one organization could cut off every other organization's connections to it.** The shared settings for an app are now removed only when no other organization still uses it.
+
+**Fixed.**
+
+- **A request to share with someone else's Bot says what it shares, with whom and why.** The card names whose Bot it is, says that Bot would do part of the work for you and that its owner can read the instructions, and shows those instructions only when you ask. It no longer shows an internal id or the instructions as the card's body. Same in the web app, OpenBot Desktop and OpenBot Mobile.
+- Work on it opens a new conversation for that one thing, so two items never share one, and a started item's **Open** takes you back to it, on the web, Desktop and the phone.
+
+**OpenBot Mobile.**
+
+- **Approval cards read in the web app's words.** No rows labelled Audience, Recipients or Preview, and no internal ids. A file in a folder on your computer, a click in a Bot's browser and a hand-off are named as the web app names them.
+
+**Docs.**
+
+- **Asking a Bot how to start a new conversation finds Home again.** Choosing a Bot by name has its own section under Home.
+
 ## 1.2.25
 
 **Artifacts.**
