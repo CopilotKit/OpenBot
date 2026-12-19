@@ -80,6 +80,9 @@ pub struct OwnedChild {
     stopped: bool,
 }
 
+/// The longest a sidecar may take to become healthy: a WHPX guest's seeded first boot.
+pub const FIRST_BOOT_LIMIT: Duration = Duration::from_secs(300);
+
 impl OwnedChild {
     pub fn launch(spec: Launch<'_>) -> io::Result<Self> {
         Self::launch_with_vm_registration(spec, |_, _| Ok(())).map(|(owned, ())| owned)
@@ -91,7 +94,7 @@ impl OwnedChild {
     ) -> io::Result<(Self, Registration)> {
         if spec.port == 0
             || spec.timeout.is_zero()
-            || spec.timeout > Duration::from_secs(120)
+            || spec.timeout > FIRST_BOOT_LIMIT
             || !spec.health_path.starts_with('/')
             || !spec.health_path.bytes().all(|byte| byte.is_ascii_graphic())
         {
