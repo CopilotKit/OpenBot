@@ -5,7 +5,7 @@
 mod onepassword_ipc {
     use super::*;
     use openbot_desktop_lib::onepassword::fill::{
-        fill, Begun, Confirmed, FillUi, Filled, Picked, Picking as PickContext,
+        fill, Begun, Confirmed, FillUi, Filled, PickEnd, Picked, Picking as PickContext,
     };
     use openbot_desktop_lib::onepassword::gate::FillGate;
     use openbot_desktop_lib::onepassword::offer;
@@ -43,9 +43,26 @@ mod onepassword_ipc {
     ];
 
     /// Whether `answered` is Tauri's ACL refusing the call before any command ran, and not a
-    /// command's own refusal.
+    /// command's own refusal: Tauri 2's sentences (`ipc/authority.rs`, and `webview/mod.rs` in a
+    /// release build) start with the command's name, which has no space, then " not allowed" and
+    /// one of the ways it goes on.
     fn refused_by_acl(answered: &Result<serde_json::Value, serde_json::Value>) -> bool {
-        matches!(answered, Err(serde_json::Value::String(said)) if said.contains(" not allowed"))
+        let Err(serde_json::Value::String(said)) = answered else {
+            return false;
+        };
+        let one_word = |command: &str| !command.is_empty() && !command.contains(char::is_whitespace);
+        if let Some(command) = said
+            .strip_prefix("Command ")
+            .and_then(|rest| rest.strip_suffix(" not allowed by ACL"))
+        {
+            return one_word(command);
+        }
+        said.split_once(" not allowed").is_some_and(|(command, rest)| {
+            one_word(command)
+                && (rest.starts_with(" on window \"")
+                    || rest.starts_with(" on origin [")
+                    || rest.starts_with(". "))
+        })
     }
 
     /// Every `.rs` file under `folder`, in its subfolders too, with its path from `folder`.
@@ -129,7 +146,8 @@ mod onepassword_ipc {
                     .unwrap()
             });
             *app.state::<Shell>().setup_url.lock().unwrap() = Some(SETUP.into());
-            // Fills are off unless turned on: the page tests turn them on, and say so when they test it off.
+            // Fills are off unless turned on: every shell starts with them on, and a test of fills
+            // off turns them off itself.
             desktop_onepassword::use_fakes_for_test(
                 app.handle(),
                 desktop_onepassword::Fakes {
@@ -226,13 +244,57 @@ mod onepassword_ipc {
             expires_in: Duration,
             account_on_record: Option<&str>,
         ) -> std::thread::JoinHandle<Result<Filled, Refusal>> {
+            self.filling_through(gate, id, vault, expires_in, account_on_record, None)
+        }
+
+        /// The same with the real window for the begin and pick steps, and the OS confirmation
+        /// recorded and declined: the mock runtime cannot show it. Returns the confirmations asked.
+        fn filling_confirmed(
+            &self,
+            gate: &Arc<FillGate>,
+            id: &str,
+            vault: Vault,
+        ) -> (
+            std::thread::JoinHandle<Result<Filled, Refusal>>,
+            Arc<Confirmations>,
+        ) {
+            let confirmations = Arc::new(Confirmations::default());
+            let filling = self.filling_through(
+                gate,
+                id,
+                vault,
+                LONG * 6,
+                None,
+                Some(confirmations.clone()),
+            );
+            (filling, confirmations)
+        }
+
+        fn filling_through(
+            &self,
+            gate: &Arc<FillGate>,
+            id: &str,
+            vault: Vault,
+            expires_in: Duration,
+            account_on_record: Option<&str>,
+            confirmations: Option<Arc<Confirmations>>,
+        ) -> std::thread::JoinHandle<Result<Filled, Refusal>> {
             let app = self.handle();
             let gate = gate.clone();
             let id = id.to_owned();
             let account_on_record = account_on_record.map(str::to_owned);
             std::thread::spawn(move || {
                 let remembered = desktop_onepassword::remembered(&app);
-                let ui = desktop_onepassword::NativeFillUi::new(app, remembered.clone());
+                let ui = desktop_onepassword::NativeFillUi::new(app.clone(), remembered.clone());
+                let confirming = confirmations.map(|confirmations| ConfirmingWindow {
+                    window: &ui,
+                    app,
+                    confirmations,
+                });
+                let shown: &dyn FillUi = match &confirming {
+                    Some(confirming) => confirming,
+                    None => &ui,
+                };
                 let server = Server {
                     id: format!("server-{id}"),
                     expires_in,
@@ -242,7 +304,7 @@ mod onepassword_ipc {
                     &gate,
                     &server,
                     &vault,
-                    &ui,
+                    shown,
                     ASKING,
                     account_on_record.as_deref(),
                     &remembered,
@@ -255,7 +317,17 @@ mod onepassword_ipc {
 
     impl Drop for Picking {
         fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.config);
+            remove_test_folder(&self.config);
+        }
+    }
+
+    /// Removes a test's own folder, and says so when that fails: a folder that is already gone is
+    /// fine.
+    fn remove_test_folder(folder: &std::path::Path) {
+        if let Err(error) = std::fs::remove_dir_all(folder) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("couldn't remove {}: {error}", folder.display());
+            }
         }
     }
 
@@ -331,12 +403,28 @@ mod onepassword_ipc {
         }
     }
 
-    /// 1Password: what `list` answers. Never read.
+    /// 1Password: what `list` answers. Every check says yes, but `NoPasswords` says no and
+    /// `ChecksRefused` refuses. Never resolved.
     enum Vault {
         Items(Vec<Item>),
+        /// These items, none of which has a password to fill.
+        NoPasswords(Vec<Item>),
         Refuses(Refusal),
+        /// These items listed, and every check of one refused with this refusal.
+        ChecksRefused(Vec<Item>, Refusal),
+        /// These items listed and checked, and reading the confirmed login refused with this
+        /// refusal.
+        ResolveRefused(Vec<Item>, Refusal),
         /// No answer until well after the fill's deadline: `LONG / 2` after it.
         Silent,
+        /// `items`, once the test lets `list` answer (or `LONG` passed): `listing` says it was
+        /// asked. `checks` counts the logins checked for a password.
+        Held {
+            items: Vec<Item>,
+            listing: std::sync::mpsc::SyncSender<()>,
+            release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+            checks: Arc<std::sync::atomic::AtomicUsize>,
+        },
     }
 
     impl OnePassword for Vault {
@@ -346,17 +434,49 @@ mod onepassword_ipc {
 
         fn list(&self, _: &str, until: Instant) -> Result<Vec<Item>, Refusal> {
             match self {
-                Vault::Items(items) => Ok(items.clone()),
+                Vault::Items(items)
+                | Vault::NoPasswords(items)
+                | Vault::ChecksRefused(items, _)
+                | Vault::ResolveRefused(items, _) => Ok(items.clone()),
                 Vault::Refuses(refusal) => Err(refusal.clone()),
                 Vault::Silent => {
                     std::thread::sleep(until.saturating_duration_since(Instant::now()) + LONG / 2);
                     Err(Refusal::Unreachable)
                 }
+                Vault::Held {
+                    items,
+                    listing,
+                    release,
+                    ..
+                } => {
+                    listing
+                        .send(())
+                        .expect("the test stopped waiting for list to be asked");
+                    release
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(LONG)
+                        .expect("the test never let list answer");
+                    Ok(items.clone())
+                }
             }
         }
 
         fn resolve(&self, _: &str, _: &str, _: &str, _: Instant) -> Result<Login, Refusal> {
+            if let Vault::ResolveRefused(_, refusal) = self {
+                return Err(refusal.clone());
+            }
             panic!("nothing is read without a confirmation");
+        }
+
+        fn has_password(&self, _: &str, _: &str, _: &str, _: Instant) -> Result<bool, Refusal> {
+            if let Vault::ChecksRefused(_, refusal) = self {
+                return Err(refusal.clone());
+            }
+            if let Vault::Held { checks, .. } = self {
+                checks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+            Ok(!matches!(self, Vault::NoPasswords(_)))
         }
     }
 
@@ -376,6 +496,359 @@ mod onepassword_ipc {
             item("item-home", "GitHub home", "https://login.github.com/session"),
             item("item-evil", "Evil", "https://evil.com"),
         ])
+    }
+
+    fn one_github_login_and_one_elsewhere() -> Vec<Item> {
+        vec![
+            item("item-work", "GitHub work", "https://github.com"),
+            item("item-evil", "Evil", "https://evil.com"),
+        ]
+    }
+
+    /// Each OS confirmation a fill asked: the login's title, and what the window showed then.
+    /// Each is declined, unless `fills` says the person pressed Fill.
+    #[derive(Default)]
+    struct Confirmations {
+        asked: std::sync::Mutex<Vec<(String, serde_json::Value)>>,
+        fills: std::sync::atomic::AtomicBool,
+    }
+
+    impl Confirmations {
+        fn asked(&self) -> Vec<(String, serde_json::Value)> {
+            self.asked.lock().unwrap().clone()
+        }
+    }
+
+    /// The real window (`NativeFillUi`) for the begin and pick steps and the skip, with the OS
+    /// confirmation recorded and answered in place of the dialog.
+    struct ConfirmingWindow<'a> {
+        window: &'a desktop_onepassword::NativeFillUi<tauri::test::MockRuntime>,
+        app: tauri::AppHandle<tauri::test::MockRuntime>,
+        confirmations: Arc<Confirmations>,
+    }
+
+    impl FillUi for ConfirmingWindow<'_> {
+        fn begin(&self, site: &str, by: &str, account: Option<&str>, until: Instant) -> Begun {
+            self.window.begin(site, by, account, until)
+        }
+
+        fn pick(
+            &self,
+            site: &str,
+            offers: &[offer::Offer],
+            picking: PickContext,
+            until: Instant,
+        ) -> PickEnd {
+            self.window.pick(site, offers, picking, until)
+        }
+
+        fn listed(&self) {
+            self.window.listed()
+        }
+
+        fn skip_pick(&self) -> bool {
+            self.window.skip_pick()
+        }
+
+        fn still_open(&self) -> bool {
+            self.window.still_open()
+        }
+
+        fn confirm(&self, title: &str, _: &str, _: &str, _: Instant) -> Confirmed {
+            let picker = self.app.get_webview_window(PICKER).unwrap();
+            let shown = ask(&picker, SETUP, "onepassword_session", serde_json::json!({})).unwrap();
+            self.confirmations
+                .asked
+                .lock()
+                .unwrap()
+                .push((title.to_owned(), shown));
+            if self.confirmations.fills.load(std::sync::atomic::Ordering::SeqCst) {
+                Confirmed::Fill
+            } else {
+                Confirmed::DontFill
+            }
+        }
+    }
+
+    /// With exactly one matching login there is no list: once the page continues, the window's
+    /// begin step closes before the OS confirmation is asked, so the page waiting on its begin
+    /// answer is told closed at once, and the confirmation, which names the login, is the person's
+    /// one consent.
+    #[test]
+    fn with_one_matching_login_the_window_closes_and_the_confirmation_is_the_consent() {
+        let shell = Picking::new();
+        let gate = Arc::new(FillGate::in_memory(SystemTime::now));
+        let (filling, confirmations) = shell.filling_confirmed(
+            &gate,
+            "r1",
+            Vault::Items(one_github_login_and_one_elsewhere()),
+        );
+        shell.showing("begin");
+        assert_eq!(
+            answer(
+                &shell.picker(),
+                SETUP,
+                "onepassword_begin_answer",
+                serde_json::json!({ "account": "Work" })
+            ),
+            Ok(closed(1))
+        );
+        assert_eq!(filling.join().unwrap(), Err(Refusal::NotFilled));
+        assert_eq!(
+            confirmations.asked(),
+            [("GitHub work".to_owned(), closed(1))],
+            "the confirmation was not asked once, with the window closed"
+        );
+    }
+
+    /// With one matching login the window closes before the OS confirmation. When that
+    /// confirmation cannot be shown (here the mock runtime has no dialog plugin, so the real
+    /// `NativeConfirm` fails while showing it), the window opens again and says so, so the person
+    /// sees why nothing was filled. The page is told only "Nothing was filled", and the ending
+    /// counts toward nothing (design decision 1).
+    #[test]
+    fn with_one_matching_login_a_confirmation_that_cannot_be_shown_is_said_in_the_window() {
+        let shell = Picking::new();
+        let gate = Arc::new(FillGate::in_memory(SystemTime::now));
+        let filling = shell.filling_in(
+            &gate,
+            "r1",
+            Vault::Items(one_github_login_and_one_elsewhere()),
+            LONG * 6,
+            None,
+        );
+        shell.showing("begin");
+        let unshown = serde_json::json!({
+            "fill": 1,
+            "step": "refused",
+            "sentence": desktop_onepassword::CONFIRMATION_UNSHOWN,
+        });
+        // The begin answer is what the window shows once it leaves the begin step: closed, or the
+        // sentence when the failed confirmation already opened the window again. The person sees
+        // the same either way: opening again loads the page afresh, which asks for the session.
+        let begun = answer(
+            &shell.picker(),
+            SETUP,
+            "onepassword_begin_answer",
+            serde_json::json!({ "account": "Work" }),
+        );
+        assert!(
+            begun == Ok(closed(1)) || begun == Ok(unshown.clone()),
+            "the begin step did not end closed or with the sentence: {begun:?}"
+        );
+        assert_eq!(filling.join().unwrap(), Err(Refusal::NotFilled));
+        let shown = ask(
+            &shell.picker(),
+            SETUP,
+            "onepassword_session",
+            serde_json::json!({}),
+        )
+        .unwrap();
+        assert_eq!(
+            shown, unshown,
+            "the window did not say the confirmation couldn't be shown"
+        );
+        assert!(
+            gate.enter(&RequestId::parse("r1").unwrap()).is_ok(),
+            "a confirmation never shown counted toward the pause"
+        );
+        // 1Password listed the account's logins, and a confirmation never shown is not an answer
+        // that it has no such account (`drop_account`): the account is kept.
+        assert_eq!(
+            account_now(&shell).as_deref(),
+            Some("Work"),
+            "a confirmation never shown dropped the account 1Password listed"
+        );
+    }
+
+    /// When the confirmation could not be shown and the window then cannot open again to say so,
+    /// the window does not claim to say it: it shows closed, and the page is told only "Nothing
+    /// was filled", the generic ending. Here the window's page cannot be built once the begin step
+    /// is shown, so it cannot open again.
+    #[test]
+    fn a_window_that_cannot_open_again_does_not_claim_to_say_the_confirmation_failed() {
+        let shell = Picking::new();
+        let gate = Arc::new(FillGate::in_memory(SystemTime::now));
+        let filling = shell.filling_in(
+            &gate,
+            "r1",
+            Vault::Items(one_github_login_and_one_elsewhere()),
+            LONG * 6,
+            None,
+        );
+        shell.showing("begin");
+        *shell.app.state::<Shell>().setup_url.lock().unwrap() = Some("not a page".into());
+        assert_eq!(
+            answer(
+                &shell.picker(),
+                SETUP,
+                "onepassword_begin_answer",
+                serde_json::json!({ "account": "Work" })
+            ),
+            Ok(closed(1))
+        );
+        assert_eq!(filling.join().unwrap(), Err(Refusal::NotFilled));
+        let shown = ask(
+            &shell.picker(),
+            SETUP,
+            "onepassword_session",
+            serde_json::json!({}),
+        )
+        .unwrap();
+        assert_eq!(
+            shown,
+            closed(1),
+            "the window claims to say why, but it could not open again"
+        );
+        assert!(
+            gate.enter(&RequestId::parse("r1").unwrap()).is_ok(),
+            "a confirmation never shown counted toward the pause"
+        );
+    }
+
+    /// The real window, with the OS confirmation asked only once the fill's deadline passed: the
+    /// person continued, or picked, just in time.
+    struct LateConfirming<'a>(&'a desktop_onepassword::NativeFillUi<tauri::test::MockRuntime>);
+
+    impl FillUi for LateConfirming<'_> {
+        fn begin(&self, site: &str, by: &str, account: Option<&str>, until: Instant) -> Begun {
+            self.0.begin(site, by, account, until)
+        }
+
+        fn pick(
+            &self,
+            site: &str,
+            offers: &[offer::Offer],
+            picking: PickContext,
+            until: Instant,
+        ) -> PickEnd {
+            self.0.pick(site, offers, picking, until)
+        }
+
+        fn listed(&self) {
+            self.0.listed()
+        }
+
+        fn skip_pick(&self) -> bool {
+            self.0.skip_pick()
+        }
+
+        fn still_open(&self) -> bool {
+            self.0.still_open()
+        }
+
+        fn confirm(&self, title: &str, site: &str, by: &str, until: Instant) -> Confirmed {
+            std::thread::sleep(until.saturating_duration_since(Instant::now()));
+            self.0.confirm(title, site, by, until)
+        }
+    }
+
+    /// A confirmation the fill's deadline beat is not a fault to try again: the request is over.
+    /// The window does not open again to say the confirmation couldn't be shown, and the page is
+    /// told only "Nothing was filled". (Whether it counts is
+    /// `a_deadline_already_past_shows_no_dialog`: here the request has expired, and its record
+    /// with it.)
+    #[test]
+    fn a_confirmation_the_deadline_beat_does_not_open_the_window_again() {
+        let shell = Picking::new();
+        let gate = Arc::new(FillGate::in_memory(SystemTime::now));
+        let app = shell.handle();
+        let ending = gate.clone();
+        let filling = std::thread::spawn(move || {
+            let remembered = desktop_onepassword::remembered(&app);
+            let ui = desktop_onepassword::NativeFillUi::new(app.clone(), remembered.clone());
+            let server = Server {
+                id: "server-r1".into(),
+                expires_in: Duration::from_secs(3),
+            };
+            let result = fill(
+                "r1",
+                &ending,
+                &server,
+                &Vault::Items(one_github_login_and_one_elsewhere()),
+                &LateConfirming(&ui),
+                ASKING,
+                None,
+                &remembered,
+            );
+            ui.ended(&result);
+            result
+        });
+        shell.showing("begin");
+        assert_eq!(
+            answer(
+                &shell.picker(),
+                SETUP,
+                "onepassword_begin_answer",
+                serde_json::json!({ "account": "Work" })
+            ),
+            Ok(closed(1))
+        );
+        assert_eq!(filling.join().unwrap(), Err(Refusal::NotFilled));
+        let shown = ask(
+            &shell.picker(),
+            SETUP,
+            "onepassword_session",
+            serde_json::json!({}),
+        )
+        .unwrap();
+        assert_eq!(
+            shown,
+            closed(1),
+            "the window opened again to say a confirmation the deadline beat couldn't be shown"
+        );
+    }
+
+    /// A window the person closes while 1Password still lists the logins, before the only matching
+    /// login is checked, ends the fill after the account step: the login is not sent to 1Password
+    /// to be checked, the OS confirmation is not asked, and the ending counts toward the pause.
+    #[test]
+    fn with_one_matching_login_a_window_closed_first_ends_without_a_confirmation() {
+        let shell = Picking::new();
+        let gate = Arc::new(FillGate::in_memory(SystemTime::now));
+        let (listing, listed) = std::sync::mpsc::sync_channel(1);
+        let (release, released) = std::sync::mpsc::channel();
+        let checks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (filling, confirmations) = shell.filling_confirmed(
+            &gate,
+            "r1",
+            Vault::Held {
+                items: one_github_login_and_one_elsewhere(),
+                listing,
+                release: std::sync::Mutex::new(released),
+                checks: checks.clone(),
+            },
+        );
+        shell.showing("begin");
+        let picker = shell.picker();
+        let continuing = std::thread::spawn(move || {
+            answer(
+                &picker,
+                SETUP,
+                "onepassword_begin_answer",
+                serde_json::json!({ "account": "Work" }),
+            )
+        });
+        listed.recv_timeout(LONG).expect("1Password was never asked");
+        desktop_onepassword::picker_closed(&shell.handle());
+        assert_eq!(continuing.join().unwrap(), Ok(closed(1)));
+        release.send(()).unwrap();
+        assert_eq!(filling.join().unwrap(), Err(Refusal::NotFilled));
+        assert!(
+            confirmations.asked().is_empty(),
+            "a closed window still asked the confirmation: {:?}",
+            confirmations.asked()
+        );
+        assert_eq!(
+            checks.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "a closed window still sent the login to 1Password to be checked"
+        );
+        assert_eq!(
+            gate.enter(&RequestId::parse("r1").unwrap()).err(),
+            Some(Refusal::NotFilled),
+            "a close after the account step counts toward the pause: the request ended unfilled"
+        );
     }
 
     /// The picker's commands answer its own window from the app's local page, and nothing else:
@@ -458,8 +931,8 @@ mod onepassword_ipc {
         assert_eq!(filling.join().unwrap(), Err(Refusal::NotFilled));
     }
 
-    /// Continue returns the pick step with the matching logins, by title and host only; a key
-    /// that is not one of them is a None; the account is kept for the next fill.
+    /// Continue returns the pick step with the matching logins, by title and host, with no vault or
+    /// item id; a key that is not one of them fills nothing (treated as a close); the account is kept for the next fill.
     #[test]
     fn continue_returns_the_offers_and_a_forged_key_fills_nothing() {
         let shell = Picking::new();
@@ -515,7 +988,7 @@ mod onepassword_ipc {
         assert_eq!(filling.join().unwrap(), Err(Refusal::NotFilled));
     }
 
-    /// With no matching login the window gets no offers, and says so itself; Close is a None.
+    /// With no matching login the window gets no offers, and says so itself; Close is `Closed`.
     #[test]
     fn with_no_matching_login_the_window_gets_no_offers() {
         let shell = Picking::new();
@@ -539,7 +1012,8 @@ mod onepassword_ipc {
                 "site": SITE,
                 "offers": [],
                 "passwordManager": false,
-                "rememberedEntry": false
+                "rememberedEntry": false,
+                "noneWithPassword": false
             }))
         );
         assert_eq!(
@@ -556,6 +1030,53 @@ mod onepassword_ipc {
         let page = include_str!("../../src/OnePasswordPicker.tsx");
         assert!(page.contains("1Password has no login saved for {session.site}."));
         assert!(!Refusal::NotFilled.said().contains("no login saved"));
+    }
+
+    /// Logins match the site but none has a password: the window gets no offers, and is told
+    /// that this is why, so it does not say no login is saved.
+    #[test]
+    fn with_matching_logins_but_none_with_a_password_the_window_is_told_so() {
+        let shell = Picking::new();
+        let filling = shell.filling(
+            Vault::NoPasswords(vec![
+                item("item-work", "GitHub work", "https://github.com"),
+                item("item-home", "GitHub home", "https://login.github.com/session"),
+            ]),
+            LONG * 6,
+            Some("Work"),
+        );
+        shell.showing("begin");
+        let picker = shell.picker();
+        assert_eq!(
+            answer(
+                &picker,
+                SETUP,
+                "onepassword_begin_answer",
+                serde_json::json!({ "account": "Work" })
+            ),
+            Ok(serde_json::json!({
+                "fill": 1,
+                "step": "pick",
+                "site": SITE,
+                "offers": [],
+                "passwordManager": false,
+                "rememberedEntry": false,
+                "noneWithPassword": true
+            }))
+        );
+        assert_eq!(
+            answer(
+                &picker,
+                SETUP,
+                "onepassword_pick_answer",
+                serde_json::json!({ "key": null, "remember": false })
+            ),
+            Ok(closed(1))
+        );
+        assert_eq!(filling.join().unwrap(), Err(Refusal::NotFilled));
+        let page = include_str!("../../src/OnePasswordPicker.tsx");
+        assert!(page.contains("1Password has no login with a password for {session.site}."));
+        assert!(!Refusal::NotFilled.said().contains("no login with a password"));
     }
 
     /// A 1Password refusal after Continue is what Continue returns, in its fixed sentence.
@@ -582,6 +1103,516 @@ mod onepassword_ipc {
         assert_eq!(shell.showing("refused")["sentence"], Refusal::NotEnabled.said());
         desktop_onepassword::picker_closed(&shell.handle());
         shell.showing("closed");
+    }
+
+    /// An account longer than the desktop takes never reaches 1Password: the helper would refuse
+    /// the request line (over 64 KiB) and the person would be told 1Password couldn't be reached.
+    /// Continue is refused with a sentence that says why, the account step stays, and a Continue
+    /// with a usable account then goes through.
+    #[test]
+    fn an_account_longer_than_the_desktop_takes_never_reaches_1password() {
+        let shell = Picking::new();
+        let (listing, listed) = std::sync::mpsc::sync_channel(1);
+        let (release, released) = std::sync::mpsc::channel();
+        let filling = shell.filling(
+            Vault::Held {
+                items: one_github_login_and_one_elsewhere()
+                    .into_iter()
+                    .chain([item("item-home", "GitHub home", "https://login.github.com")])
+                    .collect(),
+                listing,
+                release: std::sync::Mutex::new(released),
+                checks: Arc::default(),
+            },
+            LONG * 6,
+            None,
+        );
+        shell.showing("begin");
+        let picker = shell.picker();
+        let too_long = "a".repeat(70000);
+        let continuing = {
+            let picker = picker.clone();
+            std::thread::spawn(move || {
+                answer(
+                    &picker,
+                    SETUP,
+                    "onepassword_begin_answer",
+                    serde_json::json!({ "account": too_long }),
+                )
+            })
+        };
+        assert!(
+            listed.recv_timeout(Duration::from_secs(1)).is_err(),
+            "1Password was asked with a 70000-character account"
+        );
+        assert_eq!(
+            continuing.join().unwrap(),
+            Err(serde_json::json!({ "sentence": desktop_onepassword::ACCOUNT_TOO_LONG }))
+        );
+        assert_eq!(shell.showing("begin")["fill"], 1);
+        assert!(!filling.is_finished());
+
+        let continuing = std::thread::spawn(move || {
+            answer(
+                &picker,
+                SETUP,
+                "onepassword_begin_answer",
+                serde_json::json!({ "account": "a".repeat(desktop_onepassword::ACCOUNT_LIMIT) }),
+            )
+        });
+        listed.recv_timeout(LONG).expect("1Password was never asked");
+        release.send(()).unwrap();
+        assert_eq!(continuing.join().unwrap().unwrap()["step"], "pick");
+        answer(
+            &shell.picker(),
+            SETUP,
+            "onepassword_pick_answer",
+            serde_json::json!({ "key": null, "remember": false }),
+        )
+        .unwrap();
+        assert_eq!(filling.join().unwrap(), Err(Refusal::NotFilled));
+
+        // An account on record over the limit (kept by hand, or by an older desktop) is none: the
+        // person types one.
+        record_account(&shell, &"a".repeat(desktop_onepassword::ACCOUNT_LIMIT + 1));
+        assert_eq!(account_now(&shell), None);
+        record_account(&shell, &"a".repeat(desktop_onepassword::ACCOUNT_LIMIT));
+        assert_eq!(account_now(&shell).map(|account| account.len()), Some(desktop_onepassword::ACCOUNT_LIMIT));
+        // Counted in characters, whatever their size.
+        record_account(&shell, &"\u{1F600}".repeat(257));
+        assert_eq!(account_now(&shell), None);
+        record_account(&shell, &format!(" {} ", "\u{1F600}".repeat(256)));
+        assert_eq!(account_now(&shell), Some("\u{1F600}".repeat(256)));
+    }
+
+    /// The desktop alone decides how long an account may be: 256 characters once trimmed, by
+    /// Rust's `trim`, whatever their size in bytes or UTF-16 code units. Each refusal says why in
+    /// a sentence for the person, and the account step stays.
+    #[test]
+    fn an_account_is_held_to_256_characters_once_trimmed_whatever_their_size() {
+        let shell = Picking::new();
+        let taken = [
+            "a".repeat(256),
+            "\u{1F600}".repeat(256),
+            "\u{e9}".repeat(256),
+            format!("  {}\u{85} ", "a".repeat(256)),
+            format!("\u{FEFF}{}", "a".repeat(255)),
+        ];
+        for account in &taken {
+            let filling = shell.filling(Vault::Refuses(Refusal::Locked), LONG * 6, None);
+            shell.showing("begin");
+            let shown = answer(
+                &shell.picker(),
+                SETUP,
+                "onepassword_begin_answer",
+                serde_json::json!({ "account": account }),
+            );
+            assert_eq!(
+                shown.map(|shown| shown["step"].clone()),
+                Ok(serde_json::json!("refused")),
+                "{} characters were not taken",
+                account.chars().count()
+            );
+            assert_eq!(filling.join().unwrap(), Err(Refusal::Locked));
+        }
+
+        let filling = shell.filling(Vault::Refuses(Refusal::Locked), LONG * 6, None);
+        let fill = shell.showing("begin")["fill"].clone();
+        for account in [
+            "a".repeat(257),
+            "\u{1F600}".repeat(257),
+            "\u{e9}".repeat(257),
+            format!("\u{FEFF}{}", "a".repeat(256)),
+        ] {
+            assert_eq!(
+                answer(
+                    &shell.picker(),
+                    SETUP,
+                    "onepassword_begin_answer",
+                    serde_json::json!({ "account": account }),
+                ),
+                Err(serde_json::json!({ "sentence": desktop_onepassword::ACCOUNT_TOO_LONG })),
+                "{} characters were taken",
+                account.chars().count()
+            );
+            assert_eq!(shell.showing("begin")["fill"], fill);
+        }
+        answer(
+            &shell.picker(),
+            SETUP,
+            "onepassword_begin_answer",
+            serde_json::json!({ "account": null }),
+        )
+        .unwrap();
+        assert_eq!(filling.join().unwrap(), Err(Refusal::NotFilled));
+    }
+
+    /// An answer for an earlier fill gets what the window shows now, whatever account it carries:
+    /// the account is judged only for the fill the window shows.
+    #[test]
+    fn an_answer_for_an_earlier_fill_gets_the_window_now_even_with_too_long_an_account() {
+        let shell = Picking::new();
+        let filling = shell.filling(Vault::Refuses(Refusal::Locked), LONG * 6, None);
+        let now = shell.showing("begin");
+        let earlier = now["fill"].as_u64().unwrap() - 1;
+        assert_eq!(
+            answer(
+                &shell.picker(),
+                SETUP,
+                "onepassword_begin_answer",
+                serde_json::json!({ "fill": earlier, "account": "a".repeat(300) }),
+            ),
+            Ok(now.clone())
+        );
+        assert_eq!(shell.showing("begin"), now);
+        answer(
+            &shell.picker(),
+            SETUP,
+            "onepassword_begin_answer",
+            serde_json::json!({ "account": null }),
+        )
+        .unwrap();
+        assert_eq!(filling.join().unwrap(), Err(Refusal::NotFilled));
+    }
+
+    /// The account on record is forgotten by the name the desktop keeps, even one that starts
+    /// with U+FEFF (not white space to Rust's `trim`): the window sends it back as given.
+    #[test]
+    fn an_account_on_record_with_a_byte_order_mark_is_forgotten_when_1password_does_not_have_it() {
+        let shell = Picking::new();
+        record_account(&shell, "\u{FEFF}Wrok");
+        assert_eq!(account_now(&shell).as_deref(), Some("\u{FEFF}Wrok"));
+        continue_into_account_not_found(&shell, Some("\u{FEFF}Wrok"), "\u{FEFF}Wrok");
+        assert_eq!(account_now(&shell), None);
+    }
+
+    /// A Continue with an account that is blank to the desktop (empty, or only White_Space to
+    /// Rust's `trim`, U+0085 too) is refused with a sentence that says what to do: the account
+    /// step stays open and 1Password is asked nothing. Only the window's Cancel (null) cancels.
+    /// Then a Continue with an account goes through.
+    #[test]
+    fn a_continue_with_a_blank_account_keeps_the_account_step_and_says_what_to_do() {
+        let shell = Picking::new();
+        let filling = shell.filling(Vault::Refuses(Refusal::Locked), LONG * 6, None);
+        let fill = shell.showing("begin")["fill"].clone();
+        for blank in ["", "   ", " \u{85} ", "\u{2028}\u{3000}"] {
+            assert_eq!(
+                answer(
+                    &shell.picker(),
+                    SETUP,
+                    "onepassword_begin_answer",
+                    serde_json::json!({ "account": blank })
+                ),
+                Err(serde_json::json!({
+                    "sentence": "Type your 1Password account name, or press Cancel."
+                })),
+                "{blank:?}"
+            );
+            assert_eq!(shell.showing("begin")["fill"], fill, "{blank:?}");
+            assert!(!filling.is_finished(), "{blank:?} ended the fill");
+        }
+        assert_eq!(
+            answer(
+                &shell.picker(),
+                SETUP,
+                "onepassword_begin_answer",
+                serde_json::json!({ "account": "Work" })
+            )
+            .map(|shown| shown["step"].clone()),
+            Ok(serde_json::json!("refused"))
+        );
+        // `Locked`: 1Password was asked only with the account.
+        assert_eq!(filling.join().unwrap(), Err(Refusal::Locked));
+    }
+
+    /// The account on record, as the next fill's window reads it.
+    fn account_now(shell: &Picking) -> Option<String> {
+        desktop_onepassword::account_on_record(&shell.handle())
+    }
+
+    /// Writes `account` as the account on record, as an earlier fill kept it.
+    fn record_account(shell: &Picking, account: &str) {
+        std::fs::write(
+            shell.config.join(desktop_onepassword::ACCOUNT_FILE),
+            serde_json::json!({ "account": account }).to_string(),
+        )
+        .unwrap();
+    }
+
+    /// The person continues with `account` and 1Password answers that it has no such account.
+    fn continue_into_account_not_found(shell: &Picking, on_record: Option<&str>, account: &str) {
+        let filling = shell.filling(
+            Vault::Refuses(Refusal::AccountNotFound),
+            LONG * 6,
+            on_record,
+        );
+        shell.showing("begin");
+        assert_eq!(
+            answer(
+                &shell.picker(),
+                SETUP,
+                "onepassword_begin_answer",
+                serde_json::json!({ "account": account })
+            ),
+            Ok(serde_json::json!({
+                "fill": 1,
+                "step": "refused",
+                "sentence": Refusal::AccountNotFound.said()
+            }))
+        );
+        assert_eq!(filling.join().unwrap(), Err(Refusal::AccountNotFound));
+    }
+
+    /// A mistyped account is not kept: 1Password answered that it has no such account, so the
+    /// next window asks for the account again.
+    #[test]
+    fn an_account_1password_does_not_have_is_not_kept() {
+        let shell = Picking::new();
+        continue_into_account_not_found(&shell, None, "Wrok");
+        assert_eq!(account_now(&shell), None);
+    }
+
+    /// The account on record is forgotten when 1Password answers that it has no such account,
+    /// so the next window asks for the account again instead of offering it read-only.
+    #[test]
+    fn the_account_on_record_is_forgotten_when_1password_does_not_have_it() {
+        let shell = Picking::new();
+        record_account(&shell, "Wrok");
+        continue_into_account_not_found(&shell, Some("Wrok"), "Wrok");
+        assert_eq!(account_now(&shell), None);
+    }
+
+    /// A different account the person typed, which 1Password does not have, neither replaces
+    /// nor clears the account on record.
+    #[test]
+    fn a_mistyped_new_account_leaves_the_account_on_record() {
+        let shell = Picking::new();
+        record_account(&shell, "Work");
+        continue_into_account_not_found(&shell, Some("Work"), "Wrok");
+        assert_eq!(account_now(&shell).as_deref(), Some("Work"));
+    }
+
+    /// Any other refusal of `list` keeps nothing either: the account was never accepted.
+    #[test]
+    fn an_account_is_not_kept_when_list_is_refused() {
+        let shell = Picking::new();
+        let filling = shell.filling(Vault::Refuses(Refusal::Locked), LONG * 6, None);
+        shell.showing("begin");
+        answer(
+            &shell.picker(),
+            SETUP,
+            "onepassword_begin_answer",
+            serde_json::json!({ "account": "Work" }),
+        )
+        .unwrap();
+        assert_eq!(filling.join().unwrap(), Err(Refusal::Locked));
+        assert_eq!(account_now(&shell), None);
+    }
+
+    /// 1Password listed the logins of a new account, so the account exists and is kept, even when
+    /// a later check of a login ends the fill (here, with an expired session).
+    #[test]
+    fn an_account_is_kept_once_list_answers_even_when_a_check_then_ends_the_fill() {
+        let shell = Picking::new();
+        record_account(&shell, "Old");
+        let filling = shell.filling(
+            Vault::ChecksRefused(
+                one_github_login_and_one_elsewhere(),
+                Refusal::SessionExpired,
+            ),
+            LONG * 6,
+            Some("Old"),
+        );
+        shell.showing("begin");
+        answer(
+            &shell.picker(),
+            SETUP,
+            "onepassword_begin_answer",
+            serde_json::json!({ "account": "Work" }),
+        )
+        .unwrap();
+        assert_eq!(
+            filling.join().unwrap(),
+            Err(Refusal::NotChecked(Box::new(Refusal::SessionExpired)))
+        );
+        assert_eq!(account_now(&shell).as_deref(), Some("Work"));
+    }
+
+    /// Through the real IPC and the real window: 1Password listed the logins of `account`, then
+    /// answered a check that it has no such account. The account is not kept, whether it was on
+    /// record (`on_record`) or new; the page gets exactly what a site with no login gets; and the
+    /// window says what happened in words that are true after `list` answered.
+    fn a_check_finds_no_account(
+        on_record: Option<&str>,
+        account: &str,
+    ) -> (Option<String>, serde_json::Value) {
+        let shell = Picking::paging();
+        if let Some(on_record) = on_record {
+            record_account(&shell, on_record);
+        }
+        shell.use_fakes(desktop_onepassword::Fakes {
+            vault: Some(Arc::new(Vault::ChecksRefused(
+                github_logins_and_one_elsewhere(),
+                Refusal::AccountNotFound,
+            ))),
+            server: Some(Arc::new(RecordingServer::default())),
+            ui: None,
+            enabled: Some(true),
+        });
+        let filling = shell.page_filling("r1");
+        shell.showing("begin");
+        let shown = answer(
+            &shell.picker(),
+            SETUP,
+            "onepassword_begin_answer",
+            serde_json::json!({ "account": account }),
+        )
+        .unwrap();
+        assert_eq!(
+            filling.join().unwrap(),
+            Err(serde_json::json!(Refusal::NotFilled.said())),
+            "the page told apart a check that found no account from a site with no login"
+        );
+        desktop_onepassword::picker_closed(&shell.handle());
+        shell.showing("closed");
+        (account_now(&shell), shown)
+    }
+
+    /// The window, after a check found no account: not the sentence for a name 1Password never
+    /// had, since `list` just answered for it.
+    fn assert_the_window_says_a_check_found_no_account(shown: &serde_json::Value) {
+        assert_eq!(
+            shown,
+            &serde_json::json!({
+                "fill": 1,
+                "step": "refused",
+                "sentence": Refusal::NotChecked(Box::new(Refusal::AccountNotFound)).in_window(SITE)
+            })
+        );
+        assert_ne!(shown["sentence"], Refusal::AccountNotFound.said());
+    }
+
+    /// A check that 1Password answers with no such account clears the account on record when it
+    /// is the one that failed, so the next window asks for the account again.
+    #[test]
+    fn a_check_that_finds_no_account_forgets_the_account_on_record() {
+        let (account, shown) = a_check_finds_no_account(Some("Work"), "Work");
+        assert_eq!(account, None, "the account on record was kept");
+        assert_the_window_says_a_check_found_no_account(&shown);
+    }
+
+    /// A new account that `list` answered for, and a check then found missing, is not kept
+    /// either, even though `list` kept it a moment before: the account on record before it, if
+    /// any, is on record again, as when `list` itself finds no such account.
+    #[test]
+    fn a_check_that_finds_no_account_puts_back_the_account_on_record_before() {
+        for on_record in [Some("Old"), None] {
+            let (account, shown) = a_check_finds_no_account(on_record, "Work");
+            assert_eq!(account.as_deref(), on_record, "{on_record:?}: the record is wrong");
+            assert_the_window_says_a_check_found_no_account(&shown);
+        }
+    }
+
+    /// Through the real window: 1Password listed and checked the one login of `account`, the
+    /// person pressed Fill, and reading the login answered that 1Password has no such account.
+    /// Returns the account on record after the fill.
+    fn reading_the_login_finds_no_account(
+        on_record: Option<&str>,
+        account: &str,
+    ) -> Option<String> {
+        let shell = Picking::new();
+        if let Some(on_record) = on_record {
+            record_account(&shell, on_record);
+        }
+        let gate = Arc::new(FillGate::in_memory(SystemTime::now));
+        let confirmations = Arc::new(Confirmations::default());
+        confirmations
+            .fills
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let filling = shell.filling_through(
+            &gate,
+            "r1",
+            Vault::ResolveRefused(one_github_login_and_one_elsewhere(), Refusal::AccountNotFound),
+            LONG * 6,
+            on_record,
+            Some(confirmations.clone()),
+        );
+        shell.showing("begin");
+        answer(
+            &shell.picker(),
+            SETUP,
+            "onepassword_begin_answer",
+            serde_json::json!({ "account": account }),
+        )
+        .unwrap();
+        assert_eq!(filling.join().unwrap(), Err(Refusal::AccountNotFound));
+        assert_eq!(confirmations.asked().len(), 1, "the confirmation was not asked once");
+        account_now(&shell)
+    }
+
+    /// Reading the confirmed login answers that 1Password has no such account: the name is
+    /// dropped as when `list` or a check says so. The account on record is forgotten when it is
+    /// that name; a new name `list` kept gives way to the account on record before it.
+    #[test]
+    fn reading_the_login_that_finds_no_account_drops_that_account() {
+        assert_eq!(reading_the_login_finds_no_account(Some("Work"), "Work"), None);
+        assert_eq!(reading_the_login_finds_no_account(None, "Work"), None);
+        assert_eq!(
+            reading_the_login_finds_no_account(Some("Old"), "Work").as_deref(),
+            Some("Old")
+        );
+    }
+
+    /// A single match skips the pick step, and the account it listed with is kept.
+    #[test]
+    fn an_account_is_kept_once_list_answers_a_single_match() {
+        let shell = Picking::new();
+        let gate = Arc::new(FillGate::in_memory(SystemTime::now));
+        let (filling, confirmations) = shell.filling_confirmed(
+            &gate,
+            "r1",
+            Vault::Items(vec![item("item-work", "GitHub work", "https://github.com")]),
+        );
+        shell.showing("begin");
+        answer(
+            &shell.picker(),
+            SETUP,
+            "onepassword_begin_answer",
+            serde_json::json!({ "account": "Work" }),
+        )
+        .unwrap();
+        // The only login goes straight to the OS confirmation, which is declined.
+        assert_eq!(filling.join().unwrap(), Err(Refusal::NotFilled));
+        assert_eq!(confirmations.asked().len(), 1, "the confirmation was not asked once");
+        assert_eq!(account_now(&shell).as_deref(), Some("Work"));
+    }
+
+    /// The account is trimmed before it is used, and kept trimmed: a call to the command with
+    /// spaces around the name, which the page itself never sends.
+    #[test]
+    fn an_account_with_spaces_around_it_is_kept_trimmed() {
+        let shell = Picking::new();
+        let gate = Arc::new(FillGate::in_memory(SystemTime::now));
+        let (filling, confirmations) = shell.filling_confirmed(
+            &gate,
+            "r1",
+            Vault::Items(vec![item("item-work", "GitHub work", "https://github.com")]),
+        );
+        shell.showing("begin");
+        answer(
+            &shell.picker(),
+            SETUP,
+            "onepassword_begin_answer",
+            serde_json::json!({ "account": "  Work  " }),
+        )
+        .unwrap();
+        assert_eq!(filling.join().unwrap(), Err(Refusal::NotFilled));
+        assert_eq!(confirmations.asked().len(), 1);
+        let kept: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(shell.config.join(desktop_onepassword::ACCOUNT_FILE)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(kept, serde_json::json!({ "account": "Work" }));
     }
 
     /// With no answer from 1Password by the fill's deadline, Continue returns closed;
@@ -691,11 +1722,16 @@ mod onepassword_ipc {
     }
 
     /// Once the page has read the session, the begin step was on screen: a deadline then is the
-    /// person's (D2), so it counts, and three of them pause fills.
+    /// person's (D2), so the request ends and is not shown again. The person left at the account
+    /// step, before 1Password was asked anything, so it counts only toward the looser pause of 6:
+    /// three of them do not pause fills.
     #[test]
-    fn a_begin_step_the_page_showed_runs_out_counted() {
+    fn a_begin_step_the_page_showed_runs_out_and_does_not_count_toward_the_pause_of_3() {
         let shell = Picking::new();
-        let gate = Arc::new(FillGate::in_memory(SystemTime::now));
+        // The gate keeps an ending until its request expires, which here is when the wait runs out:
+        // its clock stands still, so the endings are still kept when each request is asked again.
+        let at = SystemTime::now();
+        let gate = Arc::new(FillGate::in_memory(move || at));
         for id in ["r1", "r2", "r3"] {
             let filling = shell.filling_in(
                 &gate,
@@ -708,12 +1744,28 @@ mod onepassword_ipc {
             assert_eq!(filling.join().unwrap(), Err(Refusal::NotFilled), "{id}");
         }
         assert!(
-            gate.is_paused(),
-            "three begin steps the person saw run out did not pause fills"
+            !gate.is_paused(),
+            "three begin steps the person saw run out paused fills"
         );
+        for id in ["r1", "r2", "r3"] {
+            let filling = shell.filling_in(
+                &gate,
+                id,
+                two_github_logins_and_one_elsewhere(),
+                Duration::from_secs(2),
+                None,
+            );
+            assert_eq!(filling.join().unwrap(), Err(Refusal::NotFilled), "{id}");
+            assert_eq!(
+                ask(&shell.picker(), SETUP, "onepassword_session", serde_json::json!({}))
+                    .unwrap()["fill"],
+                3,
+                "{id} ran out but was shown again"
+            );
+        }
     }
 
-    /// Closing the window is Cancel at the begin step, and None at the pick step.
+    /// Closing the window is Cancel at the begin step, and `Closed` at the pick step.
     #[test]
     fn closing_the_window_is_cancel() {
         let shell = Picking::new();
@@ -764,7 +1816,7 @@ mod onepassword_ipc {
         assert_eq!(answering.join().unwrap().unwrap()["step"], "pick");
         shell.showing("pick");
         desktop_onepassword::picker_closed(&shell.handle());
-        assert_eq!(picking.join().unwrap(), None);
+        assert_eq!(picking.join().unwrap(), PickEnd::Closed);
     }
 
     /// The pick step's answer is the key the person chose.
@@ -813,7 +1865,7 @@ mod onepassword_ipc {
         );
         assert_eq!(
             picking.join().unwrap(),
-            Some(Picked {
+            PickEnd::Picked(Picked {
                 key: second,
                 remember: false
             })
@@ -870,7 +1922,10 @@ mod onepassword_ipc {
             ),
             Ok(closed(1))
         );
-        (pick, picking.join().unwrap())
+        let PickEnd::Picked(picked) = picking.join().unwrap() else {
+            panic!("the pick step answered no login");
+        };
+        (pick, Some(picked))
     }
 
     #[test]
@@ -878,6 +1933,7 @@ mod onepassword_ipc {
         let context = PickContext {
             password_manager: true,
             remembered_entry: true,
+            none_with_password: false,
         };
         let (pick, picked) = picked_with(context, true);
         assert_eq!(pick["passwordManager"], true);
@@ -905,6 +1961,7 @@ mod onepassword_ipc {
         let context = PickContext {
             password_manager: false,
             remembered_entry: true,
+            none_with_password: false,
         };
         let (pick, picked) = picked_with(context, true);
         assert_eq!(pick["passwordManager"], false);
@@ -921,7 +1978,7 @@ mod onepassword_ipc {
     /// a login for `SITE` and one for another site. The fill waits on the window's answer.
     struct Forgetting {
         shell: Picking,
-        picking: std::thread::JoinHandle<Option<Picked>>,
+        picking: std::thread::JoinHandle<PickEnd>,
         pick: serde_json::Value,
     }
 
@@ -945,6 +2002,7 @@ mod onepassword_ipc {
             let context = PickContext {
                 password_manager,
                 remembered_entry: true,
+                none_with_password: false,
             };
             let mut offers = offer::offers(
                 SITE,
@@ -1011,7 +2069,7 @@ mod onepassword_ipc {
                 ),
                 Ok(closed(1))
             );
-            assert!(self.picking.join().unwrap().is_none());
+            assert_eq!(self.picking.join().unwrap(), PickEnd::Closed);
         }
     }
 
@@ -1108,9 +2166,9 @@ mod onepassword_ipc {
         drop(writable);
         assert_eq!(
             answered,
-            Err(serde_json::json!(
-                "OpenBot Desktop couldn't forget the login. Try again."
-            ))
+            Err(serde_json::json!({
+                "sentence": "OpenBot Desktop couldn't forget the login. Try again."
+            }))
         );
         assert!(forgetting.remembered(SITE));
         assert_eq!(
@@ -1289,8 +2347,8 @@ mod onepassword_ipc {
         }
     }
 
-    /// 1Password: `items` for `list`, and `USERNAME` and `PASSWORD` for any `resolve`. Records
-    /// every call it gets.
+    /// 1Password: `items` for `list`, yes for any `check`, and `USERNAME` and `PASSWORD` for any
+    /// `resolve`. Records every list, check and resolve it gets.
     struct RecordingVault {
         items: Vec<Item>,
         asked: std::sync::Mutex<Vec<String>>,
@@ -1335,6 +2393,20 @@ mod onepassword_ipc {
                 password: openbot_desktop_lib::onepassword::Secret::new(PASSWORD.into()),
             })
         }
+
+        fn has_password(
+            &self,
+            account: &str,
+            vault_id: &str,
+            item_id: &str,
+            _: Instant,
+        ) -> Result<bool, Refusal> {
+            self.asked
+                .lock()
+                .unwrap()
+                .push(format!("check {account} {vault_id} {item_id}"));
+            Ok(true)
+        }
     }
 
     fn github_logins_and_one_elsewhere() -> Vec<Item> {
@@ -1346,9 +2418,11 @@ mod onepassword_ipc {
     }
 
     /// The desktop's windows, answered at once: Continue with "Work" or Cancel at the begin step,
-    /// the first offer, and Fill. Records what each was shown.
+    /// the first offer, or the only one without a list, and Fill, or Don't fill when `declines`.
+    /// Records what each was shown.
     struct AnsweringUi {
         continues: bool,
+        declines: bool,
         shown: std::sync::Mutex<Vec<String>>,
     }
 
@@ -1356,12 +2430,30 @@ mod onepassword_ipc {
         fn new(continues: bool) -> Arc<Self> {
             Arc::new(Self {
                 continues,
+                declines: false,
+                shown: Default::default(),
+            })
+        }
+
+        /// Continues and picks, then declines the confirmation: what counts toward the pause.
+        fn declining() -> Arc<Self> {
+            Arc::new(Self {
+                continues: true,
+                declines: true,
                 shown: Default::default(),
             })
         }
 
         fn shown(&self) -> Vec<String> {
             self.shown.lock().unwrap().clone()
+        }
+
+        /// How many fills opened their window.
+        fn fills(&self) -> usize {
+            self.shown()
+                .iter()
+                .filter(|shown| shown.starts_with("begin "))
+                .count()
         }
     }
 
@@ -1391,16 +2483,28 @@ mod onepassword_ipc {
             offers: &[offer::Offer],
             _: PickContext,
             _: Instant,
-        ) -> Option<Picked> {
+        ) -> PickEnd {
             let titles: Vec<&str> = offers.iter().map(|offer| offer.title.as_str()).collect();
             self.shown
                 .lock()
                 .unwrap()
                 .push(format!("pick {site}: {}", titles.join(", ")));
-            offers.first().map(|offer| Picked {
-                key: offer.key.clone(),
-                remember: false,
+            offers.first().map_or(PickEnd::Closed, |offer| {
+                PickEnd::Picked(Picked {
+                    key: offer.key.clone(),
+                    remember: false,
+                })
             })
+        }
+
+        fn listed(&self) {}
+
+        fn skip_pick(&self) -> bool {
+            true
+        }
+
+        fn still_open(&self) -> bool {
+            true
         }
 
         fn confirm(&self, title: &str, site: &str, requested_by: &str, _: Instant) -> Confirmed {
@@ -1408,7 +2512,11 @@ mod onepassword_ipc {
                 .lock()
                 .unwrap()
                 .push(format!("confirm {title} for {site} by {requested_by}"));
-            Confirmed::Fill
+            if self.declines {
+                Confirmed::DontFill
+            } else {
+                Confirmed::Fill
+            }
         }
     }
 
@@ -1506,6 +2614,11 @@ mod onepassword_ipc {
         fn resolve(&self, _: &str, _: &str, _: &str, _: Instant) -> Result<Login, Refusal> {
             self.reached.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Err(Refusal::Refused)
+        }
+
+        fn has_password(&self, _: &str, _: &str, _: &str, _: Instant) -> Result<bool, Refusal> {
+            self.reached.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(true)
         }
     }
 
@@ -1608,8 +2721,8 @@ mod onepassword_ipc {
     }
 
     /// The same with the switch explicitly off, and then on: off, the picker's commands refuse
-    /// too and the menu has no 1Password entry; on, the page is told available and a fill runs as
-    /// it always did.
+    /// too, each with the sentence the window shows (`{"sentence": …}`), and the menu has no
+    /// 1Password entry; on, the page is told available and a fill runs as it always did.
     #[test]
     fn the_switch_turns_the_whole_feature_off_and_on() {
         let shell = Picking::paging();
@@ -1648,8 +2761,8 @@ mod onepassword_ipc {
                     cmd,
                     serde_json::json!({ "fill": 1, "account": null, "key": null, "remember": false, "site": SITE }),
                 ),
-                Err(serde_json::json!(Refusal::Unavailable.said())),
-                "{cmd} answered with fills off"
+                Err(serde_json::json!({ "sentence": Refusal::Unavailable.said() })),
+                "{cmd} must refuse with the sentence the window shows"
             );
         }
         assert_eq!(desktop_onepassword::resume_menu_entry(shell.app.handle()), None);
@@ -1727,7 +2840,12 @@ mod onepassword_ipc {
         );
         assert_eq!(
             vault.asked(),
-            ["list Work", "resolve Work vault-of-item-home item-home"]
+            [
+                "list Work",
+                "check Work vault-of-item-home item-home",
+                "check Work vault-of-item-work item-work",
+                "resolve Work vault-of-item-home item-home"
+            ]
         );
         assert_eq!(
             *server.submitted.lock().unwrap(),
@@ -1816,7 +2934,7 @@ mod onepassword_ipc {
     #[test]
     fn a_request_that_ended_unfilled_is_not_asked_again_and_three_pause_the_page() {
         let shell = Picking::paging();
-        let ui = AnsweringUi::new(false);
+        let ui = AnsweringUi::declining();
         let vault = RecordingVault::new(github_logins_and_one_elsewhere());
         let server = Arc::new(RecordingServer::default());
         shell.use_fakes(desktop_onepassword::Fakes {
@@ -1830,15 +2948,430 @@ mod onepassword_ipc {
         let not_filled = Err(serde_json::json!(Refusal::NotFilled.said()));
         assert_eq!(fill("r1"), not_filled);
         assert_eq!(fill("r1"), not_filled);
-        assert_eq!(ui.shown().len(), 1);
+        assert_eq!(ui.fills(), 1);
         assert_eq!(fill("r2"), not_filled);
         assert_eq!(fill("r3"), not_filled);
-        assert_eq!(ui.shown().len(), 3);
+        assert_eq!(ui.fills(), 3);
+        let asked = vault.asked();
         assert_eq!(fill("r4"), Err(serde_json::json!(Refusal::Paused.said())));
         assert_eq!(fill("r1"), Err(serde_json::json!(Refusal::Paused.said())));
-        assert_eq!(ui.shown().len(), 3);
+        assert_eq!(ui.fills(), 3);
         assert_eq!(server.requested(), ["r1", "r2", "r3"]);
+        assert_eq!(vault.asked(), asked, "a paused fill asks 1Password nothing");
+    }
+
+    /// Through the real IPC, the real window and the app's own gate: leaving at the account step
+    /// asks 1Password nothing, so three of those never pause fills (the person was just not
+    /// ready). But each new request id opens the window again and takes focus, so a page that
+    /// keeps naming new ones is paused after six within 10 minutes, as three endings after the
+    /// account step pause it. The paused fill
+    /// opens nothing and reads nothing from the server.
+    #[test]
+    fn a_page_naming_new_requests_is_paused_after_six_cancels_at_the_account_step() {
+        let shell = Picking::paging();
+        let vault = RecordingVault::new(github_logins_and_one_elsewhere());
+        let server = Arc::new(RecordingServer::default());
+        shell.use_fakes(desktop_onepassword::Fakes {
+            vault: Some(vault.clone()),
+            server: Some(server.clone()),
+            ui: None,
+            enabled: Some(true),
+        });
+        let app = shell.handle();
+        let not_filled = Err(serde_json::json!(Refusal::NotFilled.said()));
+        for n in 1..=6u64 {
+            let id = format!("r{n}");
+            let filling = shell.page_filling(&id);
+            shell.showing("begin");
+            assert_eq!(
+                answer(
+                    &shell.picker(),
+                    SETUP,
+                    "onepassword_begin_answer",
+                    serde_json::json!({ "account": null })
+                ),
+                Ok(closed(n))
+            );
+            assert_eq!(filling.join().unwrap(), not_filled, "{id}");
+            assert_eq!(
+                desktop_onepassword::gate(&app).is_paused(),
+                n == 6,
+                "after {n} Cancels at the account step"
+            );
+        }
         assert_eq!(vault.asked(), Vec::<String>::new());
+        assert_eq!(
+            shell.page_filling("r7").join().unwrap(),
+            Err(serde_json::json!(Refusal::Paused.said()))
+        );
+        assert_eq!(server.requested(), ["r1", "r2", "r3", "r4", "r5", "r6"]);
+    }
+
+    /// Through the real IPC, the real window and the app's own gate, with 1Password holding
+    /// `items`: the page names new requests, and the person continues past the account step and
+    /// closes the window each time. Returns how many windows were closed before the page was told
+    /// fills are paused.
+    fn windows_closed_before_the_pause(items: Vec<Item>) -> u64 {
+        let shell = Picking::paging();
+        let server = Arc::new(RecordingServer::default());
+        shell.use_fakes(desktop_onepassword::Fakes {
+            vault: Some(RecordingVault::new(items)),
+            server: Some(server.clone()),
+            ui: None,
+            enabled: Some(true),
+        });
+        let app = shell.handle();
+        let not_filled = Err(serde_json::json!(Refusal::NotFilled.said()));
+        for n in 1..=10u64 {
+            let id = format!("r{n}");
+            let filling = shell.page_filling(&id);
+            shell.showing("begin");
+            let pick = answer(
+                &shell.picker(),
+                SETUP,
+                "onepassword_begin_answer",
+                serde_json::json!({ "account": "Work" }),
+            )
+            .unwrap();
+            assert_eq!(pick["step"], "pick", "{id}");
+            assert_eq!(
+                answer(
+                    &shell.picker(),
+                    SETUP,
+                    "onepassword_pick_answer",
+                    serde_json::json!({ "key": null, "remember": false })
+                ),
+                Ok(closed(n)),
+                "{id}"
+            );
+            assert_eq!(filling.join().unwrap(), not_filled, "{id}");
+            if desktop_onepassword::gate(&app).is_paused() {
+                assert_eq!(
+                    shell.page_filling("r-next").join().unwrap(),
+                    Err(serde_json::json!(Refusal::Paused.said()))
+                );
+                return n;
+            }
+        }
+        panic!("10 windows closed after the account step never paused fills");
+    }
+
+    /// A page can see when it is told fills are paused, so the pause must not tell it whether the
+    /// person has logins for its site. Closing the window after the account step counts toward the
+    /// same pause of 3 whether it showed two logins or none.
+    #[test]
+    fn the_pause_comes_after_as_many_closed_windows_with_logins_for_the_site_as_without() {
+        let with_logins = windows_closed_before_the_pause(github_logins_and_one_elsewhere());
+        let without_logins =
+            windows_closed_before_the_pause(vec![item("item-evil", "Evil", "https://evil.com")]);
+        assert_eq!(
+            (with_logins, without_logins),
+            (3, 3),
+            "windows closed before the pause, with logins for the site and without"
+        );
+    }
+
+    /// Through the real IPC, the real window and the app's own gate, with 1Password listing two
+    /// logins for `SITE` and answering every check of one with `refusal`: the page names new
+    /// requests and the person continues past the account step each time. Returns what the window
+    /// said after Continue, and how many fills ran before the page was told fills are paused.
+    /// Each page answer must be the one a site with no login gets, and each request must be
+    /// recorded as ended.
+    fn fills_with_refused_checks_before_the_pause(refusal: &Refusal) -> (serde_json::Value, u64) {
+        let shell = Picking::paging();
+        shell.use_fakes(desktop_onepassword::Fakes {
+            vault: Some(Arc::new(Vault::ChecksRefused(
+                github_logins_and_one_elsewhere(),
+                refusal.clone(),
+            ))),
+            server: Some(Arc::new(RecordingServer::default())),
+            ui: None,
+            enabled: Some(true),
+        });
+        let app = shell.handle();
+        let not_filled = Err(serde_json::json!(Refusal::NotFilled.said()));
+        let mut shown = serde_json::Value::Null;
+        for n in 1..=10u64 {
+            let id = format!("r{n}");
+            let filling = shell.page_filling(&id);
+            shell.showing("begin");
+            shown = answer(
+                &shell.picker(),
+                SETUP,
+                "onepassword_begin_answer",
+                serde_json::json!({ "account": "Work" }),
+            )
+            .unwrap();
+            assert_eq!(
+                filling.join().unwrap(),
+                not_filled,
+                "{refusal:?} {id}: the page told apart a refused check from a site with no login"
+            );
+            // The person reads what the window says and closes it.
+            desktop_onepassword::picker_closed(&app);
+            shell.showing("closed");
+            if desktop_onepassword::gate(&app).is_paused() {
+                assert_eq!(
+                    shell.page_filling("r-next").join().unwrap(),
+                    Err(serde_json::json!(Refusal::Paused.said()))
+                );
+                return (shown, n);
+            }
+            // The same request again is refused at once, with no window.
+            let again = shell.page_filling(&id);
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while !again.is_finished() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if !again.is_finished() {
+                // It opened the window: close it so the fill ends, then fail.
+                desktop_onepassword::picker_closed(&app);
+                let _ = again.join();
+                panic!("{refusal:?} {id}: the request was not recorded as ended, so it was shown again");
+            }
+            assert_eq!(again.join().unwrap(), not_filled, "{refusal:?} {id} again");
+        }
+        (shown, u64::MAX)
+    }
+
+    /// A check runs only when a login matches the page's site, so whatever ends a check must not
+    /// reach the page as anything but the one sentence, and must count toward the same pause of 3
+    /// as a window closed with no login to offer. The window, which the page cannot see, may still
+    /// tell the person why, in words that are true before any login is picked.
+    #[test]
+    fn a_refused_check_reaches_the_page_and_the_pause_like_a_site_with_no_login() {
+        checks_ending_with_these_end_like_a_site_with_no_login(&[
+            Refusal::Refused,
+            Refusal::Locked,
+            Refusal::Denied,
+            Refusal::RateLimited,
+            Refusal::SessionExpired,
+            Refusal::Unreachable,
+            Refusal::AccountNotFound,
+        ]);
+    }
+
+    /// A check whose wait ran out (the helper's `NotFilled`, most often on the person's 1Password
+    /// prompt) ends like a window closed while the logins are checked: the request is not shown
+    /// again, and it counts toward the pause of 3.
+    #[test]
+    fn a_check_that_runs_out_of_time_is_counted_and_its_request_is_not_shown_again() {
+        checks_ending_with_these_end_like_a_site_with_no_login(&[Refusal::NotFilled]);
+    }
+
+    fn checks_ending_with_these_end_like_a_site_with_no_login(refusals: &[Refusal]) {
+        let without_logins =
+            windows_closed_before_the_pause(vec![item("item-evil", "Evil", "https://evil.com")]);
+        for refusal in refusals.iter().cloned() {
+            let (shown, fills) = fills_with_refused_checks_before_the_pause(&refusal);
+            assert_eq!(
+                fills, without_logins,
+                "{refusal:?}: fills before the pause, with a refused check and with no login"
+            );
+            let expected = match refusal {
+                Refusal::NotFilled => serde_json::json!({ "fill": fills, "step": "closed" }),
+                Refusal::Refused => serde_json::json!({
+                    "fill": fills,
+                    "step": "refused",
+                    "sentence": format!("1Password refused to check your logins for {SITE}.")
+                }),
+                Refusal::AccountNotFound => serde_json::json!({
+                    "fill": fills,
+                    "step": "refused",
+                    "sentence": Refusal::NotChecked(Box::new(Refusal::AccountNotFound)).in_window(SITE)
+                }),
+                _ => serde_json::json!({
+                    "fill": fills,
+                    "step": "refused",
+                    "sentence": refusal.said()
+                }),
+            };
+            assert_eq!(shown, expected, "{refusal:?}: what the window said");
+        }
+    }
+
+    /// 1Password with two logins for `SITE`, whose `list` waits at `held` twice: once when it is
+    /// asked, and once more before it answers. So a test can act while 1Password lists the logins,
+    /// before any of them is checked.
+    struct HeldVault {
+        held: Arc<std::sync::Barrier>,
+    }
+
+    impl OnePassword for HeldVault {
+        fn available(&self) -> bool {
+            true
+        }
+
+        fn list(&self, _: &str, _: Instant) -> Result<Vec<Item>, Refusal> {
+            self.held.wait();
+            self.held.wait();
+            Ok(github_logins_and_one_elsewhere())
+        }
+
+        fn resolve(&self, _: &str, _: &str, _: &str, _: Instant) -> Result<Login, Refusal> {
+            panic!("nothing is read without a confirmation");
+        }
+
+        fn has_password(&self, _: &str, _: &str, _: &str, _: Instant) -> Result<bool, Refusal> {
+            Ok(true)
+        }
+    }
+
+    /// Closing the window while 1Password lists the logins, before the list is shown, is an
+    /// ending after the account step: each request is not shown again, and three of them pause
+    /// fills, as with one login or none.
+    #[test]
+    fn closing_the_window_while_two_logins_are_listed_counts_toward_the_pause_of_3() {
+        let shell = Picking::paging();
+        let app = shell.handle();
+        let not_filled = Err(serde_json::json!(Refusal::NotFilled.said()));
+        for n in 1..=3u64 {
+            let held = Arc::new(std::sync::Barrier::new(2));
+            shell.use_fakes(desktop_onepassword::Fakes {
+                vault: Some(Arc::new(HeldVault { held: held.clone() })),
+                server: Some(Arc::new(RecordingServer::default())),
+                ui: None,
+                enabled: Some(true),
+            });
+            let id = format!("r{n}");
+            let filling = shell.page_filling(&id);
+            shell.showing("begin");
+            let continuing = {
+                let picker = shell.picker();
+                std::thread::spawn(move || {
+                    answer(
+                        &picker,
+                        SETUP,
+                        "onepassword_begin_answer",
+                        serde_json::json!({ "account": "Work" }),
+                    )
+                })
+            };
+            // The fill is asking 1Password for the logins.
+            held.wait();
+            desktop_onepassword::picker_closed(&app);
+            held.wait();
+            assert_eq!(continuing.join().unwrap(), Ok(closed(n)), "{id}");
+            assert_eq!(filling.join().unwrap(), not_filled, "{id}");
+            assert_eq!(
+                desktop_onepassword::gate(&app).is_paused(),
+                n == 3,
+                "after {n} windows closed while logins were listed"
+            );
+            if n == 1 {
+                assert_eq!(
+                    shell.page_filling("r1").join().unwrap(),
+                    not_filled,
+                    "an ended request is not shown again"
+                );
+            }
+        }
+        assert_eq!(
+            shell.page_filling("r4").join().unwrap(),
+            Err(serde_json::json!(Refusal::Paused.said()))
+        );
+    }
+
+    /// 1Password with two logins for `SITE`, whose first `has_password` waits at `held` twice:
+    /// once when it is asked, and once more before it answers. So a test can act while the fill
+    /// checks the first of the logins. Records each login it is asked to check.
+    struct HeldCheckVault {
+        held: Arc<std::sync::Barrier>,
+        checked: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl OnePassword for HeldCheckVault {
+        fn available(&self) -> bool {
+            true
+        }
+
+        fn list(&self, _: &str, _: Instant) -> Result<Vec<Item>, Refusal> {
+            Ok(github_logins_and_one_elsewhere())
+        }
+
+        fn resolve(&self, _: &str, _: &str, _: &str, _: Instant) -> Result<Login, Refusal> {
+            panic!("nothing is read without a confirmation");
+        }
+
+        fn has_password(&self, _: &str, _: &str, item: &str, _: Instant) -> Result<bool, Refusal> {
+            let first = {
+                let mut checked = self.checked.lock().unwrap();
+                checked.push(item.to_owned());
+                checked.len() == 1
+            };
+            if first {
+                self.held.wait();
+                self.held.wait();
+            }
+            Ok(true)
+        }
+    }
+
+    /// Closing the window while 1Password checks the first of two matching logins stops the
+    /// checks: the second login is never sent to 1Password. The close comes after the account
+    /// step, so it counts toward the pause of 3 like every ending there: each request is not shown
+    /// again, and the third such close pauses fills.
+    #[test]
+    fn closing_the_window_while_logins_are_checked_stops_the_checks_and_counts_toward_the_pause_of_3()
+    {
+        let shell = Picking::paging();
+        let app = shell.handle();
+        let not_filled = Err(serde_json::json!(Refusal::NotFilled.said()));
+        for n in 1..=3u64 {
+            let held = Arc::new(std::sync::Barrier::new(2));
+            let vault = Arc::new(HeldCheckVault {
+                held: held.clone(),
+                checked: std::sync::Mutex::new(Vec::new()),
+            });
+            shell.use_fakes(desktop_onepassword::Fakes {
+                vault: Some(vault.clone()),
+                server: Some(Arc::new(RecordingServer::default())),
+                ui: None,
+                enabled: Some(true),
+            });
+            let id = format!("r{n}");
+            let filling = shell.page_filling(&id);
+            shell.showing("begin");
+            let continuing = {
+                let picker = shell.picker();
+                std::thread::spawn(move || {
+                    answer(
+                        &picker,
+                        SETUP,
+                        "onepassword_begin_answer",
+                        serde_json::json!({ "account": "Work" }),
+                    )
+                })
+            };
+            // The fill is checking the first matching login.
+            held.wait();
+            desktop_onepassword::picker_closed(&app);
+            held.wait();
+            assert_eq!(continuing.join().unwrap(), Ok(closed(n)), "{id}");
+            assert_eq!(filling.join().unwrap(), not_filled, "{id}");
+            let checked = vault.checked.lock().unwrap().clone();
+            assert_eq!(
+                checked.len(),
+                1,
+                "{id}: a login was checked after the window was closed: {checked:?}"
+            );
+            assert_eq!(
+                desktop_onepassword::gate(&app).is_paused(),
+                n == 3,
+                "after {n} windows closed while logins were checked"
+            );
+            if n == 1 {
+                assert_eq!(
+                    shell.page_filling("r1").join().unwrap(),
+                    not_filled,
+                    "an ended request is not shown again"
+                );
+            }
+        }
+        assert_eq!(
+            shell.page_filling("r4").join().unwrap(),
+            Err(serde_json::json!(Refusal::Paused.said()))
+        );
     }
 
     /// Counts the menu rebuilds it is asked for.
@@ -1862,7 +3395,7 @@ mod onepassword_ipc {
     #[test]
     fn allow_fills_again_lifts_the_pause_the_page_was_told_of() {
         let shell = Picking::paging();
-        let ui = AnsweringUi::new(false);
+        let ui = AnsweringUi::declining();
         shell.use_fakes(desktop_onepassword::Fakes {
             vault: Some(RecordingVault::new(github_logins_and_one_elsewhere())),
             server: Some(Arc::new(RecordingServer::default())),
@@ -1895,7 +3428,7 @@ mod onepassword_ipc {
         // Rebuilt exactly once more, and no new wait for a pause to end.
         assert_eq!(*menus.0.lock().unwrap(), (2, 1));
         assert_eq!(fill("r4"), not_filled);
-        assert_eq!(ui.shown().len(), 4);
+        assert_eq!(ui.fills(), 4);
     }
 
     /// The page's two commands, as `desktop_page.rs` writes them.
@@ -1929,7 +3462,8 @@ mod onepassword_ipc {
             .into_iter()
             .map(|(name, source)| (format!("onepassword/{}", name.display()), source))
             .collect();
-        // A floor of the library's nine files today, so a scan that read nothing cannot pass.
+        // A floor of the library's files (nine when this was written), so a scan that read nothing
+        // cannot pass.
         assert!(sources.len() >= 9, "{sources:?}");
         sources.push((
             "desktop_onepassword.rs".into(),
@@ -2166,6 +3700,8 @@ mod onepassword_ipc {
         refuse_organizations: bool,
         /// Answers the token endpoint finished writing (or failed to, the client gone).
         tokens_answered: usize,
+        /// What made `serve` panic, one entry per connection: the stand-in failing, not the fill.
+        failures: Vec<String>,
     }
 
     /// An OpenBot stand-in on 127.0.0.1, one listener per port, all answering alike: the
@@ -2203,7 +3739,23 @@ mod onepassword_ipc {
                             }
                         };
                         let (state, base) = (state.clone(), base.clone());
-                        std::thread::spawn(move || serve(stream, &state, &base));
+                        std::thread::spawn(move || {
+                            let served = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                                || serve(stream, &state, &base),
+                            ));
+                            if let Err(panic) = served {
+                                let said = panic
+                                    .downcast_ref::<String>()
+                                    .cloned()
+                                    .or_else(|| panic.downcast_ref::<&str>().map(|s| (*s).to_owned()))
+                                    .unwrap_or_else(|| "a panic with no message".to_owned());
+                                state
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                    .failures
+                                    .push(said);
+                            }
+                        });
                     }
                 });
             }
@@ -2260,6 +3812,29 @@ mod onepassword_ipc {
         /// Ends the sign-in, as a sign-out elsewhere does.
         fn end_the_sign_in(&self) {
             self.state.lock().unwrap().ended = true;
+        }
+    }
+
+    /// A stand-in that failed to serve a connection fails the test that used it, so the failure
+    /// is not read as the fill's (a reset connection looks like the server's refusal).
+    impl Drop for StandIn {
+        fn drop(&mut self) {
+            let failures = std::mem::take(
+                &mut self
+                    .state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .failures,
+            );
+            if failures.is_empty() {
+                return;
+            }
+            // A test that already failed may have failed because of it: say so beside its message.
+            if std::thread::panicking() {
+                eprintln!("the stand-in OpenBot failed to serve: {failures:?}");
+            } else {
+                panic!("the stand-in OpenBot failed to serve: {failures:?}");
+            }
         }
     }
 
@@ -2757,8 +4332,8 @@ mod onepassword_ipc {
 
     /// With no organization on record, the fill opens the sign-in routes by listing the person's
     /// organizations. That listing has the read budget (30 s), not the client's 10 minutes: an
-    /// OpenBot that never answers it gets the "couldn't reach" sentence in about 30 s, and the gate
-    /// is free again, so the next fill goes through.
+    /// OpenBot that never answers it gets the "couldn't complete" sentence in about 30 s, and the
+    /// gate is free again, so the next fill goes through.
     #[test]
     fn a_silent_organization_listing_ends_within_the_read_budget() {
         let shell = Picking::paging();
@@ -2938,7 +4513,7 @@ mod onepassword_ipc {
     impl Drop for Unpublished {
         fn drop(&mut self) {
             publish_from_server(&self.0, &[]);
-            let _ = std::fs::remove_dir_all(&self.0);
+            remove_test_folder(&self.0);
         }
     }
 
