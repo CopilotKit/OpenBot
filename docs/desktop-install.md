@@ -149,8 +149,12 @@ license](using-openbot.md#set-up-openbot-desktop-with-a-deployment-license).
   problem, such as "OpenBot did not hear back from the local installation.", with **Retry**. Retry
   reads the status again, and a good answer clears the problem. The status is read again when
   preparation changes. If that later read times out or fails after an earlier read answered, the
-  **Deployment license** screen stays, with the import form, and shows the problem with **Retry**.
-  The answer "OpenBot could not verify the prepared native installation." also shows **Retry**. A
+  **Deployment license** screen stays and shows the problem with **Retry**. The import form shows
+  only after a read answered a status other than "preparing". While Install prepares, the shell
+  answers "preparing", so on a first install the screen shows only the problem and **Retry**, and
+  the form shows when a Retry gets an answer. An installation prepared earlier answers its license
+  status at once, so its form stays. **Import license** makes the window ignore a status read
+  still in flight, so a late answer or its 10-second wait cannot undo the import. The answer "OpenBot could not verify the prepared native installation." also shows **Retry**. A
   failed import shows its problem with no **Retry**. A failed preparation shows **Retry
   preparation** instead.
 - **Native Start and Finishing setup.** Continue on AI calls `start_stack` for the native root
