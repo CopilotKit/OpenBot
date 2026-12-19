@@ -383,7 +383,12 @@ describe("a publish never moves the channel back", () => {
 });
 
 /**
- * THE PUBLISHER READS A DESCRIPTOR EXACTLY AS DESKTOP DOES.
+ * THE PUBLISHER READS A DESCRIPTOR WITH DESKTOP'S JSON AND FIELD RULES.
+ *
+ * It reads JSON as strictly as Desktop does, and makes the same field, range, sequence and floor
+ * checks. Its signature check is not the same: it uses OpenSSL's Ed25519 verify, not Desktop's
+ * verify_strict. A non-canonical or small-order signature made with the real private key can pass
+ * here and be refused by Desktop. The normal signer always makes signatures Desktop accepts.
  *
  * WHY (19 Dec 2026, review of #4300). The script read descriptors with Ruby's JSON.parse, which keeps
  * the last of a repeated key, skips comments and accepts any field. Desktop
@@ -394,7 +399,7 @@ describe("a publish never moves the channel back", () => {
  * sequence 2^53, an extra field), which would leave a channel with no guest any Desktop installs.
  * And a live descriptor of null, false, a string or a number crashed the script with a backtrace.
  */
-describe("the publisher reads a descriptor exactly as Desktop does", () => {
+describe("the publisher reads a descriptor with Desktop's JSON and field rules", () => {
   const dir = mkdtempSync(join(tmpdir(), "native-guest-publish-strict-"));
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const key = join(dir, "throwaway.pem");
