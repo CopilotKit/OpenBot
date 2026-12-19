@@ -335,6 +335,62 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
     }
   }, 45_000);
 
+  test("a later status read that never answers still offers Retry", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 900, height: 750 },
+    });
+    try {
+      await open(page);
+      await page.evaluate(() => {
+        const shell = globalThis as { __statusHung?: boolean };
+        shell.__statusHung = true;
+        globalThis.__workbench?.setAnswer("prepare_installation", {
+          mode: "script",
+          run: () =>
+            new Promise((resolve) => setTimeout(() => resolve(null), 1_500)),
+        });
+        // The shell answers while preparation runs, then goes silent for the read that follows
+        // it, until the test repairs it.
+        globalThis.__workbench?.setAnswer("native_operator_license_status", {
+          mode: "script",
+          run: () => {
+            const latest = globalThis.__workbench
+              ?.calls()
+              .filter(({ command }) => command === "prepare_installation")
+              .at(-1);
+            if (!latest?.settled) return { status: "missing" };
+            return shell.__statusHung
+              ? new Promise(() => {})
+              : { status: "missing" };
+          },
+        });
+      });
+      await page.getByRole("button", { name: "Install", exact: true }).click();
+      const silence = page.getByText(
+        "OpenBot did not hear back from the local installation.",
+        { exact: true },
+      );
+      await silence.waitFor({ timeout: 20_000 });
+      await settled(page);
+      console.log(
+        `after the later read went silent: ${JSON.stringify(await shown(page))}`,
+      );
+      const retry = page.getByRole("button", { name: "Retry", exact: true });
+      await retry.waitFor({ timeout: 2_000 });
+      await page.evaluate(() => {
+        (globalThis as { __statusHung?: boolean }).__statusHung = false;
+      });
+      await retry.click();
+      await silence.waitFor({ state: "hidden", timeout: 5_000 });
+      await page
+        .getByLabel("Operator-issued license", { exact: true })
+        .waitFor();
+      expect(await retry.count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 45_000);
+
   test("the connected path never requests an operator license", async () => {
     const page = await browser.newPage({
       viewport: { width: 900, height: 750 },
