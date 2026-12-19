@@ -163,6 +163,13 @@ def test_a_block_still_open_when_the_stream_ends_is_reasoning(name):
             assert got["reasoning"] == want["reasoning"]
 
 
+@pytest.mark.parametrize("ending", ["\r", "\r\n"])
+def test_stream_keeps_line_endings_and_separates_reasoning(ending):
+    sse = recorded("gemma-4-31b-it.tool-call.stream.sse")
+    clean = filtered(sse)
+    assert filtered(sse.replace("\n", ending), 1) == clean.replace("\n", ending)
+
+
 @pytest.mark.parametrize("name", MINIMAL)
 def test_an_answer_with_no_thinking_goes_through_byte_for_byte(name):
     sse = recorded(name)
