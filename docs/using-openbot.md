@@ -1180,3 +1180,11 @@ and everything that's only yours, right away, and you can't undo it.
 
 If you signed in a while ago, it asks you to **Sign in again** first, and brings you back to the
 dialog.
+
+If an admin removed someone from OpenBot and that person's account is later deleted, the removal
+stays, so they can't sign straight back in. OpenBot keeps it as a one-way fingerprint of their email
+address, made with a key only that OpenBot holds. It can tell the same address coming back, and
+nobody can read the address from it. This is the "do not contact" list that privacy regulators
+accept after a deletion: just enough to keep the admin's decision. For now the address is kept beside
+the fingerprint, so a server still on the previous version keeps the removal too. A later update
+removes the address and keeps only the fingerprint.
