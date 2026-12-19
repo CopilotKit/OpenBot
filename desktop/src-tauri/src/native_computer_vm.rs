@@ -90,6 +90,10 @@ impl ManagedComputer {
                 .map_err(guest_problem)?
                 .into_image();
             let digest = image.descriptor().sha256().to_owned();
+            log::info!(
+                "[guest] starting the Computer image sequence {} ({digest})",
+                image.descriptor().sequence()
+            );
             (GuestSource::Delivered, image.path().to_owned(), digest)
         };
         profile.verify_resource_directory("computer-vm/bin")?;
@@ -577,6 +581,26 @@ pub(super) fn guest_policy(profile: &Profile) -> Result<Option<GuestPolicy>, Pro
     GuestPolicy::from_bundled_resource(&path, &digest)
         .map(Some)
         .map_err(guest_problem)
+}
+
+/// Update time: for a prepared thin installation, download a newer signed Computer image into
+/// the verified cache while any running Computer keeps its image. The next Start boots the
+/// newest ready image over the same data disk. Returns the sequence it made ready, if any.
+pub(super) fn refresh_guest(profile: &Profile, root: &Path) -> Result<Option<u64>, Problem> {
+    if profile.declares_resource("computer-vm/base.qcow2")?
+        || !crate::native_lifecycle::prepared_at(root, profile)?
+    {
+        return Ok(None);
+    }
+    let Some(policy) = guest_policy(profile)? else {
+        return Ok(None);
+    };
+    let image_tool = profile.verified_resource("computer-vm/bin/qemu-img", true)?;
+    let cache = GuestCache::with_client(root, policy, guest_client()?).map_err(guest_problem)?;
+    let image = cache
+        .refresh(&image_tool, &GuestProgress::default())
+        .map_err(guest_problem)?;
+    Ok(image.map(|image| image.descriptor().sequence()))
 }
 
 pub(super) fn guest_client() -> Result<reqwest::blocking::Client, Problem> {
