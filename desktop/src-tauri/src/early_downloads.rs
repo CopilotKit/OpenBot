@@ -177,6 +177,11 @@ pub struct Pinned {
 pub trait Progress: Sync {
     fn size(&self, _size: u64) {}
     fn bytes(&self, _bytes: u64) {}
+    /// Whoever asked for the download no longer wants it (Stop or Quit during a Start). A guest
+    /// download then ends between pieces and keeps what arrived, so the next Start resumes it.
+    fn stopped(&self) -> bool {
+        false
+    }
 }
 
 impl Progress for () {}
@@ -398,6 +403,9 @@ pub(crate) fn download_immutable(
     if have.bytes >= asset.bytes || previous_tag.is_none() {
         have.restart().map_err(Invalid)?;
     }
+    if progress.stopped() {
+        return Err(Retryable("the guest download was stopped".into()));
+    }
     let mut request = client
         .get(asset.location.clone())
         .header(ACCEPT_ENCODING, "identity");
@@ -490,6 +498,14 @@ pub(crate) fn download_immutable(
         have.hasher.update(&buffer[..read]);
         have.bytes += read as u64;
         progress.bytes(have.bytes);
+        if progress.stopped() {
+            // Kept with its saved tag, so the next attempt asks only for the rest.
+            have.file.sync_data().map_err(disk_error)?;
+            return Err(Retryable(format!(
+                "the guest download was stopped after {} bytes",
+                have.bytes
+            )));
+        }
     }
     if have.bytes != asset.bytes {
         have.file.sync_data().map_err(disk_error)?;
