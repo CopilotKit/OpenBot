@@ -29,9 +29,17 @@ setDefaultTimeout(30_000);
 const root = join(import.meta.dir, "..");
 const script = join(root, "desktop/scripts/publish-native-guest.rb");
 
-type Step = { name?: string; run?: string; env?: Record<string, string> };
-type Job = { if?: string; steps?: Step[] };
-type Workflow = { jobs?: Record<string, Job> };
+type Step = {
+  name?: string;
+  run?: string;
+  env?: Record<string, string>;
+  "continue-on-error"?: unknown;
+};
+type Job = { if?: string; needs?: string | string[]; steps?: Step[] };
+type Workflow = {
+  defaults?: { run?: { shell?: string } };
+  jobs?: Record<string, Job>;
+};
 
 const workflow = Bun.YAML.parse(
   readFileSync(
@@ -216,6 +224,144 @@ describe("a publish never moves the channel back", () => {
       expect(stderr).toMatch(PAST_THE_CHECK);
     }
     expect(publish(1, 1, "--first-on-channel").stderr).toMatch(PAST_THE_CHECK);
+  });
+
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+});
+
+/**
+ * THE SCRIPT SIGNS ONLY VALUES DESKTOP READS AS GIVEN.
+ *
+ * WHY (19 Dec 2026, review of #4300). The script read --sequence 0100 as 64 and --launcher 010 as 8
+ * (Ruby's Integer() reads octal, hex and underscores) and signed the changed number. It wrote a
+ * --launcher above 4294967295, and origins such as https://Downloads.Example.test, https://127.1,
+ * https://[0:0:0:0:0:0:0:1], https://exa%41mple.test and port 65536, all of which
+ * desktop/src-tauri/src/native_guest_delivery.rs refuses outright (a u32 launcher; an origin the url
+ * crate serialises back to the same text), leaving Desktop without a working guest policy. Port 0
+ * passed both sides, and nothing can download from it. The workflow passes these inputs straight in.
+ */
+describe("the script signs only values Desktop reads as given", () => {
+  const dir = mkdtempSync(join(tmpdir(), "native-guest-publish-inputs-"));
+  const { privateKey } = generateKeyPairSync("ed25519");
+  const key = join(dir, "throwaway.pem");
+  writeFileSync(
+    key,
+    privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+  );
+  let runs = 0;
+  const publish = (overrides: Record<string, string>) => {
+    const args: Record<string, string> = {
+      "--sequence": "11",
+      "--minimum-eligible-sequence": "10",
+      "--launcher": "1",
+      "--origin": "https://downloads.copilotkit.ai",
+      ...overrides,
+    };
+    const proc = Bun.spawnSync([
+      "ruby",
+      script,
+      "--image",
+      join(dir, "absent.qcow2"),
+      "--host-target",
+      "aarch64-apple-darwin",
+      "--channel",
+      "stable",
+      "--qemu-img",
+      join(dir, "absent-qemu-img"),
+      "--firmware",
+      "uefi-v1",
+      "--boot-policy",
+      "vnext-boot-v1",
+      "--data-layout",
+      "split-data-v1",
+      "--signing-key",
+      key,
+      "--first-on-channel",
+      "--output",
+      join(dir, `out-${runs++}`),
+      ...Object.entries(args).flat(),
+    ]);
+    return { ok: proc.exitCode === 0, stderr: proc.stderr.toString() };
+  };
+  // Past the input checks, the script goes on to the image, which this test does not give it.
+  const PAST_THE_CHECK = /No such file or directory/;
+
+  test("a number that is not plain decimal, or is out of Desktop's range, is refused", () => {
+    for (const [flag, value] of [
+      ["--sequence", "0100"],
+      ["--minimum-eligible-sequence", "010"],
+      ["--launcher", "010"],
+      ["--launcher", "0x2"],
+      ["--sequence", "1_1"],
+      ["--sequence", "+11"],
+      ["--sequence", " 11"],
+      ["--sequence", "0"],
+      ["--sequence", "9007199254740992"],
+      ["--launcher", "0"],
+      ["--launcher", "4294967296"],
+    ] as const) {
+      const { ok, stderr } = publish({ [flag]: value });
+      expect(ok).toBe(false);
+      expect(stderr).toContain(`${flag} must be a plain decimal number`);
+    }
+  });
+
+  test("an origin Desktop would refuse, or could not download from, is refused", () => {
+    for (const origin of [
+      "https://Downloads.Example.test",
+      "https://127.1",
+      "https://0x7f.0.0.1",
+      "https://127.000.0.1",
+      "https://256.0.0.1",
+      "https://[0:0:0:0:0:0:0:1]",
+      "https://[::1]",
+      "https://exa%41mple.test",
+      "https://downloads.example.test:65536",
+      "https://downloads.example.test:0",
+      "https://downloads.example.test:08443",
+      "https://downloads.example.test:443",
+      "https://downloads.example.test/",
+      "https://downloads.example.test/path",
+      "https://downloads.example.test?q",
+      "https://user@downloads.example.test",
+      "https://downloads..example.test",
+      "https://-downloads.example.test",
+      "https://xn--bcher-kva.example",
+      "http://downloads.example.test",
+    ]) {
+      const { ok, stderr } = publish({ "--origin": origin });
+      expect(ok).toBe(false);
+      expect(stderr).toContain("The origin must be an exact HTTPS origin");
+    }
+  });
+
+  test("plain decimal numbers in range and canonical origins go on", () => {
+    const valid: Record<string, string>[] = [
+      {},
+      { "--launcher": "4294967295" },
+      {
+        "--sequence": "9007199254740991",
+        "--minimum-eligible-sequence": "1",
+      },
+      { "--origin": "https://127.0.0.1:8443" },
+      { "--origin": "https://downloads.example.test:65535" },
+    ];
+    for (const overrides of valid)
+      expect(publish(overrides).stderr).toMatch(PAST_THE_CHECK);
+  });
+
+  test("the workflow fails the run when the script refuses its inputs", () => {
+    // bash -e: the script's non-zero exit ends the Sign step, so nothing is uploaded or published.
+    expect(String(workflow.defaults?.run?.shell ?? "")).toMatch(
+      /^bash\b.*\s-e/,
+    );
+    const sign = (jobs.sign?.steps ?? []).find((step) =>
+      step.run?.includes("publish-native-guest.rb"),
+    );
+    expect(sign?.["continue-on-error"]).toBeUndefined();
+    for (const input of ['"$SEQUENCE"', '"$MINIMUM"', '"$LAUNCHER"'])
+      expect(sign?.run).toContain(input);
+    expect(jobs.publish?.needs).toBe("sign");
   });
 
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
