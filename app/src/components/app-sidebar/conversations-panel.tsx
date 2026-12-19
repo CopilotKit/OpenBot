@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import { IconMessagePlus, IconSearch } from "@/components/icons";
+import { PageEmpty, PageRows } from "@/components/layout/page-shell";
 import { SectionPanel } from "@/components/layout/section-panel";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
@@ -59,6 +60,7 @@ import { delegatingConversationsQueryOptions } from "@/lib/tasks/queries";
 import { useConversationWaiting } from "../chief-of-staff/needs-you-count";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
+import { Separator } from "../ui/separator";
 import { Channel } from "./channel";
 import { ChannelPagination } from "./channel-pagination";
 import { ChiefOfStaffRows } from "./chief-of-staff-row";
@@ -122,7 +124,7 @@ export const SEARCH_HINT = "Type at least 2 characters to search history";
  * `value`, once it has stopped changing for `delay`. Each search is a request, so one per pause in
  * typing rather than one per keystroke.
  */
-function useDebounced(value: string, delay: number): string {
+export function useDebounced(value: string, delay: number): string {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(value), delay);
@@ -197,13 +199,15 @@ export const NONE_DELEGATING: readonly string[] = [];
  * moves to the top. Nothing else animates, a roster that reacts to being read is a roster that
  * moves under the cursor.
  */
-function ChannelRow({
+export function ChannelRow({
   channel,
   animateOrder,
   emphasis,
   view,
   delegating,
   enter = true,
+  layout = "sidebar",
+  divided = false,
 }: {
   channel: ChannelSummary;
   animateOrder: boolean;
@@ -216,6 +220,10 @@ function ChannelRow({
    * to, so only a conversation that just arrived does.
    */
   enter?: boolean;
+  /** In the sidebar, or a row of the Conversations page's list (see `Channel`). */
+  layout?: "sidebar" | "page";
+  /** On the page, a divider above every row but the first, inside the row so it moves with it. */
+  divided?: boolean;
 }) {
   const shouldReduceMotion = useReducedMotion();
   // Whether this row is unread, as a boolean, for the same reason `Channel` computes `isOpen`
@@ -242,7 +250,9 @@ function ChannelRow({
       layout={animateOrder && !shouldReduceMotion ? "position" : false}
       transition={{ duration: ENTRANCE_SECONDS, ease: EASE_OUT }}
     >
+      {divided ? <Separator /> : null}
       <Channel
+        layout={layout}
         view={view}
         emphasis={emphasis}
         channelId={channel.id}
@@ -283,12 +293,13 @@ function ChannelRow({
  * replace each other as somebody types, and a list that moves under them is the very thing they
  * are trying to read.
  */
-function SearchResults({
+export function SearchResults({
   term,
   settled,
   emphasis,
   view,
   delegating,
+  layout = "sidebar",
 }: {
   /** The search as it was when typing last paused, normalised. This is what is asked for. */
   term: string;
@@ -297,8 +308,11 @@ function SearchResults({
   emphasis: MessageListEmphasis;
   view: ConversationView;
   delegating: readonly string[];
+  /** In the sidebar, or the Conversations page's list of rows. */
+  layout?: "sidebar" | "page";
 }) {
   const results = useInfiniteQuery(channelSearchInfiniteQueryOptions(term));
+  const page = layout === "page";
 
   if (!settled || results.isPending) {
     return (
@@ -329,6 +343,12 @@ function SearchResults({
     );
   }
   if (results.data.length === 0) {
+    if (page)
+      return (
+        <PageEmpty icon={IconSearch} title="No conversations match your search">
+          {`No conversation has “${term}” in its name or recent messages.`}
+        </PageEmpty>
+      );
     return (
       <div className="py-4">
         <Empty className="border border-dashed min-h-[40dvh] px-2">
@@ -342,21 +362,26 @@ function SearchResults({
       </div>
     );
   }
+  const rows = (
+    /* Mounted with its first rows, so they appear without the entrance a new channel gets. */
+    <AnimatePresence initial={false}>
+      {results.data.map((channel, index) => (
+        <ChannelRow
+          view={view}
+          emphasis={emphasis}
+          key={channel.id}
+          animateOrder={false}
+          channel={channel}
+          delegating={delegating}
+          layout={layout}
+          divided={page && index > 0}
+        />
+      ))}
+    </AnimatePresence>
+  );
   return (
     <>
-      {/* Mounted with its first rows, so they appear without the entrance a new channel gets. */}
-      <AnimatePresence initial={false}>
-        {results.data.map((channel) => (
-          <ChannelRow
-            view={view}
-            emphasis={emphasis}
-            key={channel.id}
-            animateOrder={false}
-            channel={channel}
-            delegating={delegating}
-          />
-        ))}
-      </AnimatePresence>
+      {page ? <PageRows>{rows}</PageRows> : rows}
       {results.hasNextPage ? (
         <div className="px-2 py-3 text-center">
           {results.isFetchNextPageError ? (
@@ -429,7 +454,20 @@ function RosterGroup({
  * a search over the whole history and New conversation at the top. Today's roster, moved beside the
  * strip and otherwise unchanged.
  */
-export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
+export function ConversationsPanel({
+  hidden = false,
+  accessory,
+  saysLoadFailure = false,
+}: {
+  hidden?: boolean;
+  /** At the end of the title's row, after New conversation: the phone app's account button. */
+  accessory?: ReactNode;
+  /**
+   * Whether a first page that could not be read is said, with Try again: on the phone app's Chats
+   * tab, where this panel is the whole page and an empty one would read as no conversations.
+   */
+  saysLoadFailure?: boolean;
+}) {
   const emphasis = useMessageListEmphasis();
   const [view] = useConversationView();
   /*
@@ -558,6 +596,7 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
           <IconMessagePlus />
         </Button>
       }
+      accessory={accessory}
     >
       <SidebarContent ref={scrollRoot} className="scroll-fade-b">
         <SidebarMenu>
@@ -612,6 +651,26 @@ export function ConversationsPanel({ hidden = false }: { hidden?: boolean }) {
              * and quotes it back (see SearchResults). Told "you don't have channels yet" while
              * holding a typo, a person reads their conversations as gone.
              */}
+            {saysLoadFailure && !roster && channels.isError ? (
+              <div className="px-2 py-3 text-center">
+                <p role="alert" className="mb-2 text-xs text-muted-foreground">
+                  {loadFailure(
+                    channels.error,
+                    channels.error?.message ||
+                      "Couldn't load your conversations.",
+                  )}
+                </p>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="w-full text-xs"
+                  disabled={channels.isFetching}
+                  onClick={() => void channels.refetch()}
+                >
+                  Try again
+                </Button>
+              </div>
+            ) : null}
             {roster?.top && loaded.length === 0 ? (
               <div className="py-4">
                 {/*

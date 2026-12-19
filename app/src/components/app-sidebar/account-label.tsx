@@ -47,7 +47,7 @@ function initialsOf(name: string): string {
     .join("");
 }
 
-function UserAvatar() {
+function UserAvatar({ large = false }: { large?: boolean }) {
   const { data: currentUser } = useQuery(currentUserQueryOptions());
   const { person } = useAccountNames();
   // On this computer the email is the stand-in, so its letters are never drawn either.
@@ -60,7 +60,10 @@ function UserAvatar() {
   return (
     <div
       aria-hidden="true"
-      className="size-7 shrink-0 bg-muted-foreground/10 text-foreground/80 rounded-full flex items-center justify-center text-xs overflow-hidden"
+      className={cn(
+        "size-7 shrink-0 bg-muted-foreground/10 text-foreground/80 rounded-full flex items-center justify-center text-xs overflow-hidden",
+        large && "size-9 text-sm",
+      )}
     >
       {initials}
     </div>
@@ -135,6 +138,8 @@ export const accountMenuClassName =
   "w-max min-w-[min(16rem,var(--available-width))] max-w-[min(24rem,var(--available-width))] p-1.5";
 /** The spacing of each of the account menu's rows. */
 export const accountMenuItemClassName = "gap-2 px-2 py-1.5";
+/** The same rows at a thumb's height, 44px, for the phone app's native shell. */
+export const largeAccountMenuItemClassName = "gap-2 px-2 py-3";
 
 /**
  * The account, as the strip draws it: the person's avatar at the strip's foot, a button that opens
@@ -142,7 +147,26 @@ export const accountMenuItemClassName = "gap-2 px-2 py-1.5";
  * OpenBot lists them, read in a tooltip on hover and keyboard focus, never while the menu is open.
  * The menu itself starts with the account row (`AccountRow`).
  */
-export function AccountMenu({ children }: { children: ReactNode }) {
+export function AccountMenu({
+  children,
+  label,
+  large = false,
+  side = "right",
+}: {
+  children: ReactNode;
+  /**
+   * The button's name, in place of the person's. The phone app's native shell names it "Account",
+   * so its tests find it whoever is signed in.
+   */
+  label?: string;
+  /**
+   * A thumb's size: the phone app's native shell draws the button 44px square, a whole tap target,
+   * round a 36px avatar.
+   */
+  large?: boolean;
+  /** Where the tooltip opens: beside the strip, or below a page's header. */
+  side?: "right" | "bottom";
+}) {
   const { person, organization } = useAccountNames();
   const [menuOpen, setMenuOpen] = useState(false);
   return (
@@ -151,17 +175,22 @@ export function AccountMenu({ children }: { children: ReactNode }) {
         <TooltipTrigger
           render={
             <DropdownMenuTrigger
-              className={cn(stripItemClassName, "rounded-full")}
+              aria-label={label}
+              className={cn(
+                stripItemClassName,
+                "rounded-full",
+                large && "size-11",
+              )}
             />
           }
         >
-          <UserAvatar />
+          <UserAvatar large={large} />
           {/* Read out as the button's name: whose account, and the organization being worked in. */}
           <span className="sr-only">
             {organization ? `${person}, ${organization}` : person}
           </span>
         </TooltipTrigger>
-        <TooltipContent align="center" side="right" sideOffset={8}>
+        <TooltipContent align="center" side={side} sideOffset={8}>
           <span className="grid min-w-0 *:break-words">
             <span>{person}</span>
             {organization ? (

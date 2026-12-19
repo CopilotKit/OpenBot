@@ -23,6 +23,7 @@ import {
 import { ConversationView } from "@/components/channels/conversation-view";
 import { ToField } from "@/components/channels/to-field";
 import { seedMessage } from "@/components/channels/transcript-messages";
+import { ShellBackButton } from "@/components/layout/native-shell-back";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { StarterSuggestions } from "@/components/starter-tour/starter-suggestions";
 import {
@@ -535,6 +536,7 @@ function NewConversation({ composition }: { composition: string }) {
         data-slot="conversation-header"
       >
         <SidebarToggle className="mr-1" />
+        <ShellBackButton />
         <span className="text-sm text-muted-foreground">To:</span>
         <ToField
           bots={selected}

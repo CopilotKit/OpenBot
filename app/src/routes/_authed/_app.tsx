@@ -4,6 +4,7 @@ import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { LicenceBanner } from "@/components/layout/licence-banner";
+import { NativeShellFrame } from "@/components/layout/native-shell-frame";
 import { PageArrival } from "@/components/layout/page-arrival";
 import { PlanBanner } from "@/components/layout/plan-banner";
 import { SupportSessionBanner } from "@/components/layout/support-session-banner";
@@ -24,6 +25,7 @@ import {
   sectionHasPanel,
   useOpenSection,
 } from "@/lib/sections";
+import { nativeShell } from "@/lib/native-shell/shell";
 import { cn } from "@/lib/utils";
 import { useActiveSkin } from "@/skins/registry";
 
@@ -43,6 +45,20 @@ export const Route = createFileRoute("/_authed/_app")({
 
 function RouteComponent() {
   const { Frame } = useActiveSkin();
+
+  /*
+   * Inside the phone app's native shell, which draws the navigation itself: the page alone. Before
+   * the skin's frame, since the shell is this device's, the skin the account's.
+   */
+  if (nativeShell()) {
+    return (
+      <NativeShellFrame>
+        <PageArrival>
+          <Outlet />
+        </PageArrival>
+      </NativeShellFrame>
+    );
+  }
 
   if (Frame) {
     return (
