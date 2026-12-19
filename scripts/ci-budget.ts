@@ -1362,6 +1362,7 @@ export function treeAt(
   if (
     git(["cat-file", "-e", `${sha}^{commit}`]).exitCode !== 0 &&
     git([
+      // not a download: an optional read; a commit out of reach leaves treeAt undefined, which its callers handle
       "fetch",
       "--quiet",
       "--no-tags",

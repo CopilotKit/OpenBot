@@ -365,6 +365,7 @@ function markerRefs(): { ref: string }[] {
     const run = spawnSync(
       "git",
       [
+        // retried: three tries in this loop, then the API
         "ls-remote",
         `https://github.com/${markerRepository}.git`,
         `refs/heads/${prefix}*`,
