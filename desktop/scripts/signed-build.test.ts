@@ -1,14 +1,18 @@
-import { afterEach, expect, test, setDefaultTimeout } from "bun:test";
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { createHash } from "node:crypto";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import {
   buildCommand,
   buildEnv,
@@ -16,6 +20,7 @@ import {
   HELPER_OVERLAY,
   PINNED_OVERLAY,
   planSignedBuild,
+  prepareNativeMacStage,
   type Runner,
   rustTarget,
   signingFromEnv,
@@ -75,6 +80,75 @@ const candidate = {
   sourceSha: SHA,
   channel: "release",
 };
+
+const nativeMac = process.platform === "darwin" && process.arch === "arm64";
+const specEnv = "OPENBOT_NATIVE_MAC_STAGE_SPEC";
+const specPinEnv = "OPENBOT_NATIVE_MAC_STAGE_SPEC_SHA256";
+const nativeFlag = "OPENBOT_BUNDLED_NATIVE_VNEXT";
+const sha256 = (bytes: string | Buffer) =>
+  createHash("sha256").update(bytes).digest("hex");
+
+function nativeFixture() {
+  const dir = realpathSync(desktop(stable));
+  const input = join(dir, "inputs");
+  const spec = join(input, "stage-spec.json");
+  const policy = '{"fixture":true}\n';
+  const guest = "computer-vm/base.qcow2";
+  const programs = [
+    "computer-vm/bin/qemu-system-aarch64",
+    "computer-vm/bin/qemu-img",
+    "database/bin/postgres",
+    "intelligence/bin/intelligence-api",
+    "openbot/bin/openbot",
+  ];
+  const data = [
+    guest,
+    "computer-vm/share/edk2-aarch64-code.fd",
+    "computer-vm/share/edk2-arm-vars.fd",
+  ];
+  mkdirSync(input, { mode: 0o700 });
+  mkdirSync(join(dir, "scripts"));
+  copyFileSync(
+    join(import.meta.dir, "stage-native-guest-pilot.rb"),
+    join(dir, "scripts", "stage-native-guest-pilot.rb"),
+  );
+  const resources = join(input, "embedded-postgres");
+  const files = Object.fromEntries(
+    [...programs, ...data].map((name) => {
+      const path = join(resources, name);
+      const bytes = `fixture bytes for ${name}\n`;
+      const executable = programs.includes(name);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, bytes, { mode: executable ? 0o755 : 0o644 });
+      return [name, { sha256: sha256(bytes), executable }];
+    }),
+  );
+  const manifest = JSON.stringify({
+    version: 1,
+    target: "aarch64-apple-darwin",
+    provider: "embedded-postgres",
+    intelligence_commit: SHA,
+    files,
+  });
+  writeFileSync(join(resources, "manifest.json"), manifest);
+  writeFileSync(join(input, "guest-policy.json"), policy);
+  const makeEnv = (overrides: Record<string, unknown> = {}) => {
+    const record = JSON.stringify({
+      version: 1,
+      target: "aarch64-apple-darwin",
+      source_sha: SHA,
+      review_sha256: "b".repeat(64),
+      bundled_resources: "embedded-postgres",
+      bundled_manifest_sha256: sha256(manifest),
+      policy_file: "guest-policy.json",
+      policy_sha256: sha256(policy),
+      ...overrides,
+    });
+    writeFileSync(spec, record, { mode: 0o600 });
+    return { [specEnv]: spec, [specPinEnv]: sha256(record) };
+  };
+  return { dir, input, policy, guest, makeEnv };
+}
 
 /**
  * A runner standing in for gh and every script planSignedBuild runs (cli-bundle.ts,
@@ -139,6 +213,146 @@ test("a stable release is signed unpinned, with the updater, from the signing ov
   expect(result.unset).toEqual([]);
   expect(calls).toEqual([]);
 });
+
+test("an inherited native mode flag cannot select a native signed build", () => {
+  const dir = desktop(stable);
+  const { run } = fakeRun();
+  const env = {
+    PATH: "/bin",
+    [nativeFlag]: "1",
+    [specEnv]: "",
+    [specPinEnv]: "",
+  };
+  expect(prepareNativeMacStage(dir, "darwin", "arm64", env)).toBeUndefined();
+  expect(buildEnv(env, plan(dir, run))).toEqual({ PATH: "/bin" });
+});
+
+test("a half-configured native stage and wrong architecture are rejected before build planning", () => {
+  const dir = desktop(stable);
+  expect(() =>
+    prepareNativeMacStage(dir, "darwin", "arm64", {
+      [specEnv]: "/does-not-exist",
+    }),
+  ).toThrow(/needs both/);
+  expect(() =>
+    prepareNativeMacStage(dir, "darwin", "arm64", {
+      [specEnv]: "/does-not-exist",
+      [specPinEnv]: "bad-pin",
+    }),
+  ).toThrow(/needs both/);
+  expect(() =>
+    prepareNativeMacStage(dir, "darwin", "x64", {
+      [specEnv]: "/does-not-exist",
+      [specPinEnv]: "a".repeat(64),
+    }),
+  ).toThrow(/Apple Silicon/);
+  expect(() =>
+    prepareNativeMacStage(dir, "win32", "x64", {
+      [specEnv]: "/does-not-exist",
+      [specPinEnv]: "a".repeat(64),
+    }),
+  ).toThrow(/Apple Silicon/);
+});
+
+test.skipIf(!nativeMac)(
+  "the real stage producer installs only verified thin resources and cleans them up",
+  () => {
+    const { dir, policy, guest, makeEnv } = nativeFixture();
+    const root = join(dir, "src-tauri", "native-vnext");
+    const spec = makeEnv();
+    const staged = prepareNativeMacStage(dir, "darwin", "arm64", spec);
+    try {
+      const manifest = readFileSync(join(root, "manifest.json"));
+      expect(staged?.manifestPin).toBe(sha256(manifest));
+      expect(
+        readFileSync(join(root, "computer-vm/guest-delivery.json"), "utf8"),
+      ).toBe(policy);
+      expect(existsSync(join(root, guest))).toBe(false);
+    } finally {
+      staged?.cleanup();
+    }
+    expect(existsSync(root)).toBe(false);
+    expect(
+      existsSync(join(dir, "src-tauri", "target", ".native-vnext-stage-lock")),
+    ).toBe(false);
+  },
+);
+
+test.skipIf(!nativeMac)(
+  "native staging refuses unpinned, missing, linked and escaping inputs and preserves a stale stage",
+  () => {
+    const { dir, input, makeEnv } = nativeFixture();
+    const root = join(dir, "src-tauri", "native-vnext");
+    const spec = makeEnv();
+    expect(() =>
+      prepareNativeMacStage(dir, "darwin", "arm64", {
+        ...spec,
+        [specPinEnv]: "0".repeat(64),
+      }),
+    ).toThrow(/differs from its approved/);
+    expect(() =>
+      prepareNativeMacStage(
+        dir,
+        "darwin",
+        "arm64",
+        makeEnv({
+          target: "x86_64-apple-darwin",
+        }),
+      ),
+    ).toThrow(/Invalid native Mac stage spec/);
+    expect(() =>
+      prepareNativeMacStage(
+        dir,
+        "darwin",
+        "arm64",
+        makeEnv({
+          policy_file: "../outside.json",
+        }),
+      ),
+    ).toThrow(/inside the stage spec directory/);
+    symlinkSync(
+      join(input, "guest-policy.json"),
+      join(input, "linked-policy.json"),
+    );
+    expect(() =>
+      prepareNativeMacStage(
+        dir,
+        "darwin",
+        "arm64",
+        makeEnv({
+          policy_file: "linked-policy.json",
+        }),
+      ),
+    ).toThrow(/without symlinks/);
+    expect(() =>
+      prepareNativeMacStage(
+        dir,
+        "darwin",
+        "arm64",
+        makeEnv({
+          bundled_resources: "unavailable",
+        }),
+      ),
+    ).toThrow(/ENOENT/);
+    expect(() =>
+      prepareNativeMacStage(
+        dir,
+        "darwin",
+        "arm64",
+        makeEnv({
+          bundled_manifest_sha256: "0".repeat(64),
+        }),
+      ),
+    ).toThrow(/staging failed.*approved SHA-256/);
+    expect(existsSync(root)).toBe(false);
+    mkdirSync(root);
+    writeFileSync(join(root, "owner-sentinel"), "existing");
+    expect(() =>
+      prepareNativeMacStage(dir, "darwin", "arm64", makeEnv()),
+    ).toThrow(/already exists/);
+    expect(readFileSync(join(root, "owner-sentinel"), "utf8")).toBe("existing");
+  },
+);
 
 test("a candidate is pinned to its own release's images, and carries no updater", () => {
   const dir = desktop(candidate);
@@ -436,7 +650,25 @@ test("Desktop macOS signing builds through signed-build.ts", () => {
       ),
       "utf8",
     ),
-  ) as { jobs: { sign: { steps: { name?: string; run?: string }[] } } };
+  ) as {
+    on: Record<
+      string,
+      { inputs: Record<string, { type: string; default: boolean }> }
+    >;
+    jobs: {
+      sign: {
+        environment: string;
+        permissions: Record<string, string>;
+        steps: {
+          id?: string;
+          name?: string;
+          run?: string;
+          if?: string;
+          env?: Record<string, string>;
+        }[];
+      };
+    };
+  };
   const build = workflow.jobs.sign.steps.find(
     (step) => step.name === "Build, sign and notarize",
   );
@@ -446,6 +678,33 @@ test("Desktop macOS signing builds through signed-build.ts", () => {
   );
   const others = workflow.jobs.sign.steps.filter((step) => step !== build);
   expect(others.some((step) => /tauri build/.test(step.run ?? ""))).toBe(false);
+  for (const trigger of ["workflow_dispatch", "workflow_call"]) {
+    expect(workflow.on[trigger]?.inputs["native-guest-stage"]).toMatchObject({
+      type: "boolean",
+      default: false,
+    });
+  }
+  expect(workflow.jobs.sign.environment).toBe("macos-signing");
+  expect(workflow.jobs.sign.permissions).toEqual({
+    contents: "read",
+    actions: "read",
+  });
+  const native = others.find((step) => step.id === "native_guest");
+  expect(native?.if).toBe(
+    "inputs.native-guest-stage == true && matrix.platform.arch == 'arm64'",
+  );
+  expect(native?.env?.INPUT_RUN_ID).toContain(
+    "vars.OPENBOT_NATIVE_MAC_INPUT_RUN_ID",
+  );
+  expect(native?.env?.INPUT_ARTIFACT_ID).toContain(
+    "vars.OPENBOT_NATIVE_MAC_INPUT_ARTIFACT_ID",
+  );
+  expect(native?.env?.SPEC_PIN).toContain(
+    "vars.OPENBOT_NATIVE_MAC_STAGE_SPEC_SHA256",
+  );
+  expect(build?.env?.[specEnv]).toContain("steps.native_guest.outputs.spec");
+  expect(build?.env?.[specPinEnv]).toContain("steps.native_guest.outputs.pin");
+  expect(build?.env?.[nativeFlag]).toBeUndefined();
 });
 
 // A release's installers are attached to it, so they are built from the tree and the lockfiles

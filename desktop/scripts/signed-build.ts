@@ -22,6 +22,8 @@
  *   `x86_64-apple-darwin` for Intel, `aarch64-apple-darwin` for Apple silicon. The bundle is then
  *   under `src-tauri/target/<target>/release/bundle`. The CLI bundle and its Node runtime are
  *   assembled for the same architecture.
+ * - An approved native Apple silicon build stages a thin Self-Contained bundle before Tauri
+ *   runs. The separate guest disk stays outside the installer.
  *
  * Usage, from anywhere, after desktop-version.ts has written desktop/build-version.json:
  *
@@ -30,15 +32,23 @@
  * `overlay` is the signing overlay, relative to desktop/. Writes `pinned` (the release tag, or
  * empty) and `updater` (`true` or `false`) to $GITHUB_OUTPUT when it is set.
  */
+import { createHash } from "node:crypto";
 import {
   appendFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
+  realpathSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  type Stats,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { isPrerelease } from "../../scripts/release-version";
 import { fullJitter } from "../../shared/retry-wait";
 import { plan as helperPlan } from "./onepassword-helper";
@@ -70,6 +80,15 @@ export const CLI_OVERLAY = "src-tauri/tauri.bundled-cli.conf.json";
 export const HELPER_OVERLAY = "src-tauri/tauri.onepassword-helper.conf.json";
 export const PINNED_OVERLAY = "src-tauri/tauri.signed-pinned.conf.json";
 const BUILD_VERSION_OVERLAY = "src-tauri/tauri.build-version.conf.json";
+const NATIVE_MAC_OVERLAY = "src-tauri/tauri.native-vnext-macos.conf.json";
+const NATIVE_MAC_SPEC = "OPENBOT_NATIVE_MAC_STAGE_SPEC";
+const NATIVE_MAC_SPEC_PIN = "OPENBOT_NATIVE_MAC_STAGE_SPEC_SHA256";
+const NATIVE_FLAG = "OPENBOT_BUNDLED_NATIVE_VNEXT";
+const NATIVE_TARGET = "aarch64-apple-darwin";
+const NATIVE_PROVIDER = "embedded-postgres";
+const NATIVE_POLICY = "computer-vm/guest-delivery.json";
+const NATIVE_GUEST = "computer-vm/base.qcow2";
+const SHA256 = /^[0-9a-f]{64}$/;
 const UPDATER_KEYS = [
   "TAURI_SIGNING_PRIVATE_KEY",
   "TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
@@ -93,9 +112,203 @@ function object(value: unknown): value is Json {
 }
 
 function readJson(path: string): Json {
-  const value: unknown = JSON.parse(readFileSync(path, "utf8"));
+  return parseJson(readFileSync(path, "utf8"), path);
+}
+
+function parseJson(bytes: string, path: string): Json {
+  const value: unknown = JSON.parse(bytes);
   if (!object(value)) throw new Error(`${path} is not a JSON object.`);
   return value;
+}
+
+function digest(path: string): string {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+function pinnedStagePath(root: string, name: string, directory: boolean) {
+  const path = resolve(root, name);
+  if (isAbsolute(name) || !path.startsWith(root + sep)) {
+    throw new Error(
+      "Native Mac stage path must stay inside the stage spec directory.",
+    );
+  }
+  const entry = lstatSync(path);
+  if (
+    realpathSync(path) !== path ||
+    !(directory ? entry.isDirectory() : entry.isFile())
+  ) {
+    throw new Error(
+      "Native Mac stage inputs must be regular files and directories without symlinks.",
+    );
+  }
+  return path;
+}
+
+export function prepareNativeMacStage(
+  desktop: string,
+  platform: Platform,
+  arch: Arch,
+  env: Record<string, string | undefined>,
+): { manifestPin: string; cleanup: () => void } | undefined {
+  const specPath = env[NATIVE_MAC_SPEC];
+  const specPin = env[NATIVE_MAC_SPEC_PIN];
+  if (!specPath && !specPin) return;
+  if (!specPath || !specPin || !SHA256.test(specPin)) {
+    throw new Error(
+      "Native Mac staging needs both a stage spec and its approved SHA-256.",
+    );
+  }
+  if (
+    platform !== "darwin" ||
+    arch !== "arm64" ||
+    process.platform !== "darwin" ||
+    process.arch !== "arm64"
+  ) {
+    throw new Error("Native Mac staging requires an Apple Silicon Mac build.");
+  }
+
+  const path = resolve(specPath);
+  const root = dirname(path);
+  const specEntry = lstatSync(path);
+  const rootEntry = lstatSync(root);
+  if (
+    !specEntry.isFile() ||
+    !rootEntry.isDirectory() ||
+    realpathSync(path) !== path ||
+    specEntry.uid !== process.getuid?.() ||
+    rootEntry.uid !== process.getuid?.() ||
+    (specEntry.mode & 0o077) !== 0 ||
+    (rootEntry.mode & 0o077) !== 0
+  ) {
+    throw new Error(
+      "Native Mac stage spec and its directory must be private and owned by this user.",
+    );
+  }
+  const bytes = readFileSync(path);
+  if (createHash("sha256").update(bytes).digest("hex") !== specPin) {
+    throw new Error("Native Mac stage spec differs from its approved SHA-256.");
+  }
+  const spec = parseJson(bytes.toString("utf8"), path);
+  const {
+    target,
+    source_sha,
+    review_sha256,
+    bundled_resources,
+    bundled_manifest_sha256,
+    policy_file,
+    policy_sha256,
+  } = spec;
+  if (
+    Object.keys(spec).length !== 8 ||
+    spec.version !== 1 ||
+    target !== NATIVE_TARGET ||
+    typeof source_sha !== "string" ||
+    !/^[0-9a-f]{40}$/.test(source_sha) ||
+    typeof review_sha256 !== "string" ||
+    !SHA256.test(review_sha256) ||
+    typeof bundled_resources !== "string" ||
+    typeof policy_file !== "string" ||
+    typeof bundled_manifest_sha256 !== "string" ||
+    !SHA256.test(bundled_manifest_sha256) ||
+    typeof policy_sha256 !== "string" ||
+    !SHA256.test(policy_sha256)
+  ) {
+    throw new Error("Invalid native Mac stage spec.");
+  }
+  const bundled = pinnedStagePath(root, bundled_resources, true);
+  const policy = pinnedStagePath(root, policy_file, false);
+  const resourceRoot = join(desktop, "src-tauri", "native-vnext");
+  const stagingRoot = join(desktop, "src-tauri", "target");
+  mkdirSync(stagingRoot, { recursive: true });
+  if (realpathSync(stagingRoot) !== resolve(stagingRoot)) {
+    throw new Error(
+      "Native Mac staging needs a local target directory without symlinks.",
+    );
+  }
+  const lock = join(stagingRoot, ".native-vnext-stage-lock");
+  mkdirSync(lock, { mode: 0o700 });
+
+  let scratch: string | undefined;
+  let installed: Stats | undefined;
+  const cleanup = () => {
+    try {
+      if (installed) {
+        const current = lstatSync(resourceRoot, { throwIfNoEntry: false });
+        if (current?.dev !== installed.dev || current.ino !== installed.ino) {
+          throw new Error(
+            "Native Mac resource stage changed during the build.",
+          );
+        }
+        rmSync(resourceRoot, { recursive: true });
+      }
+    } finally {
+      try {
+        if (scratch) rmSync(scratch, { recursive: true });
+      } finally {
+        rmdirSync(lock);
+      }
+    }
+  };
+
+  try {
+    if (lstatSync(resourceRoot, { throwIfNoEntry: false })) {
+      throw new Error("Native Mac resource stage already exists.");
+    }
+    scratch = mkdtempSync(join(stagingRoot, ".native-guest-stage-"));
+    const result = Bun.spawnSync(
+      [
+        "/usr/bin/ruby",
+        join(desktop, "scripts", "stage-native-guest-pilot.rb"),
+        bundled,
+        bundled_manifest_sha256,
+        policy,
+        policy_sha256,
+        scratch,
+      ],
+      {
+        cwd: desktop,
+        env: { PATH: "/usr/bin:/bin" },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    if (result.exitCode !== 0) {
+      throw new Error(
+        `Native Mac guest staging failed: ${result.stderr.toString().trim()}`,
+      );
+    }
+    const pair = join(scratch, "paired");
+    const thin = join(pair, "thin", NATIVE_PROVIDER);
+    const receipt = readJson(join(pair, "receipt.json"));
+    const manifestPin = receipt.thin_manifest_sha256;
+    if (
+      receipt.target !== NATIVE_TARGET ||
+      receipt.provider !== NATIVE_PROVIDER ||
+      receipt.bundled_manifest_sha256 !== bundled_manifest_sha256 ||
+      receipt.policy_sha256 !== policy_sha256 ||
+      typeof manifestPin !== "string" ||
+      !SHA256.test(manifestPin) ||
+      digest(join(thin, "manifest.json")) !== manifestPin ||
+      digest(join(thin, NATIVE_POLICY)) !== policy_sha256 ||
+      lstatSync(join(thin, NATIVE_GUEST), { throwIfNoEntry: false })
+    ) {
+      throw new Error(
+        "Native Mac guest staging receipt does not match the thin resources.",
+      );
+    }
+    if (lstatSync(resourceRoot, { throwIfNoEntry: false })) {
+      throw new Error("Native Mac resource stage already exists.");
+    }
+    const stage = lstatSync(thin);
+    renameSync(thin, resourceRoot);
+    installed = stage;
+    rmSync(scratch, { recursive: true });
+    scratch = undefined;
+    return { manifestPin, cleanup };
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
 }
 
 function runChecked(run: Runner, cmd: string[], cwd: string): string {
@@ -415,7 +628,14 @@ export function buildEnv(
 ): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(base)) {
-    if (value !== undefined && !plan.unset.includes(key)) env[key] = value;
+    if (
+      value !== undefined &&
+      key !== NATIVE_FLAG &&
+      key !== NATIVE_MAC_SPEC &&
+      key !== NATIVE_MAC_SPEC_PIN &&
+      !plan.unset.includes(key)
+    )
+      env[key] = value;
   }
   return { ...env, ...plan.env };
 }
@@ -440,6 +660,22 @@ function main(argv: string[]) {
   if (!overlay)
     throw new Error("Name the signing overlay, relative to desktop/.");
   const desktop = join(import.meta.dir, "..");
+  const stage = prepareNativeMacStage(desktop, platform, arch, process.env);
+  try {
+    build(desktop, platform, arch, overlay, extra, stage?.manifestPin);
+  } finally {
+    stage?.cleanup();
+  }
+}
+
+function build(
+  desktop: string,
+  platform: Platform,
+  arch: Arch,
+  overlay: string,
+  extra: string[],
+  manifestPin?: string,
+) {
   const bun = process.execPath;
   const plan = planSignedBuild({
     desktop,
@@ -452,6 +688,11 @@ function main(argv: string[]) {
     run: realRun,
     ...signingFromEnv(platform, process.env),
   });
+  if (manifestPin) {
+    plan.configs.push(NATIVE_MAC_OVERLAY);
+    plan.env[NATIVE_FLAG] = "1";
+    console.log(`Native Mac resource manifest SHA-256: ${manifestPin}.`);
+  }
   console.log(
     plan.pinned
       ? `Pinned to ${plan.pinned}, with no updater.`
