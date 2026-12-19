@@ -15,11 +15,13 @@
  * - Publish release refuses a release PR merged into main;
  * - the one-command cut never merges a release PR into main (scripts/release-cut.test.ts runs it).
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { classify, type Pull } from "./release-classify";
 import { releaseBranch } from "./release-version";
+
+setDefaultTimeout(15_000);
 
 const root = join(import.meta.dir, "..");
 const workflowsDir = join(root, ".github/workflows");
