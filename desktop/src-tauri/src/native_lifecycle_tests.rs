@@ -1869,6 +1869,151 @@ fn thin_guest_update_activates_on_next_start_with_data_kept() {
     fs::remove_dir_all(&home).unwrap();
 }
 
+/// Windows x64: a thin installation downloads a newer signed Computer image when somebody checks
+/// for updates, before any Start, and the next Start boots it from the cache with the feed offline.
+#[cfg(windows)]
+#[test]
+#[ignore = "requires WHPX, the thin Windows fixture package and a loopback guest feed serving A, then B"]
+fn windows_thin_guest_update_downloads_at_update_time_and_boots_next_start() {
+    let env = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+    let bundle = PathBuf::from(env("OPENBOT_TEST_NATIVE_BUNDLE"));
+    let sha = env("OPENBOT_TEST_NATIVE_GUEST_SHA256");
+    let length: u64 = env("OPENBOT_TEST_NATIVE_GUEST_BYTES").parse().unwrap();
+    let feed_mode = PathBuf::from(env("OPENBOT_TEST_NATIVE_GUEST_FEED_MODE"));
+    let feed_log = PathBuf::from(env("OPENBOT_TEST_NATIVE_GUEST_FEED_LOG"));
+    let feed_requests = || {
+        fs::read_to_string(&feed_log)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    assert_eq!(fs::read_to_string(&feed_mode).unwrap().trim(), "a");
+    let resources = bundle.join("native-vnext");
+    let manifest = fs::read(resources.join("manifest.json")).unwrap();
+    let profile =
+        native_vnext::Profile::verify(&resources, &format!("{:x}", Sha256::digest(manifest)))
+            .expect("the thin Windows fixture resources should be valid");
+    assert!(!profile.declares_resource("computer-vm/base.qcow2").unwrap());
+    let home = test_support::temp_root("native-guest-update");
+    fs::create_dir_all(&home).unwrap();
+    std::env::set_var("HOME", &home);
+    let shell = Shell::default();
+    assert!(shell.native_vnext.set(Ok(Some(profile))).is_ok());
+    let app = tauri::test::mock_builder()
+        .manage(shell)
+        .invoke_handler(tauri::generate_handler![default_root, prepare_installation])
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    let invoke = |command: &str, body| {
+        tauri::test::get_ipc_response(
+            &window,
+            tauri::webview::InvokeRequest {
+                cmd: command.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: "http://tauri.localhost".parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(body),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.into(),
+            },
+        )
+        .map(|response| response.deserialize::<serde_json::Value>().unwrap())
+    };
+    let root = invoke("default_root", serde_json::json!({})).unwrap();
+    invoke(
+        "prepare_installation",
+        serde_json::json!({"root": root, "harness": null}),
+    )
+    .expect("thin Prepare should verify feed A");
+    let directory = PathBuf::from(root.as_str().unwrap());
+    let profile = native_profile(app.handle()).unwrap().unwrap();
+    let cache = directory.join("guest-cache");
+    let cached = cache.join(format!("{sha}.qcow2"));
+    assert!(!cached.exists(), "Prepare verifies A's descriptor only");
+    println!(
+        "WIN_UPDATE prepared a thin installation against feed A (sequence 10), no image cached"
+    );
+
+    // Publish B (sequence 11), then check for updates, as the menu's Check for Updates does.
+    fs::write(&feed_mode, "b\n").unwrap();
+    let before = feed_requests();
+    let asked = tauri::async_runtime::block_on(check_app_update_now(app.handle().clone()))
+        .expect("Check for Updates should answer");
+    println!("WIN_UPDATE Check for Updates answered {asked:?}");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2400);
+    let quiet = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let ready_b = loop {
+        let state = fs::read_to_string(cache.join("state.json"))
+            .ok()
+            .and_then(|state| serde_json::from_str::<serde_json::Value>(&state).ok());
+        if state.is_some_and(|state| state["versions"]["11"]["ready"] == true)
+            && fs::metadata(&cached).is_ok_and(|file| file.len() == length)
+        {
+            break true;
+        }
+        let asked = feed_requests() > before;
+        if std::time::Instant::now() > deadline || (!asked && std::time::Instant::now() > quiet) {
+            break false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    };
+    println!(
+        "WIN_UPDATE after B was published: B ready in the cache {ready_b}; feed requests since {}",
+        feed_requests() - before
+    );
+    assert!(
+        ready_b,
+        "Check for Updates must download B into the cache, ready, before any Start"
+    );
+    let asset = format!("\"path\":\"/assets/{sha}.qcow2\"");
+    assert!(
+        fs::read_to_string(&feed_log)
+            .unwrap()
+            .lines()
+            .skip(before)
+            .any(|line| line.contains(&asset) && line.contains("\"status\":200")),
+        "Check for Updates must have fetched B's image from the feed"
+    );
+
+    // Feed offline: the next Start can only use what Check for Updates cached.
+    fs::write(&feed_mode, "offline\n").unwrap();
+    let before = feed_requests();
+    let token = native_computer_vm::random_hex();
+    let mut computer =
+        native_computer_vm::ManagedComputer::launch(profile, &directory, &token, None)
+            .expect("the next Start should boot the cached update");
+    let state = native_computer_vm::plain(&directory).join("computer-vm");
+    let (pid, command) = owned_whpx_qemu(&state);
+    assert!(command.contains("q35,accel=whpx"), "{command}");
+    assert!(
+        command.contains(&format!(
+            "file={}",
+            state.join(format!("root-{sha}.qcow2")).display()
+        )),
+        "{command}"
+    );
+    assert_eq!(
+        feed_requests(),
+        before,
+        "a Start after the update must not contact the feed"
+    );
+    let versions: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(cache.join("state.json")).unwrap()).unwrap();
+    println!("WIN_UPDATE guest cache versions {}", versions["versions"]);
+    computer
+        .prove(&token)
+        .expect("the updated Computer should answer");
+    println!(
+        "WIN_UPDATE next Start, feed offline, booted cached sequence 11 {sha} under owned QEMU pid {pid} with accel=whpx"
+    );
+    computer.stop().unwrap();
+    drop(computer);
+    let _ = fs::remove_dir_all(&home);
+}
+
 #[cfg(unix)]
 #[test]
 #[ignore = "requires the thin fixture bundle and a local signed guest feed"]
