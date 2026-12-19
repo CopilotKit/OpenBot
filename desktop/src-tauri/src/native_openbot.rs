@@ -3,7 +3,8 @@
 use crate::{
     native_computer_vm::ManagedComputer,
     native_intelligence::{
-        credential, free_port, pair, random_hex, recorder::RecorderEndpoint, run, Postgres,
+        clean, credential, free_port, pair, random_hex, recorder::RecorderEndpoint, run, Postgres,
+        BUN, PSQL,
     },
     native_lifecycle::create_private,
     native_vnext::Profile,
@@ -20,16 +21,44 @@ use std::{
     ffi::OsString,
     fs,
     io::{Read, Write},
-    net::{Ipv4Addr, TcpListener},
-    os::unix::fs::{FileTypeExt, MetadataExt},
     path::{Path, PathBuf},
-    process::Command,
     sync::{Arc, Mutex},
-    thread,
     time::{Duration, Instant},
 };
+#[cfg(unix)]
+use std::{
+    net::{Ipv4Addr, TcpListener},
+    os::unix::fs::{FileTypeExt, MetadataExt},
+    thread,
+};
+#[cfg(unix)]
 use tokio::{net::UnixStream, sync::oneshot, task::JoinSet};
 use zeroize::Zeroizing;
+
+#[cfg(unix)]
+mod name {
+    pub(super) const OPENBOT: &str = "openbot/bin/openbot";
+    pub(super) const RUSTFS: &str = "openbot/bin/rustfs";
+    pub(super) const ESBUILD: &str = "openbot/bin/esbuild";
+    pub(super) const NO_PASSWORD_FILE: &str = "/dev/null";
+}
+
+#[cfg(windows)]
+mod name {
+    pub(super) const OPENBOT: &str = "openbot/bin/openbot.exe";
+    pub(super) const RUSTFS: &str = "openbot/bin/rustfs.exe";
+    pub(super) const ESBUILD: &str = "openbot/bin/esbuild.exe";
+    pub(super) const NO_PASSWORD_FILE: &str = "NUL";
+}
+
+/// The spelling a child is given for a local path: Windows programs take plain paths.
+#[cfg(unix)]
+fn spelled(path: &Path) -> PathBuf {
+    path.to_path_buf()
+}
+
+#[cfg(windows)]
+use crate::native_computer_vm::plain as spelled;
 
 const LOGIN: &str = "desktop_openbot_login";
 const DB: &str = "openbot";
@@ -56,15 +85,15 @@ impl OpenBot {
         front: Arc<NativeOwnedFront>,
         recorder: Option<RecorderEndpoint>,
     ) -> Result<Self, Problem> {
-        let program = profile.verified_resource("openbot/bin/openbot", true)?;
-        let rustfs = profile.verified_resource("openbot/bin/rustfs", true)?;
-        let bun = profile.verified_resource("intelligence/bin/bun", true)?;
+        let program = profile.verified_resource(name::OPENBOT, true)?;
+        let rustfs = profile.verified_resource(name::RUSTFS, true)?;
+        let bun = profile.verified_resource(BUN, true)?;
         let bucket = profile.verified_resource("openbot/bin/artifacts-bucket.mjs", false)?;
-        let psql = profile.verified_resource("intelligence/bin/psql", true)?;
+        let psql = profile.verified_resource(PSQL, true)?;
         let app = profile.verified_resource("openbot/app/dist/index.html", false)?;
         let kit = profile.verified_resource("openbot/artifacts-kit/kit.json", false)?;
         let tenant = profile.verified_resource("openbot/examples/fintech/channels.yaml", false)?;
-        profile.verified_resource("openbot/bin/esbuild", true)?;
+        profile.verified_resource(name::ESBUILD, true)?;
         profile.verified_resource("openbot/bin/openbot-artifacts-compiler.mjs", false)?;
         profile.verified_resource("openbot/server/drizzle/meta/_journal.json", false)?;
 
@@ -73,12 +102,11 @@ impl OpenBot {
         let database = DatabaseBridge::start(private_socket)?;
         for user in ["desktop_unknown", postgres.owner()] {
             let result = quiet::output_within(
-                Command::new(&psql)
-                    .env_clear()
+                clean(&psql)
                     .env("PGHOST", "127.0.0.1")
                     .env("PGPORT", database.port.to_string())
                     .env("PGUSER", user)
-                    .env("PGPASSFILE", "/dev/null")
+                    .env("PGPASSFILE", name::NO_PASSWORD_FILE)
                     .env("PGDATABASE", "postgres")
                     .args(["-wXAt", "-c", "SELECT 1"]),
                 Duration::from_secs(3),
@@ -95,22 +123,23 @@ impl OpenBot {
         let files_root = root.join("openbot-objects");
         create_private(&files_root, true)?;
         let info = fs::symlink_metadata(&files_root).map_err(openbot_problem)?;
-        if !info.is_dir() || info.uid() != unsafe { libc::geteuid() } || info.mode() & 0o077 != 0 {
+        if !info.is_dir() || !owned_private(&files_root, &info) {
             return Err(openbot_problem("Unsafe native OpenBot object directory."));
         }
         let access = credential(root, "NATIVE_OPENBOT_OBJECT_USER", random_hex)?;
         let secret = credential(root, "NATIVE_OPENBOT_OBJECT_PASSWORD", random_hex)?;
         let files_port = free_port()?;
-        let file_env = [
+        let mut file_env = host();
+        file_env.extend([
             pair("RUSTFS_ADDRESS", format!("127.0.0.1:{files_port}")),
             pair("RUSTFS_CONSOLE_ENABLE", "false"),
             pair("RUSTFS_ACCESS_KEY", &**access),
             pair("RUSTFS_SECRET_KEY", &**secret),
-        ];
+        ]);
         let files = OwnedChild::launch(Launch {
-            executable: &rustfs,
-            directory: root,
-            args: &[files_root.into_os_string()],
+            executable: &spelled(&rustfs),
+            directory: &spelled(root),
+            args: &[spelled(&files_root).into_os_string()],
             env: &file_env,
             port: files_port,
             health_path: "/health/ready",
@@ -129,12 +158,11 @@ impl OpenBot {
             pair("ARTIFACTS_SECRET_ACCESS_KEY", &**secret),
         ];
         run(
-            Command::new(&bun)
-                .env_clear()
-                .current_dir(root)
+            clean(&bun)
+                .current_dir(spelled(root))
                 .envs(environment.iter().cloned())
                 .arg("--no-env-file")
-                .arg(&bucket),
+                .arg(spelled(&bucket)),
             "Initialize and verify the versioned native object bucket",
         )?;
 
@@ -150,15 +178,25 @@ impl OpenBot {
             STANDARD.encode(bytes)
         })?;
         let port = free_port()?;
+        #[cfg(unix)]
         let path = std::env::join_paths([
             bun.parent().unwrap(),
             Path::new("/usr/bin"),
             Path::new("/bin"),
         ])
         .map_err(openbot_problem)?;
+        // Windows: the bundled tools first, then System32, and a private TEMP.
+        #[cfg(windows)]
+        let path = {
+            let temp = root.join("openbot-temp");
+            create_private(&temp, true)?;
+            environment.extend(host());
+            environment.extend([pair("TEMP", spelled(&temp)), pair("TMP", spelled(&temp))]);
+            crate::native_intelligence::search_path(bun.parent().unwrap())?
+        };
         environment.extend([
             pair("PATH", path),
-            pair("HOME", root),
+            pair("HOME", spelled(root)),
             pair("PORT", port.to_string()),
             pair("SERVER_PORT", port.to_string()),
             pair("DATABASE_URL", &**database_url),
@@ -177,9 +215,9 @@ impl OpenBot {
             pair("AGENT_COMPUTER_URL", &computer.origin),
             pair("COMPUTER_TOKEN", &**computer.token),
             pair("OPENBOT_MODEL_CAPABILITIES_URL", "off"),
-            pair("APP_DIST_DIR", app.parent().unwrap()),
-            pair("ARTIFACTS_KIT_DIR", kit.parent().unwrap()),
-            pair("TENANT_PACKAGE_DIR", tenant.parent().unwrap()),
+            pair("APP_DIST_DIR", spelled(app.parent().unwrap())),
+            pair("ARTIFACTS_KIT_DIR", spelled(kit.parent().unwrap())),
+            pair("TENANT_PACKAGE_DIR", spelled(tenant.parent().unwrap())),
             pair("INTELLIGENCE_API_URL", api),
             pair("CPK_INTELLIGENCE_API_KEY", project),
             pair("OTEL_SDK_DISABLED", "true"),
@@ -189,8 +227,8 @@ impl OpenBot {
         }
         model_environment(&mut environment, model)?;
         let server = OwnedChild::launch(Launch {
-            executable: &program,
-            directory: root,
+            executable: &spelled(&program),
+            directory: &spelled(root),
             args: &["server".into()],
             env: &environment,
             port,
@@ -354,9 +392,8 @@ fn migrate(
     ));
     postgres.admin_query(psql, "postgres", &elevation)?;
     let migrated = run(
-        Command::new(binary)
-            .env_clear()
-            .current_dir(root)
+        clean(binary)
+            .current_dir(spelled(root))
             .env("DATABASE_URL", &**url)
             .arg("migrate"),
         "Apply the packaged OpenBot database migrations",
@@ -392,12 +429,46 @@ fn migrate(
     Ok(url)
 }
 
+#[cfg(unix)]
 struct DatabaseBridge {
     port: u16,
     stop: Option<oneshot::Sender<()>>,
     worker: Option<thread::JoinHandle<()>>,
 }
 
+/// Windows: OpenBot reaches the owned cluster's own loopback listener, whose rules ask every
+/// login for its SCRAM password. There is no socket to bridge.
+#[cfg(windows)]
+struct DatabaseBridge {
+    port: u16,
+}
+
+#[cfg(windows)]
+impl DatabaseBridge {
+    fn start(port: u16) -> Result<Self, Problem> {
+        Ok(Self { port })
+    }
+}
+
+#[cfg(unix)]
+fn host() -> Vec<(OsString, OsString)> {
+    Vec::new()
+}
+
+#[cfg(windows)]
+use crate::native_intelligence::host_environment as host;
+
+#[cfg(unix)]
+fn owned_private(_: &Path, info: &fs::Metadata) -> bool {
+    info.uid() == unsafe { libc::geteuid() } && info.mode() & 0o077 == 0
+}
+
+#[cfg(windows)]
+fn owned_private(path: &Path, _: &fs::Metadata) -> bool {
+    openbot_desktop_lib::native_vnext_process::is_owner_only(path)
+}
+
+#[cfg(unix)]
 impl DatabaseBridge {
     fn start(socket: PathBuf) -> Result<Self, Problem> {
         let info = fs::symlink_metadata(&socket).map_err(openbot_problem)?;
@@ -445,6 +516,7 @@ impl DatabaseBridge {
     }
 }
 
+#[cfg(unix)]
 impl Drop for DatabaseBridge {
     fn drop(&mut self) {
         if let Some(stop) = self.stop.take() {
@@ -468,7 +540,7 @@ fn owned_directory(root: &Path, name: &str) -> Result<PathBuf, Problem> {
     let path = root.join(name);
     create_private(&path, true)?;
     let info = fs::symlink_metadata(&path).map_err(openbot_problem)?;
-    if !info.is_dir() || info.uid() != unsafe { libc::geteuid() } || info.mode() & 0o077 != 0 {
+    if !info.is_dir() || !owned_private(&path, &info) {
         return Err(openbot_problem("Unsafe native OpenBot service directory."));
     }
     Ok(path)
