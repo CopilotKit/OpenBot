@@ -72,6 +72,11 @@ on:
         type: boolean
         default: false
         required: false
+      first_on_channel:
+        description: Nothing is published on this channel for this target yet (its first guest)
+        type: boolean
+        default: false
+        required: false
 
 permissions: {}
 
@@ -86,7 +91,8 @@ defaults:
 jobs:
   sign:
     name: Sign the guest and its descriptor
-    if: github.repository == 'CopilotKit/OpenBot'
+    # Main's code only: this job holds the guest signing key Desktop trusts.
+    if: github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     environment: native-guest-publish
@@ -129,11 +135,34 @@ jobs:
             --fail --silent --show-error --location --proto '=https' \
             --output "$RUNNER_TEMP/guest.qcow2" "$GUEST_URL"
           echo "$GUEST_SHA256  $RUNNER_TEMP/guest.qcow2" | sha256sum --check --strict
+      - name: Read the channel's published descriptor
+        env:
+          FIRST_ON_CHANNEL: ${{ inputs.first_on_channel }}
+        run: |
+          # The sign step refuses a sequence that is not higher, or a floor that is lower, than this.
+          # A key that is not there answers 403, not 404 (CloudFront has no ListBucket), so "nothing
+          # is published" is never inferred from an error: the dispatch says so with first_on_channel.
+          # not cached: the channel's live state, read fresh for this one run
+          status=$(curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 300 --connect-timeout 20 \
+            --silent --show-error --proto '=https' --write-out '%{http_code}' \
+            --output "$RUNNER_TEMP/published-descriptor.json" \
+            "https://downloads.copilotkit.ai/guests/$HOST_TARGET/$CHANNEL/descriptor.json")
+          case "$status:$FIRST_ON_CHANNEL" in
+            200:false) echo "Read the published $HOST_TARGET $CHANNEL descriptor" ;;
+            200:true) echo "A descriptor is already published on $CHANNEL for $HOST_TARGET; dispatch without first_on_channel" >&2; exit 1 ;;
+            403:true | 404:true) rm -f "$RUNNER_TEMP/published-descriptor.json"; echo "First guest on $CHANNEL for $HOST_TARGET" ;;
+            *) echo "The published descriptor answered HTTP $status (first_on_channel: $FIRST_ON_CHANNEL); refusing to sign without it" >&2; exit 1 ;;
+          esac
       - name: Sign
         env:
           OPENBOT_GUEST_SIGNING_KEY: ${{ secrets.OPENBOT_GUEST_SIGNING_KEY }}
         run: |
-          ruby desktop/scripts/publish-native-guest.rb \
+          if [[ -f "$RUNNER_TEMP/published-descriptor.json" ]]; then
+            channel_state=(--published-descriptor "$RUNNER_TEMP/published-descriptor.json")
+          else
+            channel_state=(--first-on-channel)
+          fi
+          ruby desktop/scripts/publish-native-guest.rb "${channel_state[@]}" \
             --image "$RUNNER_TEMP/guest.qcow2" \
             --host-target "$HOST_TARGET" --channel "$CHANNEL" \
             --sequence "$SEQUENCE" --minimum-eligible-sequence "$MINIMUM" \
@@ -186,21 +215,38 @@ jobs:
           sha=$(jq -r .image.sha256 receipt.json)
 
           # Immutable objects: upload once, and refuse different bytes under a published name.
-          put_immutable() {
-            local path=$1 type=$2 want
-            want=$(sha256sum "$path" | cut -d' ' -f1)
-            if aws s3api head-object --bucket "$DOWNLOADS_BUCKET" --key "$path" >/dev/null 2>&1; then
-              echo "$path is already published; checking it is the same"
-            else
-              aws s3 cp "$path" "s3://$DOWNLOADS_BUCKET/$path" --content-type "$type" \
-                --cache-control "public, max-age=31536000, immutable" --metadata "sha256=$want"
-            fi
+          check_served() {
+            local path=$1 want=$2 served
             served=$(curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 600 --connect-timeout 20 --fail --silent --show-error --proto '=https' "$DOWNLOADS_ORIGIN/$path" | sha256sum | cut -d' ' -f1)
             [[ "$served" == "$want" ]] || { echo "$DOWNLOADS_ORIGIN/$path serves $served, expected $want" >&2; exit 1; }
           }
+
+          # The image is named by its own SHA-256, so a probe error that reads as "absent" only
+          # uploads the same bytes again (multipart, which a conditional put-object cannot do).
           [[ "$(basename "$image")" == "$sha.qcow2" ]]
-          put_immutable "$image" application/octet-stream
-          put_immutable "$numbered" application/json
+          if aws s3api head-object --bucket "$DOWNLOADS_BUCKET" --key "$image" >/dev/null 2>&1; then
+            echo "$image is already published; checking it is the same"
+          else
+            aws s3 cp "$image" "s3://$DOWNLOADS_BUCKET/$image" --content-type application/octet-stream \
+              --cache-control "public, max-age=31536000, immutable" --metadata "sha256=$sha"
+          fi
+          check_served "$image" "$sha"
+
+          # descriptors/<n>.json is not named by its bytes, so it is a conditional write: S3 refuses
+          # to replace a key that exists (412 PreconditionFailed). Only that counts as "already
+          # published"; any other error fails the run.
+          want=$(sha256sum "$numbered" | cut -d' ' -f1)
+          if error=$(aws s3api put-object --bucket "$DOWNLOADS_BUCKET" --key "$numbered" --body "$numbered" \
+            --if-none-match '*' --content-type application/json \
+            --cache-control "public, max-age=31536000, immutable" --metadata "sha256=$want" 2>&1 >/dev/null); then
+            echo "Uploaded $numbered"
+          elif [[ "$error" == *PreconditionFailed* ]]; then
+            echo "$numbered is already published; checking it is the same"
+          else
+            echo "$error" >&2
+            exit 1
+          fi
+          check_served "$numbered" "$want"
 
           # Last: the channel's current descriptor, short-cached, then invalidated and checked.
           aws s3 cp "$current" "s3://$DOWNLOADS_BUCKET/$current" --content-type application/json \

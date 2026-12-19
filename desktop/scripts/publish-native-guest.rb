@@ -45,7 +45,7 @@ parser = OptionParser.new do |opts|
         "--sequence N --minimum-eligible-sequence N --origin https://HOST --qemu-img PATH " \
         "--launcher N --firmware ID --boot-policy ID --data-layout ID " \
         "(--signing-key PEM | --signing-key-env VAR) [--expect-public-key BASE64] " \
-        "[--seal-receipt JSON] --output EMPTY_DIRECTORY"
+        "(--published-descriptor JSON | --first-on-channel) [--seal-receipt JSON] --output EMPTY_DIRECTORY"
     opts.on("--image PATH") { |value| options[:image] = value }
     opts.on("--host-target TARGET") { |value| options[:host_target] = value }
     opts.on("--channel NAME") { |value| options[:channel] = value }
@@ -60,6 +60,8 @@ parser = OptionParser.new do |opts|
     opts.on("--signing-key PATH") { |value| options[:signing_key] = value }
     opts.on("--signing-key-env VAR") { |value| options[:signing_key_env] = value }
     opts.on("--expect-public-key BASE64") { |value| options[:expect_public_key] = value }
+    opts.on("--published-descriptor PATH") { |value| options[:published_descriptor] = value }
+    opts.on("--first-on-channel") { options[:first_on_channel] = true }
     opts.on("--seal-receipt PATH") { |value| options[:seal_receipt] = value }
     opts.on("--output PATH") { |value| options[:output] = value }
 end
@@ -74,6 +76,9 @@ missing = %i[image host_target channel sequence minimum origin qemu_img launcher
 abort "Missing #{missing.map { |key| "--#{key.to_s.tr('_', '-')}" }.join(', ')}\n#{parser.banner}" unless missing.empty?
 unless options[:signing_key].nil? ^ options[:signing_key_env].nil?
     abort "Give exactly one of --signing-key or --signing-key-env"
+end
+unless options[:published_descriptor].nil? ^ options[:first_on_channel].nil?
+    abort "Give exactly one of --published-descriptor or --first-on-channel"
 end
 
 host_target = options.fetch(:host_target)
@@ -96,6 +101,35 @@ unless parsed.is_a?(URI::HTTPS) && parsed.host && !parsed.host.empty? && parsed.
     parsed.path.empty? && parsed.query.nil? && parsed.fragment.nil? &&
     origin == "https://#{parsed.host}#{parsed.port == 443 ? '' : ":#{parsed.port}"}"
     abort "The origin must be an exact HTTPS origin such as https://downloads.copilotkit.ai"
+end
+
+# The channel only moves forward. Desktop keeps a floor per installation only, so a new install
+# would take a lower sequence (an older guest) or a lower security floor without complaint. Compare
+# with the descriptor the channel serves now; --first-on-channel says nothing is published yet.
+def check_moves_forward(path, host_target, channel, sequence, minimum)
+    envelope = JSON.parse(File.read(path))
+    published = JSON.parse(Base64.strict_decode64(envelope.fetch("payload")))
+    unless published["kind"] == "openbot-native-guest" && published["host_target"] == host_target &&
+        published["channel"] == channel
+        abort "The published descriptor is for #{published['host_target']} #{published['channel']} " \
+            "(#{published['kind']}), not #{host_target} #{channel}"
+    end
+    was_sequence = published["sequence"]
+    was_minimum = published["minimum_eligible_sequence"]
+    unless was_sequence.is_a?(Integer) && was_minimum.is_a?(Integer)
+        abort "The published descriptor has no integer sequence and minimum eligible sequence"
+    end
+    unless sequence > was_sequence
+        abort "The sequence #{sequence} is not higher than the published #{was_sequence}"
+    end
+    unless minimum >= was_minimum
+        abort "The security floor #{minimum} is lower than the published #{was_minimum}"
+    end
+rescue JSON::ParserError, ArgumentError, KeyError, TypeError => error
+    abort "The published descriptor cannot be read: #{error.message}"
+end
+if options[:published_descriptor]
+    check_moves_forward(options.fetch(:published_descriptor), host_target, channel, sequence, minimum)
 end
 
 def run(*command)
