@@ -101,6 +101,7 @@ type AlreadyConfigured = {
   /** Reported only for an installation with a local Intelligence stack recorded. */
   launch?: { harness: HarnessChoice | null } | null;
   installation?: { harness: HarnessChoice | null } | null;
+  nativeMacFreshSetup?: boolean;
   autoStart?: boolean;
   /** The local evaluation's checkpoint, when this installation has one. */
   localEval?: {
@@ -423,6 +424,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   const [blockerFailure, setBlockerFailure] = useState<Problem | null>(null);
   const [instruction, setInstruction] = useState("");
   const [root, setRoot] = useState("");
+  const [nativeMacFreshSetup, setNativeMacFreshSetup] = useState(false);
   const [nativeAccountRoot, setNativeAccountRoot] = useState<string | null>(
     null,
   );
@@ -834,6 +836,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           { root: found.trim() },
         ).catch(() => null);
         if (!active) return;
+        setNativeMacFreshSetup(configured?.nativeMacFreshSetup === true);
         if (configured) {
           setAlreadyHeld({ ...configured.values, saved: configured.saved });
         }
@@ -1773,6 +1776,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           onConnect={() => setStep("connect_openbot")}
           onThisComputer={() => setStep("welcome")}
           saved={{ address }}
+          nativeMacFreshSetup={nativeMacFreshSetup}
           startDownloads={startEarlyDownloads}
           onInstall={() => void chooseThisComputer()}
           failure={displayedFailure && <Failure problem={displayedFailure} />}

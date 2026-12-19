@@ -74,11 +74,10 @@ const BUSINESS_CHOICES: readonly {
  * 8 GiB of memory while 4 GiB is kept for the computer itself (`machine_size.rs`). Memory is said as
  * 16 GB, room for that plus the person's own apps, as decided with David on 13 Nov 2026.
  */
-export const SELF_CONTAINED_NEEDS = [
+const SELF_CONTAINED_NEEDS = [
   "A Mac or a 64-bit Windows PC",
   "16 GB of memory or more",
   "4 CPU cores or more",
-  "20 GB of free disk space",
 ] as const;
 
 /** Where OpenBot runs: on this computer, or at an address this app connects to. */
@@ -135,6 +134,7 @@ export function Welcome({
   onThisComputer,
   saved,
   resumes = false,
+  nativeMacFreshSetup = false,
   startDownloads,
   onInstall,
   failure,
@@ -154,6 +154,7 @@ export function Welcome({
    * install or download first.
    */
   resumes?: boolean;
+  nativeMacFreshSetup?: boolean;
   /** Connecting to the OpenBot a company already runs was picked. */
   onConnect: () => void;
   /** This computer was picked again. May fail, when a saved connection has to be switched first. */
@@ -474,6 +475,7 @@ export function Welcome({
             onInstall={onInstall}
             failure={failure}
             resumes={resumes}
+            nativeMacFreshSetup={nativeMacFreshSetup}
           />
         )}
       </div>
@@ -487,12 +489,14 @@ function SelfContained({
   onInstall,
   failure,
   resumes,
+  nativeMacFreshSetup = false,
   busy = false,
 }: {
   startDownloads?: () => Promise<void>;
   onInstall: () => void;
   failure?: ReactNode;
   resumes: boolean;
+  nativeMacFreshSetup?: boolean;
   /** Continue is under way: pressed once. */
   busy?: boolean;
 }) {
@@ -509,6 +513,11 @@ function SelfContained({
           {SELF_CONTAINED_NEEDS.map((need) => (
             <li key={need}>{need}</li>
           ))}
+          <li>
+            {nativeMacFreshSetup
+              ? "10 GB of free disk space for setup"
+              : "20 GB of free disk space"}
+          </li>
         </ul>
       </section>
       {resumes ? (

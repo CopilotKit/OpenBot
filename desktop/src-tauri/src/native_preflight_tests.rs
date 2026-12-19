@@ -51,6 +51,7 @@ fn self_contained_preflight_uses_its_own_root_and_never_asks_an_engine() {
                 default_root,
                 selected_root,
                 detect_engine,
+                already_configured,
                 start_early_downloads
             ])
             .build(context)
@@ -89,6 +90,12 @@ fn self_contained_preflight_uses_its_own_root_and_never_asks_an_engine() {
             assert_eq!(detected["provider"], provider);
             assert_eq!(detected["setupPending"], true);
             assert!(detected.get("responding").is_none());
+            let configured =
+                invoke("already_configured", serde_json::json!({"root": expected})).unwrap();
+            assert_eq!(
+                configured.get("nativeMacFreshSetup"),
+                (provider == "embedded-postgres").then_some(&serde_json::Value::Bool(true))
+            );
             initialize_local_installation(app.handle(), false).unwrap();
             assert_eq!(
                 invoke("selected_root", serde_json::json!({})).unwrap(),
@@ -106,6 +113,9 @@ fn self_contained_preflight_uses_its_own_root_and_never_asks_an_engine() {
             );
         } else if root.is_ok() {
             assert_eq!(root.unwrap(), serde_json::json!(legacy));
+            let configured =
+                invoke("already_configured", serde_json::json!({"root": legacy})).unwrap();
+            assert!(configured.get("nativeMacFreshSetup").is_none());
             assert!(detected.is_ok());
             assert!(engines.contains("docker version"));
             assert!(engines.contains("podman version"));

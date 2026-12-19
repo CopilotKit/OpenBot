@@ -395,6 +395,8 @@ struct AlreadyConfigured {
     launch: Option<preparation::Launch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     installation: Option<preparation::Launch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    native_mac_fresh_setup: Option<bool>,
     auto_start: bool,
     /// Where the local evaluation has got to, if one was ever begun here. The checkpoint only:
     /// whether its stack is running is the CLI's to say.
@@ -12839,8 +12841,17 @@ fn already_configured<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     root: String,
 ) -> Result<AlreadyConfigured, Problem> {
-    native_preflight(&app, Some(&stack::root_from(&root)))?;
+    let setup_root = stack::root_from(&root);
+    let preflight = native_preflight(&app, Some(&setup_root))?;
     let mut configured = already_configured_for_root(root);
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) && preflight.is_some() {
+        if let Some(profile) =
+            native_profile(&app)?.filter(|profile| profile.provider_name() == "embedded-postgres")
+        {
+            configured.native_mac_fresh_setup =
+                (!native_lifecycle::prepared_at(&setup_root, profile)?).then_some(true);
+        }
+    }
     configured.auto_start = !app
         .state::<Shell>()
         .stopped_in_session
@@ -12902,6 +12913,7 @@ fn already_configured_for_root(root: String) -> AlreadyConfigured {
          */
         launch: preparation::launch(&root).filter(|_| local_eval.is_some()),
         installation: preparation::installation(&root),
+        native_mac_fresh_setup: None,
         auto_start: true,
         local_eval,
         saved: SavedConfiguration {
