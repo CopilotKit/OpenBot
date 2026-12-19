@@ -15,6 +15,7 @@ import {
 import { IconCheck, IconSearch } from "@/components/icons";
 import { InputGroupAddon } from "@/components/ui/input-group";
 import { SearchInput } from "@/components/ui/search-input";
+import { isComposing } from "@/lib/composing";
 import { failureSaid } from "@/lib/load-failure";
 import { cn } from "@/lib/utils";
 
@@ -143,6 +144,8 @@ export function PagedPicker<Page, Key extends readonly unknown[]>({
     onChoose(option, !selected.includes(option.value));
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // Enter and the arrows belong to the input method while it is building a character.
+    if (isComposing(event)) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       if (every.length === 0) return;
