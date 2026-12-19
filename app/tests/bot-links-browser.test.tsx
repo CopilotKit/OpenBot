@@ -367,9 +367,7 @@ describe.skipIf(!asked)("A link that names a Bot", () => {
         expect(await boxSays(page)).toBe(EMAIL_ONE);
         // The line above the box names the Bot the message will go to: waited for, so a line that
         // names another Bot fails the test when it runs out of time.
-        await page
-          .locator(`[data-answers="${CHIEF.id}"]`)
-          .waitFor();
+        await page.locator(`[data-answers="${CHIEF.id}"]`).waitFor();
         expect(made).toEqual([]);
         expect(runs).toEqual([]);
         await shoot(page, `email-one-${engine}`);
