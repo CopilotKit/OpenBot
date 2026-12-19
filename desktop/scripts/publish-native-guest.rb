@@ -189,7 +189,8 @@ if options[:expect_public_key] && options.fetch(:expect_public_key).strip != pub
 end
 
 # The image: a regular, standalone QCOW2 (no backing file, no external data file, not encrypted,
-# not corrupt), checked with the same bundled inspector and the same rules Desktop applies.
+# not corrupt), checked with the rules Desktop applies, plus a `qemu-img check`. Desktop runs its
+# bundled qemu-img; this script runs the one given with --qemu-img.
 image = File.expand_path(options.fetch(:image))
 abort "The guest image must be a regular file: #{image}" unless File.lstat(image).file?
 qemu_img = File.expand_path(options.fetch(:qemu_img))

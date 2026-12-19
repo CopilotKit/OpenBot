@@ -554,7 +554,10 @@ impl GuestCache {
             .map(GuestSelection::CompatibleCandidate)
     }
 
-    /// An explicit update check can fetch a candidate without changing the active guest selection.
+    /// Fetch the channel's current signed descriptor and download and verify its guest into the
+    /// cache, with retry waits. This applies the descriptor's eligibility floor (records below it
+    /// are dropped) and marks the guest ready, so the next selection without a pinned sequence
+    /// picks the newest ready guest. Start uses it on a cache miss.
     pub fn acquire_candidate(
         &self,
         qemu_img: &Path,
@@ -641,8 +644,8 @@ impl GuestCache {
         Ok(VerifiedGuestImage { path, descriptor })
     }
 
-    /// An active-state consumer can request one exact sequence. The first setup can use the
-    /// newest eligible image when it has no active sequence yet.
+    /// With `Some(sequence)`, return that exact ready guest if it is at or above the floor. With
+    /// `None`, return the newest ready guest at or above the floor. Normal Start uses `None`.
     pub fn cached(
         &self,
         sequence: Option<u64>,
