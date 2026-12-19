@@ -493,6 +493,9 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
 /// A thin package's first Start downloaded the signed guest, and that exact verified image
 /// backs the root overlay of the one owned QEMU/HVF process, with the separate data disk.
 fn prove_delivered_guest_boot(profile: &native_vnext::Profile, root: &Path) {
+    // Windows: the Computer records and launches with plain paths, not the verbatim root.
+    #[cfg(windows)]
+    let root = &native_computer_vm::plain(root);
     let sha = std::env::var("OPENBOT_TEST_NATIVE_GUEST_SHA256").expect("the signed guest digest");
     let length: u64 = std::env::var("OPENBOT_TEST_NATIVE_GUEST_BYTES")
         .expect("the signed guest length")
