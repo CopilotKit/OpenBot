@@ -89,6 +89,10 @@ pub(super) fn prepare(profile: &Profile, selected: &Path) -> Result<(), Problem>
         ));
     }
     let stage = Stage::create(parent)?;
+    // Windows: initdb's own directory would only inherit the stage's DACL, so the data directory
+    // starts as a protected owner-only directory that initdb then fills.
+    #[cfg(windows)]
+    create_private(&stage.0.join(POSTGRES), false)?;
     // Windows PostgreSQL finds its own files beside a plain path, never a `\\?\` one.
     #[cfg(not(windows))]
     let spelled = |path: &Path| path.to_path_buf();
@@ -140,6 +144,8 @@ pub(super) fn prepare(profile: &Profile, selected: &Path) -> Result<(), Problem>
     let file = private_record(&stage.0.join(RECORD))?;
     serde_json::to_writer(&file, &record).map_err(prepare_error)?;
     file.sync_all().map_err(prepare_error)?;
+    // Windows renames no directory while a file in it is open.
+    drop(file);
     sync_directory(&stage.0).map_err(prepare_error)?;
     // Never replace a populated directory. A concurrent preparation can win this rename,
     // in which case its completed native installation is the one both invocations use.
