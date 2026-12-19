@@ -376,7 +376,33 @@ function fileProblems(path: string, text: string): string[] {
 /** A TypeScript argument list read as the command it runs: `["git", "fetch"` as `git fetch`. */
 const asCommand = (line: string) => line.replace(/["'`],\s*["'`]/g, " ");
 
-function fetchProblems(where: string, raw: string, before: string): string[] {
+/**
+ * A git call written one argument to a line, as a formatter leaves a long one: `git(\n  root,\n
+ * "fetch",` or `["bash", retry, "git",\n  "fetch",`. Line by line, the `"fetch",` line looks like
+ * nothing, and support-window.ts's tag fetch went past this guard that way until it turned main red
+ * on 18 Dec 2026 with one try. The call starts on the nearest line above that names git; it is
+ * retried when scripts/retry.sh (or a `retried:` mark) is there or just before.
+ */
+function splitGitFetch(
+  raw: string,
+  lead: string,
+): "retried" | "unretried" | undefined {
+  if (!/^\s*["'](fetch|clone|ls-remote)["'],?\s*$/.test(raw)) return undefined;
+  const lines = lead.split("\n");
+  let start = lines.length - 1;
+  while (start >= 0 && !/["']git["']|\bgit\(/.test(lines[start] as string))
+    start--;
+  if (start < 0) return undefined;
+  const call = lines.slice(Math.max(0, start - 2)).join("\n");
+  return RETRIED.test(call) || RETRY_MARK.test(call) ? "retried" : "unretried";
+}
+
+function fetchProblems(
+  where: string,
+  raw: string,
+  before: string,
+  lead = before,
+): string[] {
   const found: string[] = [];
   const line = asCommand(raw);
   const start = String.raw`(^|[\s"'\`(\[|;&$])`;
@@ -426,15 +452,13 @@ function fetchProblems(where: string, raw: string, before: string): string[] {
   )
     found.push(`${where}: a chart fetched without scripts/retry.sh`);
   if (
-    !retried &&
-    (at(
-      String.raw`git( -C \S+)?( -c \S+)* (fetch|clone|ls-remote|pull|submodule update)\b`,
-    ) ||
-      // A script's own git helper, its arguments on one line or one to a line:
-      // `git(["fetch", ...])`, or `git(\n  root,\n  "fetch",` (support-window.ts's tag fetch, which
-      // turned main red on 18 Dec 2026 with one try).
-      /\bgit\(\s*\[?\s*["'](fetch|clone|ls-remote|pull)\b/.test(raw) ||
-      /^\s*["'](fetch|clone|ls-remote)["'],?\s*$/.test(raw))
+    (!retried &&
+      (at(
+        String.raw`git( -C \S+)?( -c \S+)* (fetch|clone|ls-remote|pull|submodule update)\b`,
+      ) ||
+        // A script's own git helper, its arguments on one line: `git(["fetch", ...])`.
+        /\bgit\(\s*\[?\s*["'](fetch|clone|ls-remote|pull)\b/.test(raw))) ||
+    splitGitFetch(raw, lead) === "unretried"
   )
     found.push(
       `${where}: a git fetch without scripts/retry.sh (fetchRefs in scripts/git-file.ts, for a script's tags and commits)`,
@@ -500,7 +524,8 @@ function tracked(): string[] {
   return listed.stdout.toString().split("\n").filter(Boolean);
 }
 
-type Line = { text: string; at: number; before: string };
+/** `lead`: the lines above, up to 8, for a call written one argument to a line (splitGitFetch). */
+type Line = { text: string; at: number; before: string; lead: string };
 
 /** The file's commands, a line continued with a trailing backslash joined to the next. */
 function commands(text: string): Line[] {
@@ -512,7 +537,8 @@ function commands(text: string): Line[] {
     let line = raw[i] as string;
     while (/\\\s*$/.test(line) && i + 1 < raw.length)
       line = `${line.replace(/\\\s*$/, " ")}${raw[++i]}`;
-    out.push({ text: line, at, before });
+    const lead = raw.slice(Math.max(0, at - 9), at - 1).join("\n");
+    out.push({ text: line, at, before, lead });
   }
   return out;
 }
@@ -522,7 +548,7 @@ const comment = (line: string) => /^\s*(#|\/\/|\*|\/\*)/.test(line);
 export function problems(path: string, text: string): string[] {
   const found: string[] = [];
   const isTs = path.endsWith(".ts");
-  for (const { text: line, at, before } of commands(text)) {
+  for (const { text: line, at, before, lead } of commands(text)) {
     if (comment(line)) continue;
     const where = `${path}:${at}`;
     const marked = MARK.test(before) || MARK.test(line);
@@ -532,7 +558,7 @@ export function problems(path: string, text: string): string[] {
       );
     if (marked) continue;
     if (!PERSON_RUN.test(where))
-      found.push(...fetchProblems(where, line, before));
+      found.push(...fetchProblems(where, line, before, lead));
     for (const match of line.matchAll(/(^|[\s"'`(|;&$])curl\s[^|;]*/g)) {
       const command = match[0];
       if (LOCAL.test(command)) continue;
@@ -914,7 +940,8 @@ ${before.replace("docker run --rm", "docker run --rm --pull=never")}`;
       '  run(["git", "fetch", "origin", sha]);',
       // support-window.ts's tag fetch through its own git helper, one argument to a line (main, 18
       // Dec 2026, "The 12-month support window holds": SSL connection timeout, one try).
-      '      "fetch",',
+      '    git(\n      "fetch",',
+      'const done = Bun.spawnSync([\n  "git",\n  "-C",\n  dir,\n  "clone",',
       '    git(["fetch", "--quiet", "--depth=100", "origin", "main"]);',
       '    : exec(["docker", "pull", "--quiet", imageOf(harness, tag)]);',
       "      - uses: some-org/some-action@0123456789abcdef0123456789abcdef01234567 # v1",
@@ -932,7 +959,9 @@ ${before.replace("docker run --rm", "docker run --rm --pull=never")}`;
       'helm install x "$dir/y-1.tgz"',
       "bash scripts/retry.sh git fetch --tags --quiet origin",
       "fetchRefs([tag], gitIn(root));",
-      '// retried: five tries below\n    "fetch",',
+      'run([\n  "bash",\n  join(import.meta.dir, "retry.sh"),\n  "git",\n  "fetch",',
+      // A list of names, not a git call.
+      'export const KINDS = [\n  "fetch",\n  "sleep",',
       "bash scripts/retry.sh brew install minisign",
       "# retried: three tries over two registries, this loop\ndocker pull -q x",
       "apt-get install -y jq",

@@ -46,4 +46,4 @@ runs:
       env:
         BUN_SH: ${{ github.action_path }}/bun.sh
         DIR: ${{ steps.bun.outputs.dir }}
-      run: bash "$BUN_SH" bunx "$DIR"
+      run: bash "$BUN_SH" link "$DIR"

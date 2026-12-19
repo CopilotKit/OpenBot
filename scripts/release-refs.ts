@@ -32,7 +32,6 @@
  */
 import { spawnSync } from "node:child_process";
 import { GH } from "./gh";
-import { fetchRefs, gitIn } from "./git-file";
 
 type Answer =
   | { ok: true; body: string }
@@ -136,13 +135,16 @@ function gitTitle(sha: string): string | undefined {
   if (process.env.RELEASE_REFS_GIT !== "1" || !/^[0-9a-f]{40}$/.test(sha))
     return undefined;
   const git = (args: string[]) => spawnSync("git", args, { encoding: "utf8" });
-  // One retried fetch when the checkout lacks it (scripts/git-file.ts); a commit still out of reach
-  // is read from the API below, as before.
-  try {
-    fetchRefs([sha], gitIn(process.cwd()));
-  } catch {
-    return undefined;
-  }
+  if (git(["cat-file", "-e", `${sha}^{commit}`]).status !== 0)
+    git([
+      // not a download: optional; a commit out of reach is read from the API instead
+      "fetch",
+      "--quiet",
+      "--no-tags",
+      "--depth=1",
+      "origin",
+      sha,
+    ]);
   const log = git(["log", "-1", "--format=%s", sha]);
   return log.status === 0 ? log.stdout.trim() : undefined;
 }

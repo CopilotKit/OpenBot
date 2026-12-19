@@ -533,7 +533,6 @@ async function main() {
           "bash",
           `${import.meta.dir}/retry.sh`,
           "git",
-          // retried: scripts/retry.sh, above
           "fetch",
           "--quiet",
           "--depth=100",

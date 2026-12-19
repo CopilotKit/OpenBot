@@ -236,7 +236,6 @@ export async function integrateUpstream(
       "git",
       "-c",
       "core.hooksPath=/dev/null",
-      // retried: scripts/retry.sh, above
       "fetch",
       "--no-tags",
       "--",

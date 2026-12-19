@@ -543,7 +543,7 @@ describe("setup-bun", () => {
     expect(requests).toBe(1);
     // bunx, as the action's last step puts it beside bun.
     const dir = second.outputs.dir as string;
-    const bunx = Bun.spawnSync(["bash", BUN_SH, "bunx", dir], {
+    const bunx = Bun.spawnSync(["bash", BUN_SH, "link", dir], {
       env: {
         PATH: process.env.PATH ?? "",
         RUNNER_OS: "Linux",

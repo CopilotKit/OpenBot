@@ -8,7 +8,7 @@
 #                           when it is set), for .github/actions/setup-bun to hand cached-tool
 #   bun.sh where|install    runs cached-tool's tool.sh with this runner's pin, for an action another
 #                           repository runs, which can't use this repository's actions by path
-#   bun.sh bunx <dir>       puts bunx beside bun in <dir>, as Bun's installer and setup-bun do
+#   bun.sh link <dir>       puts bunx beside bun in <dir>, as Bun's installer and setup-bun do
 #
 # The runner is read from RUNNER_OS and RUNNER_ARCH (X64, ARM64), as Actions sets them.
 set -euo pipefail
@@ -75,10 +75,10 @@ case "${1:-}" in
     NAME=bun VERSION="$VERSION" URL="$url" SHA256="$sha256" EXTRACT="$extract" bash "$tool" "$1"
     # Where tool.sh puts it: RUNNER_TEMP/cached-tool/<name>-<version>/<extract>.
     if [ "$1" = install ]; then
-      bash "${BASH_SOURCE[0]}" bunx "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/cached-tool/bun-$VERSION/$asset"
+      bash "${BASH_SOURCE[0]}" link "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/cached-tool/bun-$VERSION/$asset"
     fi
     ;;
-  bunx)
+  link)
     dir="${2:-}"
     [ -f "$dir/$exe" ] || fail "no $exe in '$dir'"
     if [ "${RUNNER_OS:-}" = Windows ]; then
@@ -88,5 +88,5 @@ case "${1:-}" in
     fi
     echo "Bun $("$dir/$exe" --version) in $dir, with bunx."
     ;;
-  *) fail "usage: bun.sh pin|where|install|bunx <dir>" ;;
+  *) fail "usage: bun.sh pin|where|install|link <dir>" ;;
 esac
