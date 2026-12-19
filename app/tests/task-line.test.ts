@@ -115,3 +115,11 @@ test("a sentence that cites a source keeps its words", () => {
     "The tower is 462 feet tall [1].",
   );
 });
+
+test("a closing note keeps the finding and leaves out separate sources", () => {
+  const finding = "The launch date moved to January 10.";
+  const reference = "[Release notes](https://example.com/releases)";
+  expect(taskLine(`${finding}\n**Sources:** ${reference}`)).toBe(finding);
+  expect(taskLine(`**Sources:** ${reference}\n${finding}`)).toBe(finding);
+  expect(taskLine(`${finding}\n- ${reference}`)).toBe(finding);
+});
