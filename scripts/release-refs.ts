@@ -37,9 +37,12 @@ type Answer =
   | { ok: true; body: string }
   | { ok: false; status: number | null; message: string };
 
-function api(args: string[]): Answer {
+function api(args: string[], token?: string): Answer {
   const [bash, ...gh] = GH as [string, ...string[]];
-  const run = spawnSync(bash, [...gh, "api", ...args], { encoding: "utf8" });
+  const run = spawnSync(bash, [...gh, "api", ...args], {
+    encoding: "utf8",
+    env: token ? { ...process.env, GH_TOKEN: token } : process.env,
+  });
   if (run.status === 0) return { ok: true, body: run.stdout };
   const status = /\(HTTP (\d{3})\)/.exec(run.stderr ?? "");
   return {
@@ -95,7 +98,7 @@ function create(sha: string, refs: string[]) {
       fail(
         `${ref} already names ${target}, not ${sha}. A version is published from one commit.`,
       );
-    const answer = api([
+    const post = [
       "-X",
       "POST",
       `repos/${repository}/git/refs`,
@@ -103,10 +106,26 @@ function create(sha: string, refs: string[]) {
       `ref=${ref}`,
       "-f",
       `sha=${sha}`,
-    ]);
+    ];
+    const answer = api(post);
     if (answer.ok) {
       console.log(`Created ${ref} at ${sha}.`);
       continue;
+    }
+    // A release is published from its release branch while main stays open, so main's workflows
+    // may have moved on since the branch was cut. The CI App's token, which holds the workflows
+    // permission, may still create the ref (RELEASE_REFS_WORKFLOWS_TOKEN, publish-release.yml's
+    // `release refs`).
+    const workflowsToken = process.env.RELEASE_REFS_WORKFLOWS_TOKEN;
+    if (answer.status === 403 && workflowsToken) {
+      const again = api(post, workflowsToken);
+      if (again.ok) {
+        console.log(
+          `Created ${ref} at ${sha} with the CI App's token: this run's token was refused, as main's .github/workflows have moved on since the release branch was cut.`,
+        );
+        continue;
+      }
+      fail(`Could not create ${ref} with the CI App's token: ${again.message}`);
     }
     if (answer.status === 403) {
       const branch = defaultBranch();
