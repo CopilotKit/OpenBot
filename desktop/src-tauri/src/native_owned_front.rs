@@ -74,8 +74,10 @@ impl NativeOwnedFront {
         socket.bind(&SocketAddr::from((Ipv4Addr::LOCALHOST, 0)).into())?;
         socket.listen(64)?;
         socket.set_nonblocking(true)?;
-        let reservation = TcpListener::from(socket);
-        let address = reservation.local_addr()?;
+        let accepting = TcpListener::from(socket);
+        let address = accepting.local_addr()?;
+        // The runtime accepts on the original socket: Windows never signals a duplicate's accepts.
+        let reservation = accepting.try_clone()?;
         let host = HeaderValue::from_str(&address.to_string()).map_err(io::Error::other)?;
         let origin = reqwest::Url::parse(&format!("http://{address}")).map_err(io::Error::other)?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -85,7 +87,7 @@ impl NativeOwnedFront {
             .build()?;
         let listener = {
             let _runtime = runtime.enter();
-            AsyncListener::from_std(reservation.try_clone()?)?
+            AsyncListener::from_std(accepting)?
         };
         let shared = Arc::new(Front {
             host,
@@ -728,4 +730,23 @@ fn inactive() -> io::Error {
         io::ErrorKind::NotConnected,
         "native OpenBot front is inactive",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A browser that reaches the reserved origin gets an answer, here 503 before a run attaches.
+    #[test]
+    fn the_reserved_origin_answers_a_browser() {
+        let front = NativeOwnedFront::reserve().unwrap();
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(10))
+            .build()
+            .unwrap();
+        let answer = client.get(front.origin()).send();
+        println!("reserved native origin answered {answer:?}");
+        assert_eq!(answer.unwrap().status(), 503);
+    }
 }
