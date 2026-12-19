@@ -258,7 +258,7 @@ test("the body is the installation's version 4 UUID, and what the website kept, 
     ).toBe(true);
   }
 
-  // The id alone is a whole report: tracking on, no visit kept.
+  // The id alone is a whole report: attribution accepted, no visit kept.
   expect(
     RecordFirstTouchBody.safeParse({ installationId: INSTALLATION }).success,
   ).toBe(true);
@@ -389,7 +389,9 @@ test("the visit holds its campaign tags and click ids, bounded, never empty, and
 test("the description says who sends it, what consent it follows, where it is kept and for how long", () => {
   const text = (operation.description ?? "").replace(/\s+/g, " ");
   expect(text).toContain("while the person shares usage data");
-  expect(text).toContain("with tracking off it sends nothing");
+  expect(text).toContain(
+    "only after the person accepts attribution on the website (no choice yet counts as no): without that it sends nothing",
+  );
   expect(text).toContain("the report names nobody");
   expect(text).toContain(
     "The first report for an installation is the one kept",
