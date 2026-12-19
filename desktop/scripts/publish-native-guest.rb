@@ -27,9 +27,15 @@
 # artifact, must not move the channel back.
 #
 # Every descriptor this script reads or writes (the live one, the one to upload, and its own signed
-# output) goes through verified_descriptor, which reads it with Desktop's verifier's rules (all but
-# the checks against Desktop's bundled policy), so a "moves forward" decision is never made on bytes
-# Desktop would read differently or not at all.
+# output) goes through verified_descriptor. It reads JSON as strictly as Desktop does, and it makes
+# the same field, type, range, sequence and floor checks. It does not make Desktop's checks against
+# the bundled policy.
+#
+# The signature check is not the same. Desktop uses strict Ed25519 (ed25519_dalek verify_strict).
+# This script uses OpenSSL's Ed25519 verify, which is not strict. A non-canonical or small-order
+# signature made with the real private key can pass here and be refused by every Desktop (the
+# fixture small-order-r.json is one). The normal signer, OpenSSL's sign, always makes signatures
+# Desktop accepts.
 
 require "base64"
 require "digest"
@@ -227,12 +233,14 @@ def within?(value, range)
     value.is_a?(Integer) && range.cover?(value)
 end
 
-# A signed descriptor envelope's payload, only if Desktop's GuestPolicy::verify
-# (native_guest_delivery.rs) would accept it for this host target and channel: at most 64 KiB; an
-# object of exactly a base64 payload and a base64 64-byte Ed25519 signature over it by the given
-# key; a payload object of exactly Desktop's fields, with the types and ranges it reads them into.
-# Desktop also checks the asset URL and the compatibility against its bundled policy, which this
-# script does not have here. Both the live descriptor and the one to upload are read through this.
+# A signed descriptor envelope's payload, read with the rules of Desktop's GuestPolicy::verify
+# (native_guest_delivery.rs) for this host target and channel: at most 64 KiB; an object of exactly
+# a base64 payload and a base64 64-byte Ed25519 signature over it by the given key; a payload object
+# of exactly Desktop's fields, with the types and ranges it reads them into.
+# Two differences. Desktop also checks the asset URL and the compatibility against its bundled
+# policy, which this script does not have here. And the signature check here is OpenSSL's Ed25519
+# verify, not Desktop's verify_strict: a non-canonical or small-order signature can pass here and be
+# refused by Desktop. Both the live descriptor and the one to upload are read through this.
 def verified_descriptor(bytes, public_key, what, host_target, channel)
     raw = begin
         Base64.strict_decode64(public_key.to_s.strip)
@@ -466,7 +474,8 @@ envelope = JSON.generate({
     "payload" => Base64.strict_encode64(payload_bytes),
     "signature" => Base64.strict_encode64(signature),
 }) + "\n"
-# Read back what was signed exactly as the upload check and Desktop will read it.
+# Read back what was signed as the upload check will read it. OpenSSL's sign makes a signature
+# that Desktop's strict check also accepts.
 verified_descriptor(envelope, public_key, "signed descriptor", host_target, channel)
 File.write(File.join(descriptors, "#{sequence}.json"), envelope)
 File.write(File.join(channel_root, "descriptor.json"), envelope)
