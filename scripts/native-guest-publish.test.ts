@@ -103,37 +103,58 @@ describe("a publish never moves the channel back", () => {
     .export({ type: "spki", format: "der" })
     .subarray(12)
     .toString("base64");
+  // A descriptor payload with every field Desktop requires (native_guest_delivery.rs), as JSON text.
+  const sha256 = "a".repeat(64);
+  const payloadText = (fields: Record<string, unknown>) =>
+    JSON.stringify({
+      kind: "openbot-native-guest",
+      version: 1,
+      channel: "stable",
+      host_target: "aarch64-apple-darwin",
+      sequence: 5,
+      minimum_eligible_sequence: 3,
+      guest_target: "aarch64-unknown-linux-gnu",
+      compatibility: {
+        minimum_launcher: 1,
+        firmware: "uefi-v1",
+        boot_policy: "vnext-boot-v1",
+        data_layout: "split-data-v1",
+      },
+      asset: {
+        byte_length: 1_048_576,
+        sha256,
+        uri: `https://downloads.copilotkit.ai/guests/aarch64-apple-darwin/images/${sha256}.qcow2`,
+      },
+      ...fields,
+    });
+  // A file holding exactly these bytes.
+  const file = (text: string) => {
+    const path = join(dir, `published-${Bun.hash(text)}.json`);
+    writeFileSync(path, text);
+    return path;
+  };
+  // An envelope around exactly this payload text, signed with the throwaway key.
+  const envelope = (payload: string) =>
+    JSON.stringify({
+      payload: Buffer.from(payload).toString("base64"),
+      signature: signBytes(null, Buffer.from(payload), privateKey).toString(
+        "base64",
+      ),
+    });
+  const signed = (payload: string) => file(envelope(payload));
   // A descriptor envelope signed with the throwaway key, or with a forged all-zero signature.
   const published = (
     fields: Record<string, unknown>,
     { forged = false }: { forged?: boolean } = {},
   ) => {
-    const path = join(
-      dir,
-      `published-${Bun.hash(JSON.stringify([fields, forged]))}.json`,
-    );
-    const payload = Buffer.from(
+    const payload = payloadText(fields);
+    if (!forged) return signed(payload);
+    return file(
       JSON.stringify({
-        kind: "openbot-native-guest",
-        version: 1,
-        channel: "stable",
-        host_target: "aarch64-apple-darwin",
-        sequence: 5,
-        minimum_eligible_sequence: 3,
-        ...fields,
+        payload: Buffer.from(payload).toString("base64"),
+        signature: Buffer.alloc(64).toString("base64"),
       }),
     );
-    const signature = forged
-      ? Buffer.alloc(64)
-      : signBytes(null, payload, privateKey);
-    writeFileSync(
-      path,
-      JSON.stringify({
-        payload: payload.toString("base64"),
-        signature: signature.toString("base64"),
-      }),
-    );
-    return path;
   };
   const publish = (sequence: number, minimum: number, ...extra: string[]) => {
     const proc = Bun.spawnSync([
@@ -324,6 +345,314 @@ describe("a publish never moves the channel back", () => {
     expect(check).toBeLessThan(upload);
     expect(run.slice(check, upload)).toContain("--expect-public-key");
   });
+
+  test("the upload check needs the public key Desktop trusts", () => {
+    const proc = Bun.spawnSync([
+      "ruby",
+      script,
+      "--check-upload",
+      published({}),
+      "--first-on-channel",
+      "--host-target",
+      "aarch64-apple-darwin",
+      "--channel",
+      "stable",
+    ]);
+    expect(proc.exitCode).not.toBe(0);
+    expect(proc.stderr.toString()).toContain(
+      "--check-upload needs --expect-public-key",
+    );
+  });
+
+  test("the upload check refuses a descriptor for another channel, target or kind", () => {
+    for (const fields of [
+      { channel: "beta" },
+      { host_target: "x86_64-pc-windows-msvc" },
+      { kind: "openbot-native-guest-policy" },
+    ]) {
+      const { ok, stderr } = checkUpload(
+        published(fields),
+        "--first-on-channel",
+      );
+      expect(ok).toBe(false);
+      expect(stderr).toMatch(/descriptor to upload is for/);
+    }
+  });
+
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+});
+
+/**
+ * THE PUBLISHER READS A DESCRIPTOR WITH DESKTOP'S JSON AND FIELD RULES.
+ *
+ * It reads JSON as strictly as Desktop does, and makes the same field, range, sequence and floor
+ * checks. Its signature check is not the same: it uses OpenSSL's Ed25519 verify, not Desktop's
+ * verify_strict. A non-canonical or small-order signature made with the real private key can pass
+ * here and be refused by Desktop. The normal signer always makes signatures Desktop accepts.
+ *
+ * WHY (19 Dec 2026, review of #4300). The script read descriptors with Ruby's JSON.parse, which keeps
+ * the last of a repeated key, skips comments and accepts any field. Desktop
+ * (desktop/src-tauri/src/native_guest_delivery.rs) refuses all of those. So a live descriptor whose
+ * payload said "sequence":12,"sequence":2 read as 2 here and let sequence 5 through the "only move
+ * forward" check, in the sign job and in the upload check, while every Desktop refused those bytes.
+ * --check-upload approved descriptors Desktop refuses (version 2, a floor above the sequence,
+ * sequence 2^53, an extra field), which would leave a channel with no guest any Desktop installs.
+ * And a live descriptor of null, false, a string or a number crashed the script with a backtrace.
+ */
+describe("the publisher reads a descriptor with Desktop's JSON and field rules", () => {
+  const dir = mkdtempSync(join(tmpdir(), "native-guest-publish-strict-"));
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const key = join(dir, "throwaway.pem");
+  writeFileSync(
+    key,
+    privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+  );
+  const trusted = publicKey
+    .export({ type: "spki", format: "der" })
+    .subarray(12)
+    .toString("base64");
+  const sha256 = "b".repeat(64);
+  // The payload the script itself signs, field for field, as JSON text.
+  const payloadText = (sequence: number, minimum: number) =>
+    JSON.stringify({
+      kind: "openbot-native-guest",
+      version: 1,
+      sequence,
+      minimum_eligible_sequence: minimum,
+      channel: "stable",
+      host_target: "aarch64-apple-darwin",
+      guest_target: "aarch64-unknown-linux-gnu",
+      compatibility: {
+        minimum_launcher: 1,
+        firmware: "uefi-v1",
+        boot_policy: "vnext-boot-v1",
+        data_layout: "split-data-v1",
+      },
+      asset: {
+        byte_length: 1_048_576,
+        sha256,
+        uri: `https://downloads.copilotkit.ai/guests/aarch64-apple-darwin/images/${sha256}.qcow2`,
+      },
+    });
+  const edited = (text: string, from: string, to: string) => {
+    if (!text.includes(from)) throw new Error(`${from} is not in ${text}`);
+    return text.replace(from, to);
+  };
+  const sign = (payload: string) =>
+    signBytes(null, Buffer.from(payload), privateKey).toString("base64");
+  const b64 = (text: string) => Buffer.from(text).toString("base64");
+  const envelope = (payload: string) =>
+    JSON.stringify({ payload: b64(payload), signature: sign(payload) });
+  let files = 0;
+  const file = (text: string) => {
+    const path = join(dir, `descriptor-${files++}.json`);
+    writeFileSync(path, text);
+    return path;
+  };
+  const run = (...args: string[]) => {
+    const proc = Bun.spawnSync(["ruby", script, ...args]);
+    return { ok: proc.exitCode === 0, stderr: proc.stderr.toString() };
+  };
+  const checkUpload = (upload: string, ...channelState: string[]) =>
+    run(
+      "--check-upload",
+      upload,
+      ...channelState,
+      "--host-target",
+      "aarch64-apple-darwin",
+      "--channel",
+      "stable",
+      "--expect-public-key",
+      trusted,
+    );
+  // The sign job's own channel check: a full publish against the live descriptor.
+  const publish = (sequence: number, minimum: number, live: string) =>
+    run(
+      "--image",
+      join(dir, "absent.qcow2"),
+      "--host-target",
+      "aarch64-apple-darwin",
+      "--channel",
+      "stable",
+      "--sequence",
+      String(sequence),
+      "--minimum-eligible-sequence",
+      String(minimum),
+      "--origin",
+      "https://downloads.copilotkit.ai",
+      "--qemu-img",
+      join(dir, "absent-qemu-img"),
+      "--launcher",
+      "1",
+      "--firmware",
+      "uefi-v1",
+      "--boot-policy",
+      "vnext-boot-v1",
+      "--data-layout",
+      "split-data-v1",
+      "--signing-key",
+      key,
+      "--published-descriptor",
+      live,
+      "--output",
+      join(dir, `out-${files++}`),
+    );
+  // One clear line, never a Ruby backtrace.
+  const refused = (
+    result: { ok: boolean; stderr: string },
+    what: string,
+    reason: RegExp,
+  ) => {
+    expect(result.ok).toBe(false);
+    expect(result.stderr).toContain(`The ${what} is not one Desktop accepts`);
+    expect(result.stderr).toMatch(reason);
+    expect(result.stderr).not.toMatch(/\(\w+Error\)|:in '/);
+    expect(result.stderr.trim().split("\n")).toHaveLength(1);
+  };
+
+  const live12 = payloadText(12, 5);
+  const payload2 = edited(live12, '"sequence":12', '"sequence":2');
+  const upload5 = file(envelope(payloadText(5, 5)));
+  const upload13 = file(envelope(payloadText(13, 5)));
+
+  test("the real live descriptor is a baseline: sequence 5 is behind it, 13 moves forward", () => {
+    const live = file(envelope(live12));
+    const behind = checkUpload(upload5, "--published-descriptor", live);
+    expect(behind.ok).toBe(false);
+    expect(behind.stderr).toMatch(
+      /sequence 5 is not higher than the published 12/,
+    );
+    expect(checkUpload(upload13, "--published-descriptor", live).ok).toBe(true);
+  });
+
+  // Live descriptors Desktop refuses, each validly signed by the trusted key, with the upload each
+  // one is checked against.
+  const lives: [string, string, RegExp, string][] = [
+    [
+      "L1 payload repeats sequence: 12, then 2",
+      envelope(edited(live12, '"sequence":12', '"sequence":12,"sequence":2')),
+      /duplicate key "sequence"/,
+      upload5,
+    ],
+    [
+      "L2 payload repeats the floor: 9, then 1",
+      envelope(
+        edited(
+          live12,
+          '"minimum_eligible_sequence":5',
+          '"minimum_eligible_sequence":9,"minimum_eligible_sequence":1',
+        ),
+      ),
+      /duplicate key "minimum_eligible_sequence"/,
+      upload13,
+    ],
+    ["L3 live descriptor is null", "null\n", /must be a JSON object/, upload5],
+    [
+      "L4 signed payload is null",
+      envelope("null"),
+      /must be a JSON object/,
+      upload5,
+    ],
+    [
+      "L5 envelope repeats payload and signature: 12, then 2",
+      `{"payload":"${b64(live12)}","signature":"${sign(live12)}",` +
+        `"payload":"${b64(payload2)}","signature":"${sign(payload2)}"}\n`,
+      /duplicate key "payload"/,
+      upload5,
+    ],
+    [
+      "L6 payload with a comment hiding sequence 12",
+      envelope(edited(live12, '"sequence":12', '"sequence":2 /* was 12 */')),
+      /not JSON/,
+      upload5,
+    ],
+    [
+      "L7 payload with an extra field, sequence 2",
+      envelope(edited(payload2, '"version":1', '"version":1,"extra":true')),
+      /unknown field "extra"/,
+      upload5,
+    ],
+    [
+      "L8 live descriptor is false",
+      "false\n",
+      /must be a JSON object/,
+      upload5,
+    ],
+    [
+      "L9 live descriptor is a string",
+      '"x"\n',
+      /must be a JSON object/,
+      upload5,
+    ],
+    [
+      "L10 signed payload is a number",
+      envelope("7"),
+      /must be a JSON object/,
+      upload5,
+    ],
+  ];
+  for (const [label, bytes, reason, upload] of lives) {
+    const live = file(bytes);
+    const sequence = upload === upload13 ? 13 : 5;
+    test(`live ${label}: the upload check refuses it as a baseline`, () => {
+      refused(
+        checkUpload(upload, "--published-descriptor", live),
+        "published descriptor",
+        reason,
+      );
+    });
+    test(`live ${label}: the sign job refuses it as a baseline`, () => {
+      refused(publish(sequence, 5, live), "published descriptor", reason);
+    });
+  }
+
+  // Descriptors to upload that Desktop refuses.
+  const payload5 = payloadText(5, 5);
+  const uploads: [string, string, RegExp][] = [
+    [
+      "U1 repeats sequence: 5, then 13",
+      edited(payload5, '"sequence":5', '"sequence":5,"sequence":13'),
+      /duplicate key "sequence"/,
+    ],
+    ["U2 version 2", edited(payload5, '"version":1', '"version":2'), /version/],
+    [
+      "U3 floor 99, above sequence 5",
+      edited(
+        payload5,
+        '"minimum_eligible_sequence":5',
+        '"minimum_eligible_sequence":99',
+      ),
+      /minimum eligible sequence/,
+    ],
+    [
+      "U4 sequence 2^53",
+      edited(payload5, '"sequence":5', '"sequence":9007199254740992'),
+      /sequence/,
+    ],
+    [
+      "U5 an extra field",
+      edited(payload5, '"version":1', '"version":1,"extra":true'),
+      /unknown field "extra"/,
+    ],
+  ];
+  const live = file(envelope(live12));
+  for (const [label, payload, reason] of uploads) {
+    const upload = file(envelope(payload));
+    test(`upload ${label}: refused as a channel's first guest`, () => {
+      refused(
+        checkUpload(upload, "--first-on-channel"),
+        "descriptor to upload",
+        reason,
+      );
+    });
+    test(`upload ${label}: refused against the live sequence 12`, () => {
+      refused(
+        checkUpload(upload, "--published-descriptor", live),
+        "descriptor to upload",
+        reason,
+      );
+    });
+  }
 
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 });

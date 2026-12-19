@@ -842,8 +842,10 @@ impl GuestCache {
                     return Err(DeliveryError::Unsafe(detail))
                 }
                 Err(ImmutableTransferError::Retryable(detail)) => match wait {
-                    Some(wait) => std::thread::sleep(crate::backoff::jittered(*wait)),
-                    None => return Err(DeliveryError::RetryableMissing(detail)),
+                    Some(wait) if !progress.stopped() => {
+                        wait_unless_stopped(crate::backoff::jittered(*wait), progress)
+                    }
+                    _ => return Err(DeliveryError::RetryableMissing(detail)),
                 },
             }
         }
@@ -902,6 +904,19 @@ impl GuestCache {
         return Ok(());
         #[cfg(not(windows))]
         File::open(&self.directory)?.sync_all().map_err(Into::into)
+    }
+}
+
+/// A retry wait that a stopped download (`Progress::stopped`) leaves at once.
+fn wait_unless_stopped(wait: Duration, progress: &dyn Progress) {
+    let until = Instant::now() + wait;
+    while !progress.stopped() {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return;
+        }
+        // exact-wait: slices a jittered wait to notice Stop
+        std::thread::sleep(left.min(Duration::from_millis(100)));
     }
 }
 

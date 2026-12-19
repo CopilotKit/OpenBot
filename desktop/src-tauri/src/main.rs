@@ -3203,9 +3203,13 @@ fn hold_below_security_floor<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         // The notice first: nothing of OpenBot's page stays in use while the stop runs.
         show_security_floor_notice(&app);
         if !desktop_connected::is_connected(&app) {
-            let root = selected_root_or_default(&app);
             // A native installation has no container deployment stamp; it stops all the same.
             let native = !legacy_engine_profile(&app.state::<Shell>());
+            // Its stop is said in its own folder, not the legacy default one.
+            let root = native
+                .then(|| native_profile(&app).ok().flatten()?.root(None).ok())
+                .flatten()
+                .unwrap_or_else(|| selected_root_or_default(&app));
             if native || deployment::installed(&root).is_some() {
                 if !native {
                     hold_running_for_security_floor(&app, &root);
@@ -6182,39 +6186,47 @@ async fn start_stack<R: tauri::Runtime>(
             let status_app = app.clone();
             let started = tauri::async_runtime::spawn_blocking(move || {
                 let shell = app.state::<Shell>();
-                let _startup = shell.startup.lock().unwrap();
-                let profile = native_profile(&app)?.expect("verified profile cannot change");
-                let root = profile.root(Some(&root))?;
-                if harness.is_some() {
-                    return Err(Problem::refusal(
-                        "This native preview uses OpenBot’s built-in Bot.",
-                    ));
-                }
-                let mut owned = shell.native_intelligence.lock().unwrap();
-                if owned.is_none() {
-                    if !native_lifecycle::prepared_at(&root, profile)? {
-                        return Err(native_lifecycle::enrollment_blocker(profile, &root));
+                native_start_locked(&shell, || {
+                    // Again under the lock the floor's one stop takes: a floor that rose while this
+                    // Start waited for it found nothing running to stop, so this Start must not launch.
+                    if security_floor_block(&app).is_some() {
+                        return Err(Problem::refusal(
+                            "Finish updating OpenBot before starting native services.",
+                        ));
                     }
-                    *owned = Some(native_intelligence::Intelligence::launch(profile, &root)?);
-                    remember_selected_root(&shell, &root);
-                }
-                let intelligence = owned.as_mut().expect("native backend is owned");
-                let model = start_stack_credential(&root, model)?;
-                let mut stored_front = shell.native_front.lock().unwrap();
-                if stored_front.is_none() {
-                    let front =
-                        openbot_desktop_lib::native_owned_front::NativeOwnedFront::reserve()
-                            .map_err(|error| {
-                                Problem::with(
-                                    "Could not reserve the native OpenBot address.",
-                                    error.to_string(),
-                                )
-                            })?;
-                    *stored_front = Some(std::sync::Arc::new(front));
-                }
-                let front = stored_front.as_ref().unwrap().clone();
-                drop(stored_front);
-                intelligence.start_openbot(profile, &root, model, front)
+                    let profile = native_profile(&app)?.expect("verified profile cannot change");
+                    let root = profile.root(Some(&root))?;
+                    if harness.is_some() {
+                        return Err(Problem::refusal(
+                            "This native preview uses OpenBot’s built-in Bot.",
+                        ));
+                    }
+                    let mut owned = shell.native_intelligence.lock().unwrap();
+                    if owned.is_none() {
+                        if !native_lifecycle::prepared_at(&root, profile)? {
+                            return Err(native_lifecycle::enrollment_blocker(profile, &root));
+                        }
+                        *owned = Some(native_intelligence::Intelligence::launch(profile, &root)?);
+                        remember_selected_root(&shell, &root);
+                    }
+                    let intelligence = owned.as_mut().expect("native backend is owned");
+                    let model = start_stack_credential(&root, model)?;
+                    let mut stored_front = shell.native_front.lock().unwrap();
+                    if stored_front.is_none() {
+                        let front =
+                            openbot_desktop_lib::native_owned_front::NativeOwnedFront::reserve()
+                                .map_err(|error| {
+                                    Problem::with(
+                                        "Could not reserve the native OpenBot address.",
+                                        error.to_string(),
+                                    )
+                                })?;
+                        *stored_front = Some(std::sync::Arc::new(front));
+                    }
+                    let front = stored_front.as_ref().unwrap().clone();
+                    drop(stored_front);
+                    intelligence.start_openbot(profile, &root, model, front)
+                })
             })
             .await;
             ask_status_window_to_read(&status_app);
@@ -14260,6 +14272,13 @@ async fn native_intelligence_command<R: tauri::Runtime>(
     tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
         let _startup = shell.startup.lock().unwrap();
+        // Again under the lock the floor's one stop takes: a floor that rose while this Start
+        // waited for it found nothing running to stop, so this Start must not launch either.
+        if action == local_eval::Action::Start && security_floor_block(&app).is_some() {
+            return Err(Problem::refusal(
+                "Update OpenBot before starting its local backend.",
+            ));
+        }
         let profile = native_profile(&app)?.expect("verified profile cannot change");
         let root = profile.root(selected.as_deref())?;
         if let Some(expected) = expected_stack.as_ref() {
@@ -14304,11 +14323,46 @@ async fn native_intelligence_command<R: tauri::Runtime>(
     .map_err(|error| Problem::with("Could not manage the local backend.", error.to_string()))?
 }
 
+/**
+Native Start's work, under the startup lock that Stop and Quit also take.
+
+A first Start downloads the Computer image under it, which can take many minutes. A Stop or Quit
+asked meanwhile (`stop_native_intelligence`) counts first, so that download ends and this Start
+gives the lock up instead of making them wait. A Start still waiting for the lock when the Stop
+came does not run at all. What the download kept is resumed by the next Start.
+*/
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn native_start_locked<T>(
+    shell: &Shell,
+    start: impl FnOnce() -> Result<T, Problem>,
+) -> Result<T, Problem> {
+    let stops = native_computer_vm::guest_stops();
+    let _startup = shell.startup.lock().unwrap();
+    let stopped = || native_computer_vm::guest_stops() != stops;
+    if stopped() {
+        return Err(StartAttempt::cancelled());
+    }
+    native_computer_vm::guest_download_for(stops);
+    start().map_err(|problem| {
+        if stopped() {
+            log::info!("[start] native Start ended by Stop: {}", problem.said);
+            StartAttempt::cancelled()
+        } else {
+            problem
+        }
+    })
+}
+
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "windows", target_arch = "x86_64")
 ))]
 fn stop_native_intelligence(shell: &Shell) -> Stopped {
+    // Before the lock: a Start downloading the Computer image under it gives the lock up.
+    native_computer_vm::stop_guest_download();
     let _startup = shell.startup.lock().unwrap();
     let mut owned = shell.native_intelligence.lock().unwrap();
     if let Some(running) = owned.as_mut() {

@@ -130,7 +130,7 @@ impl ManagedComputer {
             let cache =
                 GuestCache::with_client(root, policy, guest_client()?).map_err(guest_problem)?;
             let image = cache
-                .select(&image_tool, &GuestProgress::default())
+                .select(&image_tool, &GuestProgress::stoppable())
                 .map_err(guest_problem)?
                 .into_image();
             let digest = image.descriptor().sha256().to_owned();
@@ -843,12 +843,50 @@ pub(super) fn guest_download_progress() -> (u64, u64) {
     )
 }
 
+/// Stops and Quits asked in this run. Each counts here before it waits for the startup lock, so
+/// the Start holding that lock gives up its Computer image download instead of keeping them
+/// waiting for every byte.
+static GUEST_STOPS: AtomicU64 = AtomicU64::new(0);
+/// The count the Start now holding the startup lock was asked under (`guest_download_for`).
+static GUEST_STOPS_AT_START: AtomicU64 = AtomicU64::new(0);
+
+/// Read when a Start is asked, before it waits for the startup lock.
+pub(super) fn guest_stops() -> u64 {
+    GUEST_STOPS.load(Ordering::SeqCst)
+}
+
+/// Stop and Quit, before they wait for the startup lock.
+pub(super) fn stop_guest_download() {
+    GUEST_STOPS.fetch_add(1, Ordering::SeqCst);
+}
+
+/// Under the startup lock: the Start's download stops once a Stop counts past `stops`.
+pub(super) fn guest_download_for(stops: u64) {
+    GUEST_STOPS_AT_START.store(stops, Ordering::SeqCst);
+}
+
 #[derive(Default)]
 struct GuestProgress {
     logged: AtomicU64,
+    /// Start's download, which Stop and Quit end; an update check's is left to finish.
+    stoppable: bool,
+}
+
+impl GuestProgress {
+    fn stoppable() -> Self {
+        Self {
+            stoppable: true,
+            ..Self::default()
+        }
+    }
 }
 
 impl Progress for GuestProgress {
+    fn stopped(&self) -> bool {
+        self.stoppable
+            && GUEST_STOPS.load(Ordering::SeqCst) != GUEST_STOPS_AT_START.load(Ordering::SeqCst)
+    }
+
     fn size(&self, size: u64) {
         GUEST_SIZE.store(size, Ordering::SeqCst);
         log::info!("[guest] downloading the Computer image: {size} bytes");
