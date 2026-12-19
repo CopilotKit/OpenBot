@@ -17,6 +17,7 @@
  * Nothing here draws: it is the part the tests read. ./components/app-access-card.tsx draws it.
  */
 import type { BotApp } from "./api/generated/model";
+import { notAvailableText } from "./shared-copy/feature-gates";
 import {
   type AnotherAccountPrompt,
   type ConnectPrompt,
@@ -495,10 +496,8 @@ function disabledSentence(
       : `${name} isn't fully set up yet. Set it up to finish.`;
   switch (access.unavailable) {
     case "directory_unavailable":
-      return withAdmins(
-        `${name} isn't set up yet. An admin has to turn it on.`,
-        admins,
-      );
+      // Not set up where OpenBot runs, which no admin's switch turns on (shared/feature-gates.ts).
+      return notAvailableText("appDirectory", `Connecting ${name}`);
     case "scheme_unreadable":
     case "oauth_client_missing":
     case "token_missing":

@@ -3,6 +3,7 @@
  * A screen uses these first, then HeroUI Native's, and builds its own only when neither fits
  * (docs/app-guidelines.md).
  */
+export { AccessLost } from "./access-lost";
 export { AppLogo } from "./app-logo";
 export { type AppState, AppStateIcon } from "./app-state";
 export { BotIntro } from "./bot-intro";
@@ -42,6 +43,7 @@ export {
 export { Notice } from "./notice";
 export { PersonAvatar } from "./person-avatar";
 export { PrimaryButton } from "./primary-button";
+export { RecipientChip } from "./recipient-chip";
 export { CardRow, Row, Rows } from "./rows";
 export {
   Refresh,
@@ -60,10 +62,12 @@ export { type CardSwipe, SwipeCard } from "./swipe-card";
 export { type SwipeAction, SwipeRow } from "./swipe-row";
 export { Text, type TextVariant } from "./text";
 export { Toggle } from "./toggle";
-export { UndoBar } from "./undo-bar";
 export {
+  ComputerWaitCard,
+  ComputerWaitEnded,
   DecisionCard,
   RefusalNotice,
   RunGuardNotice,
   StepsLine,
 } from "./transcript";
+export { UndoBar } from "./undo-bar";

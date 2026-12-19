@@ -1,6 +1,6 @@
 [package]
 name = "openbot-desktop"
-version = "1.2.23"
+version = "1.3.0"
 description = "OpenBot Desktop"
 edition = "2021"
 rust-version = "1.90"
@@ -67,7 +67,7 @@ oci-client = { version = "0.18", default-features = false, features = ["rustls-t
 # which this build already has. The version reqwest and the updater already use.
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # Read Bun's release ZIP in-process; no unzip or PowerShell installation is required.
-zip = { version = "2.4.2", default-features = false, features = ["deflate-flate2", "flate2"] }
+zip = { version = "9.2.2", default-features = false, features = ["deflate-flate2"] }
 # With `deep-link`, a second launch's `openbot://` link reaches the running OpenBot. See `notice.rs`.
 tauri-plugin-single-instance = { version = "2.0.0-rc.5", features = ["deep-link"] }
 # The `openbot://` links a click on a notification opens on Windows, registered by the installer.

@@ -330,6 +330,13 @@ describe("naming what an approval asks to do", () => {
     expect(
       approvalPhrase({ toolRef: "computer_run_command", scope: "workspace" }),
     ).toBe("run a command on its computer");
+    // A card's heading has no subject for "its", so it names whose (dogfooding, 16 Dec 2026).
+    expect(
+      approvalPhrase(
+        { toolRef: "computer_run_command", scope: "workspace" },
+        "Scout",
+      ),
+    ).toBe("run a command on Scout's computer");
     expect(
       approvalWords({ toolRef: "host/run_command", scope: "grant-1" }),
     ).toEqual({ action: "run a command", place: "grant-1" });
@@ -343,8 +350,19 @@ describe("naming what an approval asks to do", () => {
         args: { audience: "Pipeline Bot", recipients: 1 },
       }),
     ).toEqual({
-      action: "share private information with",
-      place: "Pipeline Bot",
+      action: "share your private information with",
+      place: "someone else's Bot “Pipeline Bot”",
+    });
+    // Named by whose Bot it is where the server says so, never by an id or as if it were OpenBot's.
+    expect(
+      approvalWords({
+        toolRef: "openbot/share_private_information",
+        scope: "handoff:usr_sam",
+        args: { audience: "Sam Rivera's Bot “LangGraph (TypeScript)”" },
+      }),
+    ).toEqual({
+      action: "share your private information with",
+      place: "Sam Rivera's Bot “LangGraph (TypeScript)”",
     });
     // A share named by its address alone says who in words, never the address.
     expect(

@@ -47,6 +47,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { useFeatureGate } from "@/lib/feature-gates/use-feature-gate";
 import { failureSaid } from "@/lib/load-failure";
 import { addressForOutside, usePublicAppAddress } from "@/lib/public-address";
 import {
@@ -285,6 +286,10 @@ function TriggerRow({
   const remove = useMutation(removeTriggerMutationOptions(queryClient));
   const toggle = useMutation(setTriggerEnabledMutationOptions(queryClient));
   const publicAddress = usePublicAppAddress();
+  // Why an email trigger has no address, by the one rule for a missing feature (shared/feature-gates.ts).
+  const email = useFeatureGate("email", {
+    before: trigger.kind !== "email" || Boolean(trigger.address),
+  });
   const rotateSecret = () =>
     rotate.mutate(
       {
@@ -359,9 +364,12 @@ function TriggerRow({
         )}
       </ItemActions>
       <ItemFooter className="flex-col items-stretch">
-        <p className="text-muted-foreground text-xs">
-          {KIND_HELP[trigger.kind]}
-        </p>
+        {/* An email trigger with no address has none to send to: its note below says why instead. */}
+        {(trigger.kind !== "email" || trigger.address) && (
+          <p className="text-muted-foreground text-xs">
+            {KIND_HELP[trigger.kind]}
+          </p>
+        )}
         {url && (
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs">POST to</span>
@@ -377,8 +385,10 @@ function TriggerRow({
             </div>
           ) : (
             <p className="text-warning text-xs">
-              Email isn't set up on OpenBot yet, so this address can't receive
-              mail. An admin has to turn it on.
+              {!email.pending && email.notice
+                ? email.notice.text
+                : "Email isn't available on this OpenBot yet."}{" "}
+              This trigger has no address to receive mail at.
             </p>
           ))}
         {generated && (

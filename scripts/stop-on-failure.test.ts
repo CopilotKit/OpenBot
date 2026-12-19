@@ -17,6 +17,7 @@ const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 const yaml = <T>(path: string) => Bun.YAML.parse(read(path)) as T;
 
 type Step = {
+  name?: string;
   if?: string;
   uses?: string;
   run?: string;
@@ -196,7 +197,10 @@ describe("the failing job stops the pull request's checks", () => {
       checks: "read",
       "pull-requests": "read",
     });
-    const step = verify.steps?.find((candidate) => candidate.run);
+    const step = verify.steps?.find(
+      (candidate) =>
+        candidate.run && candidate.name !== "Clear the first try's checkout",
+    );
     const script = step?.run ?? "";
     expect(script).toContain("success|skipped) ;;");
     expect(script).toContain('echo "::error::A required check reported');

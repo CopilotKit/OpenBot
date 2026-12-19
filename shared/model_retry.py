@@ -95,6 +95,18 @@ def _load() -> dict[str, Any]:
         isinstance(status, int) and not isinstance(status, bool) for status in statuses
     ):
         raise RuntimeError(f"{_WHERE}: unreachedStatuses must be a list of HTTP statuses.")
+    overload = policy.get("overload")
+    if not isinstance(overload, dict):
+        raise RuntimeError(f"{_WHERE}: overload must be an object.")
+    overload_statuses = overload.get("statuses")
+    if not isinstance(overload_statuses, list) or not all(
+        isinstance(status, int) and not isinstance(status, bool) for status in overload_statuses
+    ):
+        raise RuntimeError(f"{_WHERE}: overload.statuses must be a list of numbers.")
+    if not isinstance(overload.get("words"), str) or not overload["words"]:
+        raise RuntimeError(f"{_WHERE}: overload.words must be a non-empty string.")
+    for key in ("backgroundRetries", "inARowBeforeFallback"):
+        _number(overload.get(key), f"overload.{key}")
     return policy
 
 
@@ -466,6 +478,40 @@ def _kinds(link: BaseException) -> str:
     return " ".join(kinds).lower()
 
 
+def _code_status(value: Any) -> int | None:
+    """An HTTP status written as an error's `code`: a number, or its three digits."""
+    if isinstance(value, str) and re.fullmatch(r"[45]\d\d", value):
+        value = int(value)
+    if isinstance(value, int) and not isinstance(value, bool) and 400 <= value <= 599:
+        return value
+    return None
+
+
+def _body_status(link: BaseException) -> int | None:
+    """The HTTP status a provider's error sent inside a stream gives as its `code` (Google's
+    `{"code": 503, …}`, OpenRouter's `{"code": 502, …}`, LiteLLM's `"code": "500"`), as
+    `bodyStatusOf` in model-retry.ts reads it."""
+    for name in ("body", "details"):
+        value = _attribute(link, name)
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                continue
+        if isinstance(value, list):
+            value = value[0] if value else None
+        level = value if isinstance(value, dict) else None
+        depth = 0
+        while level is not None and depth < 4:
+            status = _code_status(level.get("code"))
+            if status is not None:
+                return status
+            nested = level.get("error")
+            level = nested if isinstance(nested, dict) else None
+            depth += 1
+    return None
+
+
 def _class_names(link: BaseException) -> set[str]:
     return {cls.__name__ for cls in type(link).__mro__}
 
@@ -507,8 +553,12 @@ def sort_model_failure(error: BaseException, now: Callable[[], float] = time.tim
             headers = next((h for h in map(_headers, chain) if h is not None), None)
         # Every link's words: an SDK's wrapper can carry what its cause's body said.
         return sort_provider_answer(status, headers, text, _kinds(link), now)
-    # A provider's error part way through a stream that began with a 200 (Anthropic's
-    # `overloaded_error` event, OpenAI's `server_error`): its kind says.
+    # A provider's error part way through a stream that began with a 200, with its status as its code.
+    for link in chain:
+        status = _body_status(link)
+        if status is not None:
+            return sort_provider_answer(status, _headers(link), text, _kinds(link), now)
+    # Else (Anthropic's `overloaded_error` event, OpenAI's `server_error`) its kind says.
     for link in chain:
         kinds = _kinds(link)
         if not kinds:
@@ -562,6 +612,72 @@ def passing_failure(error: BaseException, now: Callable[[], float] = time.time) 
     if sorted_answer.cls != "temporary" or sorted_answer.kind is None:
         return None
     return Passing(sorted_answer.kind, sorted_answer.asked_ms)
+
+
+# ------------------------------------------------------------------------------------------------
+# A provider at capacity: the twin of `shared/model-overload.ts`, from the policy's `overload` table.
+# ------------------------------------------------------------------------------------------------
+
+OVERLOAD: dict[str, Any] = RETRY_POLICY["overload"]
+_OVERLOAD_STATUSES = frozenset(OVERLOAD["statuses"])
+_OVERLOAD_WORDS = re.compile(OVERLOAD["words"], re.IGNORECASE)
+_STREAM_ERROR = re.compile(r'^event:\s*error\b|"type"\s*:\s*"error"|"error"\s*:\s*\{', re.MULTILINE)
+
+# The header a caller of OpenBot's model gateway sends with a call nobody waits on: "background".
+CALL_HEADER = "x-openbot-call"
+# `openbot.model-fallback`'s category when a turn moved because its model was at capacity.
+OVERLOADED_CATEGORY = "overloaded"
+# How many overloads in a row move a call a person waits on to the fallback model: Claude Code's 3.
+OVERLOADS_BEFORE_FALLBACK: int = OVERLOAD["inARowBeforeFallback"]
+
+
+def is_overloaded_answer(status: int | None, text: str) -> bool:
+    """Whether a provider's error answer says it is at capacity: a 529, or a server error that says
+    so. Never a 429 or another 4xx, whatever its words."""
+    if status is None:
+        return False
+    if status in _OVERLOAD_STATUSES:
+        return True
+    return status >= 500 and bool(_OVERLOAD_WORDS.search(text))
+
+
+def is_overloaded_stream_error(text: str) -> bool:
+    """Whether a stream's opening bytes are a provider's error event saying it is at capacity."""
+    return bool(_STREAM_ERROR.search(text)) and bool(_OVERLOAD_WORDS.search(text))
+
+
+def is_overloaded_failure(error: BaseException) -> bool:
+    """Whether a thrown model-call failure is an overload, in any Python SDK's shape: a passing
+    server failure with a 529 or an overload's words."""
+    sorted_answer = sort_model_failure(error)
+    if sorted_answer.cls != "temporary" or sorted_answer.kind != "server":
+        return False
+    chain = links(error)
+    if any(status_of(link) in _OVERLOAD_STATUSES for link in chain):
+        return True
+    return bool(_OVERLOAD_WORDS.search(" ".join(_said(link) for link in chain)))
+
+
+def asks_again_on_overload(priority: str, retries_so_far: int = 0) -> bool:
+    """Whether a call is asked again after an overload: the person's ("foreground") always, a
+    "background" one only up to the policy's `backgroundRetries` (none)."""
+    return priority == "foreground" or retries_so_far < OVERLOAD["backgroundRetries"]
+
+
+class OverloadStreak:
+    """Overloads in a row on the person's calls: `saw` each answer, `due` after
+    `OVERLOADS_BEFORE_FALLBACK` with none between."""
+
+    def __init__(self) -> None:
+        self.count = 0
+
+    def saw(self, overloaded: bool) -> bool:
+        self.count = self.count + 1 if overloaded else 0
+        return self.due
+
+    @property
+    def due(self) -> bool:
+        return self.count >= OVERLOADS_BEFORE_FALLBACK
 
 
 # ------------------------------------------------------------------------------------------------

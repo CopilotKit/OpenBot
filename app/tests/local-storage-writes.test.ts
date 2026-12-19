@@ -1,0 +1,276 @@
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+// It runs git to list the sources, then reads each one (scripts/test-timeouts.ts).
+setDefaultTimeout(15_000);
+
+/**
+ * NOTHING IN THE APP WRITES BROWSER STORAGE ON A TIMER, OR ON EVERY CHANGE TO THE APP'S DATA.
+ *
+ * FOUND LIVE (16 Dec 2026, OpenBot Desktop 1.2.23 on OpenBot Cloud): WebKit's
+ * `localstorage.sqlite3-wal` grew to 12.75 GB overnight. The person's kept lists were written through
+ * TanStack Query's `persistQueryClientSubscribe`, which saves on every change to any read in the
+ * cache, so about once a second all day; and WebKit never checkpoints a `localStorage` value over 1 KB
+ * that is overwritten while the page is open (WebKit bug 322337, lib/kept-reads-store.ts). Safari is
+ * WebKit too. Claude Desktop's cache, rewritten whole on every change, wrote 68 GB in four idle hours
+ * (github.com/anthropics/claude-code/issues/58799).
+ *
+ * So, read from the source:
+ * - none of TanStack's save-on-every-change persisters is used; lib/persisted-reads.ts saves a kept
+ *   list only when its answer changed (kept-reads-writes-browser.test.tsx holds it, in Chromium and
+ *   WebKit);
+ * - every place that writes `localStorage` or `sessionStorage` is listed below with what makes it
+ *   write. A new one fails here until it is listed: written on a person's own action, or once, and
+ *   small. Anything large, or written as the app runs, goes to IndexedDB, written when it changes.
+ */
+const ROOT = join(import.meta.dir, "..", "..");
+
+/** TanStack Query's persisters that save on every cache change, or that save whole to Web Storage. */
+const SAVE_ON_EVERY_CHANGE =
+  /import\s*\{[^}]*\b(persistQueryClientSubscribe|persistQueryClient|PersistQueryClientProvider|createSyncStoragePersister)\b[^}]*\}/;
+
+/**
+ * Every file that writes Web Storage, how many `.setItem(` calls it has, and what makes them write.
+ * Counted, so a new call in a listed file fails too.
+ */
+const WRITERS: Record<string, { calls: number; when: string }> = {
+  "app/src/artifacts-host/host-page.tsx": {
+    calls: 1,
+    when: "once per artifact page opened (sessionStorage)",
+  },
+  "app/src/components/browser/teach-steps.tsx": {
+    calls: 1,
+    when: "once, a flag",
+  },
+  "app/src/components/channels/composer/queue-store.ts": {
+    calls: 1,
+    when: "a person queues or sends a message (sessionStorage)",
+  },
+  "app/src/components/channels/composer/saved-draft.ts": {
+    calls: 2,
+    when: "as the person types or sends, their own draft",
+  },
+  "app/src/components/chief-of-staff/time-zone-notice.tsx": {
+    calls: 1,
+    when: "a person dismisses a notice",
+  },
+  "app/src/components/delivery/reaching-you.tsx": {
+    calls: 1,
+    when: "a person asks for a text (sessionStorage)",
+  },
+  "app/src/components/edition/business-link.tsx": {
+    calls: 1,
+    when: "a person dismisses a link (sessionStorage)",
+  },
+  "app/src/components/layout/detail-panel.tsx": {
+    calls: 1,
+    when: "a person drags a pane's width",
+  },
+  "app/src/components/layout/licence-banner.tsx": {
+    calls: 1,
+    when: "a person dismisses a banner (sessionStorage)",
+  },
+  "app/src/components/layout/desktop-download-banner.tsx": {
+    calls: 1,
+    when: "a person dismisses a banner",
+  },
+  "app/src/components/layout/new-version-banner.tsx": {
+    calls: 1,
+    when: "a person dismisses a banner",
+  },
+  "app/src/components/layout/sidebar-shell.tsx": {
+    calls: 2,
+    when: "a person opens, shuts or drags the sidebar",
+  },
+  "app/src/components/notifications/notify-prompt.tsx": {
+    calls: 1,
+    when: "once, when the prompt is answered",
+  },
+  "app/src/components/theme-provider.tsx": {
+    calls: 1,
+    when: "a person picks a theme",
+  },
+  "app/src/lib/account-deletion/being-deleted.ts": {
+    calls: 1,
+    when: "once, as an account is deleted",
+  },
+  "app/src/lib/artifacts/comments/draft.ts": {
+    calls: 1,
+    when: "as the person types a comment, their own draft",
+  },
+  "app/src/lib/auth/kept-typing.ts": {
+    calls: 1,
+    when: "once, as a sign-in renews over unsent words",
+  },
+  "app/src/lib/auth/renewal.ts": { calls: 2, when: "once per sign-in renewal" },
+  "app/src/lib/auth/return-address.ts": {
+    calls: 1,
+    when: "once, before a trip to sign in (sessionStorage)",
+  },
+  "app/src/lib/auth/was-signed-in.ts": { calls: 1, when: "once, at sign-in" },
+  "app/src/lib/bot-browser/dev-tools-height.ts": {
+    calls: 1,
+    when: "a person drags the dev tools' height",
+  },
+  "app/src/lib/chunk-recovery.ts": {
+    calls: 1,
+    when: "once, when a new release's code fails to load",
+  },
+  "app/src/lib/computers/activity.ts": {
+    calls: 1,
+    when: "a person wipes a computer",
+  },
+  "app/src/lib/computers/handoff.ts": {
+    calls: 1,
+    when: "a person hands over a computer (sessionStorage)",
+  },
+  "app/src/lib/copilot/bot-thread.ts": {
+    calls: 1,
+    when: "once per Bot, its thread's id",
+  },
+  "app/src/lib/copilot/carry-on-group.ts": {
+    calls: 1,
+    when: "a person presses Continue",
+  },
+  "app/src/lib/copilot/check-in-offer-tool.tsx": {
+    calls: 1,
+    when: "a person declines an offer",
+  },
+  "app/src/lib/copilot/kept-transcripts.ts": {
+    calls: 2,
+    when: "a recent conversation's content changed, at rest (left, or a turn over), to IndexedDB (kept-reads-store.ts): its entry and the index",
+  },
+  "app/src/lib/copilot/stopped-dismissed.ts": {
+    calls: 1,
+    when: "a person dismisses a notice",
+  },
+  "app/src/lib/hidden-allowances.ts": {
+    calls: 1,
+    when: "a person hides an allowance",
+  },
+  "app/src/lib/history-trail.ts": {
+    calls: 2,
+    when: "on navigation, a short trail (sessionStorage)",
+  },
+  "app/src/lib/home-field.ts": {
+    calls: 2,
+    when: "once, an intro flag (sessionStorage)",
+  },
+  "app/src/lib/models/picker-mode.ts": {
+    calls: 2,
+    when: "a person switches the model picker's mode",
+  },
+  "app/src/lib/moves/use-moved-apps.ts": {
+    calls: 1,
+    when: "a person moves an app (sessionStorage)",
+  },
+  "app/src/lib/notices.ts": { calls: 1, when: "a person reads their notices" },
+  "app/src/lib/onboarding/attempt.ts": {
+    calls: 1,
+    when: "an onboarding step is shown or reported, with the attempt's last-seen time (sessionStorage)",
+  },
+  "app/src/lib/organizations/invitation-link.ts": {
+    calls: 1,
+    when: "once, an invitation opened (sessionStorage)",
+  },
+  "app/src/lib/organizations/seat.ts": {
+    calls: 1,
+    when: "a person drafts a seat (sessionStorage)",
+  },
+  "app/src/lib/persisted-reads.ts": {
+    calls: 1,
+    when: "a kept list's answer changed, to IndexedDB (kept-reads-store.ts)",
+  },
+  "app/src/lib/plan/card-needed.ts": {
+    calls: 1,
+    when: "once per announcement",
+  },
+  "app/src/lib/plan/heads-up.ts": { calls: 1, when: "once per heads-up" },
+  "app/src/lib/plugins/connect-return.ts": {
+    calls: 1,
+    when: "once, before connecting an app (sessionStorage)",
+  },
+  "app/src/lib/plugins/consent-handoff.ts": {
+    calls: 1,
+    when: "once per consent hand-off",
+  },
+  "app/src/lib/settings/conversation-view.ts": {
+    calls: 1,
+    when: "a person picks a conversation view",
+  },
+  "app/src/lib/support-access/session-memory.ts": {
+    calls: 1,
+    when: "a tab enters, sees live or leaves a support session, only when that changes",
+  },
+  "app/src/lib/voice/outbox.ts": {
+    calls: 1,
+    when: "once, as a voice call ends",
+  },
+  "app/src/lib/web-push/browser.ts": {
+    calls: 1,
+    when: "once, this browser's id",
+  },
+  "app/src/lib/what-if/handover.ts": {
+    calls: 1,
+    when: "once per what-if hand-over (sessionStorage)",
+  },
+  "app/src/skins/openduet/menu-sheet.tsx": {
+    calls: 1,
+    when: "a person opens or shuts a menu",
+  },
+  "app/src/skins/openduet/tasks-screen.tsx": {
+    calls: 1,
+    when: "a person picks a tasks view",
+  },
+  "app/src/skins/openfuse/chosen-bot.ts": {
+    calls: 1,
+    when: "a person picks a Bot",
+  },
+  "app/src/skins/store.ts": { calls: 1, when: "a skin is chosen" },
+  "desktop/src/thisComputer.ts": {
+    calls: 1,
+    when: "a person chooses this computer",
+  },
+};
+
+function sources(): string[] {
+  const listed = Bun.spawnSync(
+    ["git", "ls-files", "app/src", "desktop/src", "shared"],
+    { cwd: ROOT },
+  );
+  return listed.stdout
+    .toString()
+    .split("\n")
+    .filter(
+      (file) =>
+        /\.(ts|tsx)$/.test(file) &&
+        !/\.test\.tsx?$/.test(file) &&
+        !file.includes("/tests/") &&
+        !file.startsWith("app/src/lib/api/generated/"),
+    );
+}
+
+describe("browser storage is written only when something changes", () => {
+  test("no persister that saves on every change to the app's data", () => {
+    const using = sources().filter((file) =>
+      SAVE_ON_EVERY_CHANGE.test(readFileSync(join(ROOT, file), "utf8")),
+    );
+    expect(using).toEqual([]);
+  });
+
+  test("every place that writes localStorage or sessionStorage is listed with what makes it write", () => {
+    const found: Record<string, number> = {};
+    for (const file of sources()) {
+      if (file === "shared/browser-storage.ts") continue;
+      const calls = readFileSync(join(ROOT, file), "utf8").match(
+        /\.setItem\(/g,
+      );
+      if (calls) found[file] = calls.length;
+    }
+    const listed = Object.fromEntries(
+      Object.entries(WRITERS).map(([file, { calls }]) => [file, calls]),
+    );
+    expect(found).toEqual(listed);
+  });
+});

@@ -25,15 +25,21 @@ permissions:
 # requests from forks share one group, one run at a time.
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'desktop-forks' || format('desktop-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
-  # Marking a draft ready changes no code: that run waits for the one in progress on the same head
-  # instead of cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'ready_for_review' }}
+  # Only a newer push ends a pull request's run in progress. Marking ready, a reopen or a re-run on
+  # the same commit waits for it, and skips what it passed (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action == 'synchronize' && github.run_attempt == '1' }}
 
 # Match the source publisher's exact repository/distribution identity in official and fork builds.
 env:
   OPENBOT_DISTRIBUTION_ID: ${{ vars.OPENBOT_DISTRIBUTION_ID || github.repository }}
   OPENBOT_RELEASE_REPOSITORY: ${{ github.repository }}
   OPENBOT_RELEASE_CHANNEL: ${{ vars.OPENBOT_RELEASE_CHANNEL || 'stable' }}
+
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
 
 jobs:
   # What this push has to run (scripts/ci-changes.ts), as in CI: on a pull request, a job whose
@@ -65,19 +71,36 @@ jobs:
       # A pull request's history, without file contents; a push's commit and its parent, to tell a
       # release commit (only the release files' versions) from any other.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &changes-checkout
           persist-credentials: false
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || github.event_name == 'push' && '2' || '1' }}
           filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *changes-checkout
       # The start check, which costs no API request outside CI: CI's own start stops the pull
       # request's older heads' runs, in every workflow, with one listing (.github/actions/stop-on-failure).
       - uses: $/.github/actions/stop-on-failure
         with:
           at: start
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - id: decide
         name: Decide what runs
         env:
@@ -217,10 +240,7 @@ jobs:
       # Each live list runs under scripts/flaky-tests.ts (`--rerun cargo`), as desktop-build.yml's
       # Rust tests: a failed test runs once more by name in the same binary, a fail-then-pass is
       # noted as flaky, and a test set aside does not fail the job. Bun runs the wrapper.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-          no-cache: true
+      - uses: $/.github/actions/setup-bun
       # The tests set aside, read once for this leg with the run's token: one request. A read that
       # fails sets nothing aside, and every failure counts.
       - name: The tests set aside
@@ -315,12 +335,31 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &app-failed-checkout
           persist-credentials: false
           sparse-checkout: |
             .github/actions/stop-on-failure
             scripts/gh.sh
           sparse-checkout-cone-mode: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *app-failed-checkout
       - if: "!cancelled()"
         uses: $/.github/actions/stop-on-failure
         with:

@@ -1369,6 +1369,8 @@ export const listTaskListEntriesResponseCountsDoneMin = 0;
 
 export const listTaskListEntriesResponseCountsNowMin = 0;
 
+export const listTaskListEntriesResponseUnavailableItemTwoItemsMin = 1;
+
 export const ListTaskListEntriesResponse = zod.object({
   entries: zod
     .array(
@@ -1636,6 +1638,50 @@ export const ListTaskListEntriesResponse = zod.object({
     .string()
     .nullable()
     .describe("Pass as cursor for the next page; null on the last."),
+  unavailable: zod
+    .array(
+      zod
+        .object({
+          botId: zod.string().describe("The Bot's id."),
+          botName: zod
+            .string()
+            .describe("The Bot's name, as the person knew it."),
+          ownerName: zod
+            .string()
+            .nullable()
+            .describe(
+              "The name of the person who owns the Bot, who can share it again. Null when nobody owns it, or for the person's own Bot.",
+            ),
+          reason: zod
+            .string()
+            .describe(
+              "Why the person can't use it. unshared: it isn't shared with them any more, or with a team they are in. deleted: it was deleted. The list can grow: a client reads a reason it doesn't know as unshared, and shows the sentence.",
+            ),
+          sentence: zod
+            .string()
+            .describe(
+              "What happened and what to do, in one or two sentences for the person.",
+            ),
+        })
+        .describe(
+          "A Bot the person can no longer use: which one, why, and who to ask. Sent where something of theirs depends on it, such as a conversation with it or what it raised, so the screen can say so in place.",
+        )
+        .and(
+          zod.object({
+            items: zod
+              .int()
+              .min(listTaskListEntriesResponseUnavailableItemTwoItemsMin)
+              .describe("How many of the person's open items it raised."),
+          }),
+        )
+        .describe(
+          "Items a Bot raised for the person that are off their list because they can no longer use that Bot, and how many.",
+        ),
+    )
+    .optional()
+    .describe(
+      "Items left off Needs you because the person can no longer use the Bot that would work on them, one entry per Bot. Present only when there are any, on the first page.",
+    ),
 });
 
 /**

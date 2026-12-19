@@ -15,11 +15,14 @@ import type {
   ModelAllowlistChange,
   ModelUsage,
   OpenBotUpdate,
+  OrganizationInstructions,
   OrganizationSettings,
   SetupChecklist,
+  SharedConversationsSetting,
   UpdateAppsSettingRequest,
   UpdateArtifactCollaborationSettingRequest,
   UpdateOrganizationSettingsRequest,
+  UpdateSharedConversationsSettingRequest,
   UpdateWindowsAllowlistRequest,
   UpdateWindowsComputerSettingsRequest,
   WindowsAllowlist,
@@ -254,6 +257,55 @@ export const updateAppsSetting = async (
   });
 };
 
+export const getGetOrganizationInstructionsUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/instructions`;
+};
+
+/**
+ * Return what the organization's administrators tell every Bot in the organization, in every conversation (OrganizationInstructions). Empty means they wrote none. Every member may read them, so a person can see what every Bot they talk to is already told. Where organizationInstructions in getDeployment is absent or false, this answers 404, as from an older OpenBot.
+ * @summary Read the instructions every Bot in the organization gets
+ */
+export const getOrganizationInstructions = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationInstructions> => {
+  return apiRequest<OrganizationInstructions>(
+    getGetOrganizationInstructionsUrl(organizationId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getUpdateOrganizationInstructionsUrl = (
+  organizationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/instructions`;
+};
+
+/**
+ * Replace the organization's instructions with the text sent, trimmed. Empty text clears them. Every Bot in the organization, built in or connected by its address, gets them from its next message on, and where they conflict with a Bot's role or a person's own instructions, the organization's win. They never widen what a Bot may do. Only an administrator of the organization may change them. The audit trail records that they changed and how long they now are, never what they say.
+ * @summary Change the instructions every Bot in the organization gets
+ */
+export const updateOrganizationInstructions = async (
+  organizationId: string,
+  organizationInstructions: OrganizationInstructions,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<OrganizationInstructions> => {
+  return apiRequest<OrganizationInstructions>(
+    getUpdateOrganizationInstructionsUrl(organizationId),
+    {
+      ...options,
+      ...jsonRequestOptions(
+        "PATCH",
+        organizationInstructions,
+        options?.headers,
+      ),
+    },
+  );
+};
+
 export const getUpdateModelAllowlistUrl = (organizationId: string) => {
   return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/model-allowlist`;
 };
@@ -383,6 +435,55 @@ export const updateWindowsComputerSettings = async (
       ...jsonRequestOptions(
         "PATCH",
         updateWindowsComputerSettingsRequest,
+        options?.headers,
+      ),
+    },
+  );
+};
+
+export const getGetSharedConversationsSettingUrl = (organizationId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/shared-conversations`;
+};
+
+/**
+ * Return whether the organization's members may use shared conversations, where this OpenBot offers them. On by default. Every member may read it. Whether shared conversations are offered to the caller is getDeployment's sharedConversations, which also holds this OpenBot's configuration; this is the organization's own switch. Kept apart from the organization's other settings, whose answer the apps already released hold closed to new fields.
+ * @summary Read whether the organization allows shared conversations
+ */
+export const getSharedConversationsSetting = async (
+  organizationId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<SharedConversationsSetting> => {
+  return apiRequest<SharedConversationsSetting>(
+    getGetSharedConversationsSettingUrl(organizationId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getUpdateSharedConversationsSettingUrl = (
+  organizationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/settings/shared-conversations`;
+};
+
+/**
+ * Turn shared conversations on or off for the organization's members. Off, getDeployment answers sharedConversations false to every member and the operations that serve only shared conversations answer 403 SHARED_CONVERSATIONS_OFF. On, they are offered again to the people this OpenBot's configuration names. The change is recorded on the audit trail with what it was before. Only an administrator of the organization may change it.
+ * @summary Turn shared conversations on or off for the organization
+ */
+export const updateSharedConversationsSetting = async (
+  organizationId: string,
+  updateSharedConversationsSettingRequest: UpdateSharedConversationsSettingRequest,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<SharedConversationsSetting> => {
+  return apiRequest<SharedConversationsSetting>(
+    getUpdateSharedConversationsSettingUrl(organizationId),
+    {
+      ...options,
+      ...jsonRequestOptions(
+        "PATCH",
+        updateSharedConversationsSettingRequest,
         options?.headers,
       ),
     },

@@ -118,7 +118,15 @@ export const ListRoutinesResponse = zod.object({
             .describe("False while it is paused. A paused routine never runs."),
           nextRunAt: zod.iso
             .datetime({ offset: true })
-            .describe("When it runs next, if it is on."),
+            .describe(
+              "When it runs next, if it is on. Only for a routine whose startsOn is schedule; a routine an event starts has no next run, and this holds no time to show.",
+            ),
+          startsOn: zod
+            .enum(["schedule", "event"])
+            .optional()
+            .describe(
+              "What starts it: its schedule, or an event in one of the Bot's apps (Bot admin). A routine an event starts shows when that event arrives, never a next run. Absent from a server from before it, and then read as schedule.",
+            ),
           lastRun: zod
             .union([
               zod.object({
@@ -322,7 +330,15 @@ export const CreateRoutineResponse = zod.object({
         .describe("False while it is paused. A paused routine never runs."),
       nextRunAt: zod.iso
         .datetime({ offset: true })
-        .describe("When it runs next, if it is on."),
+        .describe(
+          "When it runs next, if it is on. Only for a routine whose startsOn is schedule; a routine an event starts has no next run, and this holds no time to show.",
+        ),
+      startsOn: zod
+        .enum(["schedule", "event"])
+        .optional()
+        .describe(
+          "What starts it: its schedule, or an event in one of the Bot's apps (Bot admin). A routine an event starts shows when that event arrives, never a next run. Absent from a server from before it, and then read as schedule.",
+        ),
       lastRun: zod
         .union([
           zod.object({
@@ -650,7 +666,15 @@ export const GetRoutineResponse = zod.object({
         .describe("False while it is paused. A paused routine never runs."),
       nextRunAt: zod.iso
         .datetime({ offset: true })
-        .describe("When it runs next, if it is on."),
+        .describe(
+          "When it runs next, if it is on. Only for a routine whose startsOn is schedule; a routine an event starts has no next run, and this holds no time to show.",
+        ),
+      startsOn: zod
+        .enum(["schedule", "event"])
+        .optional()
+        .describe(
+          "What starts it: its schedule, or an event in one of the Bot's apps (Bot admin). A routine an event starts shows when that event arrives, never a next run. Absent from a server from before it, and then read as schedule.",
+        ),
       lastRun: zod
         .union([
           zod.object({
@@ -841,7 +865,15 @@ export const UpdateRoutineResponse = zod.object({
         .describe("False while it is paused. A paused routine never runs."),
       nextRunAt: zod.iso
         .datetime({ offset: true })
-        .describe("When it runs next, if it is on."),
+        .describe(
+          "When it runs next, if it is on. Only for a routine whose startsOn is schedule; a routine an event starts has no next run, and this holds no time to show.",
+        ),
+      startsOn: zod
+        .enum(["schedule", "event"])
+        .optional()
+        .describe(
+          "What starts it: its schedule, or an event in one of the Bot's apps (Bot admin). A routine an event starts shows when that event arrives, never a next run. Absent from a server from before it, and then read as schedule.",
+        ),
       lastRun: zod
         .union([
           zod.object({

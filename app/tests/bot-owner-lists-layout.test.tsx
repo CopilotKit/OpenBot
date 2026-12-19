@@ -14,6 +14,7 @@ import {
   overviewResponse,
 } from "./admin-settings-api";
 import { answerAppsApi, type TodayServer } from "./apps-api";
+import { approvalInboxResponse, TODAY_INBOX } from "./approvals-api";
 import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequestsResponse,
@@ -317,7 +318,10 @@ function answer(
         provider: "composio",
         authorizesPerAction: false,
       },
-    ) ?? answerBotsList(url.href, { method }, { visible: BOTS, hidden: [] })
+    ) ??
+    answerBotsList(url.href, { method }, { visible: BOTS, hidden: [] }) ??
+    // An app's Tools list reads the person's approvals to offer each action's level.
+    approvalInboxResponse(url.href, TODAY_INBOX)
   );
 }
 

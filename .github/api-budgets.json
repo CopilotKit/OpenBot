@@ -28,6 +28,14 @@
     "graphql": 0
   },
   "flaky-tests list per run": { "rest": 1, "graphql": 0 },
+  "watched-on-pull per pull request run, no watched workflow ran on its head": {
+    "rest": 1,
+    "graphql": 0
+  },
+  "watched-on-pull per minute it waits for a watched workflow's run": {
+    "rest": 1,
+    "graphql": 0
+  },
   "release manifests, however many releases": { "rest": 1, "graphql": 0 },
   "stop-run per stop, looks at most": { "rest": 8, "graphql": 0 },
   "stop-on-failure start, outside CI": { "rest": 0, "graphql": 0 },
@@ -62,7 +70,7 @@
     "behind-upstream.yml": { "rest": 5, "graphql": 0 },
     "bot-pr-canary.yml": { "rest": 10, "graphql": 2 },
     "ci-sweep.yml": { "rest": 25, "graphql": 2 },
-    "ci.yml": { "rest": 7, "graphql": 1 },
+    "ci.yml": { "rest": 8, "graphql": 1 },
     "commit-images.yml": { "rest": 1, "graphql": 0 },
     "date-bomb.yml": { "rest": 4, "graphql": 0 },
     "desktop-build.yml": { "rest": 1, "graphql": 0 },

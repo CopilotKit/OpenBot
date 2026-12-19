@@ -95,8 +95,8 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
     why: "lets three seconds of the access read's clock go by",
   },
   "desktop-window-sign-in.test.tsx": {
-    most: 2,
-    why: "polls the fake OpenBot for the installation report the page sends without waiting, then proves no second one follows",
+    most: 3,
+    why: "polls the fake OpenBot for the installation report the page sends without waiting, then proves no second one follows; and proves the window holds, not moving on, while Desktop has not answered window_signed_in",
   },
   "first-message-thinking.test.tsx": {
     most: 2,
@@ -121,6 +121,14 @@ const ALLOWED: Record<string, { most: number; why: string }> = {
   "organization-unavailable-chat.test.tsx": {
     most: 7,
     why: "holds the organization out of reach for the time a send takes, and lets a stopped turn's notice land",
+  },
+  "conversation-kept-device-browser.test.tsx": {
+    most: 3,
+    why: "proves a conversation's copy is NOT written a second time after a turn, NOT written over an idle stretch, and an older conversation NOT drawn from a copy while its read is held",
+  },
+  "kept-reads-writes-browser.test.tsx": {
+    most: 3,
+    why: "proves the kept lists are NOT written to storage over a whole idle minute while other reads poll, and are written only once after one changes, past the persister's one-second wait each time",
   },
   "people-lists.test.tsx": {
     most: 2,

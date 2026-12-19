@@ -203,11 +203,12 @@ test("the theme's own dark layer wins in dark mode", () => {
   ).toBeGreaterThanOrEqual(TEXT_CONTRAST);
 });
 
-test("only a brand colour: text on it is derived, and nothing else is touched", () => {
+test("only a brand colour: text on it and the colour drawn as ink are derived, and nothing else is touched", () => {
   for (const mode of ["light", "dark"] as const) {
     const vars = resolveThemeVariables(PRIMARY_ONLY, mode);
     expect(Object.keys(vars).sort()).toEqual(
       [
+        "--artifact-primary-ink",
         "--primary",
         "--primary-foreground",
         "--ring",

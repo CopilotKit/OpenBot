@@ -34,6 +34,7 @@ import type {
   SharedUseRequest,
   SharedUseRequestDecidedResponse,
   SharedUseRequestFiled,
+  SharedUseRequestNotFoundResponse,
   SharedUseRequestPage,
   TooManyRequestsResponse,
   UnauthenticatedResponse,
@@ -549,7 +550,7 @@ export const getApproveSharedUseRequestUrl = (
 };
 
 /**
- * Approve a waiting request, so the Bot may use the shared app's account for exactly the audience the request names. Recorded on the audit trail. Only an administrator may approve one. A request that is not waiting, because it was answered, replaced or never filed, is refused as already decided.
+ * Approve a waiting request, so the Bot may use the shared app's account for exactly the audience the request names. Recorded on the audit trail. Only an administrator may approve one. A request that is not waiting, because it was answered or replaced, is refused as already decided. An id that names no request, never filed or not written as one can be, is not found.
  * @summary Approve a request to use a shared app account
  */
 export const approveSharedUseRequest = async (
@@ -576,7 +577,7 @@ export const getApproveSharedUseRequestMutationOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
-    | OrganizationNotFoundResponse
+    | SharedUseRequestNotFoundResponse
     | SharedUseRequestDecidedResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
@@ -630,7 +631,7 @@ export type ApproveSharedUseRequestMutationError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | AdminOnlyResponse
-  | OrganizationNotFoundResponse
+  | SharedUseRequestNotFoundResponse
   | SharedUseRequestDecidedResponse
   | TooManyRequestsResponse
   | ServerErrorResponse
@@ -642,7 +643,7 @@ export type ApproveSharedUseRequestMutationVariables = {
 };
 
 /**
- * Approve a waiting request, so the Bot may use the shared app's account for exactly the audience the request names. Recorded on the audit trail. Only an administrator may approve one. A request that is not waiting, because it was answered, replaced or never filed, is refused as already decided.
+ * Approve a waiting request, so the Bot may use the shared app's account for exactly the audience the request names. Recorded on the audit trail. Only an administrator may approve one. A request that is not waiting, because it was answered or replaced, is refused as already decided. An id that names no request, never filed or not written as one can be, is not found.
  * @summary Approve a request to use a shared app account
  */
 export const useApproveSharedUseRequest = <
@@ -650,7 +651,7 @@ export const useApproveSharedUseRequest = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
-    | OrganizationNotFoundResponse
+    | SharedUseRequestNotFoundResponse
     | SharedUseRequestDecidedResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
@@ -686,7 +687,7 @@ export const getDeclineSharedUseRequestUrl = (
 };
 
 /**
- * Decline a waiting request, leaving what the Bot is approved for as it is. Recorded on the audit trail. Only an administrator may decline one. A request that is not waiting, because it was answered, replaced or never filed, is refused as already decided.
+ * Decline a waiting request, leaving what the Bot is approved for as it is. Recorded on the audit trail. Only an administrator may decline one. A request that is not waiting, because it was answered or replaced, is refused as already decided. An id that names no request, never filed or not written as one can be, is not found.
  * @summary Decline a request to use a shared app account
  */
 export const declineSharedUseRequest = async (
@@ -713,7 +714,7 @@ export const getDeclineSharedUseRequestMutationOptions = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
-    | OrganizationNotFoundResponse
+    | SharedUseRequestNotFoundResponse
     | SharedUseRequestDecidedResponse
     | TooManyRequestsResponse
     | ServerErrorResponse
@@ -767,7 +768,7 @@ export type DeclineSharedUseRequestMutationError =
   | InvalidRequestResponse
   | UnauthenticatedResponse
   | AdminOnlyResponse
-  | OrganizationNotFoundResponse
+  | SharedUseRequestNotFoundResponse
   | SharedUseRequestDecidedResponse
   | TooManyRequestsResponse
   | ServerErrorResponse
@@ -779,7 +780,7 @@ export type DeclineSharedUseRequestMutationVariables = {
 };
 
 /**
- * Decline a waiting request, leaving what the Bot is approved for as it is. Recorded on the audit trail. Only an administrator may decline one. A request that is not waiting, because it was answered, replaced or never filed, is refused as already decided.
+ * Decline a waiting request, leaving what the Bot is approved for as it is. Recorded on the audit trail. Only an administrator may decline one. A request that is not waiting, because it was answered or replaced, is refused as already decided. An id that names no request, never filed or not written as one can be, is not found.
  * @summary Decline a request to use a shared app account
  */
 export const useDeclineSharedUseRequest = <
@@ -787,7 +788,7 @@ export const useDeclineSharedUseRequest = <
     | InvalidRequestResponse
     | UnauthenticatedResponse
     | AdminOnlyResponse
-    | OrganizationNotFoundResponse
+    | SharedUseRequestNotFoundResponse
     | SharedUseRequestDecidedResponse
     | TooManyRequestsResponse
     | ServerErrorResponse

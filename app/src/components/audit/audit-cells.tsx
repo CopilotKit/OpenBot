@@ -68,6 +68,8 @@ export type AuditEvent = {
    * (components/manage/audit-page.tsx, `withPeopleNamed`).
    */
   startedBy?: string;
+  /** The shared conversation a Bot's run worked for, when it worked for one. */
+  conversation?: { id: string; name: string | null };
 };
 
 type NameFor = (botId: string) => string;
@@ -613,10 +615,15 @@ export function startedByText(
       return startedByKindText(kind, deployment);
     default: {
       const person = personOf(event);
-      if (!person) return "A person";
-      return viewer && person.toLowerCase() === viewer.trim().toLowerCase()
-        ? "You"
-        : person;
+      const who = !person
+        ? "A person"
+        : viewer && person.toLowerCase() === viewer.trim().toLowerCase()
+          ? "You"
+          : person;
+      // A run that worked for a shared conversation names it, and who asked.
+      if (event.conversation)
+        return `For ${event.conversation.name ?? "a shared conversation"}, asked by ${who === "You" ? "you" : who}`;
+      return who;
     }
   }
 }
@@ -889,6 +896,13 @@ function approvalText(event: AuditEvent): string | undefined {
     // Allowed by the person's own answer earlier in the conversation, not by a rule.
     if (outcome?.source === "conversation" && outcome.behaviour === "allow")
       return "Allowed for this conversation";
+    // Auto mode's safety check, a person's setting for the action, or a link from fetched content.
+    const bySource =
+      typeof outcome?.source === "string" &&
+      typeof outcome.behaviour === "string"
+        ? SOURCE_DECISIONS[`${outcome.source}:${outcome.behaviour}`]
+        : undefined;
+    if (bySource) return bySource;
     const behaviour = outcome?.behaviour;
     return typeof behaviour === "string"
       ? GATE_DECISIONS[behaviour]
@@ -924,6 +938,20 @@ const PERSON_DECISIONS: Record<string, string> = {
   allow_always: "Always allowed by a person",
   deny: "Denied by a person",
   handled: "Done by a person",
+};
+
+/**
+ * What the gate decided, where who decided it is the point: auto mode's safety check in place of a
+ * person, what a person set for one app action, or a link that came from a page the Bot read. By
+ * `source:behaviour`; any other pair reads as GATE_DECISIONS says.
+ */
+const SOURCE_DECISIONS: Record<string, string> = {
+  "auto_mode:allow": "Allowed by auto mode",
+  "auto_mode:deny": "Held back by auto mode",
+  "tool_permission:allow": "Always allowed for this action",
+  "tool_permission:ask": "Asked a person first: set to always ask",
+  "tool_permission:deny": "Blocked for this action",
+  "link:ask": "Asked a person first: a link from a page",
 };
 
 const GATE_DECISIONS: Record<string, string> = {

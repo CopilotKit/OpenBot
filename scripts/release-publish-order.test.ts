@@ -79,11 +79,11 @@ test("the gate decides with release-ci-gate.ts, and runs only what no passing ru
     actions: "read",
     issues: "read",
   });
-  expect(gate.outputs?.flaky_tests).toBe(
-    expression("steps.flaky.outputs.list"),
-  );
+  // The tests set aside go to `release tests` as a file in the run's artifact, never as an output.
+  expect(gate.outputs?.flaky_tests).toBeUndefined();
   const read = (gate.steps ?? []).find((step) => step.id === "flaky");
   expect(read?.if).toBe("steps.decide.outputs.mode == 'tests'");
+  expect(read?.with?.artifact).toBe("flaky-tests-quarantine");
   const steps = gate.steps ?? [];
   const decide = steps.find((step) => step.id === "decide");
   expect(decide?.run).toBe('bun scripts/release-ci-gate.ts "$GITHUB_SHA"');
@@ -289,7 +289,10 @@ test("a stable release from main opens the PR that runs main's images again", ()
     "!cancelled() && github.ref == 'refs/heads/main' && needs.metadata.outputs.is_release == 'true' && needs.github-release.result == 'success'",
   );
   const steps = job("main-images").steps ?? [];
-  const run = steps.find((step) => step.run)?.run ?? "";
+  const run =
+    steps.find(
+      (step) => step.run && step.name !== "Clear the first try's checkout",
+    )?.run ?? "";
   expect(run).toContain("FILE=backend-images.env");
   expect(run).toContain("bash scripts/gh.sh pr create");
 });
@@ -298,7 +301,10 @@ test("a stable release from main opens the PR that runs main's images again", ()
 // v1.2.4, and copying the line from there put main back on v1.2.4's images twice.
 test("the PR that runs main's images writes `main`, never a line copied from an earlier commit", () => {
   const steps = job("main-images").steps ?? [];
-  const run = steps.find((step) => step.run)?.run ?? "";
+  const run =
+    steps.find(
+      (step) => step.run && step.name !== "Clear the first try's checkout",
+    )?.run ?? "";
   expect(run).toContain("bash scripts/release-main-images.sh");
   expect(run).not.toContain("parents[0]");
   const checkout = steps.find((step) =>
@@ -310,7 +316,10 @@ test("the PR that runs main's images writes `main`, never a line copied from an 
 });
 
 test("the merge-back keeps main's own image tag and CLI", () => {
-  const run = job("merge-back").steps?.find((step) => step.run)?.run ?? "";
+  const run =
+    job("merge-back").steps?.find(
+      (step) => step.run && step.name !== "Clear the first try's checkout",
+    )?.run ?? "";
   expect(run).toContain(
     "MAIN_KEEPS=(desktop/intelligence-cli.json backend-images.env)",
   );
@@ -330,11 +339,12 @@ test("CI keeps a run for every commit on main, and the release's own checks out 
       `${fork} && format('ci-{0}-forks', github.workflow) || ` +
         "format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref)",
     ),
-    // A label other than full-ci or release-blocker waits for the run in progress instead of
-    // cancelling it, and so does marking a draft ready (scripts/workflow-concurrency.test.ts).
-    // release-blocker replaces it, so the blocking run starts over at once.
+    // Only a newer push, or a person's full-ci or release-blocker label, replaces the run in
+    // progress; anything else on the same commit waits for it (scripts/workflow-concurrency.test.ts).
+    // release-blocker replaces it, so the blocking run starts over at once. A newer push to
+    // harness-cc replaces the run in progress there; main's runs are never cancelled.
     "cancel-in-progress": expression(
-      "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'ready_for_review' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker')",
+      "(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && (github.event.action == 'synchronize' || (github.event.action == 'labeled' && (github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker')))) || (github.event_name == 'push' && github.ref == 'refs/heads/harness-cc')",
     ),
   });
 });

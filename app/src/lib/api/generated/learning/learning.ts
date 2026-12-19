@@ -25,8 +25,18 @@ import type {
   ApprovePersonLearningProposalParams,
   ApproveSkillSharingHeaders,
   AutomaticLearningOffResponse,
+  BotAdminRefusedResponse,
+  BotLearned,
+  BotLearnedSkill,
+  BotLearnedSkillNameTakenResponse,
+  BotLearnedSkillNotFoundResponse,
+  BotLearnedUnavailableResponse,
+  BotNotFoundResponse,
   CreateAutomaticLearningSpaceHeaders,
   DeclineSkillSharingHeaders,
+  EditBotLearnedSkillHeaders,
+  EditBotLearnedSkillRequest,
+  ForgetBotLearnedSkillHeaders,
   GetLearningEvidenceParams,
   GetLearningOverviewParams,
   GetLearningProposalParams,
@@ -71,6 +81,7 @@ import type {
   ListPersonalLearningProposalsParams,
   ListPublishedSkillsParams,
   ListSkillSharingRequestsParams,
+  MoveBotLearnedSkillHeaders,
   OrganizationNotFoundResponse,
   PayloadTooLargeResponse,
   PersonForbiddenResponse,
@@ -7940,6 +7951,1052 @@ export const useStartPersonLearningRun = <
 > => {
   return useMutation(
     getStartPersonLearningRunMutationOptions(options),
+    queryClient,
+  );
+};
+export const getGetBotLearnedUrl = (organizationId: string, botId: string) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/learned`;
+};
+
+/**
+ * Return the skills a Bot learned, as the `learned/` folder of its Instructions and skills: `global` holds the Bot's own learned skills, shared with everyone who benefits from Learning, and `personal` holds the caller's own learned skills, used only with them. Nobody is ever given another person's personal skills, administrators included. `global` is listed for whoever may change the Bot, and empty for anybody else. Only in Bot Admin; answers 403 `BOT_ADMIN_OFF` outside it.
+ * @summary List what a Bot learned
+ */
+export const getBotLearned = async (
+  organizationId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotLearned> => {
+  return apiRequest<BotLearned>(getGetBotLearnedUrl(organizationId, botId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetBotLearnedQueryKey = (
+  organizationId: string,
+  botId: string,
+) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/bots/${botId}/learned`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotLearned>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getGetBotLearnedQueryOptions = <
+  TData = Awaited<ReturnType<typeof getBotLearned>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotLearned>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetBotLearnedQueryKey(organizationId, botId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getBotLearned>>> = ({
+    signal,
+  }) => getBotLearned(organizationId, botId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getBotLearned>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotLearned>>,
+      TError
+    >;
+  };
+};
+
+export type GetBotLearnedQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getBotLearned>>
+>;
+export type GetBotLearnedQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | BotAdminRefusedResponse
+  | BotNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | BotLearnedUnavailableResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * Return the skills a Bot learned, as the `learned/` folder of its Instructions and skills: `global` holds the Bot's own learned skills, shared with everyone who benefits from Learning, and `personal` holds the caller's own learned skills, used only with them. Nobody is ever given another person's personal skills, administrators included. `global` is listed for whoever may change the Bot, and empty for anybody else. Only in Bot Admin; answers 403 `BOT_ADMIN_OFF` outside it.
+ * @summary List what a Bot learned
+ */
+export function useGetBotLearned<
+  TData = Awaited<ReturnType<typeof getBotLearned>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotLearned>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBotLearned>>,
+          TError,
+          Awaited<ReturnType<typeof getBotLearned>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearned>>,
+    TError
+  >;
+};
+/**
+ * Return the skills a Bot learned, as the `learned/` folder of its Instructions and skills: `global` holds the Bot's own learned skills, shared with everyone who benefits from Learning, and `personal` holds the caller's own learned skills, used only with them. Nobody is ever given another person's personal skills, administrators included. `global` is listed for whoever may change the Bot, and empty for anybody else. Only in Bot Admin; answers 403 `BOT_ADMIN_OFF` outside it.
+ * @summary List what a Bot learned
+ */
+export function useGetBotLearned<
+  TData = Awaited<ReturnType<typeof getBotLearned>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotLearned>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBotLearned>>,
+          TError,
+          Awaited<ReturnType<typeof getBotLearned>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearned>>,
+    TError
+  >;
+};
+/**
+ * Return the skills a Bot learned, as the `learned/` folder of its Instructions and skills: `global` holds the Bot's own learned skills, shared with everyone who benefits from Learning, and `personal` holds the caller's own learned skills, used only with them. Nobody is ever given another person's personal skills, administrators included. `global` is listed for whoever may change the Bot, and empty for anybody else. Only in Bot Admin; answers 403 `BOT_ADMIN_OFF` outside it.
+ * @summary List what a Bot learned
+ */
+export function useGetBotLearned<
+  TData = Awaited<ReturnType<typeof getBotLearned>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotLearned>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearned>>,
+    TError
+  >;
+};
+/**
+ * Return the skills a Bot learned, as the `learned/` folder of its Instructions and skills: `global` holds the Bot's own learned skills, shared with everyone who benefits from Learning, and `personal` holds the caller's own learned skills, used only with them. Nobody is ever given another person's personal skills, administrators included. `global` is listed for whoever may change the Bot, and empty for anybody else. Only in Bot Admin; answers 403 `BOT_ADMIN_OFF` outside it.
+ * @summary List what a Bot learned
+ */
+export function useGetBotLearned<
+  TData = Awaited<ReturnType<typeof getBotLearned>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotLearned>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearned>>,
+    TError
+  >;
+} {
+  const queryOptions = getGetBotLearnedQueryOptions(
+    organizationId,
+    botId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotLearned>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGetBotLearnedSkillUrl = (
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/learned/${encodeURIComponent(String(learnedScope))}/${encodeURIComponent(String(skillName))}`;
+};
+
+/**
+ * Return one learned skill of the Bot with the text of each file, SKILL.md first, and where it came from. A `global` skill is read by whoever may change the Bot; a `personal` one is always the caller's own, and only they can read it. Only in Bot Admin.
+ * @summary Read one learned skill with its files
+ */
+export const getBotLearnedSkill = async (
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotLearnedSkill> => {
+  return apiRequest<BotLearnedSkill>(
+    getGetBotLearnedSkillUrl(organizationId, botId, learnedScope, skillName),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetBotLearnedSkillQueryKey = (
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/bots/${botId}/learned/${learnedScope}/${skillName}`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotLearnedSkill>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getGetBotLearnedSkillQueryOptions = <
+  TData = Awaited<ReturnType<typeof getBotLearnedSkill>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotLearnedSkill>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetBotLearnedSkillQueryKey(
+      organizationId,
+      botId,
+      learnedScope,
+      skillName,
+    );
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getBotLearnedSkill>>
+  > = ({ signal }) =>
+    getBotLearnedSkill(organizationId, botId, learnedScope, skillName, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      botId !== null &&
+      botId !== undefined &&
+      learnedScope !== null &&
+      learnedScope !== undefined &&
+      skillName !== null &&
+      skillName !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getBotLearnedSkill>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotLearnedSkill>>,
+      TError
+    >;
+  };
+};
+
+export type GetBotLearnedSkillQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getBotLearnedSkill>>
+>;
+export type GetBotLearnedSkillQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | BotAdminRefusedResponse
+  | BotLearnedSkillNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | BotLearnedUnavailableResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * Return one learned skill of the Bot with the text of each file, SKILL.md first, and where it came from. A `global` skill is read by whoever may change the Bot; a `personal` one is always the caller's own, and only they can read it. Only in Bot Admin.
+ * @summary Read one learned skill with its files
+ */
+export function useGetBotLearnedSkill<
+  TData = Awaited<ReturnType<typeof getBotLearnedSkill>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotLearnedSkill>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBotLearnedSkill>>,
+          TError,
+          Awaited<ReturnType<typeof getBotLearnedSkill>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearnedSkill>>,
+    TError
+  >;
+};
+/**
+ * Return one learned skill of the Bot with the text of each file, SKILL.md first, and where it came from. A `global` skill is read by whoever may change the Bot; a `personal` one is always the caller's own, and only they can read it. Only in Bot Admin.
+ * @summary Read one learned skill with its files
+ */
+export function useGetBotLearnedSkill<
+  TData = Awaited<ReturnType<typeof getBotLearnedSkill>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotLearnedSkill>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBotLearnedSkill>>,
+          TError,
+          Awaited<ReturnType<typeof getBotLearnedSkill>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearnedSkill>>,
+    TError
+  >;
+};
+/**
+ * Return one learned skill of the Bot with the text of each file, SKILL.md first, and where it came from. A `global` skill is read by whoever may change the Bot; a `personal` one is always the caller's own, and only they can read it. Only in Bot Admin.
+ * @summary Read one learned skill with its files
+ */
+export function useGetBotLearnedSkill<
+  TData = Awaited<ReturnType<typeof getBotLearnedSkill>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotLearnedSkill>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearnedSkill>>,
+    TError
+  >;
+};
+/**
+ * Return one learned skill of the Bot with the text of each file, SKILL.md first, and where it came from. A `global` skill is read by whoever may change the Bot; a `personal` one is always the caller's own, and only they can read it. Only in Bot Admin.
+ * @summary Read one learned skill with its files
+ */
+export function useGetBotLearnedSkill<
+  TData = Awaited<ReturnType<typeof getBotLearnedSkill>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotLearnedSkill>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotLearnedSkill>>,
+    TError
+  >;
+} {
+  const queryOptions = getGetBotLearnedSkillQueryOptions(
+    organizationId,
+    botId,
+    learnedScope,
+    skillName,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotLearnedSkill>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getEditBotLearnedSkillUrl = (
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/learned/${encodeURIComponent(String(learnedScope))}/${encodeURIComponent(String(skillName))}`;
+};
+
+/**
+ * Replace the text of one or more of a learned skill's text files. OpenBot keeps the edit and sends the edited files to the Bot from its next conversation on; Learning's own copy is not changed. A `global` skill is edited by whoever may change the Bot; a `personal` one only by the person it belongs to. SKILL.md can't be emptied, and a binary file can't be edited. Recorded on the audit trail, without the text. Only in Bot Admin.
+ * @summary Edit a learned skill's files
+ */
+export const editBotLearnedSkill = async (
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+  editBotLearnedSkillRequest: EditBotLearnedSkillRequest,
+  headers: EditBotLearnedSkillHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotLearnedSkill> => {
+  return apiRequest<BotLearnedSkill>(
+    getEditBotLearnedSkillUrl(organizationId, botId, learnedScope, skillName),
+    {
+      ...options,
+      method: "PATCH",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(editBotLearnedSkillRequest),
+    },
+  );
+};
+
+export const getEditBotLearnedSkillMutationKey = () =>
+  ["editBotLearnedSkill"] as const;
+
+export const getEditBotLearnedSkillMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof editBotLearnedSkill>>,
+    TError,
+    EditBotLearnedSkillMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof editBotLearnedSkill>>,
+  TError,
+  EditBotLearnedSkillMutationVariables,
+  TContext
+> => {
+  const mutationKey = getEditBotLearnedSkillMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof editBotLearnedSkill>>,
+    EditBotLearnedSkillMutationVariables
+  > = (props) => {
+    const { organizationId, botId, learnedScope, skillName, data, headers } =
+      props ?? {};
+
+    return editBotLearnedSkill(
+      organizationId,
+      botId,
+      learnedScope,
+      skillName,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type EditBotLearnedSkillMutationResult = NonNullable<
+  Awaited<ReturnType<typeof editBotLearnedSkill>>
+>;
+export type EditBotLearnedSkillMutationBody = EditBotLearnedSkillRequest;
+export type EditBotLearnedSkillMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | BotAdminRefusedResponse
+  | BotLearnedSkillNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | BotLearnedUnavailableResponse
+  | UnexpectedErrorResponse;
+export type EditBotLearnedSkillMutationVariables = {
+  organizationId: string;
+  botId: string;
+  learnedScope: "global" | "personal";
+  skillName: string;
+  data: EditBotLearnedSkillRequest;
+  headers: EditBotLearnedSkillHeaders;
+};
+
+/**
+ * Replace the text of one or more of a learned skill's text files. OpenBot keeps the edit and sends the edited files to the Bot from its next conversation on; Learning's own copy is not changed. A `global` skill is edited by whoever may change the Bot; a `personal` one only by the person it belongs to. SKILL.md can't be emptied, and a binary file can't be edited. Recorded on the audit trail, without the text. Only in Bot Admin.
+ * @summary Edit a learned skill's files
+ */
+export const useEditBotLearnedSkill = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof editBotLearnedSkill>>,
+      TError,
+      EditBotLearnedSkillMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof editBotLearnedSkill>>,
+  TError,
+  EditBotLearnedSkillMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getEditBotLearnedSkillMutationOptions(options),
+    queryClient,
+  );
+};
+export const getForgetBotLearnedSkillUrl = (
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/learned/${encodeURIComponent(String(learnedScope))}/${encodeURIComponent(String(skillName))}`;
+};
+
+/**
+ * Stop sending a learned skill to the Bot, from its next conversation on, and take it out of `learned/`. A skill Learning publishes again under the same name stays forgotten. A `global` skill is forgotten by whoever may change the Bot; a `personal` one only by the person it belongs to. Forgetting one already forgotten answers 204 again. Recorded on the audit trail. Only in Bot Admin.
+ * @summary Forget a learned skill
+ */
+export const forgetBotLearnedSkill = async (
+  organizationId: string,
+  botId: string,
+  learnedScope: "global" | "personal",
+  skillName: string,
+  headers: ForgetBotLearnedSkillHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  return apiRequest<void>(
+    getForgetBotLearnedSkillUrl(organizationId, botId, learnedScope, skillName),
+    {
+      ...options,
+      method: "DELETE",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getForgetBotLearnedSkillMutationKey = () =>
+  ["forgetBotLearnedSkill"] as const;
+
+export const getForgetBotLearnedSkillMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof forgetBotLearnedSkill>>,
+    TError,
+    ForgetBotLearnedSkillMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof forgetBotLearnedSkill>>,
+  TError,
+  ForgetBotLearnedSkillMutationVariables,
+  TContext
+> => {
+  const mutationKey = getForgetBotLearnedSkillMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof forgetBotLearnedSkill>>,
+    ForgetBotLearnedSkillMutationVariables
+  > = (props) => {
+    const { organizationId, botId, learnedScope, skillName, headers } =
+      props ?? {};
+
+    return forgetBotLearnedSkill(
+      organizationId,
+      botId,
+      learnedScope,
+      skillName,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ForgetBotLearnedSkillMutationResult = NonNullable<
+  Awaited<ReturnType<typeof forgetBotLearnedSkill>>
+>;
+
+export type ForgetBotLearnedSkillMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | BotAdminRefusedResponse
+  | BotLearnedSkillNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | BotLearnedUnavailableResponse
+  | UnexpectedErrorResponse;
+export type ForgetBotLearnedSkillMutationVariables = {
+  organizationId: string;
+  botId: string;
+  learnedScope: "global" | "personal";
+  skillName: string;
+  headers: ForgetBotLearnedSkillHeaders;
+};
+
+/**
+ * Stop sending a learned skill to the Bot, from its next conversation on, and take it out of `learned/`. A skill Learning publishes again under the same name stays forgotten. A `global` skill is forgotten by whoever may change the Bot; a `personal` one only by the person it belongs to. Forgetting one already forgotten answers 204 again. Recorded on the audit trail. Only in Bot Admin.
+ * @summary Forget a learned skill
+ */
+export const useForgetBotLearnedSkill = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof forgetBotLearnedSkill>>,
+      TError,
+      ForgetBotLearnedSkillMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof forgetBotLearnedSkill>>,
+  TError,
+  ForgetBotLearnedSkillMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getForgetBotLearnedSkillMutationOptions(options),
+    queryClient,
+  );
+};
+export const getMoveBotLearnedSkillUrl = (
+  organizationId: string,
+  botId: string,
+  skillName: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/bots/${encodeURIComponent(String(botId))}/learned/global/${encodeURIComponent(String(skillName))}/move-to-determined`;
+};
+
+/**
+ * Make one of the Bot's own learned skills a skill people wrote: it is written into the Bot's `determined/` folder as it reaches the Bot now (OpenBot's edits included), as a skill only this Bot has, and the learned copy is forgotten, so the Bot gets it once. Both happen or neither does. From the Bot's next conversation on. Only whoever may change the Bot, and only a `global` skill. Recorded on the audit trail. Only in Bot Admin.
+ * @summary Move a learned skill to determined/
+ */
+export const moveBotLearnedSkill = async (
+  organizationId: string,
+  botId: string,
+  skillName: string,
+  headers: MoveBotLearnedSkillHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<void> => {
+  return apiRequest<void>(
+    getMoveBotLearnedSkillUrl(organizationId, botId, skillName),
+    {
+      ...options,
+      method: "POST",
+      headers: getHeaders(headers, options?.headers),
+    },
+  );
+};
+
+export const getMoveBotLearnedSkillMutationKey = () =>
+  ["moveBotLearnedSkill"] as const;
+
+export const getMoveBotLearnedSkillMutationOptions = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | BotLearnedSkillNameTakenResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof moveBotLearnedSkill>>,
+    TError,
+    MoveBotLearnedSkillMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof moveBotLearnedSkill>>,
+  TError,
+  MoveBotLearnedSkillMutationVariables,
+  TContext
+> => {
+  const mutationKey = getMoveBotLearnedSkillMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof moveBotLearnedSkill>>,
+    MoveBotLearnedSkillMutationVariables
+  > = (props) => {
+    const { organizationId, botId, skillName, headers } = props ?? {};
+
+    return moveBotLearnedSkill(
+      organizationId,
+      botId,
+      skillName,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type MoveBotLearnedSkillMutationResult = NonNullable<
+  Awaited<ReturnType<typeof moveBotLearnedSkill>>
+>;
+
+export type MoveBotLearnedSkillMutationError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | BotAdminRefusedResponse
+  | BotLearnedSkillNotFoundResponse
+  | BotLearnedSkillNameTakenResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | BotLearnedUnavailableResponse
+  | UnexpectedErrorResponse;
+export type MoveBotLearnedSkillMutationVariables = {
+  organizationId: string;
+  botId: string;
+  skillName: string;
+  headers: MoveBotLearnedSkillHeaders;
+};
+
+/**
+ * Make one of the Bot's own learned skills a skill people wrote: it is written into the Bot's `determined/` folder as it reaches the Bot now (OpenBot's edits included), as a skill only this Bot has, and the learned copy is forgotten, so the Bot gets it once. Both happen or neither does. From the Bot's next conversation on. Only whoever may change the Bot, and only a `global` skill. Recorded on the audit trail. Only in Bot Admin.
+ * @summary Move a learned skill to determined/
+ */
+export const useMoveBotLearnedSkill = <
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotLearnedSkillNotFoundResponse
+    | BotLearnedSkillNameTakenResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BotLearnedUnavailableResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof moveBotLearnedSkill>>,
+      TError,
+      MoveBotLearnedSkillMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof moveBotLearnedSkill>>,
+  TError,
+  MoveBotLearnedSkillMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getMoveBotLearnedSkillMutationOptions(options),
     queryClient,
   );
 };

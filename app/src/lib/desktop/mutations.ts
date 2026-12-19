@@ -168,7 +168,20 @@ export type LicenceRenewal =
   /** CopilotKit asks for its license agreement to be accepted again: this one. */
   | { step: "agreement"; url: string; version: string }
   /** The desktop app's CopilotKit sign-in has ended, and renewing needs it. */
-  | { step: "sign-in" };
+  | { step: "sign-in" }
+  /**
+   * The license belongs to another organization than the one the sign-in is in now: renewing needs
+   * the sign-in to that one. By name, as the desktop app reads them.
+   */
+  | {
+      step: "other-organization";
+      licenceOrganization: string;
+      signedInOrganization: string;
+      /** The person just signed in again to switch, and it is still the other organization. */
+      again: boolean;
+    }
+  /** The license service won't renew this license, and nothing here can change that: get help. */
+  | { step: "get-help" };
 
 /**
  * Renew the free license of the backend on this computer, as the license banner asks.
@@ -177,27 +190,38 @@ export type LicenceRenewal =
  * does ask, the answer names the agreement for the person to read and accept, and they renew again
  * with its version (`accepted`). Their click is the acceptance, never this code. When the CopilotKit
  * sign-in has ended, `signIn` runs the desktop app's sign-in first (the browser opens for it), then
- * renews. Rejects when it didn't renew for any other reason, for the banner to say so.
+ * renews. `switchAccount` (another organization's license) signs the CLI out first, so the browser
+ * opens for the organization the person switched to, as the setup window's sign-in does. Rejects
+ * when it didn't renew for any other reason, for the banner to say so.
  */
 export function renewLicenceMutationOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: async ({
       accepted,
       signIn,
+      switchAccount,
     }: {
       accepted?: string;
       signIn?: boolean;
+      /** With `signIn`: sign the CLI out of the organization it is in first. */
+      switchAccount?: boolean;
     } = {}): Promise<LicenceRenewal> => {
       const signInNow = async () => {
-        const account = await invokeDesktop<{ signedIn: boolean }>(
-          "licence_sign_in",
-        );
+        const account = await invokeDesktop<{
+          signedIn: boolean;
+          alreadySignedIn?: boolean;
+        }>("licence_sign_in", switchAccount ? { switchAccount: true } : {});
         if (!account.signedIn) throw new Error("not signed in");
+        // Asked to switch, and the CLI kept the sign-in it had: renewing would be refused again.
+        if (switchAccount && account.alreadySignedIn)
+          throw new Error("not signed out");
       };
       const renew = () =>
         invokeDesktop<{
           outcome: string;
           reason?: string | null;
+          licenceOrganization?: string;
+          signedInOrganization?: string;
         }>("renew_licence", accepted ? { acceptedEulaVersion: accepted } : {});
       if (signIn) await signInNow();
       let report = await renew();
@@ -212,6 +236,26 @@ export function renewLicenceMutationOptions(queryClient: QueryClient) {
       if (report.outcome === "completed") return { step: "renewed" };
       if (report.reason === "authentication-required")
         return { step: "sign-in" };
+      // The desktop app sends no renewal for another organization's license (`other-organization`),
+      // and reads a refused one as its own reason (`licence-unverified`, a Mac on 1.2.23). Renew
+      // again would be refused again: the step is the sign-in to the license's organization where
+      // the two names differ, and getting help where they don't.
+      if (
+        report.reason === "other-organization" ||
+        report.reason === "licence-unverified"
+      ) {
+        const { licenceOrganization, signedInOrganization } = report;
+        return licenceOrganization &&
+          signedInOrganization &&
+          licenceOrganization !== signedInOrganization
+          ? {
+              step: "other-organization",
+              licenceOrganization,
+              signedInOrganization,
+              again: Boolean(signIn && switchAccount),
+            }
+          : { step: "get-help" };
+      }
       if (report.reason === "eula-acceptance-required") {
         const terms = await invokeDesktop<{
           status: string;

@@ -64,6 +64,7 @@ pub mod release_images;
 pub mod saved_intent;
 pub mod security_floor;
 pub mod setup_cause;
+pub mod setup_finished;
 pub mod shell_updates;
 pub mod sign_in_redirect;
 pub mod speech;

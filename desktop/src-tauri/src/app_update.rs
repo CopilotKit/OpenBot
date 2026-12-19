@@ -5,9 +5,11 @@
 //! offer) both ask the shell what to offer; neither reaches the network itself. A browser showing a
 //! self-hosted OpenBot has no shell to ask, so it never asks the feed anything.
 //!
-//! Offered only where the updater can install it: a stable, unpinned build whose configuration
-//! carries `plugins.updater` (the signed Mac and Windows releases). The feed is that block's own
-//! `endpoints`, read in the updater's order, so the banner and the install read the same file.
+//! Offered only where the updater can install it: a stable, unpinned build or a test build (a
+//! candidate or beta) whose configuration carries `plugins.updater`. The feed is that block's own
+//! `endpoints`, read in the updater's order, so the banner and the install read the same file. A
+//! test build also reads its channel's feed beside them (`channel_feeds`), and is offered whichever
+//! is newest.
 //!
 //! The person can close the banner. That is kept per version in the app's config directory, and
 //! a newer version than the one they closed brings it back.
@@ -52,13 +54,61 @@ pub const DISMISSED_FILE: &str = "app-update.json";
 
 /// The version this build is offered newer ones against, or `None` when it is offered none.
 ///
-/// The builds the updater serves: a stable release that is not pinned. Candidates (`-rc.N`,
-/// `-beta.N`) are pinned to the release they were made from and carry no updater, so an offer there
-/// could never be installed. Internal builds (`0.3.4-internal.<commits>.g…` after 0.3.3) are made from
-/// any branch, so no release is sure to contain what one runs; the next internal build replaces it.
+/// The builds the updater serves: a stable release that is not pinned, and a test build
+/// (`test_build`: a candidate or beta), pinned or not, which is offered the newest build of its
+/// own channel and every newer release (`Feed::offer`), as every desktop app's beta channel is.
+/// Internal builds (`0.3.4-internal.<commits>.g…` after 0.3.3) are made from any branch, so no
+/// release is sure to contain what one runs; the next internal build replaces it.
 pub fn offered_against(version: &Version, pinned: bool) -> Option<Version> {
-    (!pinned && version.pre.is_empty()).then(|| version.clone())
+    let offered = if version.pre.is_empty() {
+        !pinned
+    } else {
+        test_build(version)
+    };
+    offered.then(|| version.clone())
 }
+
+/**
+A test build: a candidate or a beta (`1.2.0-rc.5`, `1.2.0-beta.2`), never a stable release and never
+an internal build.
+
+Like Chrome Beta, VS Code Insiders, Slack's beta and electron-updater's `allowPrerelease` (on by
+default when the app's own version is a prerelease), a test build follows its own channel and still
+gets every release: Sparkle's beta channel cannot leave the default channel either. So a test build
+is offered whichever is newest by semver precedence (`1.2.0-rc.5 < 1.2.0-rc.6 < 1.2.0 < 1.2.24`): the
+newest build on its channel's feed (`channel_feeds`) or the newest release on its stable feeds.
+*/
+pub fn test_build(version: &Version) -> bool {
+    !version.pre.is_empty() && !internal(version)
+}
+
+/**
+The test channel's feeds for a test build, from the stable feeds it was configured with: the
+downloads mirror's `latest/latest.json` beside it as `test/latest.json`, which names the newest
+candidate or beta. GitHub has no address for its newest prerelease, so only the mirror carries one.
+None for a distributor's own feeds, and none at all for a stable build.
+*/
+pub fn channel_feeds(version: &Version, endpoints: &[reqwest::Url]) -> Vec<reqwest::Url> {
+    if !test_build(version) {
+        return Vec::new();
+    }
+    endpoints
+        .iter()
+        .filter_map(|feed| {
+            let base = feed.path().strip_suffix(STABLE_FEED)?;
+            let mut url = feed.clone();
+            url.set_path(&format!("{base}{CHANNEL_FEED}"));
+            url.set_query(None);
+            Some(url)
+        })
+        .collect()
+}
+
+/// Where the downloads mirror keeps the Latest release's feed.
+const STABLE_FEED: &str = "/latest/latest.json";
+
+/// Where the downloads mirror keeps the test channel's feed: the newest candidate or beta.
+pub const CHANNEL_FEED: &str = "/test/latest.json";
 
 /**
 The variable that points an internal build at a test feed, so the background download of an update
@@ -213,11 +263,22 @@ fn release(version: &Version) -> (u64, u64, u64) {
     (version.major, version.minor, version.patch)
 }
 
-/// What `named` offers this build: its version, when that is a stable release strictly newer than
-/// `current` with a signed archive for this machine. A candidate is never offered to a stable app.
+/**
+What `named` offers this build, when it has a signed archive for this machine.
+
+A stable build: a stable release strictly newer than `current`. A candidate is never offered to it.
+
+A test build (`test_build`): any release or test build newer than `current` by semver precedence,
+build metadata aside, so `1.2.0` and `1.2.24` are newer than `1.2.0-rc.5`, and so is `1.2.0-rc.6`.
+Never an internal build.
+*/
 fn offered(current: &Version, named: &Named) -> Option<Version> {
-    (named.version.pre.is_empty() && release(&named.version) > release(current) && named.signed)
-        .then(|| named.version.clone())
+    let newer = if test_build(current) {
+        !internal(&named.version) && named.version.cmp_precedence(current).is_gt()
+    } else {
+        named.version.pre.is_empty() && release(&named.version) > release(current)
+    };
+    (newer && named.signed).then(|| named.version.clone())
 }
 
 /// What a feed offers this build: its version, when that is a stable release strictly newer than
@@ -357,18 +418,24 @@ pub struct Offer {
 pub struct Feed {
     pub current: Version,
     pub endpoints: Vec<reqwest::Url>,
+    /// A test build's own channel's feeds (`channel_feeds`); none for a stable build.
+    pub channel: Vec<reqwest::Url>,
     pub platform: String,
 }
 
 impl Feed {
-    /// This build's feed, or `None` for a build offered no updates: an internal, candidate or
-    /// pinned build (`offered_against`), one without the updater (`endpoints`), or a machine the
-    /// updater has no name for (`platform`). The schedule and a check somebody asks for both start
-    /// here, so they agree on which builds are offered anything.
+    /// This build's feed, or `None` for a build offered no updates: an internal or pinned stable
+    /// build (`offered_against`), one without the updater (`endpoints`), or a machine the updater
+    /// has no name for (`platform`). A test build is offered updates whenever it carries the
+    /// updater. The schedule and a check somebody asks for both start here, so they agree on which
+    /// builds are offered anything.
     pub fn of(version: &Version, pinned: bool, updater: Option<&Value>) -> Option<Self> {
+        let current = offered_against(version, pinned)?;
+        let endpoints = endpoints(updater)?;
         Some(Self {
-            current: offered_against(version, pinned)?,
-            endpoints: endpoints(updater)?,
+            channel: channel_feeds(&current, &endpoints),
+            current,
+            endpoints,
             platform: platform()?,
         })
     }
@@ -389,8 +456,50 @@ impl Feed {
     is newer than this build; when this build is already at or past it, nothing is. A server's
     release whose feed can't be named or doesn't exist bounds the app to nothing past it, since
     whether the latest is inside its window can't be told.
+
+    A test build is also offered the newest build of its own channel (`channel_offer`), when that
+    is newer than the release offered, and it installs from that channel's feed. The person asked to
+    test, so the company's OpenBot doesn't hold the channel back.
     */
     pub fn offer(&self, server: Option<&Version>) -> Result<Option<Offer>, String> {
+        let release = self.release_offer(server)?;
+        Ok(match self.channel_offer() {
+            Some(test)
+                if release.as_ref().is_none_or(|release| {
+                    test.version.cmp_precedence(&release.version).is_gt()
+                }) =>
+            {
+                Some(test)
+            }
+            _ => release,
+        })
+    }
+
+    /**
+    The newest build on a test build's own channel (`channel`), when it is newer than this build,
+    with the feed it was read from, which the updater then installs from alone. A channel feed
+    that can't be read offers nothing: the releases are still offered from the stable feeds.
+    */
+    fn channel_offer(&self) -> Option<Offer> {
+        for feed in &self.channel {
+            match fetch(std::slice::from_ref(feed), &self.platform) {
+                Ok(named) => {
+                    return offered(&self.current, &named).map(|version| Offer {
+                        version,
+                        from: Some(feed.clone()),
+                    })
+                }
+                Err(unread) => {
+                    log::info!("[app update] the test channel's feed: {}", unread.said);
+                }
+            }
+        }
+        None
+    }
+
+    /// The newest release this build is offered from its stable feeds, bounded by the company's
+    /// OpenBot on `server` (`offer`).
+    fn release_offer(&self, server: Option<&Version>) -> Result<Option<Offer>, String> {
         let latest = fetch(&self.endpoints, &self.platform).map_err(|unread| unread.said)?;
         let Some(newer) = offered(&self.current, &latest) else {
             return Ok(None);
@@ -462,7 +571,7 @@ pub enum Asked {
         version: String,
         current: String,
     },
-    /// This build never updates itself: an internal or candidate build, or one without the updater.
+    /// This build never updates itself: an internal build, or one without the updater.
     NotOffered {
         current: String,
     },
@@ -711,7 +820,8 @@ impl Known {
     */
     pub fn follow(&self, current: &Version, server: Option<Version>) -> bool {
         let server = server.map(|runs| Server {
-            ahead_of_app: release(&runs) > release(current),
+            // By precedence, so a test build's own release (1.2.0 against 1.2.0-rc.5) is ahead.
+            ahead_of_app: runs.cmp_precedence(current).is_gt(),
             release: runs,
         });
         let mut kept = self.server.lock().unwrap();
@@ -882,8 +992,10 @@ pub struct Status {
     /// This app's own version.
     pub current: String,
     pub installing: Option<Installing>,
-    /// Whether this build updates itself (`Feed::of` finds it a feed). An internal or candidate
-    /// build, or one without the updater, never does, and a window says so up front.
+    /// Whether this build updates itself (`Feed::of` finds it a feed). An internal build, or one
+    /// without the updater (every candidate and beta signed before they carried it), never does,
+    /// and a window says so up front. OpenBot's page also offers a test build that doesn't a
+    /// download, once it is behind the OpenBot's release (`current`).
     pub updates_itself: bool,
     /// How ready the offered version is to install (`Readiness`), when OpenBot has started on it.
     pub ready: Option<Readiness>,
@@ -1229,18 +1341,102 @@ mod tests {
         assert_eq!(known.newer(), None);
     }
 
+    /// Internal builds and pinned stable builds are offered nothing. A test build (a candidate or
+    /// beta), which is pinned to its release's images, is offered updates like any release.
     #[test]
-    fn internal_candidate_and_pinned_builds_are_never_offered_anything() {
+    fn internal_and_pinned_stable_builds_are_never_offered_anything_and_test_builds_are() {
         assert_eq!(offered_against(&v("0.3.1"), false), Some(v("0.3.1")));
         assert_eq!(offered_against(&v("0.3.1"), true), None);
         for build in [
             "0.3.1-internal.729.g14212047",
             "0.3.4-internal.860.g3b400d2c1abc",
-            "0.3.2-rc.1",
-            "0.3.2-beta.1",
+            "1.2.0-rc.5.internal.731.gabc123456789",
         ] {
             assert_eq!(offered_against(&v(build), false), None, "{build}");
+            assert!(!test_build(&v(build)), "{build}");
         }
+        for build in ["0.3.2-rc.1", "0.3.2-beta.1", "1.2.0-rc.5"] {
+            for pinned in [false, true] {
+                assert_eq!(
+                    offered_against(&v(build), pinned),
+                    Some(v(build)),
+                    "{build}"
+                );
+            }
+            assert!(test_build(&v(build)), "{build}");
+        }
+    }
+
+    /// A test build reads the mirror's test channel beside the stable feeds; a stable build never
+    /// does, and a distributor's own feed has no channel to read.
+    #[test]
+    fn a_test_build_reads_its_channel_from_the_downloads_mirror() {
+        let signed: Value = serde_json::from_str(include_str!("../tauri.macos-signing.conf.json"))
+            .expect("the signing overlay is JSON");
+        let feeds = endpoints(Some(&signed["plugins"]["updater"])).unwrap();
+        assert_eq!(
+            channel_feeds(&v("1.2.0-rc.5"), &feeds)
+                .iter()
+                .map(reqwest::Url::as_str)
+                .collect::<Vec<_>>(),
+            ["https://downloads.copilotkit.ai/test/latest.json"]
+        );
+        for build in ["1.2.24", "1.2.25-internal.3.gabc123456789"] {
+            assert!(channel_feeds(&v(build), &feeds).is_empty(), "{build}");
+        }
+        let theirs =
+            [reqwest::Url::parse("https://updates.example.com/openbot/latest.json").unwrap()];
+        assert!(channel_feeds(&v("1.2.0-rc.5"), &theirs).is_empty());
+        let feed = Feed::of(&v("1.2.0-rc.5"), true, Some(&signed["plugins"]["updater"]))
+            .expect("a signed test build is offered updates");
+        assert_eq!(feed.endpoints, feeds, "the releases from the same feeds");
+        assert_eq!(feed.channel.len(), 1);
+    }
+
+    /// The real feed, read by a test build: every newer release and test build is newer by
+    /// semver precedence, the matching release included; an older one, the build itself, an
+    /// internal build and build metadata are not.
+    #[test]
+    fn a_test_build_is_offered_any_newer_release_or_test_build_of_the_real_feed() {
+        let current = v("1.2.0-rc.5");
+        for newer in [
+            "1.2.0-rc.6",
+            "1.2.1-beta.1",
+            "1.2.0",
+            "1.2.24",
+            "1.3.0-rc.1",
+        ] {
+            assert_eq!(
+                super::newer(&current, real_feed_at(newer).as_bytes(), "darwin-aarch64"),
+                Ok(Some(v(newer))),
+                "{newer}"
+            );
+        }
+        for not in [
+            "1.2.0-rc.4",
+            "1.2.0-rc.5",
+            // semver orders identifiers as text: a beta comes before a candidate.
+            "1.2.0-beta.9",
+            "1.2.0-rc.5+mac",
+            "1.1.9",
+            "1.2.0-rc.6.internal.3.gabc123456789",
+            "1.2.1-internal.3.gabc123456789",
+        ] {
+            assert_eq!(
+                super::newer(&current, real_feed_at(not).as_bytes(), "darwin-aarch64"),
+                Ok(None),
+                "{not}"
+            );
+        }
+        // Real semver, not string order: rc.10 is after rc.9.
+        assert_eq!(
+            super::newer(
+                &v("1.2.0-rc.9"),
+                real_feed_at("1.2.0-rc.10").as_bytes(),
+                "darwin-aarch64"
+            ),
+            Ok(Some(v("1.2.0-rc.10")))
+        );
     }
 
     /// The Windows installer's SemverCompare and this app order versions with this same `semver`
@@ -1780,14 +1976,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&config);
     }
 
-    /// Internal and candidate builds, and builds without the updater, say so, and never read a feed.
+    /// Internal builds, and builds without the updater (every test build signed before they
+    /// carried it, rc.5 among them), say so, and never read a feed.
     #[test]
     fn a_build_offered_no_updates_says_so_without_reading_anything() {
         let url = reqwest::Url::parse("http://127.0.0.1:9/latest.json").unwrap();
         let release = release_updater(&url);
         assert_eq!(Feed::of(&v("0.3.2"), false, None), None);
         assert_eq!(Feed::of(&v("0.3.2"), true, Some(&release)), None);
-        for build in ["0.3.2-internal.731.gabc1234", "0.3.3-rc.1"] {
+        assert_eq!(Feed::of(&v("1.2.0-rc.5"), true, None), None);
+        for build in [
+            "0.3.2-internal.731.gabc1234",
+            "0.3.3-rc.1.internal.2.gabc123456789",
+        ] {
             assert_eq!(Feed::of(&v(build), false, Some(&release)), None, "{build}");
         }
         assert_eq!(
@@ -1901,6 +2102,8 @@ mod tests {
     struct Feeds {
         base: String,
         releases: Arc<Mutex<Vec<(String, String)>>>,
+        /// The test channel's newest build, at the mirror's `test/latest.json`; 404 until one is cut.
+        channel: Arc<Mutex<Option<String>>>,
         asked: Arc<Mutex<Vec<String>>>,
     }
 
@@ -1909,8 +2112,9 @@ mod tests {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
             let releases: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
+            let channel: Arc<Mutex<Option<String>>> = Arc::default();
             let asked: Arc<Mutex<Vec<String>>> = Arc::default();
-            let (serving, seen) = (releases.clone(), asked.clone());
+            let (serving, testing, seen) = (releases.clone(), channel.clone(), asked.clone());
             std::thread::spawn(move || {
                 for stream in listener.incoming() {
                     let Ok(mut stream) = stream else { return };
@@ -1924,9 +2128,15 @@ mod tests {
                         .to_owned();
                     seen.lock().unwrap().push(path.clone());
                     let releases = serving.lock().unwrap().clone();
-                    let latest = releases.last().map(|(_, feed)| feed.clone());
+                    // A prerelease is never the Latest release.
+                    let latest = releases
+                        .iter()
+                        .rev()
+                        .find(|(tag, _)| !tag.contains('-'))
+                        .map(|(_, feed)| feed.clone());
                     let body = match path.as_str() {
                         "/latest/latest.json" | "/releases/latest/download/latest.json" => latest,
+                        "/test/latest.json" => testing.lock().unwrap().clone(),
                         _ => releases
                             .iter()
                             .find(|(tag, _)| {
@@ -1948,8 +2158,21 @@ mod tests {
             Self {
                 base,
                 releases,
+                channel,
                 asked,
             }
+        }
+
+        /// The test build `version` is cut on `published`: a GitHub prerelease with its own
+        /// `releases/download/v<version>/latest.json`, never Latest, and the newest build on the
+        /// mirror's test channel.
+        fn cut(&self, version: &str, published: &str) {
+            let feed = release_feed_at(version, published);
+            self.releases
+                .lock()
+                .unwrap()
+                .insert(0, (format!("v{version}"), feed.clone()));
+            *self.channel.lock().unwrap() = Some(feed);
         }
 
         /// `version` is published on `published`, and is the Latest release from now on.
@@ -2195,6 +2418,117 @@ mod tests {
                 .any(|path| path.contains("/releases/download/v1.2.23/")),
             "the staged release's own feed was read"
         );
+    }
+
+    /**
+    OpenBot Desktop 1.2.0-rc.5 never updated: a test build was offered nothing, so it ran on while
+    1.2.0 through 1.2.24 shipped. A test build is now offered the newest of its own channel and the
+    releases, as Chrome Beta, VS Code Insiders, Slack's beta and electron-updater's prerelease apps
+    are, through the real feeds on 127.0.0.1; and a stable build still never sees the channel.
+    */
+    #[test]
+    fn a_test_build_is_offered_the_newest_of_its_channel_and_the_releases() {
+        let feeds = Feeds::start();
+        feeds.publish("1.1.9", "2026-11-20T06:00:00Z");
+        feeds.cut("1.2.0-rc.5", "2026-11-25T06:00:00Z");
+        let rc5 = feeds.feed("1.2.0-rc.5");
+
+        // The test channel names rc.5 itself, and the Latest release is older: nothing.
+        assert_eq!(rc5.offer(None), Ok(None));
+        feeds.asked();
+
+        // The next candidate: offered, and installed from the channel's feed alone.
+        feeds.cut("1.2.0-rc.6", "2026-11-26T06:00:00Z");
+        let channel = format!("{}/test/latest.json", feeds.base);
+        let offer = rc5.offer(None).unwrap().unwrap();
+        assert_eq!(offer.version, v("1.2.0-rc.6"));
+        assert_eq!(
+            offer.from.as_ref().map(reqwest::Url::as_str),
+            Some(channel.as_str())
+        );
+
+        // The release it was a candidate for: newer than every candidate of it.
+        feeds.publish("1.2.0", "2026-11-28T06:00:00Z");
+        let offer = rc5.offer(None).unwrap().unwrap();
+        assert_eq!((offer.version, offer.from), (v("1.2.0"), None));
+
+        // Weeks of releases later, as on 16 December 2026: the newest release, from the stable
+        // feeds, which the updater reads as it does for every release.
+        feeds.publish("1.2.16", "2026-12-11T04:50:40Z");
+        feeds.publish("1.2.24", "2026-12-16T20:05:56Z");
+        feeds.asked();
+        let offer = rc5.offer(None).unwrap().unwrap();
+        assert_eq!((offer.version, offer.from), (v("1.2.24"), None));
+        assert_eq!(feeds.asked(), ["/latest/latest.json", "/test/latest.json"]);
+
+        // Kept, so the banner offers it and the background download starts on it.
+        let known = Known::default();
+        known.read(&rc5).unwrap();
+        assert_eq!(known.newer(), Some(v("1.2.24")));
+        assert_eq!(known.install_from(), None);
+        assert_eq!(
+            status(&known, &v("1.2.0-rc.5"), None, true, false)
+                .version
+                .as_deref(),
+            Some("1.2.24")
+        );
+
+        // The next line's candidate, newer than every release: the channel's, from its feed.
+        feeds.cut("1.3.0-rc.1", "2026-12-17T06:00:00Z");
+        let offer = rc5.offer(None).unwrap().unwrap();
+        assert_eq!(offer.version, v("1.3.0-rc.1"));
+        assert_eq!(
+            offer.from.as_ref().map(reqwest::Url::as_str),
+            Some(channel.as_str())
+        );
+
+        // A stable build never reads the channel, nor is offered what it names.
+        feeds.asked();
+        assert_eq!(feeds.feed("1.2.24").offer(None), Ok(None));
+        let offer = feeds.feed("1.2.16").offer(None).unwrap().unwrap();
+        assert_eq!((offer.version, offer.from), (v("1.2.24"), None));
+        assert!(!feeds.asked().iter().any(|path| path.starts_with("/test/")));
+    }
+
+    /// The test channel's feed is the mirror's alone. Before one exists, or while it can't be read,
+    /// a test build is still offered the releases; and a stable feed that can't be read is still a
+    /// failed check, as for every build.
+    #[test]
+    fn a_test_build_without_a_channel_feed_is_still_offered_the_releases() {
+        let feeds = Feeds::start();
+        feeds.publish("1.2.24", "2026-12-16T20:05:56Z");
+        let rc5 = feeds.feed("1.2.0-rc.5");
+        let offer = rc5.offer(None).unwrap().unwrap();
+        assert_eq!((offer.version, offer.from), (v("1.2.24"), None));
+        assert_eq!(feeds.asked(), ["/latest/latest.json", "/test/latest.json"]);
+
+        let (down, server) = serve(vec![(503, "<html>down</html>".into())]);
+        let mut unread = rc5.clone();
+        unread.endpoints = vec![down];
+        assert!(unread.offer(None).is_err());
+        server.join().unwrap();
+    }
+
+    /// Connected to a company's OpenBot on its release, a test build is behind it and is offered
+    /// the release (by precedence, 1.2.0 is ahead of 1.2.0-rc.5), bounded by the server's window
+    /// as every build is.
+    #[test]
+    fn a_company_openbot_on_the_release_of_a_test_build_is_ahead_of_it() {
+        let known = Known::default();
+        assert!(known.follow(&v("1.2.0-rc.5"), Some(v("1.2.0"))));
+        assert_eq!(known.server_ahead(), Some(v("1.2.0")));
+        assert!(known.follow(&v("1.2.0"), Some(v("1.2.0"))));
+        assert_eq!(known.server_ahead(), None);
+
+        let feeds = Feeds::start();
+        feeds.publish("1.2.0", "2026-11-28T06:00:00Z");
+        feeds.publish("1.2.24", "2026-12-16T20:05:56Z");
+        let offer = feeds
+            .feed("1.2.0-rc.5")
+            .offer(Some(&v("1.2.0")))
+            .unwrap()
+            .unwrap();
+        assert_eq!((offer.version, offer.from), (v("1.2.24"), None));
     }
 
     /// The window is `scripts/support-window-days.ts`'s: whole UTC days, a release published on

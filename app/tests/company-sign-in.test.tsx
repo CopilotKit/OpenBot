@@ -391,10 +391,11 @@ test("held out of one organization, she switches to another of hers from the pag
       await view.findByRole("button", { name: "Switch organization" }),
     );
     const menu = await view.findByRole("menu");
-    // Her other organizations, not the one holding her out.
+    // Her other organizations, not the one holding her out. Her own reads "Personal", as in the
+    // account menu's switcher (organizationLabel).
     expect(within(menu).queryByText(HARBOR.name)).toBeNull();
     await person.click(
-      within(menu).getByRole("menuitem", { name: "Ines's organization" }),
+      within(menu).getByRole("menuitem", { name: "Personal" }),
     );
     // Loaded afresh, once, only after the server and the app both work in the one she picked.
     await waitFor(() => expect(opened).toHaveLength(1));

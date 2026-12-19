@@ -1,6 +1,7 @@
 import type { ActivityMessage, Message, ToolCall } from "@ag-ui/core";
 import { answeredBy } from "@openbot/shared/handoff-markers";
 import { pointedCallId } from "@openbot/shared/openbot-notes";
+import { isProgressLine } from "@openbot/shared/progress-update";
 import {
   isImportedMessageId,
   type NotInExport,
@@ -14,6 +15,10 @@ import {
   readTaskReport,
 } from "@openbot/shared/orchestration";
 import { personsOwnContent } from "@openbot/shared/persons-words";
+import {
+  readSubagentDone,
+  readSubagentLaunched,
+} from "@openbot/shared/subagent";
 import { leftOutOfTranscript } from "@openbot/shared/tool-steps";
 import { classifyAttachment } from "@/lib/channels/attachments";
 import { readBack } from "@/lib/copilot/live-window";
@@ -53,6 +58,13 @@ export type VisibleChatItem =
    * activity type anybody registers.
    */
   | { kind: "activity"; id: string; message: ActivityMessage }
+  /**
+   * A line a Bot said about its work while it worked, on AG-UI's reasoning channel: a Claude model's
+   * progress update ("Found the sheet; updating the Fabrikam row next."), or the reasoning a Bot
+   * connected over AG-UI chose to show. Never the Bot's answer, and never drawn as its words: it is a
+   * status line, folded into the turn's "Worked through" line with the steps (`foldTurnWork`).
+   */
+  | { kind: "progress"; id: string; text: string }
   /**
    * EVERY file a person attached to one turn, pulled out of the array form of its content.
    *
@@ -519,12 +531,24 @@ export function toVisibleChatItems(
     // Both passes over this array are guarded, not just this one: a guard on only the first would
     // move the throw into the flatMap below rather than remove it.
     if (!isReadableMessage(message)) continue;
-    if (isToolResult(message))
-      results.set(
-        message.toolCallId,
-        // A result cut short here and read back whole as its step was opened (`live-window.ts`).
-        readBack(message.toolCallId) ?? toolResultText(message.content),
-      );
+    /*
+     * A HELPER STARTED IN THE BACKGROUND (shared/subagent.ts `SubagentLaunched`): its call was
+     * answered at once, and its result comes later in a message of its own. The call is drawn as
+     * still working until that message is here, and then from the result it holds, as a helper that
+     * ran in place is drawn from its call's answer.
+     */
+    const done = readSubagentDone(message);
+    if (done) {
+      results.set(done.toolCallId, JSON.stringify(done.result));
+      continue;
+    }
+    if (isToolResult(message)) {
+      // A result cut short here and read back whole as its step was opened (`live-window.ts`).
+      const text =
+        readBack(message.toolCallId) ?? toolResultText(message.content);
+      if (text !== undefined && readSubagentLaunched(text)) continue;
+      results.set(message.toolCallId, text);
+    }
   }
   // A read the server answered with a pointer to an earlier call is drawn from that call's answer.
   resolvePointers(results);
@@ -662,9 +686,35 @@ export function toVisibleChatItems(
      * bail below meant the turn rendered as silence.
      */
     if (message.role === "activity") {
+      // A background helper's result is drawn on the call that started it, never as a row of its own.
+      if (readSubagentDone(message)) return [];
       // A canvas surface with nothing in it yet (no root): no card that would open an empty canvas.
       if (isEmptyCanvasSurface(message)) return [];
       return [{ kind: "activity", id: message.id, message }];
+    }
+
+    /*
+     * WHAT A BOT SAYS ABOUT ITS WORK IS A STATUS LINE, NEVER ITS ANSWER. A reasoning message with
+     * words in it is drawn as a line among the turn's steps; one with none (reasoning kept only to be
+     * passed back to the model, `encryptedValue`) draws nothing.
+     *
+     * FOUND IN DOGFOODING (16 Dec 2026): Claude Sonnet 5.5's progress update was drawn as the Bot's
+     * words, and once the update's summary was a summarizing model declining to summarize ("The
+     * narration you've sent is a general explanation ... I'll leave it at that rather than invent a
+     * rewrite."), that sentence stood in for the Bot's answer. Claude and ChatGPT keep what is said
+     * about the work in a folded "Thought" or "Thinking" area of its own, apart from the answer
+     * (platform.claude.com, Thinking, "Progress updates between tool calls": "render those" as a
+     * status line, read 16 Dec 2026), and so does this, for every Bot that sends reasoning. A line
+     * that talks about its own input rather than the work is left out here too, by the rule every
+     * engine reads (shared/progress-update.ts), so a connected Bot's, and one saved before the
+     * engines kept to it, is dropped the same way.
+     */
+    if (message.role === "reasoning") {
+      const text =
+        typeof message.content === "string" ? message.content.trim() : "";
+      return isProgressLine(text)
+        ? [{ kind: "progress", id: message.id, text }]
+        : [];
     }
 
     if (message.role !== "user") return [];

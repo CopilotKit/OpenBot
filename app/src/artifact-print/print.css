@@ -6,6 +6,7 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/inter";
 @import "../theme.css";
+@import "../lib/generated/tenant-theme.css";
 /* A document's words are set as on screen: typeset, tuned as the app tunes it. */
 @import "../typeset.css";
 @import "../bot-markdown.css";

@@ -48,6 +48,7 @@ import {
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { orderBots } from "@/lib/bots/order";
+import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
 import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
@@ -166,7 +167,11 @@ export function latestChannelWith(
   let latest: ChannelSummary | undefined;
   let latestAt = "";
   for (const channel of channels ?? []) {
-    if (channel.agentIds.length !== 1 || channel.agentIds[0] !== agentId)
+    if (
+      opensAsGroup(channel) ||
+      channel.agentIds.length !== 1 ||
+      channel.agentIds[0] !== agentId
+    )
       continue;
     const at = channel.lastMessageAt ?? channel.createdAt;
     if (at > latestAt) {
@@ -332,10 +337,9 @@ function ThreadRow({
   const [pinProblem, setPinProblem] = useState<Failure | null>(null);
   const unread = isUnread(channel, open ? channel.id : undefined);
   const title = channel.summary || untitledLine(channel) || channel.name;
-  const link: LinkProps =
-    channel.agentIds.length > 1
-      ? { to: "/group/$channelId", params: { channelId: channel.id } }
-      : { to: "/channel/$channelId", params: { channelId: channel.id } };
+  const link: LinkProps = opensAsGroup(channel)
+    ? { to: "/group/$channelId", params: { channelId: channel.id } }
+    : { to: "/channel/$channelId", params: { channelId: channel.id } };
   return (
     <>
       <ContextMenu>

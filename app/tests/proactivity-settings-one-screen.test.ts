@@ -55,6 +55,26 @@ export const PROACTIVITY_SETTINGS: Record<string, string> = {
   schedule: "_authed/_app/bots.$agentId.proactivity_.schedule.tsx",
 };
 
+/*
+ * ONE SCREEN FOR EACH PERSON, WHERE BOT ADMIN TAKES A BOT'S PAGE OVER. In Bot admin, whoever sets a
+ * Bot up has its pages as tabs there: the Bot's own page sends them to its tab (`openInBotAdmin`,
+ * lib/bot-admin/redirect.ts), and everybody else keeps the page. So a setting listed on such a page
+ * is drawn on its Bot admin tab too, by the same component: each person still reaches it on exactly
+ * one screen, and the two can't drift apart, because they are one control. Each entry names the
+ * page, the tab's route file and the address the page sends to; the tests below hold the page to
+ * really sending there, and the tab to drawing the very same controls.
+ */
+export const BOT_ADMIN_TAKES_OVER: Record<
+  string,
+  { tab: string; address: string }
+> = {
+  // Bot admin's Routines & triggers tab has the Bot's proactivity under its routines.
+  "_authed/_app/bots.$agentId.proactivity.tsx": {
+    tab: "_authed/_app/bot-admin.$botId.routines.tsx",
+    address: "/bot-admin/$botId/routines",
+  },
+};
+
 const SRC = resolve(import.meta.dir, "../src");
 const ROUTES = join(SRC, "routes");
 
@@ -179,10 +199,44 @@ test("every proactivity setting is on exactly one screen, the one listed for it"
     [...homes].map(([id, at]) => [id, [...at].sort()]),
   );
   const listed = Object.fromEntries(
-    Object.entries(PROACTIVITY_SETTINGS).map(([id, route]) => [id, [route]]),
+    Object.entries(PROACTIVITY_SETTINGS).map(([id, route]) => {
+      const takenOver = BOT_ADMIN_TAKES_OVER[route];
+      return [id, takenOver ? [route, takenOver.tab].sort() : [route]];
+    }),
   );
-  // One screen each, the listed one, and nothing marked that isn't listed.
+  // One screen each, the listed one (and its Bot admin tab, for whoever it sends there), and
+  // nothing marked that isn't listed.
   expect(found).toEqual(listed);
+});
+
+test("a page Bot admin takes over sends there, and its tab draws the same controls", () => {
+  for (const [page, { tab, address }] of Object.entries(BOT_ADMIN_TAKES_OVER)) {
+    const source = read(join(ROUTES, page));
+    // The page sends whoever sets the Bot up to the tab, by the shared redirect.
+    expect({ page, sends: /\bopenInBotAdmin\(/.test(source) }).toEqual({
+      page,
+      sends: true,
+    });
+    expect({ page, to: source.includes(`"${address}"`) }).toEqual({
+      page,
+      to: true,
+    });
+    // The tab is the route at that address.
+    expect({
+      tab,
+      address: read(join(ROUTES, tab)).includes(`"/_authed/_app${address}"`),
+    }).toEqual({ tab, address: true });
+    // The same files draw each of the page's settings on both: one control, two ways in.
+    const drawing = (route: string) =>
+      [...reachable(join(ROUTES, route))]
+        .filter((file) => settingsIn(file).ids.length > 0)
+        .map((file) => relative(SRC, file))
+        .sort();
+    expect({ tab, drawing: drawing(tab) }).toEqual({
+      tab,
+      drawing: drawing(page),
+    });
+  }
 });
 
 test("the walk sees a setting a route pulls in through another file", () => {

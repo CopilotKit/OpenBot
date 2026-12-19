@@ -58,6 +58,7 @@ import {
   turnsGoingAway,
 } from "@/lib/channels/turns-finished-away";
 import type { ModelFallback } from "@/lib/copilot/model-fallback";
+import type { PartsNotLoaded } from "@/lib/copilot/parts-not-loaded";
 import type { Retrying } from "@/lib/copilot/reconnecting";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import type { Failure } from "@/lib/load-failure";
@@ -96,6 +97,7 @@ export function ConversationView({
   commands,
   channelId,
   holdsFilesUntilSent = false,
+  severalAgents = false,
   attachmentLimits,
   disabled = false,
   onSendHeld,
@@ -106,12 +108,14 @@ export function ConversationView({
   refusals,
   stoppedNotice,
   carryOn,
+  onStopResume,
   continueStopped,
   stoppedDismissed,
   onDismissStopped,
   working,
   reconnecting = null,
   modelFallbacks,
+  partsNotLoaded,
   stoppable,
   queueWhileBusy = false,
   queueKey,
@@ -163,6 +167,8 @@ export function ConversationView({
    * creates the conversation. See `Composer`.
    */
   holdsFilesUntilSent?: boolean;
+  /** One message may name several Bots, each answering in turn: a shared conversation's first one. */
+  severalAgents?: boolean;
   /** How large a picked file may be, forwarded to the composer (`useAttachmentLimits`). */
   attachmentLimits?: ComposerAttachmentLimits;
   disabled?: boolean;
@@ -195,6 +201,11 @@ export function ConversationView({
    */
   carryOn?: string;
   /**
+   * Stops a turn that goes on by itself at a usage limit's reset, before it does (the transcript's
+   * `onStopResume`), given when it would have.
+   */
+  onStopResume?: (resumesAt: number) => void;
+  /**
    * What Continue says for the person under OpenBot's note on work it stopped at a limit (the
    * transcript's `onContinueStopped`). Sent as Continue is.
    */
@@ -209,6 +220,8 @@ export function ConversationView({
   reconnecting?: Retrying | null;
   /** Answers given on another model after a refusal; see the transcript's `modelFallbacks`. */
   modelFallbacks?: ReadonlyMap<string, ModelFallback>;
+  /** Parts of the Bot a run went on without; see the transcript's `partsNotLoaded`. */
+  partsNotLoaded?: ReadonlyMap<string, PartsNotLoaded>;
   /**
    * There is a run for Stop to abort, which is a narrower fact than `pending` and is the honest one
    * to draw a Stop button from. Defaults to `pending` for a caller with no gap between the two.
@@ -291,7 +304,7 @@ export function ConversationView({
    */
   composerOpening?: number;
   /**
-   * The conversation is still being made: the "Picking a Bot" placeholder. Its box is live, and what
+   * The conversation is still being made: the placeholder (`/start`). Its box is live, and what
    * is typed there goes on to the conversation's box (`draftKey`, `handDraftOn`); nothing about the
    * conversation itself, such as the ask to star OpenBot, is offered until it exists.
    */
@@ -1038,9 +1051,11 @@ export function ConversationView({
           {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
           {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
           {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
+          {...(stopped && onStopResume && !readOnly ? { onStopResume } : {})}
           working={working}
           reconnecting={reconnecting}
           {...(modelFallbacks ? { modelFallbacks } : {})}
+          {...(partsNotLoaded ? { partsNotLoaded } : {})}
         />
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}
@@ -1064,7 +1079,7 @@ export function ConversationView({
          * every time, mostly empty, so its presence says nothing. It also waits while OpenBot Desktop has not yet
          * said whether notifications are on (`checking`), or the card could draw, be counted as
          * shown, and vanish when the answer is "not asked yet". And never in a conversation that
-         * cannot take a message yet or at all: the brief "Picking a Bot" screen, or one whose Bot was
+         * cannot take a message yet or at all: the brief placeholder (`/start`), or one whose Bot was
          * deleted.
          */}
         {disabled ||
@@ -1113,6 +1128,7 @@ export function ConversationView({
           // No channel yet: this box's Send makes the conversation (`/channel/new`).
           startsConversation={channelId === undefined}
           dropArea={dropArea}
+          severalAgents={severalAgents}
           {...(attachmentLimits ? { attachmentLimits } : {})}
           {...(commands ? { commands } : {})}
           className="relative w-full mt-auto"

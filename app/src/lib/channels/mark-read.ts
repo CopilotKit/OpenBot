@@ -6,7 +6,6 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { hasUnseenActivity } from "@/components/app-sidebar/app-sidebar";
 import { inSight } from "@/lib/notifications/show";
 import { markChannelReadMutationOptions } from "./mutations";
 import { useConversationOnScreen } from "./on-screen";
@@ -16,6 +15,7 @@ import {
   channelKeys,
   channelListQueryOptions,
 } from "./queries";
+import { hasUnseenActivity } from "./unread";
 
 const runEndListeners = new Map<string, Set<() => void>>();
 

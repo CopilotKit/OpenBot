@@ -14,6 +14,12 @@ concurrency:
   group: desktop-shell-updates-${{ github.ref }}
   cancel-in-progress: false
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   release-tag:
     name: Dispatched from a release tag
@@ -43,6 +49,10 @@ jobs:
     needs: release-tag
     environment: desktop-shell-signing
     runs-on: ${{ matrix.platform.runner }}
+    # Windows' own shell there, bash with pipefail on macOS and Linux (scripts/shell-parse.test.ts).
+    defaults:
+      run:
+        shell: ${{ matrix.platform.name == 'windows' && 'pwsh' || 'bash' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -86,9 +96,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: bash scripts/check-runner-tools.sh bash git rustup rustc cargo 7z cygpath curl sha256sum cut mktemp uname
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
       # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
       - name: Rust stable

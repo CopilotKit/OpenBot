@@ -1,4 +1,9 @@
 import DOMPurify, { type Config } from "dompurify";
+import {
+  cssWithoutOutsideLoads,
+  isOwnAddress,
+  ownSrcset,
+} from "@/lib/web-resources";
 
 /**
  * HTML and SVG a Bot wrote, made safe to draw inside the app.
@@ -6,65 +11,158 @@ import DOMPurify, { type Config } from "dompurify";
  * Typed artifacts render in the app's own page, not in the sandbox, so anything that could run,
  * load or submit is removed: scripts, event handlers, `javascript:` addresses, frames, forms,
  * stylesheets and inline styles that could load an address. Links open in a new tab with no
- * referrer. Images keep only https and raster data addresses. One DOMPurify instance with its own
- * hooks, so nothing here changes how the rest of the app sanitises.
+ * referrer. One DOMPurify instance with its own hooks, so nothing here changes how the rest of the
+ * app sanitises.
+ *
+ * NOTHING LOADS FROM ANOTHER HOST BEFORE A CLICK (lib/web-resources.ts). A picture keeps https, a
+ * raster `data:` address or this OpenBot's own; one from another host is held. In an html block
+ * an `<img>` keeps its place with its address moved to `data-web-image`, and the block draws Show
+ * image there (slide-blocks.tsx). In an SVG every address from another host is taken off and
+ * counted, and the diagram offers Show images, which draws it again with them (`web`). Everything
+ * else that would load by itself goes: a `srcset` candidate, a poster, a `background`, an `<object
+ * data>`, and every CSS `url()`, `image-set()` and `@import`, in a `style` attribute, a `<style>` or
+ * an SVG paint (`fill="url(…)"`).
  */
 
 let purifier: ReturnType<typeof DOMPurify> | undefined;
 
-/**
- * Set for the length of one sanitise on paper (the export's print page): a web address may be a
- * link a reader follows, but nothing is loaded from one.
- */
-let offline = false;
+export type SanitizeOptions = {
+  /**
+   * On paper (the export's print page): a web address may be a link a reader follows, but nothing
+   * is loaded from one.
+   */
+  offline?: boolean;
+  /** The person pressed Show images: a picture from another host in an SVG is drawn. */
+  web?: boolean;
+};
 
-export type SanitizeOptions = { offline?: boolean };
+/** What one sanitise was asked for, and how many addresses from another host it held. */
+let current: {
+  offline: boolean;
+  web: boolean;
+  held: number;
+  mode: "html" | "svg";
+} = {
+  offline: false,
+  web: false,
+  held: 0,
+  mode: "html",
+};
 
-function sanitizing<T>(options: SanitizeOptions | undefined, run: () => T): T {
-  offline = options?.offline ?? false;
+function sanitizing<T>(
+  options: SanitizeOptions | undefined,
+  mode: "html" | "svg",
+  run: () => T,
+): { value: T; held: number } {
+  current = {
+    offline: options?.offline ?? false,
+    web: options?.web ?? false,
+    held: 0,
+    mode,
+  };
   try {
-    return run();
+    const value = run();
+    return { value, held: current.held };
   } finally {
-    offline = false;
+    current = { offline: false, web: false, held: 0, mode: "html" };
   }
 }
 
-/** A CSS `url()` that isn't a reference inside the same SVG, and `@import`. */
-const OUTSIDE_URL = /url\(\s*(['"]?)(?!#)[^)]*\1\s*\)/gi;
-const IMPORT = /@import[^;]*;?/gi;
+/** Attributes that load the address they hold, whatever element they are on. */
+const LOADING = [
+  "poster",
+  "background",
+  "data",
+  "lowsrc",
+  "dynsrc",
+  "codebase",
+  "archive",
+  "manifest",
+  "icon",
+];
+
+/** A link is followed on a click; these are the elements an `href` is a link on. */
+const LINKS = new Set(["a", "area"]);
+
+/** Text a person reads, never CSS or an address. */
+const WORDS = new Set(["alt", "title", "aria-label", "data-web-image"]);
+
+const MAY_LOAD_CSS = /(?:url|image|image-set|cross-fade|src)\s*\(|@import|\\/i;
+
+/** A picture's address this sanitise keeps: a reference, a raster `data:`, https or our own. */
+function keepsAddress(name: string, node: Element, value: string): boolean {
+  const local = value.startsWith("#");
+  const raster = /^data:image\/(png|jpeg|gif|webp);base64,/i.test(value);
+  // On paper a web address stays only as a link to follow; a picture from it is not loaded.
+  const web =
+    /^https:\/\//i.test(value) &&
+    (!current.offline ||
+      (name === "href" && LINKS.has(node.nodeName.toLowerCase())));
+  return local || raster || web;
+}
 
 function instance() {
   if (purifier) return purifier;
   purifier = DOMPurify(window);
   purifier.addHook("uponSanitizeElement", (node, data) => {
-    // Mermaid's own stylesheet: kept, with anything that could load an address taken out.
+    // An SVG's own stylesheet (Mermaid draws with one): kept, with anything that could load taken out.
     if (data.tagName === "style" && node.textContent) {
-      node.textContent = node.textContent
-        .replace(IMPORT, "")
-        .replace(OUTSIDE_URL, "none");
+      const clean = cssWithoutOutsideLoads(node.textContent);
+      if (clean !== node.textContent) node.textContent = clean;
     }
   });
   purifier.addHook("uponSanitizeAttribute", (node, data) => {
     const name = data.attrName;
-    if (name === "style") {
-      data.attrValue = data.attrValue
-        .replace(IMPORT, "")
-        .replace(OUTSIDE_URL, "none");
-      return;
-    }
     if (name === "href" || name === "xlink:href" || name === "src") {
-      const value = data.attrValue.trim();
-      const local = value.startsWith("#");
-      // On paper a web address stays only as a link to follow; a picture from it is not loaded.
-      const web =
-        /^https:\/\//i.test(value) &&
-        (!offline || (name === "href" && node.nodeName.toLowerCase() === "a"));
-      const raster = /^data:image\/(png|jpeg|gif|webp);base64,/i.test(value);
-      if (!local && !web && !raster) data.keepAttr = false;
+      if (!keepsAddress(name, node, data.attrValue.trim()))
+        data.keepAttr = false;
     }
   });
   purifier.addHook("afterSanitizeAttributes", (node) => {
-    if (node.tagName === "A" && node.getAttribute("href")) {
+    const tag = node.nodeName.toLowerCase();
+    const outside = (value: string) => {
+      const trimmed = value.trim();
+      return !trimmed.startsWith("#") && !isOwnAddress(trimmed);
+    };
+    // A picture in an html block: held in its place, drawn as Show image.
+    const src = node.getAttribute("src");
+    if (src !== null && outside(src)) {
+      if (tag === "img" && current.mode === "html") {
+        node.setAttribute("data-web-image", src.trim());
+        node.removeAttribute("src");
+        node.removeAttribute("srcset");
+        current.held += 1;
+      } else if (!(current.web && current.mode === "svg")) {
+        node.removeAttribute("src");
+        current.held += 1;
+      }
+    }
+    for (const name of ["href", "xlink:href"]) {
+      const value = node.getAttribute(name);
+      if (value === null || LINKS.has(tag) || !outside(value)) continue;
+      // SVG's `<image>`, `<use>`, `<feImage>`: drawn only once Show images is pressed.
+      if (current.web && current.mode === "svg") continue;
+      node.removeAttribute(name);
+      current.held += 1;
+    }
+    for (const name of ["srcset", "imagesrcset"]) {
+      const value = node.getAttribute(name);
+      if (value === null) continue;
+      const kept = ownSrcset(value);
+      if (kept === undefined) node.removeAttribute(name);
+      else node.setAttribute(name, kept);
+    }
+    for (const name of LOADING) {
+      const value = node.getAttribute(name);
+      if (value !== null && outside(value)) node.removeAttribute(name);
+    }
+    for (const attribute of [...node.attributes]) {
+      if (WORDS.has(attribute.name) || !MAY_LOAD_CSS.test(attribute.value))
+        continue;
+      const clean = cssWithoutOutsideLoads(attribute.value);
+      if (clean !== attribute.value) node.setAttribute(attribute.name, clean);
+    }
+    if (tag === "a" && node.getAttribute("href")) {
       node.setAttribute("target", "_blank");
       node.setAttribute("rel", "noreferrer noopener");
     }
@@ -110,7 +208,10 @@ const FORBID_TAGS = [
   "foreignObject",
 ];
 
-/** Static HTML (and inline SVG) for an html block. No styles of its own. */
+/**
+ * Static HTML (and inline SVG) for an html block. No styles of its own. A picture from another host
+ * is an `<img data-web-image>` with no `src`, for the block to draw as Show image.
+ */
 export function sanitizeHtml(html: string, options?: SanitizeOptions): string {
   const config: Config = {
     USE_PROFILES: { html: true, svg: true, svgFilters: true },
@@ -118,14 +219,24 @@ export function sanitizeHtml(html: string, options?: SanitizeOptions): string {
     FORBID_ATTR: ["style", "class", "id"],
     ...parsing(),
   };
-  return sanitizing(options, () => instance().sanitize(html, config) as string);
+  return sanitizing(
+    options,
+    "html",
+    () => instance().sanitize(html, config) as string,
+  ).value;
 }
+
+/** An SVG made safe, and how many addresses from another host it held back. */
+export type SanitizedSvg = { svg: string; held: number };
 
 /**
  * An SVG document, for a diagram. Keeps an SVG's own `<style>` (Mermaid draws with one) with any
  * address in it removed.
  */
-export function sanitizeSvg(svg: string, options?: SanitizeOptions): string {
+export function sanitizeSvgHolding(
+  svg: string,
+  options?: SanitizeOptions,
+): SanitizedSvg {
   const config: Config = {
     USE_PROFILES: { svg: true, svgFilters: true },
     ADD_TAGS: ["style"],
@@ -133,16 +244,37 @@ export function sanitizeSvg(svg: string, options?: SanitizeOptions): string {
     FORBID_ATTR: ["style"],
     ...parsing(),
   };
-  return sanitizing(options, () => instance().sanitize(svg, config) as string);
+  const { value, held } = sanitizing(
+    options,
+    "svg",
+    () => instance().sanitize(svg, config) as string,
+  );
+  return { svg: value, held };
+}
+
+export function sanitizeSvg(svg: string, options?: SanitizeOptions): string {
+  return sanitizeSvgHolding(svg, options).svg;
 }
 
 /** Mermaid's output: its inline `style` attributes carry its colours, so they stay. */
-export function sanitizeMermaidSvg(svg: string): string {
+export function sanitizeMermaidSvgHolding(
+  svg: string,
+  options?: SanitizeOptions,
+): SanitizedSvg {
   const config: Config = {
     USE_PROFILES: { svg: true, svgFilters: true },
     ADD_TAGS: ["style"],
     FORBID_TAGS,
     ...parsing(),
   };
-  return instance().sanitize(svg, config) as string;
+  const { value, held } = sanitizing(
+    options,
+    "svg",
+    () => instance().sanitize(svg, config) as string,
+  );
+  return { svg: value, held };
+}
+
+export function sanitizeMermaidSvg(svg: string): string {
+  return sanitizeMermaidSvgHolding(svg).svg;
 }

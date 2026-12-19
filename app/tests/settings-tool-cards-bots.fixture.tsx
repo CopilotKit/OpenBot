@@ -16,6 +16,7 @@ import { createRoot } from "react-dom/client";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { ActivityRow } from "@/components/bot-profile/activity";
 import { ManageSection } from "@/components/bot-profile/manage";
+import { SetupSections } from "@/components/bot-profile/setup";
 import { SharingSections } from "@/components/bot-profile/sharing";
 import { TemplateLibrary } from "@/components/bots/template-library";
 import { ReportBugPage } from "@/components/bug-reports/report-bug-page";
@@ -126,6 +127,27 @@ function BotManage() {
         onDuplicated={() => {}}
         onHidden={() => {}}
       />
+    </PageShell>
+  );
+}
+
+/** Scout connected at an address of its own, which OpenBot doesn't run: its Setup has the switch. */
+const CONNECTED_SCOUT: AgentProfile = {
+  ...SCOUT,
+  endpoint: "https://agents.northwind.example/scout",
+  builtIn: false,
+  runsOnOpenBotModel: false,
+  hasAuth: true,
+};
+
+/** The Bot's Setup, whose Connection section carries Use this OpenBot's models. */
+function BotSetup() {
+  return (
+    <PageShell
+      description="Edit this Bot’s name, instructions and model."
+      title="Setup"
+    >
+      <SetupSections agent={CONNECTED_SCOUT} />
     </PageShell>
   );
 }
@@ -264,6 +286,7 @@ const router = createRouter({
       app("/conversation/$scene", Conversation),
       app("/screens/manage", BotManage),
       app("/screens/sharing", BotSharing),
+      app("/screens/setup", BotSetup),
       app("/screens/templates", Templates),
       app("/screens/report-a-bug", () => <ReportBugPage />),
       app("/screens/activity", BotActivity),

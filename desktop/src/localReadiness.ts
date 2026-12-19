@@ -474,6 +474,14 @@ const reasonRows: Record<LocalReason, ReadinessRow> = {
     "Your conversations and what your Bots remember are gone from this computer. Set up again to carry on. Your Bots, settings, sign-in and AI connection stay.",
     "start-fresh",
   ),
+  // Renewal only: retrying can't change either. The setup window names the organizations and
+  // offers the sign-in (`LicenceElsewhere` in LocalIntelligence.tsx).
+  "other-organization": blocked(
+    "Your OpenBot license belongs to another organization than the one you're signed in to. Sign in to that organization to renew it.",
+  ),
+  "licence-unverified": blocked(
+    "OpenBot couldn't renew your license. Copy the logs below and ask for help.",
+  ),
   unrecognized: couldNotStart,
 };
 

@@ -325,6 +325,111 @@ paths:
           $ref: './common.yaml#/components/responses/ServerError'
         default:
           $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/instructions:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Organization settings]
+      operationId: getOrganizationInstructions
+      summary: Read the instructions every Bot in the organization gets
+      description: >-
+        Return what the organization's administrators tell every Bot in the
+        organization, in every conversation (OrganizationInstructions). Empty
+        means they wrote none. Every member may read them, so a person can
+        see what every Bot they talk to is already told. Where
+        organizationInstructions in getDeployment is absent or false, this
+        answers 404, as from an older OpenBot.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [settings:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The organization's instructions.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationInstructions'
+              examples:
+                written:
+                  $ref: '#/components/examples/OrganizationInstructionsExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Organization settings]
+      operationId: updateOrganizationInstructions
+      summary: Change the instructions every Bot in the organization gets
+      description: >-
+        Replace the organization's instructions with the text sent, trimmed.
+        Empty text clears them. Every Bot in the organization, built in or
+        connected by its address, gets them from its next message on, and
+        where they conflict with a Bot's role or a person's own instructions,
+        the organization's win. They never widen what a Bot may do. Only an
+        administrator of the organization may change them. The audit trail
+        records that they changed and how long they now are, never what they
+        say.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationInstructions'
+            examples:
+              written:
+                $ref: '#/components/examples/OrganizationInstructionsExample'
+      responses:
+        '200':
+          description: The instructions as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationInstructions'
+              examples:
+                written:
+                  $ref: '#/components/examples/OrganizationInstructionsExample'
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/settings/model-allowlist:
     parameters:
       - $ref: './common.yaml#/components/parameters/OrganizationId'
@@ -678,6 +783,112 @@ paths:
                     selfService: true
                     selfServiceDefault: false
                     available: true
+        '400':
+          $ref: './common.yaml#/components/responses/InvalidRequest'
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '403':
+          $ref: './common.yaml#/components/responses/AdminOnly'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '409':
+          $ref: './common.yaml#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/settings/shared-conversations:
+    parameters:
+      - $ref: './common.yaml#/components/parameters/OrganizationId'
+    get:
+      tags: [Organization settings]
+      operationId: getSharedConversationsSetting
+      summary: Read whether the organization allows shared conversations
+      description: >-
+        Return whether the organization's members may use shared
+        conversations, where this OpenBot offers them. On by default. Every
+        member may read it. Whether shared conversations are offered to the
+        caller is getDeployment's sharedConversations, which also holds this
+        OpenBot's configuration; this is the organization's own switch. Kept
+        apart from the organization's other settings, whose answer the apps
+        already released hold closed to new fields.
+      x-openbot-singleton: true
+      security:
+        - webSession: []
+        - appOAuth: [settings:read]
+        - apiKey: []
+      responses:
+        '200':
+          description: The switch.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedConversationsSetting'
+              examples:
+                defaults:
+                  value:
+                    enabled: true
+        '401':
+          $ref: './common.yaml#/components/responses/Unauthenticated'
+        '404':
+          $ref: './common.yaml#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: './common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: './common.yaml#/components/responses/ServerError'
+        default:
+          $ref: './common.yaml#/components/responses/UnexpectedError'
+    patch:
+      tags: [Organization settings]
+      operationId: updateSharedConversationsSetting
+      summary: Turn shared conversations on or off for the organization
+      description: >-
+        Turn shared conversations on or off for the organization's members.
+        Off, getDeployment answers sharedConversations false to every member
+        and the operations that serve only shared conversations answer 403
+        SHARED_CONVERSATIONS_OFF. On, they are offered again to the people
+        this OpenBot's configuration names. The change is recorded on the
+        audit trail with what it was before. Only an administrator of the
+        organization may change it.
+      security:
+        - webSession: []
+        - appOAuth: [settings:write]
+        - apiKey: []
+      parameters:
+        - $ref: './common.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSharedConversationsSettingRequest'
+            examples:
+              off:
+                value:
+                  enabled: false
+      responses:
+        '200':
+          description: The switch, as saved.
+          headers:
+            Cache-Control:
+              $ref: './common.yaml#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: './common.yaml#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedConversationsSetting'
+              examples:
+                off:
+                  value:
+                    enabled: false
         '400':
           $ref: './common.yaml#/components/responses/InvalidRequest'
         '401':
@@ -2053,6 +2264,16 @@ components:
             send the run again with every message. Absent or false, send
             every message, as an OpenBot from before this refuses a run that
             names its history (400).
+        firstRunInCreate:
+          type: boolean
+          description: >-
+            Whether createConversation takes `run`: the conversation's first
+            run, started on the server in the same request that makes the
+            conversation, so the Bot starts answering without a second round
+            trip (as ChatGPT and the AI SDK's chat template start a new chat's
+            answer with the request that creates it). Absent or false, an
+            OpenBot from before this refuses `run` (400): create the
+            conversation, then post its first run to the chat runtime.
         managedWindowsComputers:
           type: boolean
           description: >-
@@ -2069,6 +2290,36 @@ components:
             and createMyWindowsComputer, and canCreate on getWindowsComputer.
             Absent or false, those operations answer 404, so an app shows no
             such switch or button and doesn't ask.
+        sharedConversations:
+          type: boolean
+          description: >-
+            Whether shared conversations are offered to the caller: several
+            people and one or more Bots that work for the conversation. It is
+            answered for the signed-in caller, so two people in one
+            organization may read different values: the server offers it to
+            the people its configuration names, in an organization whose
+            administrators haven't switched it off
+            (getSharedConversationsSetting). Read without signing in, it is
+            absent.
+            Absent or false, an app shows nothing of shared conversations, the
+            operations that serve only them answer 403 with the code
+            SHARED_CONVERSATIONS_OFF, and the events socket sends this person
+            none of their frames. Read it again after signing in as someone
+            else.
+        botAdmin:
+          type: boolean
+          description: >-
+            Whether Bot Admin is offered to the caller: the place to create,
+            share, configure and govern Bots, with roles on each Bot (owner,
+            Bot admin, User). It is answered for the signed-in caller, in the
+            organization the request names: the server offers it to the
+            organizations its configuration names, and to nobody else. Read
+            without signing in, it is absent. Absent or false, an app shows
+            nothing of Bot Admin and keeps every Bot screen as it was, and the
+            operations that serve only Bot Admin answer 403 with the code
+            BOT_ADMIN_OFF. An app shows it only when this is exactly true.
+            Read it again after signing in as someone else or switching
+            organization.
         attachmentLimits:
           $ref: '#/components/schemas/AttachmentLimits'
         attachmentUploadsInParts:
@@ -2105,6 +2356,14 @@ components:
             Absent or false, as from an older
             OpenBot, an app doesn't offer the conversation's Files and links
             panel.
+        organizationInstructions:
+          type: boolean
+          description: >-
+            Whether the organization has instructions every Bot in it gets
+            (getOrganizationInstructions, updateOrganizationInstructions):
+            an administrator writes them, and every member can read them.
+            Absent or false, as from an older OpenBot, those operations
+            answer 404 and an app shows no such screen.
         api:
           type: array
           description: >-
@@ -2211,6 +2470,69 @@ components:
             check off (OPENBOT_UPDATE_CHECK=off), as an installation with no
             way out to the internet does. Absent from a server older than it:
             a client then asks nothing and shows nothing.
+        usagePixel:
+          type: boolean
+          description: >-
+            Whether an app counts its loads with OpenBot by CopilotKit's usage
+            pixel (Scarf): one image request per load of the app, carrying no
+            person, organization or conversation, and only where the person's
+            consent, region and usage-data choice allow it. True only on
+            OpenBot Cloud and on the personal edition that OpenBot Desktop
+            starts on the person's own computer. False on every OpenBot a
+            company runs itself, and on the personal edition run from source or
+            from a container, where an app loads nothing and sends nothing to
+            Scarf. No setting turns it on. Absent from a server older than it:
+            false.
+        notSetUp:
+          $ref: '#/components/schemas/FeaturesNotSetUp'
+    FeaturesNotSetUp:
+      type: object
+      description: >-
+        The features this OpenBot doesn't have, because the service or the
+        configuration each needs isn't set up where OpenBot runs, and who can
+        set them up. A feature here is unavailable to everybody, admins
+        included: no permission switch (listCapabilities) or setting turns it
+        on, so an app says it isn't available on this OpenBot and never sends
+        anybody to an admin for it. A feature that is set up here but turned
+        off for a person by an admin is not here: the person's permission
+        switches say that (getPersonCapabilities). Absent from a server older
+        than it: an app then reads each feature where it read it before (the
+        notification transports, botComputers and the rest).
+      required: [features, setUpBy]
+      properties:
+        features:
+          type: array
+          description: >-
+            The features that aren't set up, by id: slack and teams, a person's
+            Slack and Microsoft Teams (the OpenTag pairing); sms, text messages
+            (Twilio); email, the address a routine's email trigger receives
+            mail at; computers, a computer and a browser for Bots
+            (botComputers); appDirectory, connecting apps from a directory
+            beyond the ones an admin adds; artifacts, somewhere to keep
+            artifacts and their exports. An id an app doesn't know is a
+            feature it doesn't offer.
+          items:
+            type: string
+            x-extensible-enum:
+              - slack
+              - teams
+              - sms
+              - email
+              - computers
+              - appDirectory
+              - artifacts
+        setUpBy:
+          type: string
+          description: >-
+            Who can set up what is missing. admin, whoever runs this OpenBot:
+            a company's own OpenBot, whose admins set it up where it runs (an
+            app may show them how, in Setup), or OpenBot Desktop's one person.
+            openbot, OpenBot by CopilotKit, which runs this OpenBot for its
+            organizations (OpenBot Cloud): nobody here can add a feature it
+            lacks, so an app shows nobody a way to.
+          x-extensible-enum:
+            - admin
+            - openbot
     OpenBotUpdate:
       type: object
       description: >-
@@ -2388,6 +2710,28 @@ components:
             saved and read back, and has no effect. To limit which models
             people may pick, set modelAllowlist (or a team's models,
             replaceTeamModels) instead.
+    SharedConversationsSetting:
+      type: object
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+          description: >-
+            Whether the organization's members may use shared conversations,
+            where this OpenBot offers them. On by default; it never offers
+            them to anyone this OpenBot's configuration doesn't name. Off,
+            getDeployment answers sharedConversations false to every member,
+            nobody can start or join a shared conversation, and the operations
+            that serve only them answer 403 with the code
+            SHARED_CONVERSATIONS_OFF.
+    UpdateSharedConversationsSettingRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        enabled:
+          type: boolean
+          description: On or off.
     AppsSetting:
       type: object
       description: >-
@@ -2414,6 +2758,21 @@ components:
             changes what giving does from then on. It doesn't take anything
             back unless takeBackWhatOpenGave is sent too. Restrictions an
             administrator sets on one app or one Bot hold either way.
+    OrganizationInstructions:
+      type: object
+      description: >-
+        What the organization's administrators tell every Bot in the
+        organization, in every conversation, in their own words. They come
+        before a Bot's role and a person's own instructions, and win where
+        those conflict. Empty means they wrote none.
+      additionalProperties: false
+      required: [instructions]
+      properties:
+        instructions:
+          type: string
+          maxLength: 3000
+          pattern: ^[^\x00]*$
+          description: At most 3,000 characters, kept trimmed.
     UpdateAppsSettingRequest:
       type: object
       additionalProperties: false
@@ -3709,6 +4068,7 @@ components:
         runPartsByReference: true
         runStateByReference: true
         runHistoryByReference: true
+        firstRunInCreate: true
         managedWindowsComputers: false
         windowsComputerSelfService: false
         attachmentLimits:
@@ -3725,6 +4085,13 @@ components:
         extensionApi: 1
         desktopSignIns: []
         artifactsUrl: https://artifacts.example.com
+        notSetUp:
+          features: [sms, email]
+          setUpBy: admin
+    OrganizationInstructionsExample:
+      summary: Instructions in the administrators' own words.
+      value:
+        instructions: We are Acme Ltd. Write in British English, and never share a customer's name outside the organization.
     OrganizationSettingsExample:
       summary: The settings, with what an administrator needs beside them.
       value:

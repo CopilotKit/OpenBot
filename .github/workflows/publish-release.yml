@@ -1,12 +1,13 @@
 name: Publish release
 
 # Merging a release PR is the trigger. Nothing here is dispatched by hand, so a published release is
-# always a reviewed commit on main, and the tag is created by this workflow rather than by a person
-# with a terminal.
+# always a reviewed commit on its release branch, and the tag is created by this workflow rather than
+# by a person with a terminal.
 #
-# Stable releases merge into main. Candidates and betas merge into their own `release/X.Y` branch,
-# and so does the final cut from a candidate, so those branches are watched too. The release PRs'
-# own branches live under `release/publish/`, which `release/**` would also match, so they are
+# Every release, stable, candidate, beta or final, merges into its own `release/X.Y` branch, cut from
+# a commit on main; nothing is released from main, and main is never frozen (docs/releasing.md).
+# main stays in the trigger only so `classify` can refuse a release PR merged into it. The release
+# PRs' own branches live under `release/publish/`, which `release/**` would also match, so they are
 # left out: a push to a PR branch is never a release.
 on:
   push:
@@ -23,6 +24,12 @@ env:
   OPENBOT_UPSTREAM_REPOSITORY: ${{ vars.OPENBOT_UPSTREAM_REPOSITORY || 'CopilotKit/openbot' }}
   OPENBOT_UPSTREAM_COMMIT: ${{ vars.OPENBOT_UPSTREAM_COMMIT }}
   OPENBOT_RELEASE_CHANNEL: ${{ vars.OPENBOT_RELEASE_CHANNEL || 'stable' }}
+
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
 
 jobs:
   # Every push to main or a release branch runs this, and almost none of them are releases. This job
@@ -41,77 +48,45 @@ jobs:
       prerelease: ${{ steps.release.outputs.prerelease }}
       final_from_candidate: ${{ steps.release.outputs.final_from_candidate }}
     steps:
+      # Two files, sparse: the decision and the retry every CI request goes through.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        with: &metadata-checkout
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/release-classify.ts
+            scripts/fetch-retry.ts
+          sparse-checkout-cone-mode: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *metadata-checkout
+      - uses: $/.github/actions/setup-bun
+        with:
+          cache: "false"
+      # From the merged pull request GitHub associates with this commit, through
+      # scripts/fetch-retry.ts: a timeout, a dropped connection or a 5xx is tried again, a rate
+      # limit waited out (run 50128164068 died on one connect timeout in a github-script step).
       - id: release
         name: Decide
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            const { owner, repo } = context.repo;
-            // The branch that was pushed, without its `refs/heads/` prefix.
-            const branch = context.ref.replace(/^refs\/heads\//, "");
-            const notRelease = (why) => {
-              core.setOutput("is_release", "false");
-              core.setOutput("version", "");
-              core.setOutput("prerelease", "false");
-              core.setOutput("final_from_candidate", "false");
-              core.info(why);
-            };
-            const { data: pulls } =
-              await github.rest.repos.listPullRequestsAssociatedWithCommit({
-                owner, repo, commit_sha: context.sha,
-              });
-            // The PR must have merged into the branch that was pushed, as this very commit. A PR
-            // that merged somewhere else and only shares the commit is not this release.
-            const pull = pulls.find((candidate) =>
-              candidate.base.ref === branch &&
-              candidate.merged_at !== null &&
-              candidate.merge_commit_sha === context.sha
-            );
-            if (!pull) {
-              // Not a merge commit of a reviewed PR. That is most pushes; it is not an error.
-              return notRelease("Not a release commit.");
-            }
-            // A release branch name is not enough on its own: a fork can open a PR from a branch
-            // with any name it likes. The branch must be in this repository and the PR must carry
-            // the label, which only somebody with write access can add. The name allows a
-            // candidate or beta suffix, written the same way `scripts/release-version.ts` reads it.
-            const match =
-              /^release\/publish\/(v(\d+)\.(\d+)\.\d+(-(rc|beta)\.[1-9]\d*)?)$/.exec(pull.head.ref);
-            const trusted =
-              match !== null &&
-              pull.head.repo?.full_name === `${owner}/${repo}` &&
-              pull.labels.some((label) => label.name === "release");
-            if (!trusted) {
-              return notRelease("Not a release commit.");
-            }
-            const [, version, major, minor, suffix] = match;
-            const prerelease = suffix !== undefined;
-            // A version belongs to one branch. A stable release merges into main. A candidate or
-            // beta merges into the `release/X.Y` branch its own version names, so 0.3.0-rc.2 can
-            // only come from `release/0.3`. A stable version on that branch is the final cut from
-            // a candidate, which gets the extra check in `verify`. A labelled release PR anywhere
-            // else was opened against the wrong branch, and that is a mistake to stop on, not a
-            // push to ignore.
-            const ownBranch = `release/${major}.${minor}`;
-            let finalFromCandidate = false;
-            if (!prerelease && branch === "main") {
-              // A stable release, the same as it has always been.
-            } else if (prerelease && branch === ownBranch) {
-              // A candidate or beta.
-            } else if (!prerelease && branch === ownBranch) {
-              finalFromCandidate = true;
-            } else {
-              core.setFailed(
-                `${version} was merged into ${branch}, but it can only be released from ` +
-                (prerelease ? ownBranch : `main or ${ownBranch}`) + "."
-              );
-              return;
-            }
-            core.setOutput("is_release", "true");
-            core.setOutput("version", version);
-            core.setOutput("prerelease", String(prerelease));
-            core.setOutput("final_from_candidate", String(finalFromCandidate));
-            core.info(`Releasing ${version} from ${branch}.`);
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/release-classify.ts
 
   # Every ref the release publishes, created before anything else runs. A workflow's GITHUB_TOKEN
   # cannot create a ref whose commit's .github/workflows differ from main's (HTTP 403, whatever
@@ -128,11 +103,20 @@ jobs:
     if: needs.metadata.outputs.is_release == 'true'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10 # two API calls per ref
+    # Holds CI_APP_PRIVATE_KEY, the CI App's key (scripts/bot-prs.test.ts). A release is published
+    # from its release branch while main stays open, so main's workflows may have moved on since the
+    # branch was cut, and this run's token is then refused the tag (HTTP 403). The App's token, which
+    # holds the workflows permission, makes it instead (scripts/release-refs.ts). A tag the App makes
+    # is a push other workflows see: Desktop macOS signing's run on it waits for its reviewers, and is
+    # not needed when the release was signed at its cut.
+    environment: ci-app
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &refs-checkout
           ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: |
@@ -140,13 +124,37 @@ jobs:
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *refs-checkout
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
+      - id: ci-app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
       - name: Create the tag and the release's branches
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_REFS_WORKFLOWS_TOKEN: ${{ steps.ci-app.outputs.token }}
           VERSION: ${{ needs.metadata.outputs.version }}
           PRERELEASE: ${{ needs.metadata.outputs.prerelease }}
         run: |
@@ -188,10 +196,9 @@ jobs:
           persist-credentials: false
       # No cache. Nothing is installed here, so there is nothing to gain, and a cache that a
       # release branch can restore is one that a less careful branch could have written.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       - env:
           VERSION: ${{ needs.metadata.outputs.version }}
           PRERELEASE: ${{ needs.metadata.outputs.prerelease }}
@@ -330,22 +337,38 @@ jobs:
       browser_tests: ${{ steps.decide.outputs.browser_tests }}
       webkit_tests: ${{ steps.decide.outputs.webkit_tests }}
       desktop_browser_tests: ${{ steps.decide.outputs.desktop_browser_tests }}
-      # The tests set aside, as JSON, for `release tests`' flaky-tests-quarantine step.
-      flaky_tests: ${{ steps.flaky.outputs.list }}
     steps:
       # The release commit and the history it is compared with: its own first parents, and main's
       # for a release branch. Without file contents, which the decision fetches for the few files it
       # reads; the release commit's own tree is checked out whole.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &gate-checkout
           ref: ${{ github.sha }}
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *gate-checkout
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       - id: decide
         name: Decide what runs again
         env:
@@ -399,6 +422,8 @@ jobs:
       - id: flaky
         if: steps.decide.outputs.mode == 'tests'
         uses: $/.github/actions/flaky-tests-list
+        with:
+          artifact: flaky-tests-quarantine
 
   # The test files the release commit changed from the tree whose CI passed, with every test that
   # names one, when `gate` found nothing else changed: each in the engines CI runs it in, as CI's
@@ -417,10 +442,9 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       # The same installs as CI's, since a changed file can be anywhere the suite looks.
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
@@ -431,7 +455,7 @@ jobs:
       # (.github/actions/flaky-tests-quarantine): a test set aside still runs, and does not fail this job.
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.gate.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       # Browser tests run in Playwright's own image (scripts/ci-run-tests.ts), which has the browsers
       # and their system packages: nothing comes from the Ubuntu mirror, whose stalls failed jobs
       # before a test ran (scripts/playwright-apt.test.ts).
@@ -564,10 +588,9 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       # The manifest the images above were recorded in, into the workspace, where the step below
       # attaches it to the release.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -766,10 +789,9 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       - id: cut
         name: Find the signing run of this tree at the cut
         run: bun scripts/release-signed-at-cut.ts "$VERSION" "$GITHUB_SHA"
@@ -870,10 +892,9 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
       # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
       - name: Rust stable
@@ -968,9 +989,9 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # A final cut from a candidate is published from `release/X.Y`, so main has not seen it: the
-  # version bump, the changelog section and any fix made while the candidates were tested are all
-  # on the release branch only. This opens the PR that brings them home. It is a PR and not a push,
+  # A stable release, or a final cut from a candidate, is published from `release/X.Y`, so main has
+  # not seen it: the version bump and the changelog section are on the release branch only (a fix
+  # lands on main first and is cherry-picked onto the branch). This opens the PR that brings them home. It is a PR and not a push,
   # so a person reviews it, and it only opens, so a conflict is a conflict for a person to resolve.
   # A PR opened with the workflow's token does not start CI, so the body says to push or close and
   # reopen it before merging.
@@ -998,7 +1019,9 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &merge-back-checkout
           ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: |
@@ -1006,10 +1029,26 @@ jobs:
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *merge-back-checkout
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       # The merge back is pushed and opened with the CI App's token, so its required checks start at once: a
       # push or pull request GITHUB_TOKEN makes starts no workflow, and a dispatched run never counts
       # for main's rules. Workflows write: the branch carries the release's workflow files.
@@ -1097,7 +1136,9 @@ jobs:
           bash scripts/gh.sh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$MERGE_BRANCH" \
             --title "Merge $BRANCH back into main" --body "$body"
 
-  # A stable release is cut from main, and its release PR pinned `backend-images.env` to the release's
+  # Nothing is released from main any more (`classify` refuses it), so this never runs; the merge
+  # back above puts main's own `backend-images.env` back. What it did, for a release merged into main:
+  # the release PR pinned `backend-images.env` to the release's
   # version, so a checkout of the release runs the OpenBot images of that release. main runs the
   # images built from main (`main`), so this opens the PR that sets the line to `main` again
   # (scripts/release-main-images.sh). It writes `main` rather than copying the line from the commit
@@ -1122,7 +1163,9 @@ jobs:
     steps:
       # Only for the scripts: the file itself is read and written through the API.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &main-images-checkout
           ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: |
@@ -1131,10 +1174,26 @@ jobs:
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *main-images-checkout
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       # The PR is pushed and opened with the CI App's token, so its required checks start at once: a
       # push or pull request GITHUB_TOKEN makes starts no workflow, and a dispatched run never counts
       # for main's rules. Workflows write: the branch carries the release's workflow files.

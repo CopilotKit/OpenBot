@@ -273,6 +273,11 @@ impl Telemetry {
         });
         state.last_run_version = Some(context.app_version.clone());
         let mut update_ended = false;
+        // A state from before `setup_finished` was kept: setup had finished if it activated, or if
+        // a connection is kept. Read once, then kept as this release writes it.
+        if state.setup_finished.is_none() {
+            state.setup_finished = Some(state.activated || setup_ended);
+        }
 
         if !state.activated {
             if let Some(step) = state.last_step.take() {
@@ -475,6 +480,7 @@ impl Telemetry {
         }
         let mut state = PersistedState::new(new_uuid());
         state.activated = true;
+        state.setup_finished = Some(true);
         write_state(&self.state_path, &state)?;
         *guard = Some(state);
         Ok(())
@@ -544,7 +550,16 @@ impl Telemetry {
     }
 
     pub fn record(&self, data: EventData) -> Result<()> {
-        self.record_in_setup(data, true)
+        self.record_in_setup(data, true, false)
+    }
+
+    /**
+    OpenBot started on this computer: `activated`, exactly as `record` keeps it (once ever), and,
+    the one time it is kept, `setup_finished` `this_computer` right behind it, saying whether this
+    installation had never finished setup before (`record_setup_finished`).
+    */
+    pub fn record_activated(&self) -> Result<()> {
+        self.record_in_setup(EventData::Activated, true, true)
     }
 
     /**
@@ -555,11 +570,17 @@ impl Telemetry {
     the next launch.
     */
     pub fn record_step_after_setup(&self, step: Step) -> Result<()> {
-        self.record_in_setup(EventData::StepViewed { step }, false)
+        self.record_in_setup(EventData::StepViewed { step }, false, false)
     }
 
     /// `starts_setup`: a `step_viewed` is the step a quit before activation abandons.
-    fn record_in_setup(&self, data: EventData, starts_setup: bool) -> Result<()> {
+    /// `finishes_setup`: an `activated` kept here is followed by `setup_finished` (`record_activated`).
+    fn record_in_setup(
+        &self,
+        data: EventData,
+        starts_setup: bool,
+        finishes_setup: bool,
+    ) -> Result<()> {
         let context = self
             .context
             .lock()
@@ -596,6 +617,8 @@ impl Telemetry {
             state.first_launch = None;
         }
 
+        // OpenBot started here for the first time: setup finished, this way, beside `activated`.
+        let mut finished_here = None;
         match &data {
             EventData::StepViewed { step } => {
                 *self
@@ -628,6 +651,13 @@ impl Telemetry {
                 }
                 state.activated = true;
                 state.last_step = None;
+                if finishes_setup {
+                    finished_here = Some(EventData::SetupFinished {
+                        how: crate::setup_finished::SetupHow::ThisComputer,
+                        first_time: !state.setup_finished.unwrap_or(false),
+                    });
+                }
+                state.setup_finished = Some(true);
                 *self
                     .last_step_shown
                     .lock()
@@ -677,8 +707,34 @@ impl Telemetry {
             }
         }
 
+        let max_queue = normalized_max_queue(self.config.max_queue);
+        state.push_bounded(Event::new(data, context.clone()), max_queue);
+        if let Some(finished) = finished_here {
+            state.push_bounded(Event::new(finished, context), max_queue);
+        }
+        write_state(&self.state_path, state)
+    }
+
+    /**
+    Setup finished with a connection to an OpenBot that runs elsewhere, once its sign-in is confirmed
+    (`desktop_telemetry::connection_finished`, right after `openbot_connect` `completed`):
+    `setup_finished` with `how`, and whether this installation had never finished setup before. Ends
+    no session of its own: `completed` did. Never for `this_computer`, which `activated` brings.
+    */
+    pub fn record_setup_finished(&self, how: crate::setup_finished::SetupHow) -> Result<()> {
+        let context = self
+            .context
+            .lock()
+            .map_err(|_| TelemetryError::Poisoned)?
+            .clone();
+        let mut guard = self.state.lock().map_err(|_| TelemetryError::Poisoned)?;
+        let Some(state) = guard.as_mut() else {
+            return Ok(());
+        };
+        let first_time = !state.setup_finished.unwrap_or(state.activated);
+        state.setup_finished = Some(true);
         state.push_bounded(
-            Event::new(data, context),
+            Event::new(EventData::SetupFinished { how, first_time }, context),
             normalized_max_queue(self.config.max_queue),
         );
         write_state(&self.state_path, state)
@@ -1198,6 +1254,11 @@ pub struct PersistedState {
     /// A first launch's update waiting on the installation's move to this release.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_launch: Option<FirstLaunch>,
+    /// Whether setup has finished for this installation, any way (`setup_finished`): what makes a
+    /// later one not the first time. None in a state an older release wrote, read once at launch as
+    /// `activated`, or a connection kept (`open_with_setup`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup_finished: Option<bool>,
 }
 
 /// An update seen by the first launch of the version it brought: from the version that last ran.
@@ -1270,6 +1331,7 @@ impl PersistedState {
             update: None,
             last_run_version: None,
             first_launch: None,
+            setup_finished: Some(false),
         }
     }
 
@@ -1454,6 +1516,10 @@ pub enum EventData {
         cli_step: Option<CliStep>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cli_step_reason: Option<CliStepReason>,
+        /// For a Start whose server never got ready: what the wait for it last got, from a closed
+        /// list (`stack::ServerWait`). The server's log stays on the computer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        server_wait: Option<crate::stack::ServerWait>,
     },
     Activated,
     SetupAbandoned {
@@ -1579,6 +1645,18 @@ pub enum EventData {
         outcome: ConnectOutcome,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         duration_ms: Option<u64>,
+        /// For `failed`: why, from a closed list (`setup_finished::ConnectFailure`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<crate::setup_finished::ConnectFailure>,
+    },
+    /// Setup finished, one event for every way it can: OpenBot started on this computer (beside
+    /// `activated`, which stays as it was), or a connection to OpenBot Cloud or a company's OpenBot
+    /// once its sign-in is confirmed (beside `openbot_connect` `completed`). `first_time` is whether
+    /// this installation had never finished setup before (`Telemetry::finished_before`): false for
+    /// Sign in again, or a second way after the first.
+    SetupFinished {
+        how: crate::setup_finished::SetupHow,
+        first_time: bool,
     },
     /// What the Account step's check measured of the engine local setup runs on, against what
     /// setup needs (`desktop_telemetry::engine_measured`): once a launch, and again only when its
@@ -1586,6 +1664,116 @@ pub enum EventData {
     EngineMeasured {
         resources: Resources,
     },
+    /// One renewal of this computer's evaluation licence that OpenBot asked for
+    /// (`desktop_telemetry::licence_renewal`): `by` OpenBot on its own or with the agreement the
+    /// person accepted, how it ended by the one step it leaves the person, and the CLI's closed
+    /// reason or the desktop's closed failure category.
+    LicenceRenewal {
+        outcome: RenewalOutcome,
+        by: RenewalBy,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cli_reason: Option<CliReason>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cli_failure: Option<CliFailure>,
+    },
+    /// Something in a window failed with nothing on its screen to catch it (`page_error`): by
+    /// kind only, never the error, the screen or anything the person typed. On a Mac on 1.2.24 a
+    /// press that did nothing visible was found only because its person said so.
+    PageError {
+        error_kind: PageErrorKind,
+    },
+}
+
+/// What failed in a window with nothing to catch it, by `PageError.tsx`'s kinds.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PageErrorKind {
+    /// A screen failed to draw: the error boundary showed OpenBot hit a problem.
+    ScreenFailedToDraw,
+    UncaughtError,
+    /// A promise failed with nothing to catch it, such as a press whose command was refused.
+    UnhandledRejection,
+    /// A command a window caught itself, and reported.
+    FailedCommand,
+}
+
+impl PageErrorKind {
+    pub const ALL: [Self; 4] = [
+        Self::ScreenFailedToDraw,
+        Self::UncaughtError,
+        Self::UnhandledRejection,
+        Self::FailedCommand,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ScreenFailedToDraw => "screen_failed_to_draw",
+            Self::UncaughtError => "uncaught_error",
+            Self::UnhandledRejection => "unhandled_rejection",
+            Self::FailedCommand => "failed_command",
+        }
+    }
+
+    /// The window's own words for the kind (`PageError.tsx`'s `Kind`), or none for any other.
+    pub fn from_window(kind: &str) -> Option<Self> {
+        match kind {
+            "screen failed to draw" => Some(Self::ScreenFailedToDraw),
+            "uncaught error" => Some(Self::UncaughtError),
+            "unhandled rejection" => Some(Self::UnhandledRejection),
+            "failed command" => Some(Self::FailedCommand),
+            _ => None,
+        }
+    }
+}
+
+/// How a licence renewal ended, by what it leaves the person to do.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RenewalOutcome {
+    /// Renewed: nothing for the person to do.
+    Renewed,
+    /// The CopilotKit sign-in has ended: the person signs in.
+    AsksSignIn,
+    /// The licence agreement must be accepted again: the person accepts it.
+    AsksAgreement,
+    /// Not sent: the licence belongs to another organization than the CLI's sign-in
+    /// (`Reason::OtherOrganization`), and the person signs in to the licence's organization.
+    OtherOrganization,
+    /// The licence service would not renew the licence that ended (`Reason::LicenceUnverified`):
+    /// the person signs in to the licence's organization, or gets help.
+    LicenceUnverified,
+    /// Anything else: the engine, a timeout, the network, a reason not known. Retry can help.
+    Failed,
+}
+
+impl RenewalOutcome {
+    pub const ALL: [Self; 6] = [
+        Self::Renewed,
+        Self::AsksSignIn,
+        Self::AsksAgreement,
+        Self::OtherOrganization,
+        Self::LicenceUnverified,
+        Self::Failed,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Renewed => "renewed",
+            Self::AsksSignIn => "asks_sign_in",
+            Self::AsksAgreement => "asks_agreement",
+            Self::OtherOrganization => "other_organization",
+            Self::LicenceUnverified => "licence_unverified",
+            Self::Failed => "failed",
+        }
+    }
+}
+
+/// Who asked for a renewal: OpenBot on its own, or the person, with the agreement they accepted.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RenewalBy {
+    Own,
+    Accepted,
 }
 
 /// Which of the first screen's ways to an OpenBot that runs elsewhere a connection was made on.
@@ -1648,7 +1836,10 @@ impl EventData {
             Self::BusinessOpened { .. } => "oss.desktop.business_opened",
             Self::BusinessBooked { .. } => "oss.desktop.business_booked",
             Self::OpenbotConnect { .. } => "oss.desktop.openbot_connect",
+            Self::SetupFinished { .. } => "oss.desktop.setup_finished",
             Self::EngineMeasured { .. } => "oss.desktop.engine_measured",
+            Self::LicenceRenewal { .. } => "oss.desktop.licence_renewal",
+            Self::PageError { .. } => "oss.desktop.page_error",
         }
     }
 }
@@ -1709,14 +1900,13 @@ pub enum ComposeService {
     Supervisor,
     AgentHarness,
     AgentClaudePlan,
-    AgentChatgptPlan,
     AgentLanggraphAgui,
     AgentLanggraphTs,
     Other,
 }
 
 impl ComposeService {
-    pub const ALL: [ComposeService; 16] = [
+    pub const ALL: [ComposeService; 15] = [
         Self::Postgres,
         Self::ObjectStorage,
         Self::ObjectStorageInit,
@@ -1729,7 +1919,6 @@ impl ComposeService {
         Self::Supervisor,
         Self::AgentHarness,
         Self::AgentClaudePlan,
-        Self::AgentChatgptPlan,
         Self::AgentLanggraphAgui,
         Self::AgentLanggraphTs,
         Self::Other,
@@ -1749,7 +1938,6 @@ impl ComposeService {
             Self::Supervisor => "supervisor",
             Self::AgentHarness => "agent_harness",
             Self::AgentClaudePlan => "agent_claude_plan",
-            Self::AgentChatgptPlan => "agent_chatgpt_plan",
             Self::AgentLanggraphAgui => "agent_langgraph_agui",
             Self::AgentLanggraphTs => "agent_langgraph_ts",
             Self::Other => "other",
@@ -2620,7 +2808,8 @@ pub fn schema_json() -> serde_json::Value {
                 "exit_code": "option_i64",
                 "cause": crate::setup_cause::SetupCause::ALL.map(crate::setup_cause::SetupCause::as_str),
                 "cli_step": CLI_STEPS,
-                "cli_step_reason": CliStepReason::ALL.map(CliStepReason::as_str)
+                "cli_step_reason": CliStepReason::ALL.map(CliStepReason::as_str),
+                "server_wait": crate::stack::ServerWait::ALL.map(crate::stack::ServerWait::as_str)
             },
             "activated": {},
             "setup_abandoned": { "step": steps },
@@ -2683,9 +2872,21 @@ pub fn schema_json() -> serde_json::Value {
             "openbot_connect": {
                 "screen": ["cloud", "connect_openbot"],
                 "outcome": ["started", "completed", "failed", "cancelled"],
-                "duration_ms": "option_u64"
+                "duration_ms": "option_u64",
+                "reason": crate::setup_finished::ConnectFailure::ALL.map(crate::setup_finished::ConnectFailure::as_str)
             },
-            "engine_measured": { "resources": resources }
+            "setup_finished": {
+                "how": crate::setup_finished::SetupHow::ALL.map(crate::setup_finished::SetupHow::as_str),
+                "first_time": "bool"
+            },
+            "engine_measured": { "resources": resources },
+            "licence_renewal": {
+                "outcome": RenewalOutcome::ALL.map(RenewalOutcome::as_str),
+                "by": ["own", "accepted"],
+                "cli_reason": CLI_REASONS,
+                "cli_failure": CLI_FAILURES
+            },
+            "page_error": { "error_kind": PageErrorKind::ALL.map(PageErrorKind::as_str) }
         },
         // Sent beside the context on every event: the install id the event is sent under, which
         // the server's events carry as their own `deployment_id`.
@@ -3144,15 +3345,53 @@ mod tests {
                 "outcome": "failed",
                 "duration_ms": "18 seconds"
             }),
+            // Why is a name from the closed list, never the host or the words shown.
+            serde_json::json!({
+                "kind": "openbot_connect",
+                "screen": "connect_openbot",
+                "outcome": "failed",
+                "reason": "openbot.example.com"
+            }),
+            serde_json::json!({
+                "kind": "openbot_connect",
+                "screen": "connect_openbot",
+                "outcome": "failed",
+                "reason": "unreachable",
+                "error": "OpenBot couldn't reach openbot.example.com"
+            }),
+            serde_json::json!({ "kind": "setup_finished", "how": "cloud" }),
+            serde_json::json!({ "kind": "setup_finished", "how": "openbot.example.com", "first_time": true }),
+            serde_json::json!({
+                "kind": "setup_finished",
+                "how": "company",
+                "first_time": false,
+                "address": "https://openbot.example.com"
+            }),
         ] {
-            assert!(serde_json::from_value::<EventData>(refused).is_err());
+            assert!(
+                serde_json::from_value::<EventData>(refused.clone()).is_err(),
+                "{refused}"
+            );
         }
         assert_eq!(
             schema_json()["events"]["openbot_connect"],
             serde_json::json!({
                 "screen": ["cloud", "connect_openbot"],
                 "outcome": ["started", "completed", "failed", "cancelled"],
-                "duration_ms": "option_u64"
+                "duration_ms": "option_u64",
+                "reason": [
+                    "address_invalid", "unreachable", "busy", "not_openbot", "single_person",
+                    "server_too_old", "app_too_old", "sign_in_cancelled", "sign_in_failed",
+                    "sign_in_expired", "access_refused", "session_ended", "credential_store",
+                    "other"
+                ]
+            })
+        );
+        assert_eq!(
+            schema_json()["events"]["setup_finished"],
+            serde_json::json!({
+                "how": ["this_computer", "cloud", "company"],
+                "first_time": "bool"
             })
         );
     }
@@ -3204,6 +3443,77 @@ mod tests {
         );
     }
 
+    /// A licence renewal: closed names only. Never the CLI's words, an organization's name or id,
+    /// or anything outside the schema.
+    #[test]
+    fn licence_renewal_carries_only_closed_names() {
+        let sent = serde_json::json!({
+            "kind": "licence_renewal",
+            "outcome": "licence_unverified",
+            "by": "accepted",
+            "cli_reason": "local_command_failed"
+        });
+        let event = serde_json::from_value::<EventData>(sent.clone()).unwrap();
+        assert_eq!(event.event_name(), "oss.desktop.licence_renewal");
+        assert_eq!(serde_json::to_value(&event).unwrap(), sent);
+        let failed = serde_json::json!({
+            "kind": "licence_renewal", "outcome": "failed", "by": "own", "cli_failure": "timeout"
+        });
+        assert!(serde_json::from_value::<EventData>(failed).is_ok());
+        for (field, value) in [
+            ("organization_name", serde_json::json!("Globex")),
+            ("organization_id", serde_json::json!("org_2abc")),
+            ("email", serde_json::json!("someone@example.com")),
+            (
+                "message",
+                serde_json::json!("The previous local evaluation license could not be verified."),
+            ),
+        ] {
+            let mut beside = sent.clone();
+            beside[field] = value;
+            assert!(
+                serde_json::from_value::<EventData>(beside).is_err(),
+                "{field}"
+            );
+        }
+        for (field, value) in [
+            ("outcome", "expired"),
+            ("by", "admin"),
+            ("cli_reason", "INVALID_INPUT"),
+        ] {
+            let mut worded = sent.clone();
+            worded[field] = serde_json::json!(value);
+            assert!(
+                serde_json::from_value::<EventData>(worded).is_err(),
+                "{field}"
+            );
+        }
+        let schema = &schema_json()["events"]["licence_renewal"];
+        assert_eq!(
+            schema["outcome"],
+            serde_json::json!([
+                "renewed",
+                "asks_sign_in",
+                "asks_agreement",
+                "other_organization",
+                "licence_unverified",
+                "failed"
+            ])
+        );
+        // The same closed lists `setup_failed` sends.
+        assert_eq!(
+            schema["cli_reason"],
+            schema_json()["events"]["setup_failed"]["cli_reason"]
+        );
+        assert_eq!(
+            schema["cli_failure"],
+            schema_json()["events"]["setup_failed"]["cli_failure"]
+        );
+        for outcome in RenewalOutcome::ALL {
+            assert_eq!(serde_json::to_value(outcome).unwrap(), outcome.as_str());
+        }
+    }
+
     /// With usage data off, neither new event is kept or sent.
     #[test]
     fn opt_out_keeps_no_connection_or_engine_event() {
@@ -3220,6 +3530,7 @@ mod tests {
                 screen: ConnectScreen::Cloud,
                 outcome: ConnectOutcome::Completed,
                 duration_ms: Some(1),
+                reason: None,
             })
             .unwrap();
         telemetry
@@ -3542,6 +3853,7 @@ mod tests {
                 cause: None,
                 cli_step: None,
                 cli_step_reason: None,
+                server_wait: None,
             },
             EventData::SetupFailed {
                 step: Step::Install,
@@ -3556,6 +3868,7 @@ mod tests {
                 cause: Some(crate::setup_cause::SetupCause::OutOfMemory),
                 cli_step: None,
                 cli_step_reason: None,
+                server_wait: None,
             },
             EventData::SetupFailed {
                 step: Step::Connect,
@@ -3570,6 +3883,7 @@ mod tests {
                 cause: Some(crate::setup_cause::SetupCause::ProxyFailed),
                 cli_step: Some(CliStep::named("image-download")),
                 cli_step_reason: Some(CliStepReason::Exit),
+                server_wait: None,
             },
             EventData::SetupFailed {
                 step: Step::Account,
@@ -3595,6 +3909,7 @@ mod tests {
                 cause: None,
                 cli_step: None,
                 cli_step_reason: None,
+                server_wait: None,
             },
             EventData::Activated,
             EventData::SetupAbandoned { step: Step::Ask },
@@ -3668,7 +3983,40 @@ mod tests {
                 outcome: crate::database_health::RepairOutcome::BackupFailed,
                 cause: crate::database_health::Cause::OomKilled,
             },
+            EventData::PageError {
+                error_kind: PageErrorKind::UnhandledRejection,
+            },
         ]
+    }
+
+    /// A window's failure is sent by its kind alone: the window's own words for it map to the
+    /// closed list, anything else is not sent, and the event takes no other property.
+    #[test]
+    fn a_page_error_is_sent_by_its_kind_alone() {
+        for kind in PageErrorKind::ALL {
+            let sent = serde_json::json!({ "kind": "page_error", "error_kind": kind.as_str() });
+            let event = serde_json::from_value::<EventData>(sent.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&event).unwrap(), sent);
+            assert_eq!(event.event_name(), "oss.desktop.page_error");
+        }
+        assert_eq!(
+            PageErrorKind::from_window("unhandled rejection"),
+            Some(PageErrorKind::UnhandledRejection)
+        );
+        assert_eq!(
+            PageErrorKind::from_window("TypeError: x is undefined"),
+            None
+        );
+        let open = serde_json::json!({
+            "kind": "page_error",
+            "error_kind": "unhandled_rejection",
+            "message": "Error: refused"
+        });
+        assert!(serde_json::from_value::<EventData>(open).is_err());
+        assert_eq!(
+            schema_json()["events"]["page_error"]["error_kind"],
+            serde_json::json!(PageErrorKind::ALL.map(PageErrorKind::as_str))
+        );
     }
 
     /// The setup window's step for connecting to an OpenBot that runs elsewhere is one the shell
@@ -3823,6 +4171,7 @@ mod tests {
             update: None,
             last_run_version: None,
             first_launch: None,
+            setup_finished: None,
         };
         fs::write(state_path(&dir), serde_json::to_vec_pretty(&state).unwrap()).unwrap();
 
@@ -4204,6 +4553,7 @@ mod tests {
                         screen: ConnectScreen::Cloud,
                         outcome: *outcome,
                         duration_ms: None,
+                        reason: None,
                     })
                     .unwrap();
             }
@@ -4237,6 +4587,7 @@ mod tests {
             screen: ConnectScreen::ConnectOpenbot,
             outcome,
             duration_ms: None,
+            reason: None,
         };
         for (after_setup, step, then, abandoned) in [
             (true, Step::ConnectOpenbot, vec![], vec![]),
@@ -4442,6 +4793,7 @@ mod tests {
                 screen: ConnectScreen::ConnectOpenbot,
                 outcome: ConnectOutcome::Completed,
                 duration_ms: None,
+                reason: None,
             })
             .unwrap();
         assert_eq!(shown.last_step_shown().unwrap(), None, "setup ended");
@@ -4572,6 +4924,105 @@ mod tests {
                 });
             }
             assert_eq!(kept, expected, "setup ended {setup_ended}");
+        }
+    }
+
+    /**
+    `setup_finished` says how setup finished and whether for the first time. OpenBot started on this
+    computer: `activated` exactly as before, then `setup_finished` `this_computer`, once ever, as
+    `activated` is. A connection after it is not the first time, nor after a relaunch. An
+    installation whose state an older release wrote (no `setup_finished` in it) counts as finished
+    before when it had activated, or kept a connection, and as never finished otherwise.
+    */
+    #[test]
+    fn setup_finished_says_how_and_whether_for_the_first_time() {
+        use crate::setup_finished::SetupHow;
+        let kept = |telemetry: &Telemetry| -> Vec<EventData> {
+            telemetry
+                .snapshot()
+                .unwrap()
+                .queue
+                .into_iter()
+                .map(|event| event.data)
+                .filter(|data| {
+                    matches!(data, EventData::Activated | EventData::SetupFinished { .. })
+                })
+                .collect()
+        };
+        let open = |dir: &Path, setup_ended| {
+            Telemetry::open_with_setup(
+                dir,
+                context("1.2.3", Engine::None),
+                Config {
+                    enabled: true,
+                    endpoint: None,
+                    max_queue: 100,
+                },
+                EnvOverride::Enabled,
+                setup_ended,
+            )
+            .unwrap()
+        };
+        let finished = |how, first_time| EventData::SetupFinished { how, first_time };
+
+        // This computer, then OpenBot Cloud, then relaunched and a company's OpenBot.
+        let dir = temp_dir("setup-finished-this-computer");
+        let first = open(&dir, false);
+        first.record_activated().unwrap();
+        first.record_activated().unwrap();
+        assert_eq!(
+            kept(&first),
+            [EventData::Activated, finished(SetupHow::ThisComputer, true)],
+            "activated as before, and setup finished once"
+        );
+        first.record_setup_finished(SetupHow::Cloud).unwrap();
+        drop(first);
+        let next = open(&dir, true);
+        next.record_activated().unwrap();
+        next.record_setup_finished(SetupHow::Company).unwrap();
+        assert_eq!(
+            kept(&next),
+            [
+                EventData::Activated,
+                finished(SetupHow::ThisComputer, true),
+                finished(SetupHow::Cloud, false),
+                finished(SetupHow::Company, false),
+            ]
+        );
+
+        // A connection first, then this computer: only the first is the first time.
+        let dir = temp_dir("setup-finished-cloud-first");
+        let first = open(&dir, false);
+        first.record_setup_finished(SetupHow::Cloud).unwrap();
+        first.record_activated().unwrap();
+        assert_eq!(
+            kept(&first),
+            [
+                finished(SetupHow::Cloud, true),
+                EventData::Activated,
+                finished(SetupHow::ThisComputer, false),
+            ]
+        );
+
+        // A state an older release wrote, read by this one.
+        for (activated, setup_ended, first_time) in [
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+        ] {
+            let dir = temp_dir("setup-finished-older-state");
+            fs::create_dir_all(&dir).unwrap();
+            let mut older = serde_json::to_value(PersistedState::new(new_uuid())).unwrap();
+            older.as_object_mut().unwrap().remove("setup_finished");
+            older["activated"] = activated.into();
+            fs::write(state_path(&dir), serde_json::to_vec(&older).unwrap()).unwrap();
+            let telemetry = open(&dir, setup_ended);
+            telemetry.record_setup_finished(SetupHow::Company).unwrap();
+            assert_eq!(
+                kept(&telemetry),
+                [finished(SetupHow::Company, first_time)],
+                "activated {activated}, a connection kept {setup_ended}"
+            );
         }
     }
 

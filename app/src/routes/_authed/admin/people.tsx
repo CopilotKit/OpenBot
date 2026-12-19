@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { SharedConversationsSection } from "@/components/admin/controls/shared-conversations-section";
 import { TeamPage } from "@/components/edition/for-a-team";
 import { IconSearch, IconUsers } from "@/components/icons";
 import {
@@ -423,6 +424,7 @@ function PeoplePage() {
           />
         ) : null}
       </PageSection>
+      <SharedConversationsSection />
     </PageShell>
   );
 }

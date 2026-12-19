@@ -13,7 +13,8 @@ always has: its own sign-in and the relay.
    one-time code.
 2. The window goes to `/desktop/signed-in` on that origin, with the code and its verifier in the
    address's fragment, which never reaches a server or a log (`signed_in_address`). OpenBot's page
-   there trades them for its session cookie, and goes on to the app.
+   there trades them for its session cookie, tells the app how that went (`window_signed_in` or
+   `window_sign_in_failed`), and goes on to the app.
 
 Outside the window (1Password, About, Move to OpenBot Cloud) the app reads that cookie from the
 window's store and sends it with the window's `Origin` (`WindowCredentials`). Nothing here keeps or

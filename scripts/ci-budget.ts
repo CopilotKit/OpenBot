@@ -1362,6 +1362,7 @@ export function treeAt(
   if (
     git(["cat-file", "-e", `${sha}^{commit}`]).exitCode !== 0 &&
     git([
+      // not a download: an optional read; a commit out of reach leaves treeAt undefined, which its callers handle
       "fetch",
       "--quiet",
       "--no-tags",
@@ -1565,7 +1566,13 @@ export function measure(
 ): Measured[] {
   const ledger = recorded
     .filter(({ run }) => run.name === workflow && timed(run))
-    .sort((a, b) => a.run.created_at.localeCompare(b.run.created_at))
+    // Oldest first: by creation, then id, as scripts/run-order.ts orders runs. Inline, not imported:
+    // a repository that shares this file may check it out alone, without its neighbours.
+    .sort(
+      (a, b) =>
+        Date.parse(a.run.created_at) - Date.parse(b.run.created_at) ||
+        a.run.id - b.run.id,
+    )
     .reduce<Ledger>(
       (so, { run, jobs }) => fold(so, run, jobs, ownOf?.(run), current),
       { jobs: {} },

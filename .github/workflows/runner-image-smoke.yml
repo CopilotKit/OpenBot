@@ -30,6 +30,12 @@ concurrency:
   group: runner-image-smoke-${{ github.run_id }}
   cancel-in-progress: false
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   smoke:
     name: smoke (${{ matrix.runner }})
@@ -164,9 +170,7 @@ jobs:
           pattern: runner-image-*
           path: ${{ runner.temp }}/records
           merge-multiple: true
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - name: File or update the runner-image issue
         env:
           GH_TOKEN: ${{ github.token }}

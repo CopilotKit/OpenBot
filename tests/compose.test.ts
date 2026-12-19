@@ -617,9 +617,10 @@ test("tags the TypeScript engine's built image by the stack's project, unless LA
 });
 
 /**
- * A ChatGPT plan's Bot is the TypeScript engine, and LangChain's ChatGPT plan model is Python only,
- * so the Python engine runs beside it holding the plan's token store, and the Bot and the server
- * send the plan's model calls there. The address names that service on the port its image listens
+ * A ChatGPT plan signed in on a box configured by hand (not OpenBot Desktop's Sign in with ChatGPT,
+ * which the server reads itself): its Bot is the TypeScript engine, and LangChain's ChatGPT plan
+ * model is Python only, so the Python engine runs beside it holding the plan's token store, and the
+ * Bot and the server send the plan's model calls there. The address names that service on the port its image listens
  * on, and the token store reaches it as a folder, because the plan's tokens are renewed in place.
  */
 test("runs the ChatGPT plan's model calls through the Python engine, with the token store mounted there", () => {
@@ -904,28 +905,6 @@ test("passes the selected Anthropic provider and model into the picked harness",
     ANTHROPIC_API_KEY: "",
     ANTHROPIC_BASE_URL: "",
   });
-});
-
-test("mounts the ChatGPT token store directory into the ChatGPT plan's engine", () => {
-  const config = runEveryProfileConfig({
-    CHATGPT_PLAN_IMAGE: "openbot-agent-openai-agents:test",
-  });
-
-  expect(config.services["agent-chatgpt-plan"].environment).toMatchObject({
-    CHATGPT_AUTH_FILE: "/root/.langchain/chatgpt-auth.json",
-  });
-  expect(config.services["agent-chatgpt-plan"].volumes).toContainEqual(
-    expect.objectContaining({
-      type: "bind",
-      target: "/root/.langchain",
-    }),
-  );
-  expect(config.services["agent-chatgpt-plan"].volumes).not.toContainEqual(
-    expect.objectContaining({
-      type: "bind",
-      target: "/root/.langchain/chatgpt-auth.json",
-    }),
-  );
 });
 
 /**
@@ -1766,9 +1745,10 @@ test("the computer is given NET_RAW, so ping works on Podman as on Docker", () =
 /*
  * The AI connection changes inside the app, with no restart. Engines stop holding provider keys:
  * with the deployment's model gateway token set (OpenBot Desktop mints one), every engine reaches
- * models through the server's gateway, which adds the organisation's live key per request. The
- * Claude and ChatGPT plans each run on an engine of their own, behind a profile, so either can start
- * alone while everything else keeps running.
+ * models through the server's gateway, which adds the organisation's live key per request. A
+ * ChatGPT plan goes through that gateway too, on the sign-in the server reads. The Claude plan's
+ * model calls go to a service of its own, behind a profile, so it can start alone while everything
+ * else keeps running.
  */
 function runEveryProfileConfig(env: Record<string, string>) {
   const output = execFileSync(
@@ -1802,7 +1782,13 @@ function runEveryProfileConfig(env: Record<string, string>) {
         ports?: unknown[];
         healthcheck?: { test?: string[] };
         environment: Record<string, string>;
-        volumes?: Array<{ type: string; source: string; target: string }>;
+        volumes?: Array<{
+          type: string;
+          source: string;
+          target: string;
+          read_only?: boolean;
+          bind?: { create_host_path?: boolean };
+        }>;
       }
     >;
   };
@@ -1815,10 +1801,15 @@ const desktopGateway = {
   MODEL_GATEWAY_OPENAI_URL: "http://server:3001/api/model-provider/v1",
   MODEL_GATEWAY_ANTHROPIC_URL:
     "http://server:3001/api/model-provider/anthropic",
+  // What an earlier release wrote for a Claude plan's own model service, still in an old `.env`.
   CLAUDE_PLAN_HARNESS_URL: "http://agent-claude-plan:4212",
-  CHATGPT_PLAN_HARNESS_URL: "http://agent-chatgpt-plan:4216",
   CLAUDE_PLAN_IMAGE: "openbot-agent-claude-sdk:test",
-  CHATGPT_PLAN_IMAGE: "openbot-agent-openai-agents:test",
+  // The Sign in with ChatGPT record, which the server reads and renews itself.
+  OPENBOT_CHATGPT_SIGN_IN_FILE:
+    "/home/someone/OpenBot/.langchain/chatgpt-auth.json",
+  // The Claude plan sign-in OpenBot Desktop hands the server.
+  OPENBOT_CLAUDE_SIGN_IN_FILE:
+    "/home/someone/OpenBot/.openbot/claude-plan-sign-in.json",
   // The person's own keys and plan token, which the server reads only to import the connection.
   OPENAI_API_KEY: "sentinel-openai-key",
   ANTHROPIC_API_KEY: "sentinel-anthropic-key",
@@ -1863,7 +1854,7 @@ test("keeps the provider keys for an engine when no gateway token is set", () =>
   });
 });
 
-test("never hands a plan to the picked harness, which a plan engine of its own serves", () => {
+test("never hands a plan's sign-in to the picked harness", () => {
   const config = runEveryProfileConfig({
     ...desktopGateway,
     CHATGPT_AUTH_FILE: "/root/.langchain/chatgpt-auth.json",
@@ -1874,49 +1865,117 @@ test("never hands a plan to the picked harness, which a plan engine of its own s
   expect(JSON.stringify(harness.volumes ?? [])).not.toContain(".langchain");
 });
 
-test("runs a Claude plan on its own engine, with the plan token and an empty Anthropic key", () => {
+/*
+ * A Claude plan has no engine of its own either: every Bot runs on OpenBot's one engine, and the
+ * server reads the Claude plan sign-in OpenBot Desktop hands it and calls Claude on the plan through
+ * its model gateway. So no profile starts a Claude plan service, and no engine is told an address
+ * for one, even where an earlier release's `.env` still names it. The sign-in is in the folder the
+ * server already mounts.
+ */
+test("runs no Claude plan engine of its own: the server reads the sign-in Desktop hands it", () => {
   const config = runEveryProfileConfig(desktopGateway);
-  const plan = config.services["agent-claude-plan"];
-  expect(plan).toBeDefined();
-  expect(plan.profiles).toEqual(["claude-plan", "harness"]);
-  expect(plan.image).toBe("openbot-agent-claude-sdk:test");
-  expect(plan.environment).toMatchObject({
-    CLAUDE_CODE_OAUTH_TOKEN: "sentinel-claude-plan-token",
-    // The SDK prefers a key over the plan token, so the key is there and empty.
-    ANTHROPIC_API_KEY: "",
-    ANTHROPIC_BASE_URL: "",
-  });
-  expect(plan.environment.OPENAI_API_KEY ?? "").toBe("");
-  // Reached by the server on the Bots' network, by name: no host port.
-  expect(plan.ports ?? []).toEqual([]);
-  expect(JSON.stringify(plan.healthcheck?.test)).toContain(
-    "127.0.0.1:4212/health",
-  );
-});
-
-test("runs a ChatGPT plan on its own engine, with the store the engine renews mounted", () => {
-  const config = runEveryProfileConfig(desktopGateway);
-  const plan = config.services["agent-chatgpt-plan"];
-  expect(plan).toBeDefined();
-  expect(plan.profiles).toEqual(["chatgpt-plan", "harness"]);
-  expect(plan.image).toBe("openbot-agent-openai-agents:test");
-  expect(plan.environment).toMatchObject({
-    CHATGPT_AUTH_FILE: "/root/.langchain/chatgpt-auth.json",
-  });
-  const given = JSON.stringify(plan.environment);
-  for (const secret of providerSecrets) {
-    expect(given).not.toContain(secret);
+  expect(Object.keys(config.services)).not.toContain("agent-claude-plan");
+  expect(
+    Object.values(config.services).flatMap((service) => service.profiles ?? []),
+  ).not.toContain("claude-plan");
+  for (const [name, service] of Object.entries(config.services)) {
+    expect(
+      service.environment?.CLAUDE_PLAN_HARNESS_URL ?? "",
+      `${name} is told a Claude plan service`,
+    ).toBe("");
   }
-  expect(plan.volumes).toContainEqual(
-    expect.objectContaining({ type: "bind", target: "/root/.langchain" }),
+  const server = config.services.server;
+  expect(server.environment.OPENBOT_CLAUDE_SIGN_IN_FILE).toBe(
+    "/openbot/claude-plan-sign-in.json",
   );
-  expect(plan.ports ?? []).toEqual([]);
-  expect(JSON.stringify(plan.healthcheck?.test)).toContain(
-    "127.0.0.1:4216/health",
+  expect(server.volumes).toContainEqual(
+    expect.objectContaining({
+      type: "bind",
+      source: join(import.meta.dir, "..", ".openbot"),
+      target: "/openbot",
+    }),
   );
+  // No sign-in, no file: empty stays empty.
+  const none = runEveryProfileConfig({}).services.server.environment;
+  expect(none.OPENBOT_CLAUDE_SIGN_IN_FILE ?? "").toBe("");
 });
 
-test("gives the server the gateway token, both plan engines, the connection and the picked harness file", () => {
+/*
+ * A ChatGPT plan has no engine of its own: every Bot runs on OpenBot's one engine, and the server
+ * reads OpenBot Desktop's Sign in with ChatGPT record and calls OpenAI's Responses API on the plan
+ * through its model gateway. So no profile starts a ChatGPT plan service, and the server is handed
+ * the record's folder, read-write, because it renews the token in place (a sibling renamed over the
+ * original, with a lock directory beside it). The folder is made when missing, so a launcher that
+ * never makes `.langchain` (`scripts/start.sh`, a plain `docker compose up`) still starts the server.
+ */
+test("runs no ChatGPT plan engine of its own: the server reads the sign-in from the folder it renews it in", () => {
+  const config = runEveryProfileConfig(desktopGateway);
+  expect(Object.keys(config.services)).not.toContain("agent-chatgpt-plan");
+  expect(
+    Object.values(config.services).flatMap((service) => service.profiles ?? []),
+  ).not.toContain("chatgpt-plan");
+
+  const server = config.services.server;
+  expect(server.environment.OPENBOT_CHATGPT_SIGN_IN_FILE).toBe(
+    "/openbot-chatgpt/chatgpt-auth.json",
+  );
+  const mount = server.volumes?.find(
+    (volume) => volume.target === "/openbot-chatgpt",
+  );
+  expect(mount).toMatchObject({
+    type: "bind",
+    source: join(import.meta.dir, "..", ".langchain"),
+  });
+  // Made when missing: Compose drops `create_host_path` from what it resolves when it is the default
+  // (true), so the file says so outright and the resolved mount never turns it off.
+  expect(mount?.bind?.create_host_path).not.toBe(false);
+  expect(composeServices().server.volumes).toContainEqual({
+    type: "bind",
+    source: "./.langchain",
+    target: "/openbot-chatgpt",
+    bind: { create_host_path: true },
+  });
+  expect(mount).not.toHaveProperty("read_only", true);
+  // The folder, never the file: a single-file mount cannot take a rename over it.
+  expect(server.volumes ?? []).not.toContainEqual(
+    expect.objectContaining({ target: "/openbot-chatgpt/chatgpt-auth.json" }),
+  );
+
+  // No sign-in, no file: empty stays empty.
+  const none = runEveryProfileConfig({}).services.server.environment;
+  expect(none.OPENBOT_CHATGPT_SIGN_IN_FILE ?? "").toBe("");
+});
+
+/**
+ * A ChatGPT plan set in `.env` (CHATGPT_AUTH_FILE) names its token store inside the LangGraph
+ * harness's container. The server serves that plan through its model gateway itself, so it must
+ * read the same store: the harness's `.langchain` folder, mounted into the server at the folder
+ * OPENBOT_CHATGPT_AUTH_DIR names, read-write for the renewal by rename, and CHATGPT_AUTH_FILE reaches
+ * the server from `.env`.
+ */
+test("a ChatGPT plan set in .env reaches the server: the harness's token store folder is the server's", () => {
+  const services = composeServices();
+  const server = services.server;
+  const harness = services["agent-langgraph-agui"];
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: the unexpanded placeholder is what is asserted.
+  expect(harness.environment?.CHATGPT_AUTH_FILE).toBe("${CHATGPT_AUTH_FILE:-}");
+  expect(harness.volumes).toContain("./.langchain:/root/.langchain");
+
+  expect(server.env_file).toContainEqual({
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the unexpanded placeholder is what is asserted.
+    path: "${OPENBOT_SERVER_ENV_FILE:-./.env}",
+    required: false,
+  });
+  const folder = server.environment?.OPENBOT_CHATGPT_AUTH_DIR;
+  expect(folder).toBe("/openbot-chatgpt");
+  const mount = (server.volumes ?? []).find(
+    (volume) => typeof volume !== "string" && volume.target === folder,
+  );
+  expect(mount).toMatchObject({ type: "bind", source: "./.langchain" });
+  expect(mount).not.toHaveProperty("read_only", true);
+});
+
+test("gives the server the gateway token, each plan's sign-in, the connection and the picked harness file", () => {
   const config = runEveryProfileConfig({
     ...desktopGateway,
     OPENBOT_AI_CONNECTION: '{"provider":"anthropic","login":"plan"}',
@@ -1926,8 +1985,11 @@ test("gives the server the gateway token, both plan engines, the connection and 
   });
   expect(config.services.server.environment).toMatchObject({
     MODEL_GATEWAY_TOKEN: "sentinel-gateway-token",
-    CLAUDE_PLAN_HARNESS_URL: "http://agent-claude-plan:4212",
-    CHATGPT_PLAN_HARNESS_URL: "http://agent-chatgpt-plan:4216",
+    CHATGPT_PLAN_HARNESS_URL: "",
+    // Inside the ChatGPT sign-in folder the server mounts.
+    OPENBOT_CHATGPT_SIGN_IN_FILE: "/openbot-chatgpt/chatgpt-auth.json",
+    // Inside the sign-in folder the server already mounts.
+    OPENBOT_CLAUDE_SIGN_IN_FILE: "/openbot/claude-plan-sign-in.json",
     OPENBOT_AI_CONNECTION: '{"provider":"anthropic","login":"plan"}',
     OPENBOT_AI_CONNECTION_CHOSEN_AT: "2026-11-17T23:00:00Z",
     // Inside the sign-in folder the server already mounts.
@@ -1938,23 +2000,24 @@ test("gives the server the gateway token, both plan engines, the connection and 
   expect(none.MODEL_GATEWAY_TOKEN ?? "").toBe("");
 });
 
-test("tells every engine where the model gateway is, and the TypeScript engine where both plans are", () => {
+test("tells every engine where the model gateway is, and no plan an address of its own", () => {
   const config = runEveryProfileConfig(desktopGateway);
   for (const service of [
     "agent-harness",
     "agent-langgraph-ts",
     "agent-langgraph-agui",
-    "agent-claude-plan",
-    "agent-chatgpt-plan",
   ]) {
     expect(config.services[service].environment.OPENBOT_MODEL_GATEWAY_URL).toBe(
       "http://server:3001/api/model-provider",
     );
   }
   for (const service of ["agent-harness", "agent-langgraph-ts"]) {
+    expect(config.services[service].environment.CLAUDE_PLAN_HARNESS_URL).toBe(
+      undefined,
+    );
     expect(config.services[service].environment).toMatchObject({
-      CLAUDE_PLAN_HARNESS_URL: "http://agent-claude-plan:4212",
-      CHATGPT_PLAN_HARNESS_URL: "http://agent-chatgpt-plan:4216",
+      // A plan's calls go through the model gateway, like a key's: no address of its own.
+      CHATGPT_PLAN_HARNESS_URL: "",
       OPENAI_API_KEY: "sentinel-gateway-token",
       ANTHROPIC_API_KEY: "sentinel-gateway-token",
     });

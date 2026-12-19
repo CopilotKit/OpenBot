@@ -1,0 +1,15 @@
+[
+  {
+    "base": { "ref": "main" },
+    "head": {
+      "ref": "fix/guards-go-toolchain",
+      "repo": { "full_name": "CopilotKit/OpenBot" }
+    },
+    "html_url": "https://github.com/CopilotKit/OpenBot/pull/4263",
+    "labels": [{ "name": "fixes-main-red" }],
+    "merge_commit_sha": "9ac77339d160fc5a83d4d2b91d3b09736e0fc25e",
+    "merged_at": "2026-12-17T18:29:15Z",
+    "number": 4263,
+    "state": "closed"
+  }
+]

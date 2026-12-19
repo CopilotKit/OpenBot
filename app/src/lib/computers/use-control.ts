@@ -353,7 +353,12 @@ export function heldByOther(
   );
 }
 
-export function useComputerControl(computerId: string, enabled = true) {
+/**
+ * The computer's wheel as the shared read holds it, and the read itself, without who is looking: for a view that only
+ * needs to know what is asked, such as a conversation finding which of its steps waits on the person. Nothing is
+ * read while it is not `enabled`, not even who is signed in.
+ */
+export function useComputerControlState(computerId: string, enabled = true) {
   let store = enabled ? stores.get(computerId) : undefined;
   if (enabled && !store) {
     store = createControlStore(computerId);
@@ -364,6 +369,11 @@ export function useComputerControl(computerId: string, enabled = true) {
     store?.getSnapshot ?? emptySnapshot,
     emptySnapshot,
   );
+  return { snapshot, store };
+}
+
+export function useComputerControl(computerId: string, enabled = true) {
+  const { snapshot, store } = useComputerControlState(computerId, enabled);
   // The app's one client, passed rather than found through a provider: this hook runs in places drawn without one.
   const me = useQuery(currentUserQueryOptions(), queryClient).data?.id;
   return {

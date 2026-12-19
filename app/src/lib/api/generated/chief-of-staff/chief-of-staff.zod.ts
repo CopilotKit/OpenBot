@@ -1581,6 +1581,12 @@ export const ListChiefOfStaffClosedItemsResponse = zod.object({
                 .describe(
                   "How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today.",
                 ),
+              conversationId: zod
+                .string()
+                .nullish()
+                .describe(
+                  "Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.",
+                ),
             })
             .describe(
               "Something a Bot's check-in found that needs the person: what it is, why, and where the Bot read it.",
@@ -2092,7 +2098,7 @@ export const ListChiefOfStaffInFlightResponse = zod.object({
           kind: zod
             .string()
             .describe(
-              "What happened: a task finished, failed, waits for the person or has done nothing for a while; an approval has waited too long; work a Bot handed on has done nothing for a while; a routine or check failed; a connection to an app was cut off.",
+              "What happened: a task finished, failed, waits for the person or has done nothing for a while; an approval has waited too long; work a Bot handed on has done nothing for a while; a routine or check failed; a connection to an app was cut off; a Bot whose checks the person had on isn't theirs to use any more (unshared or deleted), with which Bot, why and who to ask in `detail`. An app that doesn't know a kind shows the fact by its title and detail.",
             ),
           title: zod.string().describe("What it is about, in a line."),
           detail: zod

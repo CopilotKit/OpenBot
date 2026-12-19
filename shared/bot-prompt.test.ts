@@ -21,6 +21,7 @@ import {
   textAnswersGuidance,
   workingGuidance,
 } from "./bot-prompt";
+import { WEB_FETCH_TOOL, WEB_FETCH_TOOL_DESCRIPTION } from "./web-fetch";
 
 const WITH_SEARCH = computerGuidance({ search: true });
 const WITHOUT_SEARCH = computerGuidance({ search: false });
@@ -692,6 +693,32 @@ describe("how a Bot asks, and how an unattended run ends", () => {
     );
   });
 
+  /*
+   * FOUND IN THE HARNESS ROUND'S FINAL MEASUREMENT (16 Dec 2026): told "when you are asked to ...
+   * read a particular web page, call computer_navigate", every Bot opened an address that answered
+   * 404 in its browser, 3 to 7 steps where Claude Code made one or two plain fetches.
+   */
+  test("a run holding the plain fetch reads pages with it, and keeps the browser for clicking, forms and sign-ins", () => {
+    for (const search of [false, true]) {
+      const said = flat(computerGuidance({ search, fetch: true }));
+      expect(said).toContain(
+        `to read a web page or an address that answers with data, call ${WEB_FETCH_TOOL}`,
+      );
+      expect(said).toContain(
+        "open a page in your browser with computer_navigate only to click, fill in a form or sign in",
+      );
+      expect(said).not.toContain(
+        "read a particular web page, call computer_navigate",
+      );
+      // A run without it is never pointed at a tool it lacks.
+      expect(flat(computerGuidance({ search }))).not.toContain(WEB_FETCH_TOOL);
+    }
+    // The tool says the same on itself, for a Bot with no computer section at all.
+    expect(flat(WEB_FETCH_TOOL_DESCRIPTION)).toContain(
+      "use your browser only to click, fill in a form or sign in",
+    );
+  });
+
   test("only what is private to the person or their team gets the card: anything public still goes to the web", () => {
     // A rule for "what is kept in an app" also covers a public repository's release, a public
     // document and a dead public link, which would stall on a card the person never needed.
@@ -1323,24 +1350,38 @@ describe("how a Bot asks, and how an unattended run ends", () => {
   });
 
   /*
-   * Found on OpenBot Cloud: a Bot with 21 independent parts started one to three subagents a step,
-   * because this said "in batches across several steps if that is easier" and nothing said the next
-   * step waits for all of them. Seven groups in turn took seven to eight minutes.
+   * Each rule about when and how to use a subagent is said once, in `run_subagent`'s own description,
+   * which the server writes and every run that gets this section holds (the server's own tests hold
+   * the description to each of them: every part in one step, in the background, never to check, a
+   * separate part each, never one per row, a short brief, the final message whole, the main thread
+   * while the person waits). Said here as well, they cost about 1,200
+   * tokens on every first call (16 Dec 2026). This section keeps only what the description leaves out.
    */
-  test("subagents: every part starts in one step, and the next step waits for them all", () => {
+  test("subagents: only what the tool's own description leaves out, and none of what it says", () => {
     const said = flat(ORCHESTRATION_GUIDANCE);
-    expect(said).toContain("start every part in one step");
-    expect(said).toContain("all in the same reply. that is one round");
+    expect(said).toContain("run_subagent's own description");
+    // A gap is closed or named, never dropped (candidate 3, PX-52).
+    expect(said).toContain("marked partial");
     expect(said).toContain(
-      "your next step waits until every subagent in it has finished",
+      "name in your answer anything you still did not read",
     );
-    // Approvals still come back to the Bot.
+    // The decisions, approvals and the answer stay with the Bot.
     expect(said).toContain("hands it back to you");
-    // Nothing invites giving the list out across steps any more.
-    expect(said).not.toContain("in batches across several steps");
-    expect(said).not.toContain("if that is easier");
-    // How to work's one-step rule is about calls, and never names subagents: a run without the
-    // subagent tool is told nothing of them (parity round 4), and one with it is told this.
+    expect(said).toContain("do it yourself in this conversation");
+    // Said once, in the tool's description, never again here.
+    for (const there of [
+      "start every part in one step",
+      "runs in the background",
+      "never start one to check",
+      "one subagent per item",
+      "about 300 words or a table",
+      "while the person is waiting on your answer",
+    ])
+      expect(said).not.toContain(there);
+    // Nothing invites giving work out in batches or rounds.
+    expect(said).not.toContain("batches");
+    expect(said).not.toContain("one round");
+    // How to work's one-step rule is about calls, and never names subagents.
     expect(flat(HOW_TO_WORK_GUIDANCE)).toContain(
       "make every call that does not need another's result in the same step",
     );
@@ -1348,97 +1389,18 @@ describe("how a Bot asks, and how an unattended run ends", () => {
   });
 
   /*
-   * Measured on staging (11 Dec 2026): helpers took 83 of 207 minutes; follow-up batches, often
-   * re-checking the first, cost 34. Anthropic's research system scales effort to the request, its
-   * Opus 5 guide says never to use subagents to verify, and every leader caps a helper and hands back
-   * a capped one's output marked partial.
-   */
-  test("subagents: sized to the request, never to check, a second round only when it needs the first, and a partial answer used", () => {
-    const said = flat(ORCHESTRATION_GUIDANCE);
-    expect(said).toContain("never start one to check, verify or redo work");
-    expect(said).toContain(
-      "start a second round only for a part that needs the answers of the first, and say in its needs what it needs from them",
-    );
-    expect(said).toContain("name the apps it needs");
-    expect(said).toContain("about 300 words or a table");
-    expect(said).toContain("marked partial");
-    // A gap is closed or named, never dropped (candidate 3, PX-52).
-    expect(said).toContain(
-      "name in your answer anything you still did not read",
-    );
-    // How many run at once is the connection's, no longer a set number.
-    expect(said).not.toContain("a set number");
-  });
-
-  /*
-   * Measured in the fused candidate against ChatGPT (12 Dec 2026): helper rounds were about half of
-   * OpenBot's extra time, and ChatGPT used none; one task asked for a helper per row of a 101-row
-   * list. Anthropic runs 3-5 subagents in parallel, Codex at most 6 threads by default, and Claude
-   * Code stays in the main conversation when latency matters. The server enforces the numbers; this
-   * is what the Bot is told about them.
-   */
-  test("subagents: few, short and once: at most six, never one per row, a short brief, the final answer whole, large only with a reason", () => {
-    const said = flat(ORCHESTRATION_GUIDANCE);
-    expect(said).toContain("a task has at most six");
-    expect(said).toContain("is never one subagent per item");
-    expect(said).toContain("in one pass");
-    expect(said).toContain("not a retelling of this conversation");
-    expect(said).toContain("with the ids, links and quotes you need first");
-    // Its final message comes back whole (candidate 5, PX-56): never "cut" (Claude Code's way).
-    expect(said).toContain("message comes back to you whole");
-    expect(said).not.toContain("is cut at");
-    expect(said).not.toContain("budget of steps");
-    expect(said).toContain("say why in its large");
-    // Nothing invites a whole long list out to subagents any more.
-    expect(said).not.toContain("however long the list");
-    expect(said).not.toContain("not a reason to stop partway");
-  });
-
-  /*
-   * Candidate 4 (12 Dec 2026): helpers on three of five report tasks, 817 s the person waited on them;
-   * Claude.ai used none. Claude Code's rule (code.claude.com/docs/en/sub-agents): the main
-   * conversation when latency matters, a subagent for verbose, self-contained work that returns a
-   * summary. Nothing may invite splitting a job the person waits on into parts.
-   */
-  test("subagents: while the person waits the work stays in the main thread, Claude Code's rule", () => {
-    const said = flat(ORCHESTRATION_GUIDANCE);
-    expect(said).toContain(
-      "while the person is waiting on your answer, do the work here yourself",
-    );
-    expect(said).toContain(
-      "a subagent is for verbose, self-contained work while nobody waits on the answer",
-    );
-    expect(said).toContain("never by handing it to a subagent");
-    // The invitations to split a job into parts are gone.
-    expect(said).not.toContain("two to four subagents");
-    expect(said).not.toContain("independent parts");
-    expect(said).not.toContain("usually faster");
-  });
-
-  /*
    * Found on OpenBot Cloud: asked for a subagent on Claude Opus 5.5 with Claude connected, a Bot found
-   * no way to name a model and asked to send the customer's brief to another app's cloud agent.
+   * no way to name a model and asked to send the customer's brief to another app's cloud agent. How to
+   * name a model and another Bot is the tool's description; what to say when the model isn't connected,
+   * message_bot against a Bot as a subagent, and never another app's agent are here.
    */
-  test("subagents: another model comes from the connected list, never from another app's agent", () => {
+  test("subagents: a model that isn't connected is said, and never another app's agent", () => {
     const said = flat(ORCHESTRATION_GUIDANCE);
-    expect(said).toContain(
-      "a subagent runs on this conversation's model unless you give it another in its model",
-    );
-    expect(said).toContain("the ones this person has connected");
-    expect(said).toContain(
-      "one subagent on that model is right even for a single part",
-    );
-    expect(said).toContain("if the model they ask for is not listed");
+    expect(said).toContain("it is not connected here");
     expect(said).toContain("settings under ai providers");
-    // Another of the person's Bots, where one fits: delegate and return, as a subagent.
     expect(said).toContain(
-      "when another of the person's bots, listed in the subagent's bot, has the role a part of the work needs",
+      "use message_bot instead of a subagent's bot only when that bot should answer the person itself",
     );
-    expect(said).toContain("only its answer comes back to you");
-    expect(said).toContain(
-      "use message_bot instead only when that bot should answer the person itself",
-    );
-    // Never another app's agent or model to get around it.
     expect(said).toContain(
       "never hand the person's work to an agent, assistant or model that runs in another app",
     );

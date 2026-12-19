@@ -219,6 +219,18 @@ pub enum Reason {
     /// stopped (a dogfooding Mac on Docker Desktop, Desktop 1.1.2). OpenBot's Bots and settings
     /// stay; the conversations and memory the backend kept went with the node.
     BackendGone,
+    /// OpenBot's reading of one `local renew` failure, by the licence service's own code and words
+    /// (`licence_unverified`): it would not renew the licence that ended. It renews only a licence
+    /// it issued for the organization the CLI is signed in to now, so the usual cause is a sign-in
+    /// to another organization after setup; a licence it withdrew is the other. Retry can't change
+    /// either: the window names the licence's organization to sign in to, or says to get help.
+    /// Found on a Mac on 1.2.23, 16 Dec: four days with Retry the only way on.
+    LicenceUnverified,
+    /// OpenBot's own finding before it asks for a renewal (`organization_check`): the licence that
+    /// ends belongs to one organization and the CLI is signed in to another, as a sign-in in a
+    /// terminal leaves it. The licence service would refuse that renewal (`LicenceUnverified`), so
+    /// it isn't sent: the window names both and offers the sign-in to the licence's organization.
+    OtherOrganization,
 }
 
 impl Reason {
@@ -256,6 +268,16 @@ pub struct Report {
     pub licence: Licence,
     /// When the licence expires, as a strict ISO-8601 instant, so the window can warn ahead of it.
     pub licence_expires_at: Option<String>,
+    /// The name of the organization the licence was issued to, from its signed claims, as `local
+    /// status` reports it, when the CLI could verify the licence (`plain_name`). Shown as text, so
+    /// that the window can name the organization a renewal must be signed in to. Never its id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub licence_organization: Option<String>,
+    /// On a renewal that `OtherOrganization` or `LicenceUnverified` stopped: the name of the
+    /// organization the CLI is signed in to now, as `onboard local-terms` reports it, when it
+    /// said. With `licence_organization`, what the window names.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signed_in_organization: Option<String>,
     /// On `status`: the release this app's CLI installs, when the stack runs an older one, or the
     /// release an update the CLI did not finish was moving to. The window runs `update` once,
     /// before it starts OpenBot on that stack (see `update_due`).
@@ -290,6 +312,8 @@ impl Report {
             readiness: Readiness::Unknown,
             licence: Licence::Unknown,
             licence_expires_at: None,
+            licence_organization: None,
+            signed_in_organization: None,
             update_to: None,
             checks_passed: false,
             shortfall: None,
@@ -891,9 +915,17 @@ fn report(command: &str, exit_code: i32, stdout: &[u8]) -> Result<Report, Failur
     } else {
         (Readiness::Unknown, (Licence::Unknown, None))
     };
+    // Only with a licence the CLI read: an unknown one carries no organization either.
+    let licence_organization = (licence != Licence::Unknown)
+        .then(|| licence_organization(wire.get("license")))
+        .flatten();
     // Believed with the readiness they came with: a malformed `readiness` carries no checks either.
     let checks_passed = readiness != Readiness::Unknown && checks_passed(wire.get("readiness"));
-    let reason = reason(outcome, wire)?;
+    let reason = if command == "local renew" && licence_unverified(outcome, wire) {
+        Some(Reason::LicenceUnverified)
+    } else {
+        reason(outcome, wire)?
+    };
     // Which resource is short, from the CLI's error, or measured when its error does not say.
     let shortfall = (reason == Some(Reason::ResourcesShort))
         .then(|| shortfall_of(wire, on_podman()))
@@ -916,11 +948,130 @@ fn report(command: &str, exit_code: i32, stdout: &[u8]) -> Result<Report, Failur
         readiness,
         licence,
         licence_expires_at,
+        licence_organization,
+        signed_in_organization: None,
         update_to: None,
         checks_passed,
         shortfall,
         cause,
     })
+}
+
+/**
+The licence service's refusal to renew the licence that ended, as `local renew` passes it on: a
+failed report whose `error` is `INVALID_INPUT` with exactly the service's sentence. Both must match:
+`INVALID_INPUT` alone is any input the service refused, and a sentence alone could be anything's.
+
+The service renews only a local evaluation licence it issued, that it has not withdrawn, for the
+organization the CLI is signed in to now. Retry sends the same licence and the same sign-in, so it
+gets the same answer.
+*/
+const LICENCE_UNVERIFIED_CODE: &str = "INVALID_INPUT";
+const LICENCE_UNVERIFIED_SAID: &str =
+    "The previous local evaluation license could not be verified.";
+
+fn licence_unverified(outcome: Outcome, wire: &Map<String, Value>) -> bool {
+    let error = wire.get("error");
+    let field = |name: &str| {
+        error
+            .and_then(|error| error.get(name))
+            .and_then(Value::as_str)
+    };
+    outcome == Outcome::Failed
+        && field("code") == Some(LICENCE_UNVERIFIED_CODE)
+        && field("message").map(str::trim) == Some(LICENCE_UNVERIFIED_SAID)
+}
+
+/// The longest organization name shown, in characters, as `Terms` bounds it.
+const MAX_ORGANIZATION_NAME: usize = 200;
+
+/**
+A name from outside, as the window may show it as text: trimmed, not empty, at most
+`MAX_ORGANIZATION_NAME` characters, with no control characters and none of the invisible ones that
+turn or hide text (zero-width spaces and joiners, direction marks and overrides, the byte-order
+mark). Anything else is not shown at all, rather than shown changed.
+*/
+pub fn plain_name(name: &str) -> Option<String> {
+    let invisible = |c: char| {
+        matches!(
+            c,
+            '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}'
+        )
+    };
+    let name = name.trim();
+    (!name.is_empty()
+        && name.chars().count() <= MAX_ORGANIZATION_NAME
+        && !name.chars().any(|c| c.is_control() || invisible(c)))
+    .then(|| name.to_owned())
+}
+
+/// `license.organizationName`, as `plain_name` allows it. Its `organizationId` is never kept.
+fn licence_organization(value: Option<&Value>) -> Option<String> {
+    value?
+        .get("organizationName")?
+        .as_str()
+        .and_then(plain_name)
+}
+
+/// The organization the CLI is signed in to now, by name, when `onboard local-terms` said it: only
+/// a `required` answer names it. Signed out, not required or no answer is not known.
+pub fn signed_in_organization(terms: &Result<Terms, Failure>) -> Option<String> {
+    match terms {
+        Ok(Terms::Required {
+            organization_name, ..
+        }) => plain_name(organization_name),
+        _ => None,
+    }
+}
+
+/**
+Before a renewal: whether the licence that ends (`licence`, its organization by the last `local
+status`) belongs to another organization than the one the CLI is signed in to (`signed_in`). Then
+the renewal is not sent, since the licence service renews a licence only for the organization it
+was issued to, and the answer names both (`Reason::OtherOrganization`).
+
+The CLI keeps one sign-in for every app on the computer, so a `copilotkit login` in a terminal to
+another organization moves OpenBot's too. Found on a Mac on 1.2.23: two sign-ins in a terminal
+after the licence ended, then four days of renewals the service refused.
+
+Names are compared as they are shown. Unknown on either side is no finding: the renewal goes ahead,
+and a refusal still says so after it (`Reason::LicenceUnverified`).
+*/
+pub fn organization_check(licence: Option<&str>, signed_in: Option<&str>) -> Option<Report> {
+    let (licence, signed_in) = (licence?, signed_in?);
+    (licence != signed_in).then(|| Report {
+        outcome: Outcome::Blocked,
+        reason: Some(Reason::OtherOrganization),
+        licence_organization: Some(licence.to_owned()),
+        signed_in_organization: Some(signed_in.to_owned()),
+        ..Report::engine_not_answering()
+    })
+}
+
+/**
+A renewal, checked first (`organization_check`): `licence` is the organization of the licence that
+ends, by the last `local status`; `terms` asks the CLI which organization it is signed in to, and
+is asked only when `licence` is known; `renew` is `local renew`, sent only when the two don't
+differ. A renewal the licence service refused (`Reason::LicenceUnverified`) comes back with both
+names, for the window to say which organization renewing needs.
+*/
+pub fn renew_checked(
+    licence: Option<String>,
+    terms: impl FnOnce() -> Result<Terms, Failure>,
+    renew: impl FnOnce() -> Result<Report, Failure>,
+) -> Result<Report, Failure> {
+    let signed_in = licence
+        .as_ref()
+        .and_then(|_| signed_in_organization(&terms()));
+    if let Some(other) = organization_check(licence.as_deref(), signed_in.as_deref()) {
+        return Ok(other);
+    }
+    let mut renewed = renew()?;
+    if renewed.reason == Some(Reason::LicenceUnverified) {
+        renewed.licence_organization = licence;
+        renewed.signed_in_organization = signed_in;
+    }
+    Ok(renewed)
 }
 
 /// The stack a report names. A completed command always names one.
@@ -976,6 +1127,23 @@ pub fn normalize_login(stack: &StackId, exit_code: i32, stdout: &[u8]) -> Result
 #[serde(rename_all = "camelCase")]
 pub struct AccountSignIn {
     pub signed_in: bool,
+    /**
+    The CLI was signed in already and opened no browser (`already_authenticated`): `login` keeps a
+    sign-in that still works, in whichever organization it is. On a Mac on 1.2.24, Sign in to the
+    licence's organization answered this in two seconds, four times, and the window drew the same
+    card again each time, a press that looked like nothing.
+    */
+    pub already_signed_in: bool,
+}
+
+impl AccountSignIn {
+    /// A sign-in that ended `signed_in` or not, through the browser.
+    pub fn signed_in(signed_in: bool) -> Self {
+        Self {
+            signed_in,
+            already_signed_in: false,
+        }
+    }
 }
 
 /**
@@ -1063,14 +1231,42 @@ pub fn normalize_account_sign_in(exit_code: i32, stdout: &[u8]) -> Result<Accoun
         .map(|line| serde_json::from_str::<Value>(line).map_err(|_| Failure::InvalidJson))
         .collect::<Result<Vec<_>, _>>()?
         .into_iter()
-        .filter_map(|event| event.get("type").and_then(Value::as_str).map(str::to_owned))
-        .rfind(|kind| kind == "completed" || kind == "failed")
+        .rfind(|event| {
+            matches!(
+                event.get("type").and_then(Value::as_str),
+                Some("completed" | "failed")
+            )
+        })
         .ok_or(Failure::InvalidStatus)?;
-    let signed_in = last == "completed";
+    let signed_in = last.get("type").and_then(Value::as_str) == Some("completed");
     if signed_in != (exit_code == 0) {
         return Err(Failure::ContractMismatch);
     }
-    Ok(AccountSignIn { signed_in })
+    let already_signed_in =
+        signed_in && last.get("already_authenticated").and_then(Value::as_bool) == Some(true);
+    Ok(AccountSignIn {
+        signed_in,
+        already_signed_in,
+    })
+}
+
+/// `copilotkit logout`: the CLI forgets its sign-in on this computer. It prints no JSON; its exit
+/// code is the answer.
+pub const ACCOUNT_SIGN_OUT_ARGUMENTS: [&str; 1] = ["logout"];
+
+/**
+`logout`, so the next `login` opens the browser. `login` keeps a sign-in that still works, in
+whichever organization it is, so a licence of another organization could never be renewed by
+signing in again (`Reason::OtherOrganization`). This is the way Claude Code (`/logout`, then log in)
+and JetBrains' IDEs (Log Out, then log in to the other account) switch accounts.
+*/
+pub fn account_sign_out(cli: &PinnedCli, limits: Limits, cancel: &Cancel) -> Result<(), Failure> {
+    let (code, _) = execute(cli, &ACCOUNT_SIGN_OUT_ARGUMENTS, None, limits, cancel)?;
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(Failure::UnexpectedExit)
+    }
 }
 
 /// The evaluation agreement the licence needs, as the window shows it. No CLI prose is kept but
@@ -1421,7 +1617,8 @@ fn checks_passed(value: Option<&Value>) -> bool {
 /**
 `license.state` and `license.expiresAt`, by the same rule. `expiresAt` must be present, as `null`
 or a strict instant; anything else makes the whole licence `Unknown`, so a valid state never
-travels with an expiry nobody could read. The organization and renewal fields are not kept.
+travels with an expiry nobody could read. The organization's name is read beside it
+(`licence_organization`); its id and the renewal field are not kept.
 */
 fn licence(value: Option<&Value>) -> (Licence, Option<String>) {
     const UNKNOWN: (Licence, Option<String>) = (Licence::Unknown, None);
@@ -2465,6 +2662,8 @@ fn short_of_drive(shortfall: Shortfall) -> Report {
         readiness: Readiness::Unknown,
         licence: Licence::Unknown,
         licence_expires_at: None,
+        licence_organization: None,
+        signed_in_organization: None,
         update_to: None,
         checks_passed: false,
         shortfall: Some(shortfall),
@@ -3156,11 +3355,36 @@ const INHERITED: &[&str] = &[
  */
 static ENGINE: std::sync::Mutex<Option<crate::engine::Address>> = std::sync::Mutex::new(None);
 
+/// Told the engine each time the app settles on it (`when_engine_used`).
+type EngineUsed = Box<dyn Fn(crate::engine::Engine) + Send + Sync>;
+static ENGINE_USED: std::sync::Mutex<Option<EngineUsed>> = std::sync::Mutex::new(None);
+
 /// Run the CLI on the engine OpenBot runs on.
 pub fn use_engine(address: &crate::engine::Address) {
     *ENGINE
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(address.clone());
+    if let Some(tell) = ENGINE_USED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .as_ref()
+    {
+        tell(address.engine);
+    }
+}
+
+/**
+`tell` is given the engine every time the app settles on one (`use_engine`): setup's engine check,
+Start, the relaunch that started a stopped machine, and the CLI's own first call. Every way the app
+finds its engine passes through `use_engine`, so whatever must know the engine (the usage data's
+engine, for one) learns it here rather than at each of them. Seen on Windows: a relaunch started
+OpenBot's stopped Podman machine without the check that recorded the engine, and every event after
+it said no engine at all.
+*/
+pub fn when_engine_used(tell: impl Fn(crate::engine::Engine) + Send + Sync + 'static) {
+    *ENGINE_USED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Box::new(tell));
 }
 
 /// Whether the app has said which engine OpenBot runs on.
@@ -6099,13 +6323,22 @@ fn setup_followed(
 }
 
 /// The CopilotKit account sign-in against the installed CLI, always with a new code. While it
-/// waits, `shown_sign_in_page` answers for `attempt` with the page the CLI opened.
-pub fn account_sign_in_installed(attempt: &str) -> Result<AccountSignIn, Failure> {
+/// waits, `shown_sign_in_page` answers for `attempt` with the page the CLI opened. With
+/// `switch_account`, the CLI signs out first (`account_sign_out`), in the same turn, so the sign-in
+/// opens the browser even while another organization's sign-in still works.
+pub fn account_sign_in_installed(
+    attempt: &str,
+    switch_account: bool,
+) -> Result<AccountSignIn, Failure> {
     let showing = ShowingSignIn(attempt.to_owned());
     let attempt = Attempt::register(attempt);
     let saved_code = crate::local_update::cli_saved_sign_in_code();
     one_at_a_time(&attempt.0, Limits::for_account_sign_in(), |limits| {
         let cli = installed()?;
+        if switch_account {
+            account_sign_out(&cli, limits, &attempt.0)?;
+            log::info!("[account] signed out first, to sign in to another organization");
+        }
         account_sign_in(
             &cli,
             saved_code.as_deref(),
@@ -6944,7 +7177,8 @@ mod tests {
             "state": licence,
             "expiresAt": expires_at,
             "organizationId": SECRET,
-            "organizationName": SECRET,
+            // Kept, by name only, so the window can name it (`licence_organization`).
+            "organizationName": "Acme",
             "renewal": "none"
         });
         input
@@ -7058,12 +7292,62 @@ mod tests {
             report.licence_expires_at.as_deref(),
             Some("2026-10-25T18:04:05.000Z")
         );
-        // Organization, renewal and check names are not kept.
+        // The organization's name is kept; its id, the renewal and check names are not.
         let serialized = serde_json::to_value(&report).unwrap();
         assert_eq!(serialized["readiness"], "ready");
         assert_eq!(serialized["licence"], "valid");
         assert_eq!(serialized["licenceExpiresAt"], "2026-10-25T18:04:05.000Z");
+        assert_eq!(serialized["licenceOrganization"], "Acme");
         assert!(!exposes_secret(&report));
+    }
+
+    /// The licence's organization comes from outside and is shown as text: kept only as one plain,
+    /// bounded name, and only with a licence the CLI read. Its id is never kept.
+    #[test]
+    fn a_licence_keeps_only_a_plain_bounded_organization_name() {
+        let named = |name: Value| {
+            let mut input = canonical("ready", "expired", json!("2026-12-12T18:04:05.000Z"));
+            input["license"]["organizationName"] = name;
+            status(&input).unwrap()
+        };
+        assert_eq!(
+            named(json!("  Globex Corporation "))
+                .licence_organization
+                .as_deref(),
+            Some("Globex Corporation")
+        );
+        assert_eq!(
+            named(json!("CopilotKit🪁")).licence_organization.as_deref(),
+            Some("CopilotKit🪁")
+        );
+        for refused in [
+            json!(null),
+            json!(""),
+            json!("   "),
+            json!(42),
+            json!("a\nb"),
+            json!("a\u{0007}b"),
+            // Text that turns or hides what is around it.
+            json!("Globex\u{202E}moc.evil"),
+            json!("Glo\u{200B}bex"),
+            json!("\u{FEFF}Globex"),
+            json!("x".repeat(201)),
+        ] {
+            let report = named(refused.clone());
+            assert_eq!(report.licence_organization, None, "{refused}");
+            assert_eq!(report.licence, Licence::Expired, "{refused}");
+        }
+        assert_eq!(
+            named(json!("x".repeat(200)))
+                .licence_organization
+                .map(|name| name.len()),
+            Some(200)
+        );
+        // A licence the CLI could not read names no organization.
+        let mut unread = canonical("ready", "revoked", Value::Null);
+        unread["license"]["organizationName"] = json!("Globex");
+        assert_eq!(status(&unread).unwrap().licence_organization, None);
+        assert!(!exposes_secret(&named(json!("Globex"))));
     }
 
     #[test]
@@ -7632,6 +7916,194 @@ mod tests {
             normalize_renew(2, signed_out.as_bytes()).unwrap().reason,
             Some(Reason::AuthenticationRequired)
         );
+    }
+
+    /// `local renew` refused by the licence service, as the CLI pinned in
+    /// `desktop/intelligence-cli.json` printed it on a Mac on 1.2.23 (16 Dec), after Accept and
+    /// renew: exit 1, `failed`, `INVALID_INPUT` and the service's own sentence.
+    fn renew_refused(code: &str, message: &str) -> String {
+        json!({
+            "version": 1,
+            "command": "local renew",
+            "status": "failed",
+            "stack": null,
+            "nextAction": { "reason": "local_command_failed" },
+            "error": { "code": code, "message": message },
+            "diagnostics": []
+        })
+        .to_string()
+    }
+
+    /// A renewal the licence service refused was read as any failure, and the window offered Retry,
+    /// which sent the same licence and the same sign-in and got the same refusal: four days locked
+    /// out. Only the service's own code and sentence together are this refusal.
+    #[test]
+    fn a_renewal_the_licence_service_refused_is_its_own_reason() {
+        let refused = renew_refused(
+            "INVALID_INPUT",
+            "The previous local evaluation license could not be verified.",
+        );
+        let report = normalize_renew(1, refused.as_bytes()).unwrap();
+        assert_eq!(report.outcome, Outcome::Failed);
+        assert_eq!(report.reason, Some(Reason::LicenceUnverified));
+        assert_eq!(
+            serde_json::to_value(report.reason).unwrap(),
+            "licence-unverified"
+        );
+        // Through the CLI, as a renewal runs it.
+        let fixture = Fixture::new("local-eval-renew-unverified", &format!("1\n{refused}"));
+        let report = renew(
+            &fixture.cli(),
+            &StackId::parse("local-abc123").unwrap(),
+            Some(&EulaVersion::parse("developer-edition-2026-10-01-web").unwrap()),
+            Limits::for_renew(),
+            &Cancel::default(),
+        )
+        .unwrap();
+        assert_eq!(report.reason, Some(Reason::LicenceUnverified));
+
+        // Anything else stays the CLI's own reason, which keeps Retry.
+        for (code, message) in [
+            ("INVALID_INPUT", "The license token is malformed."),
+            ("INVALID_INPUT", "The previous local evaluation license"),
+            (
+                "LOCAL_COMMAND_FAILED",
+                "The previous local evaluation license could not be verified.",
+            ),
+        ] {
+            let other = renew_refused(code, message);
+            assert_eq!(
+                normalize_renew(1, other.as_bytes()).unwrap().reason,
+                Some(Reason::LocalCommandFailed),
+                "{code}: {message}"
+            );
+        }
+        // Another command's failure with the same words is not a refused renewal.
+        assert_eq!(
+            normalize(
+                Action::Start,
+                1,
+                refused.replace("local renew", "local start").as_bytes()
+            )
+            .unwrap()
+            .reason,
+            Some(Reason::LocalCommandFailed)
+        );
+    }
+
+    /// The pre-check before a renewal: the licence's organization against the CLI's sign-in. Two
+    /// names that differ stop the renewal with both named; one unknown, or the same, lets it go.
+    #[test]
+    fn a_renewal_for_another_organization_than_the_sign_in_is_not_sent() {
+        let other = organization_check(Some("Globex"), Some("Acme")).unwrap();
+        assert_eq!(other.outcome, Outcome::Blocked);
+        assert_eq!(other.reason, Some(Reason::OtherOrganization));
+        let said = serde_json::to_value(&other).unwrap();
+        assert_eq!(said["reason"], "other-organization");
+        assert_eq!(said["licenceOrganization"], "Globex");
+        assert_eq!(said["signedInOrganization"], "Acme");
+        assert_eq!(organization_check(Some("Acme"), Some("Acme")), None);
+        assert_eq!(organization_check(None, Some("Acme")), None);
+        assert_eq!(organization_check(Some("Globex"), None), None);
+
+        // The sign-in's organization is only what `onboard local-terms` named, as a plain name.
+        let required = |name: &str| {
+            Ok(Terms::Required {
+                accepted: true,
+                version: "v1".into(),
+                url: "https://copilotkit.ai/legal/developer-edition".into(),
+                organization_name: name.into(),
+            })
+        };
+        assert_eq!(
+            signed_in_organization(&required("Acme")).as_deref(),
+            Some("Acme")
+        );
+        assert_eq!(signed_in_organization(&required("Ac\u{202E}me")), None);
+        assert_eq!(signed_in_organization(&Ok(Terms::SignedOut)), None);
+        assert_eq!(signed_in_organization(&Ok(Terms::NotRequired)), None);
+        assert_eq!(signed_in_organization(&Err(Failure::Timeout)), None);
+    }
+
+    /// Before a renewal, the sign-in's organization is asked only when the licence names one, and a
+    /// renewal for another organization is never sent; a refused one comes back with both names.
+    #[test]
+    fn a_renewal_is_checked_against_the_sign_in_before_it_is_sent() {
+        use std::cell::Cell;
+        let signed_in_to = |name: &'static str| {
+            move || -> Result<Terms, Failure> {
+                Ok(Terms::Required {
+                    accepted: true,
+                    version: "v1".into(),
+                    url: "https://copilotkit.ai/legal/developer-edition".into(),
+                    organization_name: name.into(),
+                })
+            }
+        };
+        let refused = || {
+            normalize_renew(
+                1,
+                renew_refused(
+                    "INVALID_INPUT",
+                    "The previous local evaluation license could not be verified.",
+                )
+                .as_bytes(),
+            )
+        };
+
+        // Another organization: no renewal is sent.
+        let sent = Cell::new(0);
+        let other = renew_checked(Some("Globex".into()), signed_in_to("Acme"), || {
+            sent.set(sent.get() + 1);
+            refused()
+        })
+        .unwrap();
+        assert_eq!(sent.get(), 0);
+        assert_eq!(other.reason, Some(Reason::OtherOrganization));
+        assert_eq!(other.licence_organization.as_deref(), Some("Globex"));
+        assert_eq!(other.signed_in_organization.as_deref(), Some("Acme"));
+
+        // The same organization: sent, and a refusal carries both names.
+        let same = renew_checked(Some("Acme".into()), signed_in_to("Acme"), || {
+            sent.set(sent.get() + 1);
+            refused()
+        })
+        .unwrap();
+        assert_eq!(sent.get(), 1);
+        assert_eq!(same.reason, Some(Reason::LicenceUnverified));
+        assert_eq!(same.licence_organization.as_deref(), Some("Acme"));
+        assert_eq!(same.signed_in_organization.as_deref(), Some("Acme"));
+
+        // No organization on the licence: the sign-in isn't asked, and the renewal goes ahead.
+        let asked = Cell::new(false);
+        let unknown = renew_checked(
+            None,
+            || {
+                asked.set(true);
+                Ok(Terms::SignedOut)
+            },
+            || normalize_renew(0, renewed(true).as_bytes()),
+        )
+        .unwrap();
+        assert!(!asked.get());
+        assert_eq!(unknown.outcome, Outcome::Completed);
+        assert_eq!(unknown.licence_organization, None);
+
+        // A sign-in that has ended is the CLI's to say: the renewal goes ahead and says it.
+        let signed_out = renew_checked(
+            Some("Globex".into()),
+            || Ok(Terms::SignedOut),
+            || {
+                normalize_renew(
+                    2,
+                    setup_blocked("authentication_required")
+                        .replace("local setup", "local renew")
+                        .as_bytes(),
+                )
+            },
+        )
+        .unwrap();
+        assert_eq!(signed_out.reason, Some(Reason::AuthenticationRequired));
     }
 
     /// The ending `execute_watching` logged on this thread, taken.
@@ -11349,7 +11821,7 @@ fn main() {
                 &Cancel::default(),
                 &mut |_| {}
             ),
-            Ok(AccountSignIn { signed_in: true })
+            Ok(AccountSignIn::signed_in(true))
         );
         assert_eq!(
             current.argv().as_deref(),
@@ -11365,7 +11837,7 @@ fn main() {
                 &Cancel::default(),
                 &mut |_| {}
             ),
-            Ok(AccountSignIn { signed_in: true })
+            Ok(AccountSignIn::signed_in(true))
         );
         assert_eq!(older.argv().as_deref(), Some("login\n--json"));
 
@@ -11608,18 +12080,21 @@ fn main() {
         );
         assert_eq!(
             normalize_account_sign_in(0, completed.as_bytes()),
-            Ok(AccountSignIn { signed_in: true })
+            Ok(AccountSignIn::signed_in(true))
         );
         assert_eq!(
             normalize_account_sign_in(
                 0,
                 b"{\"already_authenticated\":true,\"type\":\"completed\"}\n"
             ),
-            Ok(AccountSignIn { signed_in: true })
+            Ok(AccountSignIn {
+                signed_in: true,
+                already_signed_in: true
+            })
         );
         assert_eq!(
             normalize_account_sign_in(1, b"{\"type\":\"failed\",\"error\":\"denied\"}\n"),
-            Ok(AccountSignIn { signed_in: false })
+            Ok(AccountSignIn::signed_in(false))
         );
         // An outcome that disagrees with how it exited is not believed.
         assert_eq!(

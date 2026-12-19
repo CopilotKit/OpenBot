@@ -39,11 +39,22 @@ import {
   unofferedTool,
 } from "@/lib/plugins/tool-result";
 import { queryClient } from "@/query-client";
+import { CALLS as BOT_ADMIN_INSTRUCTIONS_CALLS } from "./bot-admin-instructions-cards.calls";
+import { BOT_FOLDERS_CALLS } from "./bot-folders-card.calls";
 import { perceivedText } from "./perceived-text";
 import { CALLS as ADMIN_CALLS } from "./settings-tool-cards-admin.calls";
 import { CALLS as AGENTS_CALLS } from "./settings-tool-cards-agents.calls";
 import { CALLS as AUTHORING_CALLS } from "./settings-tool-cards-authoring.calls";
+import { CALLS as BOT_ROUTINES_CALLS } from "./settings-tool-cards-bot-routines.calls";
+import { CALLS as BOT_SHARING_CALLS } from "./settings-tool-cards-bot-sharing.calls";
+import { CALLS as BOT_SPEND_CALLS } from "./settings-tool-cards-bot-spend.calls";
+import { CALLS as BOT_AUDIT_CALLS } from "./settings-tool-cards-bot-audit.calls";
+import { CALLS as BOT_USAGE_CALLS } from "./settings-tool-cards-bot-usage.calls";
 import { CALLS as BOTS_CALLS } from "./settings-tool-cards-bots.calls";
+import {
+  CALLS as BUILD_BOT_ROUTINE_CALLS,
+  EVENT_CALLS as BUILD_BOT_ROUTINE_EVENT_CALLS,
+} from "./settings-tool-cards-build-bot-routine.calls";
 import { CHIEF_OF_STAFF_CALLS } from "./settings-tool-cards-chief-of-staff.calls";
 import { CONVERSATION_CALLS } from "./settings-tool-cards-conversations.calls";
 import DOCS_ANSWERS from "./settings-tool-cards-docs.answers.json";
@@ -51,10 +62,13 @@ import { CALLS as EVENT_WAKE_UP_CALLS } from "./settings-tool-cards-event-wake-u
 import { CALLS as GITHUB_CALLS } from "./settings-tool-cards-github.calls";
 import { CALLS as GOVERNANCE_CALLS } from "./settings-tool-cards-governance.calls";
 import { HISTORY_CALLS } from "./settings-tool-cards-history-sync.calls";
+import { CALLS as LEARNED_CALLS } from "./settings-tool-cards-learned.calls";
 import { MINE_CALLS } from "./settings-tool-cards-mine.calls";
 import { ORG_CALLS } from "./settings-tool-cards-organization.calls";
 import { ACTIVITY_CALLS } from "./settings-tool-cards-proactivity-activity.calls";
+import { ADDED_RESULT } from "./settings-tool-cards-shared-conversations.calls";
 import { CALLS as SKILLS_CALLS } from "./settings-tool-cards-skills.calls";
+import { SUPPORT_CALLS } from "./settings-tool-cards-support.calls";
 import { TASKS_CALLS } from "./settings-tool-cards-tasks-list.calls";
 import { settleReactWork } from "./settle-react-work";
 
@@ -299,7 +313,80 @@ const GITHUB_SOURCE = {
   webhookAddress: "https://openbot.example.test/api/events/github/source",
 };
 
+/** Bot Admin's app requests: the list, an approval and a decline, as the server answers them. */
+function appRequestAnswers(): { tool: string; result: string }[] {
+  const bot = { id: "bot-ledger", name: "Ledger" };
+  const group = (status: string, appId: string, appTitle: string) => ({
+    bot,
+    appId,
+    appTitle,
+    logo: null,
+    kind: "enable",
+    actions: [],
+    status,
+    requesters: [
+      {
+        requestId: `request-${appId}`,
+        person: { id: "u-omar", name: "Omar Haddad", email: "omar@x.test" },
+        note: "For the renewal pipeline.",
+        urgent: false,
+        askedAt: "2026-12-14T10:00:00.000Z",
+      },
+    ],
+    askedAt: "2026-12-14T10:00:00.000Z",
+    urgent: false,
+    decidedBy:
+      status === "waiting" ? null : { id: "u-a", name: "Ana", email: null },
+    decidedAt: status === "waiting" ? null : "2026-12-15T10:00:00.000Z",
+    decisionNote: status === "declined" ? "Use Confluence instead." : null,
+    requestersTold: status !== "waiting",
+    canApprove: status === "waiting",
+    canDecline: status === "waiting",
+    approveRefusal: null,
+  });
+  return [
+    {
+      tool: "list_bot_app_requests",
+      result: JSON.stringify({
+        waiting: [group("waiting", "salesforce", "Salesforce")],
+        waitingTotal: 1,
+        handled: [group("declined", "notion", "Notion")],
+      }),
+    },
+    {
+      tool: "approve_bot_app_request",
+      result: ran({
+        bot,
+        group: group("approved", "salesforce", "Salesforce"),
+        enabled: true,
+        granted: ["salesforce/SALESFORCE_CREATE_LEAD"],
+      }),
+    },
+    {
+      tool: "decline_bot_app_request",
+      result: ran({ bot, group: group("declined", "notion", "Notion") }),
+    },
+  ];
+}
+
 const MORE_ANSWERS: { tool: string; result: string }[] = [
+  // Bot Admin's Sharing: who a Bot is shared with, the shape manage-bot-access-card.test.tsx draws.
+  {
+    tool: "manage_bot_access",
+    result: read({
+      action: "read",
+      bot: { id: "bot_scout", name: "Scout", avatarSeed: "scout-7" },
+      owner: { id: "maya", name: "Maya Chen" },
+      sharedWith: [
+        { type: "team", id: "sales", name: "Sales", role: "user" },
+        { type: "user", id: "ana", name: "Ana Ruiz", role: "bot_admin" },
+      ],
+      openToEveryone: false,
+      screen: { label: "Sharing", path: "/bots/bot_scout/sharing" },
+    }),
+  },
+  // A shared conversation: a person added, the server's answer settings-tool-cards-shared-conversations.test.tsx draws.
+  { tool: "manage_shared_conversation", result: ADDED_RESULT },
   // Usage: the shape settings-tool-cards-usage.fixture.tsx draws (a page that renders on import).
   {
     tool: "get_usage",
@@ -465,6 +552,47 @@ const MORE_ANSWERS: { tool: string; result: string }[] = [
       changes: [{ label: "Notion", before: "Can use", after: "Can't use" }],
     }),
   },
+  {
+    tool: "set_bot_connector_levels",
+    result: ran({
+      bot: { id: "bot-ledger", name: "Ledger" },
+      connector: {
+        appId: "gmail",
+        title: "Gmail",
+        logo: null,
+        description: "Email",
+        account: { mode: "personal", setUpBy: null },
+        counts: { total: 2, on: 1, askFirst: 0 },
+      },
+      change: {
+        summary: "Turn Send email off for Ledger.",
+        changes: [
+          { label: "gmail/GMAIL_SEND_EMAIL", before: "ask", after: "off" },
+        ],
+      },
+    }),
+  },
+  {
+    tool: "add_bot_connector",
+    result: ran({
+      bot: { id: "bot-ledger", name: "Ledger" },
+      connector: {
+        appId: "slack",
+        title: "Slack",
+        logo: null,
+        description: "Team chat",
+        account: { mode: "shared", setUpBy: { id: "u1", name: "Priya" } },
+        counts: { total: 2, on: 1, askFirst: 1 },
+      },
+      change: {
+        summary: "Add Slack to Ledger.",
+        changes: [
+          { label: "slack/SLACK_SEND_MESSAGE", before: null, after: "ask" },
+        ],
+      },
+    }),
+  },
+  ...appRequestAnswers(),
   {
     tool: "add_custom_mcp",
     result: ran({
@@ -661,8 +789,10 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
     ...ADMIN_CALLS,
     ...AGENTS_CALLS.map((call) => ({ ...call, tool: "manage_agents" })),
     ...BOTS_CALLS,
+    ...BOT_SHARING_CALLS,
     ...GOVERNANCE_CALLS,
     ...SKILLS_CALLS,
+    ...LEARNED_CALLS,
     ...ORG_CALLS,
     ...MINE_CALLS,
     ...AUTHORING_CALLS,
@@ -671,11 +801,20 @@ const CARD_ANSWERS: { name: string; result: string }[] = [
     ...CONVERSATION_CALLS,
     ...TASKS_CALLS,
     ...EVENT_WAKE_UP_CALLS,
+    ...BOT_ROUTINES_CALLS,
+    ...BUILD_BOT_ROUTINE_CALLS,
+    ...BOT_USAGE_CALLS,
+    ...BOT_SPEND_CALLS,
+    ...BOT_AUDIT_CALLS,
+    ...BUILD_BOT_ROUTINE_EVENT_CALLS,
     ...CHIEF_OF_STAFF_CALLS.map((call) => ({
       ...call,
       tool: "manage_chief_of_staff",
     })),
     ...ACTIVITY_CALLS.map((call) => ({ ...call, state: "done" })),
+    ...BOT_FOLDERS_CALLS,
+    ...BOT_ADMIN_INSTRUCTIONS_CALLS,
+    ...SUPPORT_CALLS,
   ].flatMap((call) =>
     call.state === "done" && call.result
       ? [{ tool: call.tool as string, result: call.result }]

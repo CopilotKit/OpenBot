@@ -6,7 +6,7 @@ import {
   useNavigate,
   useRouter,
 } from "@tanstack/react-router";
-import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
+import { motion, useReducedMotionConfig } from "motion/react";
 import * as React from "react";
 import { AboutStep } from "@/components/onboarding/about-step";
 import { AiOnboardingStep } from "@/components/onboarding/ai-onboarding-step";
@@ -15,18 +15,11 @@ import { BusinessStep } from "@/components/onboarding/business-step";
 import { FirstTaskStep } from "@/components/onboarding/first-task-step";
 import { PageSignOut } from "@/components/onboarding/page-sign-out";
 import { PreferencesStep } from "@/components/onboarding/preferences-step";
-import { PreviewBar } from "@/components/onboarding/preview-bar";
-import {
-  FollowSystemMotion,
-  SETTLE_EASE,
-  STEP_COMING,
-  STEP_ENTER_S,
-  STEP_FADE_MS,
-  STEP_HERE,
-  STEP_LEAVING,
-  Stage,
-} from "@/components/onboarding/stage";
+import { SetupContext } from "@/components/onboarding/setup-context";
+import { FollowSystemMotion, Stage } from "@/components/onboarding/stage";
 import type { StepProps } from "@/components/onboarding/step-props";
+import { useSetupActivity } from "@/components/onboarding/use-setup-activity";
+import { useStepTracking } from "@/components/onboarding/use-step-tracking";
 import { WelcomeStep } from "@/components/onboarding/welcome-step";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,6 +28,11 @@ import {
 } from "@/lib/ai-connection/queries";
 import { currentUserQueryOptions, needsOnboarding } from "@/lib/auth/queries";
 import { loadFailure } from "@/lib/load-failure";
+import {
+  closeOnboardingAttempt,
+  currentOnboardingAttempt,
+  startOnboardingVisit,
+} from "@/lib/onboarding/attempt";
 import {
   afterOnboarding,
   onboardingDestination,
@@ -45,13 +43,6 @@ import {
   completeOnboardingMutationOptions,
 } from "@/lib/onboarding/mutations";
 import {
-  type Preview,
-  previewAvailable,
-  previewFacts,
-  readPreview,
-  writePreview,
-} from "@/lib/onboarding/preview";
-import {
   type AiStepKind,
   aiHoldsBack,
   aiStepFor,
@@ -60,9 +51,11 @@ import {
   STEP_ORDER,
   type StepId,
   selfHosted,
+  setupProgress,
   stepForNumber,
   stepsFor,
 } from "@/lib/onboarding/steps";
+import { trackOnboarding } from "@/lib/onboarding/telemetry";
 import { useCurrentOrganizationId } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 
@@ -82,7 +75,7 @@ export const Route = createFileRoute("/_authed/onboarding")({
    */
   validateSearch: (
     search: Record<string, unknown>,
-  ): { step?: StepId; next?: string; preview?: true } => ({
+  ): { step?: StepId; next?: string } => ({
     // Named even when absent: the router lays this over the raw search, so a key left out would
     // keep whatever was typed into the address.
     step: isStepId(search.step) ? search.step : undefined,
@@ -91,9 +84,6 @@ export const Route = createFileRoute("/_authed/onboarding")({
      * and followed when onboarding is done. Only a page of this app.
      */
     next: onboardingDestination(search.next),
-    // The dev server's preview (`lib/onboarding/preview.ts`): `?preview` turns it on in this tab.
-    preview:
-      previewAvailable && search.preview !== undefined ? true : undefined,
   }),
   beforeLoad: async ({ context, search }) => {
     const user = await context.queryClient.ensureQueryData(
@@ -105,10 +95,6 @@ export const Route = createFileRoute("/_authed/onboarding")({
      * somebody who finished onboarding before it existed.
      */
     if (!user) throw redirect({ to: "/" });
-    if (search.preview && !readPreview())
-      writePreview({ edition: "server", ai: true });
-    // Previewing, somebody who finished sees onboarding again.
-    if (previewAvailable && readPreview()) return;
     const aiRequired = await aiConnectionRequired(context.queryClient);
     if (!needsOnboarding(user) && !aiRequired) {
       throw redirect({ href: afterOnboarding(search.next) });
@@ -135,19 +121,10 @@ function RouteComponent() {
    */
   const organization = useCurrentOrganizationId() ?? "";
   if (startedIn === undefined && organization !== "") startedIn = organization;
-  const [preview, setPreview] = React.useState(() =>
-    previewAvailable ? readPreview() : null,
-  );
-  const choose = (next: Preview | null) => {
-    writePreview(next);
-    setPreview(next);
-  };
   return (
     <FollowSystemMotion>
       <DecidedSteps
         key={organization}
-        onPreview={choose}
-        preview={preview}
         switched={startedIn !== undefined && organization !== startedIn}
       />
     </FollowSystemMotion>
@@ -160,29 +137,11 @@ function RouteComponent() {
  */
 let startedIn: string | undefined;
 
-function DecidedSteps({
-  switched,
-  preview,
-  onPreview,
-}: {
-  switched: boolean;
-  preview: Preview | null;
-  onPreview: (preview: Preview | null) => void;
-}) {
+function DecidedSteps({ switched }: { switched: boolean }) {
   const { facts, error, retry } = useOnboardingFacts();
   const [decided, setDecided] = React.useState<OnboardingFacts>();
   if (facts && !decided) setDecided(facts);
-  if (decided)
-    return (
-      <OnboardingSteps
-        // Another edition in the preview decides the steps again.
-        facts={preview ? previewFacts(decided, preview) : decided}
-        key={preview ? `${preview.edition}:${preview.ai}` : "server"}
-        onPreview={onPreview}
-        preview={preview}
-        switched={switched}
-      />
-    );
+  if (decided) return <OnboardingSteps facts={decided} switched={switched} />;
   /*
    * Sign out is drawn from the wait on, not only once a read has failed: drawn first at the
    * failure, its read of the deployment would be a new one, which asks a failed read again and
@@ -221,15 +180,10 @@ function withoutAi(facts: OnboardingFacts): OnboardingFacts {
 function OnboardingSteps({
   facts,
   switched,
-  preview,
-  onPreview,
 }: {
   facts: OnboardingFacts;
   /** Working in another organization than the one this page started in. */
   switched: boolean;
-  /** The dev server's preview, or null. */
-  preview: Preview | null;
-  onPreview: (preview: Preview | null) => void;
 }) {
   const navigate = useNavigate();
   const router = useRouter();
@@ -237,6 +191,9 @@ function OnboardingSteps({
   const search = Route.useSearch();
   const me = useQuery(currentUserQueryOptions());
   const personal = useQuery(personalAiConnectionQueryOptions());
+  const [notificationsConfirmed, setNotificationsConfirmed] =
+    React.useState(false);
+  const activity = useSetupActivity(facts, notificationsConfirmed);
   const advance = useMutation(advanceOnboardingMutationOptions(queryClient));
   const complete = useMutation(completeOnboardingMutationOptions(queryClient));
 
@@ -253,10 +210,8 @@ function OnboardingSteps({
     () =>
       me.data !== undefined && me.data !== null && !needsOnboarding(me.data),
   );
-  // Previewing, somebody who finished walks every step again, and nothing of it is saved.
-  const onboarded = finished && !preview;
   const [ids] = React.useState<StepId[]>(() => {
-    if (onboarded) return ["ai"];
+    if (finished) return ["ai"];
     const list = stepsFor(facts);
     if (
       !switched &&
@@ -276,7 +231,9 @@ function OnboardingSteps({
    * HELD ON YOUR AI ONLY ON OPENBOT CLOUD, AND ONLY WHILE NOTHING IS CONNECTED. Read live: the
    * moment an AI is connected the person can go on.
    */
-  const aiConnected = personal.data ? personal.data.uses !== "none" : false;
+  const aiConnected =
+    personal.data?.uses === "personal" ||
+    personal.data?.uses === "organization";
   const holdsBack = aiHoldsBack(facts) && !aiConnected;
 
   /*
@@ -303,6 +260,35 @@ function OnboardingSteps({
   const saved = reachable(stepForNumber(me.data?.onboarding?.step));
   const current: StepId = asked ?? saved ?? ids[0] ?? "about";
   const next = search.next;
+  const progress = finished
+    ? undefined
+    : setupProgress(ids, current, facts.terms);
+  React.useLayoutEffect(startOnboardingVisit, []);
+  const [resumedAt] = React.useState(() =>
+    saved && !finished ? current : null,
+  );
+  const firstShown = React.useRef(true);
+  const leaveBy = useStepTracking(current, {
+    ...progress,
+    edition: facts.edition,
+    role: facts.role,
+    inDesktop: facts.inDesktop,
+    returning: finished,
+    ...(firstShown.current && resumedAt === current ? { resumed: true } : {}),
+  });
+  React.useEffect(() => {
+    firstShown.current = false;
+  }, []);
+  const previous = React.useRef(current);
+  const activeScreen = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (previous.current === current) return;
+    previous.current = current;
+    const screen = activeScreen.current;
+    const heading = screen?.querySelector<HTMLElement>('h1[tabindex="-1"]');
+    // First task has its own timed introduction. Focus its frame until the greeting appears.
+    (heading ?? screen)?.focus();
+  }, [current]);
 
   React.useEffect(() => {
     if (asked !== undefined && asked === search.step) return;
@@ -366,7 +352,15 @@ function OnboardingSteps({
     then: () => void,
     { fade = true }: { fade?: boolean } = {},
   ) => {
-    if (!finished) await complete.mutateAsync(undefined);
+    const attempt = currentOnboardingAttempt();
+    try {
+      if (!finished) await complete.mutateAsync(attempt);
+    } catch (error) {
+      void trackOnboarding(current, "failed", { reason: "complete_failed" });
+      throw error;
+    }
+    leaveBy("finish");
+    if (attempt) closeOnboardingAttempt(attempt);
     if (fade) {
       setLeaving(true);
       // A timer, not the animation's end: navigation must also happen in a background tab.
@@ -382,8 +376,19 @@ function OnboardingSteps({
   const at = ids.indexOf(current);
   const props: StepProps = {
     next:
-      at >= 0 && at < ids.length - 1 ? () => move(ids[at + 1], "forward") : out,
-    back: at > 0 ? () => move(ids[at - 1], "back") : undefined,
+      at >= 0 && at < ids.length - 1
+        ? () => {
+            leaveBy("continue");
+            move(ids[at + 1], "forward");
+          }
+        : out,
+    back:
+      at > 0
+        ? () => {
+            leaveBy("back");
+            move(ids[at - 1], "back");
+          }
+        : undefined,
     finish,
   };
 
@@ -395,13 +400,7 @@ function OnboardingSteps({
         return <AboutStep {...props} />;
       case "ai":
         return (
-          <AiOnboardingStep
-            {...props}
-            holdsBack={holdsBack}
-            key={preview?.signIn === true ? "sign-in-preview" : "server"}
-            kind={aiKind}
-            previewSignIn={preview?.signIn === true}
-          />
+          <AiOnboardingStep {...props} holdsBack={holdsBack} kind={aiKind} />
         );
       case "apps":
         return <AppsStep {...props} />;
@@ -421,64 +420,39 @@ function OnboardingSteps({
   })();
 
   return (
-    <>
-      {preview && (
-        <PreviewBar
-          current={current}
-          onLeave={() => {
-            onPreview(null);
-            void navigate({ href: afterOnboarding(next) });
-          }}
-          onPreview={onPreview}
-          onStep={(step) =>
-            void navigate({
-              to: "/onboarding",
-              search: next ? { step, next } : { step },
-            })
-          }
-          preview={preview}
-          steps={ids}
-        />
-      )}
+    <div className="flex min-h-dvh w-full flex-col bg-background">
       {/* Outside `_app` on purpose: no sidebar and no app frame until onboarding is done. */}
       {/* Clip the step's animated overflow so its entrance can't grow the document. */}
       <motion.div
         animate={{ opacity: leaving ? 0 : 1 }}
-        className={`relative min-h-dvh w-full overflow-clip bg-background ${leaving ? "pointer-events-none" : ""}`}
+        className={`relative flex w-full flex-1 flex-col overflow-clip ${leaving ? "pointer-events-none" : ""}`}
         initial={false}
         transition={{ duration: reduced ? 0 : 0.3, ease: "easeOut" }}
       >
-        {/*
-         * ONE STEP AT A TIME, AS IN THE PROTOTYPE: the step on screen fades out, then the next
-         * comes in. Never a cut, and never two at once. With "reduce motion" the change is at once.
-         *
-         * The first step comes in too. Not `initial={false}`: that would stop every animation
-         * inside the first step as well, and its heading would be drawn whole, not word by word.
-         */}
-        <AnimatePresence mode="wait">
-          <motion.div
-            animate={{
-              ...STEP_HERE,
-              transition: reduced
-                ? { duration: 0 }
-                : { duration: STEP_ENTER_S, ease: SETTLE_EASE },
-            }}
+        <SetupContext.Provider
+          value={{
+            step: current,
+            identity: activity.identity,
+            rows: activity.rows,
+            progress,
+            confirmNotifications: () => setNotificationsConfirmed(true),
+          }}
+        >
+          {/* Swap screens with the URL. Motion inside the new step can play without holding focus or Back on the previous step. */}
+          <div
+            className="flex flex-1 flex-col"
             data-onboarding-step={current}
-            exit={{
-              ...STEP_LEAVING,
-              transition: reduced
-                ? { duration: 0 }
-                : { duration: STEP_FADE_MS / 1000, ease: "easeIn" },
-            }}
-            initial={STEP_COMING}
+            inert={leaving}
             key={current}
+            ref={activeScreen}
+            tabIndex={-1}
           >
             {screen}
-          </motion.div>
-        </AnimatePresence>
+          </div>
+        </SetupContext.Provider>
         {/* The page's, not the step's: it stays while steps change, after the step in the page. */}
-        <PageSignOut className={preview ? "top-12" : undefined} />
+        <PageSignOut />
       </motion.div>
-    </>
+    </div>
   );
 }

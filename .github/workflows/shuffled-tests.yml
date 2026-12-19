@@ -31,6 +31,12 @@ concurrency:
   group: shuffled-tests-${{ github.ref }}
   cancel-in-progress: false
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   seed:
     name: pick the seed
@@ -43,8 +49,6 @@ jobs:
       issues: read
     outputs:
       seed: ${{ steps.pick.outputs.seed }}
-      # The tests set aside, as JSON, for each shard's flaky-tests-quarantine step.
-      flaky_tests: ${{ steps.flaky.outputs.list }}
     steps:
       - id: pick
         name: The seed, given or new
@@ -64,6 +68,8 @@ jobs:
       # what the last good read did, with a warning, and never fails this job.
       - id: flaky
         uses: $/.github/actions/flaky-tests-list
+        with:
+          artifact: flaky-tests-quarantine
 
   # The suite, as ci.yml's `test` shards run it (the same runner class, installs and test:ci), with the
   # seed. Three shards, as CI's.
@@ -85,9 +91,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: $/.github/actions/setup-bun
+      # Go for the go test fixture, pinned, as in CI's shards (scripts/go-pins.test.ts).
+      - name: Go 1.26.11
+        uses: $/.github/actions/cached-tool
         with:
-          bun-version: 1.4.5
+          name: go
+          version: 1.26.11
+          url: https://go.dev/dl/go1.26.11.linux-${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}.tar.gz
+          sha256: ${{ runner.arch == 'ARM64' && '6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e' || '9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec' }}
+          extract: go
+          bin: bin
       - uses: $/.github/actions/test-shard
         with:
           shard: ${{ matrix.shard }}/3
@@ -96,7 +110,7 @@ jobs:
       # shard. Without it every failure counted, and the run said "no list of them was written".
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.seed.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       # Before the tests, so a red or hung shard still names its seed.
       - name: Say the seed, and how to replay this order
         env:
@@ -115,6 +129,8 @@ jobs:
             echo '```'
             echo
             echo "Or this whole run: start Shuffled tests by hand, on this commit's branch, with seed \`$SEED\`."
+            echo
+            echo "Or only the files that failed, in this order, in a second: add seed \`$SEED\` and those files to \`tests/shuffled-replays.test.ts\` and run that file. The pull request that fixes a red shard adds them there, and every pull request replays them from then on."
           } >> "$GITHUB_STEP_SUMMARY"
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile

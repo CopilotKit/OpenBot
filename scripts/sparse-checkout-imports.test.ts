@@ -43,6 +43,19 @@ type Checkout = { where: string; paths: string[]; runs: string[] };
 // The workflow expression a checkout of this same repository names (a literal, not a template).
 const THIS_REPOSITORY = ["$", "{{ github.repository }}"].join("");
 
+// The list of the files each fetch takes, and the files a job's steps add from it by fetch name
+// (`select(.name == "main-is-green")`).
+const LIST = ".github/fetched-by-other-repos.json";
+const listed = (script: string): string[] => {
+  const { fetches } = JSON.parse(readFileSync(join(ROOT, LIST), "utf8")) as {
+    fetches: { name: string; files: string[] }[];
+  };
+  const names = [...script.matchAll(/\.name == "([\w-]+)"/g)].map((m) => m[1]);
+  return fetches
+    .filter((fetch) => names.includes(fetch.name))
+    .flatMap((fetch) => fetch.files);
+};
+
 /**
  * Every job (or composite action) whose checkouts of this repository are all sparse: the paths it
  * checks out, and what its steps run.
@@ -73,19 +86,26 @@ function sparseCheckouts(): Checkout[] {
       if (ours.length === 0) continue;
       const sparse = ours.map((step) => step.with?.["sparse-checkout"]);
       if (!sparse.every((value) => typeof value === "string")) continue;
+      const runs = steps.flatMap((step) =>
+        typeof step.run === "string" ? [step.run] : [],
+      );
       const paths = (sparse as string[])
         .flatMap((value) => value.split("\n"))
         .map((line) => line.trim())
         .filter((line) => line && !line.startsWith("#"));
+      // A job that checks out the list alone adds the files a fetch of it names, with git, from the
+      // same commit (main-is-green.yml): those are checked out too.
+      if (paths.includes(LIST)) paths.push(...listed(runs.join("\n")));
       out.push({
         where: `${relative(ROOT, file)} > ${name}`,
         paths,
         runs: [
+          ...runs,
+          // A `./` action runs from the checkout. A `$/` action comes from the workflow's own
+          // commit, whole, checkout or none (shuffled-tests.yml's seed job runs one with no
+          // checkout at all), so a sparse checkout needs none of its files.
           ...steps.flatMap((step) =>
-            typeof step.run === "string" ? [step.run] : [],
-          ),
-          ...steps.flatMap((step) =>
-            /^[.$]\/\.github\/actions\//.test(step.uses ?? "")
+            /^\.\/\.github\/actions\//.test(step.uses ?? "")
               ? [`uses ${(step.uses as string).slice(2)}`]
               : [],
           ),

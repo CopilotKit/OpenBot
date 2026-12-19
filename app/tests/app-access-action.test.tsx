@@ -326,7 +326,8 @@ const COPY: [string, Partial<AppAccess>, RegExp][] = [
   [
     "disabled, with no directory set up",
     { state: "disabled", unavailable: "directory_unavailable" },
-    /^Gmail isn't set up yet\. An admin has to turn it on\.$/,
+    // Not set up where OpenBot runs: no admin's switch turns it on, so nobody is sent to one.
+    /^Connecting Gmail isn't available on this OpenBot yet\.$/,
   ],
   ...(
     ["scheme_unreadable", "oauth_client_missing", "token_missing"] as const

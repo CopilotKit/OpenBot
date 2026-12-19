@@ -1,6 +1,6 @@
 {
   "name": "openbot",
-  "version": "1.2.23",
+  "version": "1.3.0",
   "license": "MIT",
   "private": true,
   "packageManager": "bun@1.4.5",
@@ -17,7 +17,7 @@
     "generate:app-config": "bun --env-file=.env scripts/generate-app-config.ts",
     "format": "bun scripts/installed-tools.ts @biomejs/biome && bunx biome format --write .",
     "format:check": "bun scripts/installed-tools.ts @biomejs/biome && bunx biome format .",
-    "lint": "bun scripts/installed-tools.ts @biomejs/biome && bun scripts/biome-lint.ts",
+    "lint": "bun scripts/installed-tools.ts @biomejs/biome && bun scripts/biome-lint.ts && bun scripts/conflict-markers.ts",
     "test": "bun test",
     "typecheck": "bun run --filter '*' typecheck && bun run typecheck:scripts",
     "typecheck:scripts": "tsc -p scripts/tsconfig.json",
@@ -56,6 +56,9 @@
     "playwright-core": "1.66.0"
   },
   "overrides": {
+    "@ai-sdk/provider-utils": {
+      "undici": "^6.29.2"
+    },
     "fast-xml-parser": "5.12.1",
     "lodash-es": "4.18.0"
   }
