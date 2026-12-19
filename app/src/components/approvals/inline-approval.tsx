@@ -1,6 +1,6 @@
 import { useCopilotChatConfiguration } from "@copilotkit/react-core/v2";
 import { answeredWords, choiceWords } from "@openbot/shared/approval-choices";
-import { standingChoices } from "@openbot/shared/standing-rule";
+import { offeredChoices } from "@openbot/shared/standing-rule";
 import {
   approvalItemOf,
   approvalPhrase,
@@ -168,12 +168,9 @@ export function InlineApproval({
     }
   }, [answered, pending]);
   const handOff = request?.action.policy?.behaviour === "hand_off";
-  const choices: ApprovalDecision[] = !request
-    ? []
-    : handOff
-      ? ["handled", "deny"]
-      : ["allow_once", ...standingChoices(request.action), "deny"];
-  // A link's card allows its website, and says which (`standingChoices`).
+  // Exactly the answers the server takes on it, in its order (`offeredChoices`).
+  const choices: ApprovalDecision[] = request ? offeredChoices(request) : [];
+  // A link's card allows its website, and says which (`choiceWords`).
   const site = request?.action.policy?.site;
   /*
    * Whose computer, by the Bot's own name: the heading has no subject, so "its computer" read as the

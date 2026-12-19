@@ -2,7 +2,7 @@ import {
   APPROVAL_CHOICES,
   choiceWords,
 } from "@openbot/shared/approval-choices";
-import { standingChoices } from "@openbot/shared/standing-rule";
+import { offeredChoices, standingOf } from "@openbot/shared/standing-rule";
 import {
   approvalDetails,
   approvalItemOf,
@@ -265,6 +265,8 @@ function RequestRow({
   const words = approvalWords(request.action, titleOf);
   // A share says who it goes to in its title, as its card does: "wants to hand this to Ledger Bot".
   const share = shareOf(request.action) !== null;
+  // Exactly the answers the server takes on it (`offeredChoices`).
+  const offered = offeredChoices(request);
   return (
     <Item size="sm">
       <ItemMedia variant="icon">
@@ -303,10 +305,12 @@ function RequestRow({
         </ItemFooter>
       ) : (
         <ItemFooter className="flex-wrap justify-start pl-11">
-          <Button {...answerWith("allow_once")} size="sm">
-            {APPROVAL_CHOICES.allow_once.label}
-          </Button>
-          {standingChoices(request.action).map((choice) => (
+          {offered.includes("allow_once") ? (
+            <Button {...answerWith("allow_once")} size="sm">
+              {APPROVAL_CHOICES.allow_once.label}
+            </Button>
+          ) : null}
+          {standingOf(offered).map((choice) => (
             <Button
               key={choice}
               {...answerWith(choice)}
@@ -565,6 +569,9 @@ function RequestAnswers({
   const answerWith = answerProps(decision.isPending, (choice) =>
     decision.mutate({ id: request.id, choice }),
   );
+  // Exactly the answers the server takes on it (`offeredChoices`): the menu holds its standing ones.
+  const offered = offeredChoices(request);
+  const standing = standingOf(offered);
   return (
     <>
       {decision.error ? (
@@ -586,10 +593,12 @@ function RequestAnswers({
           <Button {...answerWith("deny")} size="sm" variant="outline">
             Deny
           </Button>
-          <Button {...answerWith("allow_once")} size="sm">
-            Allow
-          </Button>
-          {standingChoices(request.action).length > 0 ? (
+          {offered.includes("allow_once") ? (
+            <Button {...answerWith("allow_once")} size="sm">
+              Allow
+            </Button>
+          ) : null}
+          {standing.length > 0 ? (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -603,7 +612,7 @@ function RequestAnswers({
                 <IconDots />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className={ROW_MENU_WIDTH}>
-                {standingChoices(request.action).map((choice) => (
+                {standing.map((choice) => (
                   <DropdownMenuItem key={choice} {...answerWith(choice)}>
                     {choiceWords(choice, request.action.policy?.site).label}
                   </DropdownMenuItem>

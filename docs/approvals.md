@@ -129,6 +129,21 @@ card show as they happen, with no reload, for any Bot.
 | **Always allow for this Bot** | The Bot does it now, and does the same action again in any conversation from now on without asking: the same Bot, the same tool (in your own browser, the same site) and the same account. Another Bot still asks. It is saved as one of your rules in Settings → Approvals, which names the Bot, and you can remove it there. The answered card says **Always allowed for** and the Bot's name. |
 | **Deny** | The Bot doesn't do it, and is told you said no. |
 
+A card offers only the answers OpenBot will take from you on that action, in the web app, OpenBot
+Desktop, OpenBot Mobile and an approval card in Slack or Teams alike. Where an answer isn't there,
+it's because you can't give it on that card:
+
+- a link the Bot found (below), or something that asks every time;
+- **Always allow for this Bot** when your admin switched **Custom rules** off for you;
+- **Allow for this conversation** and **Always allow for this Bot** when your admin switched custom
+  rules off for the whole organization, or in a shared conversation, where an approval covers one
+  action;
+- **Allow once** in a shared conversation you can read but not post in: you can stop the action
+  there, not allow it.
+
+In a shared conversation only the person who asked the Bot gets the card; everyone else sees which
+Bot is waiting on whom, with nothing to press.
+
 Every action run under one of these answers is still on the audit trail. A conversation answer's
 row says **Allowed for this conversation**.
 
