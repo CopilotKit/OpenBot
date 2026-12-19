@@ -262,50 +262,51 @@ function LiveAppAccessCard({
         {name}'s status couldn't be loaded. Try again in a moment.
       </p>
     );
+  const action =
+    access && access.state !== "ready" ? (
+      access.cannotConnect ? null : (
+        <AppAccessAction access={access} actions={actions} agentId={agentId} />
+      )
+    ) : offer ? (
+      <Button onClick={offer} size="sm">
+        Continue
+      </Button>
+    ) : null;
+  if (inline) {
+    return (
+      <div
+        className="flex w-full flex-col gap-3"
+        data-app-access={prompt.serverId}
+        data-inline-card=""
+        data-state={access?.state}
+      >
+        {sentence}
+        {action ? <div className="flex justify-end">{action}</div> : null}
+      </div>
+    );
+  }
+
   return (
-    <div
-      className={
-        inline
-          ? "flex w-full flex-col gap-3"
-          : "my-2 flex w-full max-w-2xl flex-col gap-3 rounded-xl border border-border p-4"
-      }
+    <Item
+      className="my-2 max-w-2xl gap-2.5 rounded-xl border-t-border-lit bg-card px-3 py-2.5"
       data-app-access={prompt.serverId}
-      // No mark beside the sentence: what opens under it starts where the sentence does.
-      data-inline-card={inline ? "" : undefined}
       data-state={access?.state}
+      size="sm"
+      variant="outline"
     >
-      {inline ? (
-        sentence
-      ) : (
-        <div className="flex items-start gap-3">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border">
-            <PluginLogo logo={access?.logo} />
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <p className="font-medium text-sm">{name}</p>
-            {sentence}
-          </div>
-        </div>
-      )}
-      {/* An app nobody can connect here has no button, so no row for one either. */}
-      {access && access.state !== "ready" ? (
-        access.cannotConnect ? null : (
-          <div className="flex justify-end">
-            <AppAccessAction
-              access={access}
-              actions={actions}
-              agentId={agentId}
-            />
-          </div>
-        )
-      ) : offer ? (
-        <div className="flex justify-end">
-          <Button onClick={offer} size="sm">
-            Continue
-          </Button>
-        </div>
+      <ItemMedia className="self-start" variant="icon">
+        <PluginLogo logo={access?.logo} />
+      </ItemMedia>
+      <ItemContent className="basis-44">
+        <ItemTitle>{name}</ItemTitle>
+        {sentence}
+      </ItemContent>
+      {action ? (
+        <ItemActions className="ml-auto min-w-0 max-w-full flex-wrap justify-end">
+          {action}
+        </ItemActions>
       ) : null}
-    </div>
+    </Item>
   );
 }
 

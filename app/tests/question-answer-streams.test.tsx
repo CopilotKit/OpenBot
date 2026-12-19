@@ -403,7 +403,7 @@ test("while the Bot waits on one question the box asks for the answer, and goes 
   expect(view.queryByRole("textbox", { name: "Message" })).toBeNull();
 
   await user.type(box, "Chicago");
-  await user.click(view.getByRole("button", { name: "Send message" }));
+  await user.click(view.getByRole("button", { name: "Send answer" }));
   await waitFor(() =>
     expect(answers).toEqual([{ response: "Chicago", inConversation: true }]),
   );
@@ -443,7 +443,7 @@ test("the Bot's work on an answer streams in the conversation, and Stop stops it
     await view.findByRole("textbox", { name: "Type your answer" }),
     "Chicago",
   );
-  await user.click(view.getByRole("button", { name: "Send message" }));
+  await user.click(view.getByRole("button", { name: "Send answer" }));
 
   await waitFor(() => expect(answers).toMatchObject([{ response: "Chicago" }]));
   // The answer is this conversation's next turn, run here, with the question it answers.
@@ -493,7 +493,7 @@ test("answering the Bot's question keeps the conversation at one turn, with no r
     await view.findByRole("textbox", { name: "Type your answer" }),
     "Chicago",
   );
-  await user.click(view.getByRole("button", { name: "Send message" }));
+  await user.click(view.getByRole("button", { name: "Send answer" }));
   await waitFor(() => expect(runs).toHaveLength(1));
   await view.findByText(WORKING);
   expect(view.getByText("Chicago")).toBeTruthy();
@@ -532,7 +532,9 @@ test("an answer given the moment the Bot asks closes the question, even when its
 
   // Straight away.
   await user.type(box, "Chicago");
-  await user.click(view.getByRole("button", { name: "Send message" }));
+  await user.click(
+    view.getByRole("button", { name: /^Send (message|answer)$/ }),
+  );
   await waitFor(() => expect(runs).toHaveLength(1));
   expect(runs[0]?.messages.at(-1)?.id).toBe("person-response:q-1");
   await view.findByText(WORKING);

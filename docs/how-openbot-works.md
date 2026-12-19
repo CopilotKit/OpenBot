@@ -32,6 +32,12 @@ send a file. A conversation can hold more than one Bot, and each takes the part 
 its job. A conversation can also be shared with other people: then its Bots work for the conversation,
 everyone in it reads every reply, and a Bot there uses nobody's own accounts.
 
+When a Bot asks one written question in the web app or OpenBot Desktop, it appears inside the
+message box. Type your reply there and press **Send answer**. If the Bot offers choices, select
+one in the card above the message box or write your own answer there. For multiple questions,
+press **Next** to move through them. Press **Dismiss question** to put the question aside and keep
+writing a new message.
+
 ### 2. It becomes a routine
 
 You said "every Monday", so the Bot makes a **routine**: work it starts by itself. Every routine has
@@ -213,8 +219,7 @@ off. Only people they're offered to can be in one.
   question or decide what it asks to do. Everyone else sees that it is waiting, and on whom, as in
   Claude in Slack and Microsoft Teams. To stop it, press **Stop** on its reply, or **Cancel** while it
   is still waiting its turn. What it wrote so far stays, with a line saying who stopped it (**Stopped
-  by Ana.**, say). Its question waits above
-  the message box (**Atlas is waiting on your answer**, say): type your answer in the box and send it.
+  by Ana.**, say). You answer its questions in [the message box](#1-you-ask-in-a-conversation).
   What it asks to do waits above the box too, on a card: choose **Allow once** or **Don't allow**,
   then press the button that says the same. A shared conversation offers no standing answer, so it
   asks each time.
