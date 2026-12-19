@@ -196,6 +196,7 @@ export const getWorkOnCheckInItemResponseMock = (): CheckInItemWork => ({
     deliveredAt: null,
     resolvedAt: "2026-11-14T10:12:00.000Z",
     createdAt: "2026-11-14T09:00:36.000Z",
+    conversationId: "5f0c2a52-3f1e-4a55-9d0a-7f6d2b1c8e90",
   },
   task: null,
   conversation: {
