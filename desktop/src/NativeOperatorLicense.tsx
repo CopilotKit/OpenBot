@@ -32,8 +32,11 @@ export function NativeOperatorLicense({
   const [problem, setProblem] = useState<Problem | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const field = useRef<HTMLInputElement>(null);
-  // Stops the status read in flight, so only the latest read's answer counts.
-  const cancelRead = useRef(() => {});
+  // Stops the status read in flight, so only the latest read's answer counts. Says whether that
+  // read had not answered yet.
+  const cancelRead = useRef<() => boolean>(() => false);
+  // Counts successful imports. A status read that started before the latest one is out of date.
+  const imports = useRef(0);
   // The problem on screen came from the status read, so reading again can clear it.
   const [readProblem, setReadProblem] = useState(false);
 
@@ -41,15 +44,19 @@ export function NativeOperatorLicense({
   const readStatus = useCallback(() => {
     cancelRead.current();
     let ignore = false;
+    let answered = false;
+    const started = imports.current;
+    const stale = () => ignore || started !== imports.current;
     // A shell that never answers must not leave the window blank.
     const timer = setTimeout(() => {
-      if (ignore) return;
+      if (stale()) return;
       setProblem({ said: STATUS_TIMEOUT });
       setReadProblem(true);
     }, STATUS_WAIT_MS);
     invoke<Status | null>(STATUS).then(
       (answer) => {
-        if (ignore) return;
+        answered = true;
+        if (stale()) return;
         clearTimeout(timer);
         setLicense(answer ?? null);
         const unverified =
@@ -65,7 +72,8 @@ export function NativeOperatorLicense({
         setReadProblem(unverified);
       },
       (error: unknown) => {
-        if (ignore) return;
+        answered = true;
+        if (stale()) return;
         clearTimeout(timer);
         if (String(error).toLowerCase() === `command ${STATUS} not found`) {
           setLicense(null);
@@ -76,14 +84,18 @@ export function NativeOperatorLicense({
       },
     );
     cancelRead.current = () => {
+      const stopped = !ignore && !answered;
       ignore = true;
       clearTimeout(timer);
+      return stopped;
     };
   }, [preparation]);
 
   useEffect(() => {
     readStatus();
-    return () => cancelRead.current();
+    return () => {
+      cancelRead.current();
+    };
   }, [readStatus]);
 
   if (license === null) return children;
@@ -97,28 +109,34 @@ export function NativeOperatorLicense({
     const token = input.value;
     input.value = "";
     // The import's answer is newer than any status read still in flight: ignore that read.
-    cancelRead.current();
+    const stoppedRead = cancelRead.current();
     setProblem(null);
     setReadProblem(false);
     setSubmitting(true);
     try {
-      setLicense(
-        await invoke<Status>("native_operator_license_import", {
-          token,
-        }),
-      );
+      const answer = await invoke<Status>("native_operator_license_import", {
+        token,
+      });
+      // Also ignore any status read that started while the import ran.
+      imports.current += 1;
+      setLicense(answer);
     } catch (error) {
       setProblem(asProblem(error));
+      // The status read this import stopped never counted, so offer Retry to read again.
+      setReadProblem(stoppedRead);
     } finally {
       setSubmitting(false);
     }
   }
 
   const readyToImport = Boolean(license && license.status !== "preparing");
+  // A status read that failed does not hide a license this screen already verified.
+  const verified = license?.status === "valid";
+  const shownProblem = readProblem && verified ? null : problem;
   // A status read went wrong, even after an earlier read answered, and preparation's own Retry
   // does not apply.
   const canRetryRead = Boolean(
-    problem && readProblem && preparation !== "failed",
+    shownProblem && readProblem && preparation !== "failed",
   );
   // No answer yet: this may still be a legacy build, so it is not the license screen.
   const unknown = license === undefined;
@@ -172,7 +190,7 @@ export function NativeOperatorLicense({
       {license?.status === "expired" && (
         <p role="status">The saved deployment license has expired.</p>
       )}
-      {problem && <InlineFailure problem={problem} />}
+      {shownProblem && <InlineFailure problem={shownProblem} />}
       {canRetryRead && (
         <div className="row">
           <button type="button" onClick={readStatus}>
