@@ -137,7 +137,8 @@ function useOwnerLine(agent: AgentProfile): string | undefined {
 
 /**
  * The tabs, drawn as the Bot page's: each a link, so it opens in a new window too. Activity only for
- * the Bot's owner, its Bot admins and the organization's admins (`seesActivity`).
+ * the Bot's owner, its Bot admins and the organization's admins (`seesActivity`). On a window too
+ * narrow for all six, the row scrolls inside itself with the open tab in view (`TabsList`'s `line`).
  */
 function BotAdminTabs({
   botId,
@@ -149,7 +150,7 @@ function BotAdminTabs({
   activity: boolean;
 }) {
   return (
-    <nav aria-label="Bot pages" className="-mx-1 overflow-x-auto px-1">
+    <nav aria-label="Bot pages">
       <Tabs value={tab}>
         <TabsList variant="line">
           {BOT_ADMIN_TABS.filter(
