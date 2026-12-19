@@ -594,6 +594,8 @@ model:
 
 Most gateways publish a model list, which is the way to check a name before configuring it.
 
+[MartLLM](https://martllm.com) is one such gateway. Point `OPENAI_BASE_URL` at `https://api.martllm.com/v1`, use a MartLLM key (keys start with `ull_`) as `OPENAI_API_KEY`, and set `BOT_MODEL` to a MartLLM model id such as `deepseek/deepseek-v3.2` or `anthropic/claude-sonnet-4.6`.
+
 ### Gateways the AI provider picker names
 
 The AI provider picker (Settings, AI providers, and OpenBot Desktop's setup window) shows OpenAI,
