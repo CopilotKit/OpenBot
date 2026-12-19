@@ -39,6 +39,7 @@ pub mod machine_size;
 pub mod move_to_cloud;
 #[cfg(target_os = "macos")]
 pub mod native_alert;
+pub mod native_guest_delivery;
 pub mod native_operator_license;
 #[cfg(target_os = "macos")]
 pub mod native_owned_front;

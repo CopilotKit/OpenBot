@@ -1,0 +1,365 @@
+use crate::early_downloads::tests::{file, whole, Server};
+use crate::early_downloads::{fetch_waiting, partial_path, Pinned};
+use crate::test_support::temp_root;
+use base64::Engine as _;
+use ring::signature::{Ed25519KeyPair, KeyPair as _};
+use serde_json::{json, Value};
+use std::fs::{self, DirBuilder};
+use std::path::PathBuf;
+
+#[cfg(unix)]
+use super::GuestCache as AcquisitionCache;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+use super::GuestSelection;
+use super::{DeliveryError, GuestPolicy};
+
+const GUEST: &str = "guest.qcow2";
+const GUEST_BYTES: usize = 458_752;
+
+struct GuestCache(PathBuf);
+
+impl GuestCache {
+    fn create() -> Self {
+        let path = temp_root("native-guest-delivery");
+        let mut directory = DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt as _;
+            directory.mode(0o700);
+        }
+        directory.create(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for GuestCache {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn refused_guest_body(body: Vec<u8>, sha256: String, cause: &str) {
+    let server = Server::start(move |_, _| whole(&body, None));
+    let cache = GuestCache::create();
+    let pin = Pinned {
+        name: GUEST.into(),
+        sha256,
+        size: Some(GUEST_BYTES as u64),
+        sources: vec![server.url("/guest.qcow2")],
+    };
+
+    let error = fetch_waiting(&pin, &cache.0, &(), &[])
+        .expect_err("only the pinned guest can become the cache file");
+
+    assert!(error.contains(cause), "download returned {error}");
+    assert!(!cache.0.join(GUEST).exists());
+    assert_eq!(
+        fs::metadata(partial_path(&cache.0, GUEST)).unwrap().len(),
+        0
+    );
+    let requests = server.seen();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].path, "/guest.qcow2");
+    assert!(requests[0].range.is_none());
+}
+
+#[test]
+fn different_guest_bytes_of_the_expected_length_stay_out_of_the_cache() {
+    let (mut body, sha256) = file(GUEST_BYTES);
+    body[GUEST_BYTES - 1] ^= 1;
+    let expected = format!("expected {sha256}");
+    refused_guest_body(body, sha256, &expected);
+}
+
+#[test]
+fn a_complete_guest_followed_by_extra_bytes_stays_out_of_the_cache() {
+    let (mut body, sha256) = file(GUEST_BYTES);
+    body.push(1);
+    let expected = format!("sent more than the {GUEST_BYTES} bytes");
+    refused_guest_body(body, sha256, &expected);
+}
+
+const HOST: &str = "aarch64-apple-darwin";
+const GUEST_TARGET: &str = "aarch64-unknown-linux-gnu";
+const ORIGIN: &str = "https://guest.test";
+
+fn key() -> Ed25519KeyPair {
+    let key = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new()).unwrap();
+    Ed25519KeyPair::from_pkcs8(key.as_ref()).unwrap()
+}
+
+fn policy(key: &Ed25519KeyPair) -> GuestPolicy {
+    let bytes = serde_json::to_vec(&json!({
+        "kind": "openbot-native-guest-policy", "version": 1,
+        "keys": [base64::engine::general_purpose::STANDARD.encode(key.public_key())],
+        "origins": [ORIGIN], "descriptor_uri": format!("{ORIGIN}/descriptor.json"),
+        "channel": "neutral-fixture", "host_target": HOST, "guest_target": GUEST_TARGET,
+        "capabilities": {"launcher": 1, "firmware": "uefi-v1", "boot_policy": "boot-v1", "data_layout": "data-v1"}
+    })).unwrap();
+    let sha = crate::early_downloads::sha256_reader(bytes.as_slice()).unwrap();
+    GuestPolicy::parse_bundled(&bytes, &sha, (HOST, GUEST_TARGET)).unwrap()
+}
+
+fn payload() -> Value {
+    let (_, sha) = file(GUEST_BYTES);
+    json!({
+        "kind": "openbot-native-guest", "version": 1, "sequence": 11, "minimum_eligible_sequence": 10,
+        "channel": "neutral-fixture", "host_target": HOST, "guest_target": GUEST_TARGET,
+        "compatibility": {"minimum_launcher": 1, "firmware": "uefi-v1", "boot_policy": "boot-v1", "data_layout": "data-v1"},
+        "asset": {"byte_length": GUEST_BYTES, "sha256": sha, "uri": format!("{ORIGIN}/asset.qcow2")}
+    })
+}
+
+fn signed(key: &Ed25519KeyPair, value: &Value) -> Vec<u8> {
+    let payload = serde_json::to_vec(value).unwrap();
+    let signature = key.sign(&payload);
+    let codec = base64::engine::general_purpose::STANDARD;
+    serde_json::to_vec(
+        &json!({"payload": codec.encode(&payload), "signature": codec.encode(signature)}),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_guest_descriptor_verifies_only_under_the_bundled_guest_key() {
+    let trusted = key();
+    let policy = policy(&trusted);
+    let descriptor = policy.verify(&signed(&trusted, &payload())).unwrap();
+    assert_eq!(descriptor.sequence(), 11);
+    assert_eq!(descriptor.minimum_eligible_sequence(), 10);
+    assert_eq!(descriptor.byte_length(), GUEST_BYTES as u64);
+    assert_eq!(descriptor.data_layout(), "data-v1");
+
+    let error = policy.verify(&signed(&key(), &payload())).unwrap_err();
+    assert!(matches!(error, DeliveryError::Unsafe(detail) if detail.contains("bundled guest key")));
+}
+
+#[test]
+fn a_signed_descriptor_still_needs_the_bundled_scope() {
+    let trusted = key();
+    let policy = policy(&trusted);
+    for (field, unrelated) in [
+        ("channel", "other"),
+        ("host_target", "other"),
+        ("guest_target", "other"),
+    ] {
+        let mut descriptor = payload();
+        descriptor[field] = json!(unrelated);
+        assert!(
+            matches!(
+                policy.verify(&signed(&trusted, &descriptor)),
+                Err(DeliveryError::Unsafe(_))
+            ),
+            "accepted {field}"
+        );
+    }
+    let mut descriptor = payload();
+    descriptor["asset"]["uri"] = json!("https://another.test/asset.qcow2");
+    assert!(
+        matches!(policy.verify(&signed(&trusted, &descriptor)), Err(DeliveryError::Unsafe(detail)) if detail.contains("allowed origins"))
+    );
+}
+
+#[test]
+fn a_signed_guest_needing_new_launcher_or_firmware_requires_desktop_update() {
+    let trusted = key();
+    let policy = policy(&trusted);
+    for (field, requirement) in [
+        ("minimum_launcher", json!(2)),
+        ("firmware", json!("uefi-v2")),
+    ] {
+        let mut descriptor = payload();
+        descriptor["compatibility"][field] = requirement;
+        assert!(
+            matches!(
+                policy.verify(&signed(&trusted, &descriptor)),
+                Err(DeliveryError::DesktopUpdateRequired(_))
+            ),
+            "accepted {field}"
+        );
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn a_verified_floor_and_identity_are_enforced_after_reopen() {
+    let trusted = key();
+    let root = GuestCache::create();
+    let cache = AcquisitionCache::open(&root.0, policy(&trusted)).unwrap();
+    let descriptor = payload();
+    cache
+        .record_verified(&cache.policy.verify(&signed(&trusted, &descriptor)).unwrap())
+        .unwrap();
+    drop(cache);
+
+    let reopened = AcquisitionCache::open(&root.0, policy(&trusted)).unwrap();
+    let mut older = descriptor.clone();
+    older["sequence"] = json!(9);
+    older["minimum_eligible_sequence"] = json!(9);
+    let older = reopened.policy.verify(&signed(&trusted, &older)).unwrap();
+    assert!(
+        matches!(reopened.record_verified(&older), Err(DeliveryError::Unsafe(detail)) if detail.contains("verified floor"))
+    );
+
+    let mut changed = descriptor;
+    changed["asset"]["sha256"] = json!("a".repeat(64));
+    let changed = reopened.policy.verify(&signed(&trusted, &changed)).unwrap();
+    assert!(
+        matches!(reopened.record_verified(&changed), Err(DeliveryError::Unsafe(detail)) if detail.contains("different identity"))
+    );
+}
+
+#[test]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[ignore = "uses the private G1 neutral TLS fixture and a pinned qemu-img"]
+fn real_https_guest_fixture_resumes_and_selects_verified_cache() {
+    let fixture = HttpsFixture::configured();
+    let root = GuestCache::create();
+
+    let default = AcquisitionCache::open(&root.0, fixture.policy()).unwrap();
+    assert!(matches!(
+        default.acquire_with_waits(&fixture.qemu, &(), &[]),
+        Err(DeliveryError::RetryableMissing(_))
+    ));
+
+    let cache = fixture.cache(&root);
+    let descriptor = fixture.descriptor(&cache);
+    let bad_key = fs::read(fixture.resources.join("descriptors/unrecognized-key.json")).unwrap();
+    assert!(matches!(
+        cache.policy.verify(&bad_key),
+        Err(DeliveryError::Unsafe(_))
+    ));
+
+    let error = cache
+        .acquire_with_waits(&fixture.qemu, &(), &[])
+        .unwrap_err();
+    assert!(
+        matches!(error, DeliveryError::RetryableMissing(detail) if detail.contains("download stopped"))
+    );
+    let partial = cache
+        .directory
+        .join(format!("{}.partial", descriptor.sha256()));
+    println!(
+        "G1 first transfer retained {} signed-asset bytes and promoted nothing",
+        fs::metadata(&partial).unwrap().len()
+    );
+    assert_eq!(
+        fs::metadata(&partial).unwrap().len(),
+        descriptor.byte_length() / 2
+    );
+    assert!(!cache
+        .directory
+        .join(format!("{}.qcow2", descriptor.sha256()))
+        .exists());
+
+    let image = cache.acquire_with_waits(&fixture.qemu, &(), &[]).unwrap();
+    assert_eq!(image.descriptor().sha256(), descriptor.sha256());
+    assert_eq!(
+        crate::early_downloads::file_sha256(image.path()).unwrap(),
+        descriptor.sha256()
+    );
+    assert!(!partial.exists());
+    let requests = fs::read_to_string(&fixture.log).unwrap();
+    let requests: Vec<Value> = requests
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let assets: Vec<_> = requests
+        .iter()
+        .filter(|request| request["path"].as_str().unwrap().starts_with("/assets/"))
+        .collect();
+    assert_eq!(assets.len(), 2);
+    assert_eq!(assets[0]["status"], 200);
+    assert_eq!(assets[1]["status"], 206);
+    assert_eq!(
+        assets[1]["range"],
+        format!("bytes={}-", descriptor.byte_length() / 2)
+    );
+    assert_eq!(assets[1]["if_range"], assets[0]["etag"]);
+
+    drop(cache);
+    let offline = AcquisitionCache::open(&root.0, fixture.policy()).unwrap();
+    let log_before = fs::read(&fixture.log).unwrap();
+    let GuestSelection::VerifiedCache(cached) = offline.select(&fixture.qemu, &()).unwrap() else {
+        panic!("missing offline guest cache")
+    };
+    assert_eq!(cached.path(), image.path());
+    assert_eq!(fs::read(fixture.log).unwrap(), log_before);
+    println!(
+        "verified HTTPS guest {} resumed and reopened with zero requests",
+        image.descriptor().sha256()
+    );
+}
+
+#[test]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[ignore = "uses the private G1 neutral TLS fixture in corrupt mode"]
+fn real_https_guest_fixture_refuses_changed_bytes_before_promotion() {
+    let fixture = HttpsFixture::configured();
+    let root = GuestCache::create();
+    let cache = fixture.cache(&root);
+    let descriptor = fixture.descriptor(&cache);
+    let error = cache
+        .acquire_with_waits(&fixture.qemu, &(), &[])
+        .unwrap_err();
+    assert!(
+        matches!(error, DeliveryError::Unsafe(detail) if detail.contains("match the signed SHA-256"))
+    );
+    assert!(!cache
+        .directory
+        .join(format!("{}.qcow2", descriptor.sha256()))
+        .exists());
+    assert!(cache.cached(None, &fixture.qemu).unwrap().is_none());
+    println!("G1 changed HTTPS asset was refused at the signed digest before promotion");
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+struct HttpsFixture {
+    resources: PathBuf,
+    qemu: PathBuf,
+    log: PathBuf,
+    policy_sha: String,
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+impl HttpsFixture {
+    fn configured() -> Self {
+        let required_path = |name: &str| {
+            PathBuf::from(
+                std::env::var_os(name)
+                    .unwrap_or_else(|| panic!("the private G1 fixture requires {name}")),
+            )
+        };
+        Self {
+            resources: required_path("OPENBOT_G1_FIXTURES"),
+            qemu: required_path("OPENBOT_G1_QEMU_IMG"),
+            log: required_path("OPENBOT_G1_REQUEST_LOG"),
+            policy_sha: std::env::var("OPENBOT_G1_POLICY_SHA256")
+                .expect("the fixture producer's policy pin"),
+        }
+    }
+
+    fn policy(&self) -> GuestPolicy {
+        let policy = GuestPolicy::from_bundled_resource(
+            &self.resources.join("guest-delivery.json"),
+            &self.policy_sha,
+        )
+        .unwrap();
+        assert_eq!(policy.descriptor_uri.host_str(), Some("127.0.0.1"));
+        policy
+    }
+
+    fn cache(&self, root: &GuestCache) -> AcquisitionCache {
+        let ca = fs::read(self.resources.join("tls/fixture-ca.pem")).unwrap();
+        let client = crate::early_downloads::immutable_client()
+            .add_root_certificate(reqwest::Certificate::from_pem(&ca).unwrap())
+            .build()
+            .unwrap();
+        AcquisitionCache::with_client(&root.0, self.policy(), client).unwrap()
+    }
+
+    fn descriptor(&self, cache: &AcquisitionCache) -> super::VerifiedGuestDescriptor {
+        let envelope = fs::read(self.resources.join("descriptors/a.json")).unwrap();
+        cache.policy.verify(&envelope).unwrap()
+    }
+}
