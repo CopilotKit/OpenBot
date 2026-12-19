@@ -1,6 +1,7 @@
 use super::*;
 use sha2::{Digest, Sha256};
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt as _;
 
 struct StopNativeOnPanic<F: Fn()>(F);
@@ -43,9 +44,14 @@ fn patient(secs: u64) -> std::time::Duration {
 #[test]
 #[ignore = "requires a built native OpenBot bundle"]
 fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
+    #[cfg(unix)]
     openbot_desktop_lib::native_vnext_process::set_test_patience(patience_secs());
     let bundle = std::env::var_os("OPENBOT_TEST_NATIVE_BUNDLE").expect("set the real bundle path");
+    #[cfg(unix)]
     let resources = PathBuf::from(bundle).join("Contents/Resources/native-vnext");
+    // Windows: the installed application directory holds `native-vnext` beside the executable.
+    #[cfg(windows)]
+    let resources = PathBuf::from(bundle).join("native-vnext");
     let manifest = fs::read(resources.join("manifest.json")).unwrap();
     let profile =
         native_vnext::Profile::verify(&resources, &format!("{:x}", Sha256::digest(manifest)))
@@ -57,13 +63,18 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
     let path = home.join("bin");
     fs::create_dir_all(&path).unwrap();
     let command_log = home.join("container-tools.log");
-    for tool in ["docker", "podman", "k3d", "kubectl"] {
-        let file = path.join(tool);
-        fs::write(&file, "#!/usr/bin/ruby --disable-gems\nFile.open(ENV.fetch('OPENBOT_TEST_ENGINE_LOG'),'a') { |log| log.puts $PROGRAM_NAME }\nexit 91\n").unwrap();
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
+    // Windows keeps its PATH: the vault reaches DPAPI through PowerShell, and no container tool
+    // stub can run there; the container log must stay absent all the same.
+    #[cfg(unix)]
+    {
+        for tool in ["docker", "podman", "k3d", "kubectl"] {
+            let file = path.join(tool);
+            fs::write(&file, "#!/usr/bin/ruby --disable-gems\nFile.open(ENV.fetch('OPENBOT_TEST_ENGINE_LOG'),'a') { |log| log.puts $PROGRAM_NAME }\nexit 91\n").unwrap();
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        std::env::set_var("PATH", &path);
     }
     std::env::set_var("HOME", &home);
-    std::env::set_var("PATH", &path);
     std::env::set_var("OPENBOT_TEST_ENGINE_LOG", &command_log);
     let shell = Shell::default();
     assert!(shell.native_vnext.set(Ok(Some(profile))).is_ok());
@@ -225,7 +236,8 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         let check_front = std::env::var_os("OPENBOT_TEST_NATIVE_FRONT_HANDOFF").is_some();
         let review_lifecycle =
             std::env::var("OPENBOT_TEST_NATIVE_REVIEW_FAILURES").unwrap_or_default();
-        let mut repeated_start = None;
+        #[cfg_attr(windows, allow(unused_mut))]
+        let mut repeated_start: Option<Result<serde_json::Value, serde_json::Value>> = None;
         let mut front = None;
         let intelligence_status = || {
             invoke(
@@ -259,6 +271,8 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         let mut terminal = None;
         let mut screen = None;
         if let Some(aimock) = &aimock {
+            #[cfg(windows)]
+            let _ = aimock;
             if check_front {
                 let shown = invoke("show_openbot", serde_json::json!({}));
                 println!("ordinary native Desktop show_openbot {shown:?}");
@@ -277,6 +291,7 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
                 }
                 front = Some(proven);
             }
+            #[cfg(unix)]
             if review_lifecycle == "start" {
                 let (pid, monitor) = fixture_computer_monitor(profile);
                 native_computer_vm::power_down_fixture_guest(&monitor);
@@ -385,6 +400,7 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         }
         assert!(!directory.join("postgres/postmaster.pid").exists());
         assert!(!command_log.exists());
+        #[cfg(unix)]
         if std::env::var_os("OPENBOT_TEST_NATIVE_EXPECT_VM").is_some() {
             let (_, digest) = profile
                 .verified_resource_with_digest("computer-vm/base.qcow2", false)
@@ -511,26 +527,81 @@ fn prove_delivered_guest_boot(profile: &native_vnext::Profile, root: &Path) {
     let data = state.join("data.qcow2");
     assert!(info(&data).get("backing-filename").is_none());
     assert!(state.join("data.initialized").is_file());
-    let (pid, _) = fixture_computer_monitor(profile);
-    let output = std::process::Command::new("/bin/ps")
-        .args(["-ww", "-o", "command=", "-p", &pid.to_string()])
-        .env_clear()
-        .output()
-        .unwrap();
-    let command = String::from_utf8(output.stdout).unwrap();
-    assert!(command.contains("virt,accel=hvf"), "{command}");
-    assert!(
-        command.contains(&format!("file={}", overlay.display())),
-        "{command}"
-    );
-    assert!(
-        command.contains(&format!("file={}", data.display())),
-        "{command}"
-    );
-    assert!(command.contains("serial=openbot-init-v1"), "{command}");
-    println!("thin first Start booted verified guest {sha} under owned QEMU pid {pid} with accel=hvf, root overlay and split data disk");
+    #[cfg(windows)]
+    {
+        let (pid, command) = owned_whpx_qemu(&state);
+        assert!(command.contains("q35,accel=whpx"), "{command}");
+        assert!(
+            command.contains(&format!("file={}", overlay.display())),
+            "{command}"
+        );
+        assert!(
+            command.contains(&format!("file={}", data.display())),
+            "{command}"
+        );
+        assert!(command.contains("serial=openbot-init-v1"), "{command}");
+        println!("thin first Start booted verified guest {sha} under owned QEMU pid {pid} with accel=whpx, root overlay and split data disk");
+    }
+    #[cfg(unix)]
+    {
+        let (pid, _) = fixture_computer_monitor(profile);
+        let output = std::process::Command::new("/bin/ps")
+            .args(["-ww", "-o", "command=", "-p", &pid.to_string()])
+            .env_clear()
+            .output()
+            .unwrap();
+        let command = String::from_utf8(output.stdout).unwrap();
+        assert!(command.contains("virt,accel=hvf"), "{command}");
+        assert!(
+            command.contains(&format!("file={}", overlay.display())),
+            "{command}"
+        );
+        assert!(
+            command.contains(&format!("file={}", data.display())),
+            "{command}"
+        );
+        assert!(command.contains("serial=openbot-init-v1"), "{command}");
+        println!("thin first Start booted verified guest {sha} under owned QEMU pid {pid} with accel=hvf, root overlay and split data disk");
+    }
 }
 
+/// The one running WHPX QEMU whose disks live in this installation's Computer state.
+#[cfg(windows)]
+fn owned_whpx_qemu(state: &Path) -> (u32, String) {
+    let output = std::process::Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Get-CimInstance Win32_Process -Filter \"Name='qemu-system-x86_64.exe'\" | ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let state = state.display().to_string();
+    let owned = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.trim().split_once('\t'))
+        .filter(|(_, command)| command.contains(&state))
+        .map(|(pid, command)| (pid.parse().unwrap(), command.to_owned()))
+        .collect::<Vec<(u32, String)>>();
+    let [(pid, command)] = owned.as_slice() else {
+        panic!("expected one owned WHPX QEMU, found {owned:?}")
+    };
+    (*pid, command.clone())
+}
+
+#[cfg(windows)]
+fn live_fixture_children() -> Vec<(u32, PathBuf)> {
+    panic!("the QEMU failure reviews run on macOS only")
+}
+
+#[cfg(windows)]
+fn fixture_computer_monitor(_: &native_vnext::Profile) -> (u32, PathBuf) {
+    panic!("the packaged-guest monitor probes run on macOS only")
+}
+
+#[cfg(unix)]
 fn live_fixture_children() -> Vec<(u32, PathBuf)> {
     let output = std::process::Command::new("/bin/ps")
         .args(["-axww", "-o", "pid=,ppid=,stat=,comm="])
@@ -553,6 +624,7 @@ fn live_fixture_children() -> Vec<(u32, PathBuf)> {
         .collect()
 }
 
+#[cfg(unix)]
 fn fixture_computer_monitor(profile: &native_vnext::Profile) -> (u32, PathBuf) {
     use std::os::unix::fs::FileTypeExt as _;
 
@@ -1094,6 +1166,7 @@ fn saved_connected_startup_ignores_missing_native_resources() {
     fs::remove_dir_all(resources).unwrap();
 }
 
+#[cfg(unix)]
 #[test]
 #[ignore = "requires the independently pinned paired bundled and thin G2 resources"]
 fn verified_thin_profile_refuses_prepare_until_guest_boot_is_wired() {
@@ -1233,6 +1306,7 @@ fn verified_thin_profile_refuses_prepare_until_guest_boot_is_wired() {
 /// A thin installation checks for a newer signed Computer image when somebody checks for updates,
 /// downloads it while the current Computer keeps running, and boots it at the next Start with the
 /// same data disk. With the feed offline, Start still boots the cached image.
+#[cfg(unix)]
 #[test]
 #[ignore = "requires the thin fixture bundle and a local signed guest feed serving A, then B"]
 fn thin_guest_update_activates_on_next_start_with_data_kept() {

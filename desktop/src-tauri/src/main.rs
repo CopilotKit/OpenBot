@@ -48,7 +48,13 @@ mod page_menu;
 mod window_size;
 mod zoom;
 
-#[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+#[cfg(all(
+    test,
+    any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )
+))]
 mod native_lifecycle_tests;
 #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
 mod native_operator_license_ipc_tests;
