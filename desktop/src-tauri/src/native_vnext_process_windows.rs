@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 
 use windows::core::{BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    LocalFree, ERROR_ALREADY_EXISTS, ERROR_INSUFFICIENT_BUFFER, HANDLE, HLOCAL, WAIT_OBJECT_0,
-    WAIT_TIMEOUT,
+    LocalFree, ERROR_ALREADY_EXISTS, ERROR_INSUFFICIENT_BUFFER, GENERIC_READ, GENERIC_WRITE,
+    HANDLE, HLOCAL, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID, MIB_TCP_STATE_ESTAB,
@@ -37,7 +37,7 @@ use windows::Win32::Storage::FileSystem::{
     GetFileInformationByHandleEx, GetVolumeInformationByHandleW, BY_HANDLE_FILE_INFORMATION,
     FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO,
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, READ_CONTROL,
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_ALWAYS, OPEN_EXISTING, READ_CONTROL,
 };
 use windows::Win32::System::JobObjects::{
     CreateJobObjectW, IsProcessInJob, JobObjectBasicAccountingInformation,
@@ -314,22 +314,8 @@ pub fn verify_peer_process(pid: u32, peer: SocketAddr, local: SocketAddr) -> io:
 /// everything created inside it. An existing entry is refused with `AlreadyExists`.
 pub fn create_private_directory(path: &Path) -> io::Result<()> {
     let sid = current_user_sid_string()?;
-    let sddl = wide_z(OsStr::new(&format!("O:{sid}D:P(A;OICI;FA;;;{sid})")))?;
-    let mut descriptor = SecurityDescriptor(PSECURITY_DESCRIPTOR::default());
-    unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            PCWSTR(sddl.as_ptr()),
-            SDDL_REVISION_1,
-            &mut descriptor.0,
-            None,
-        )
-    }
-    .map_err(io::Error::other)?;
-    let attributes = SECURITY_ATTRIBUTES {
-        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-        lpSecurityDescriptor: descriptor.0 .0,
-        bInheritHandle: BOOL(0),
-    };
+    let descriptor = SecurityDescriptor::from_sddl(&format!("O:{sid}D:P(A;OICI;FA;;;{sid})"))?;
+    let attributes = descriptor.attributes();
     let wide = wide_z(path.as_os_str())?;
     unsafe { CreateDirectoryW(PCWSTR(wide.as_ptr()), Some(&attributes)) }.map_err(|error| {
         if error.code() == windows::core::HRESULT::from_win32(ERROR_ALREADY_EXISTS.0) {
@@ -351,12 +337,33 @@ pub fn require_private_directory(path: &Path) -> io::Result<()> {
 /// Open a regular, single-link, user-owned file whose DACL grants only the current user,
 /// SYSTEM or Administrators. A created file inherits its private directory's DACL.
 pub fn open_private_file(path: &Path, create: bool) -> io::Result<fs::File> {
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .write(create)
-        .create(create)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
-        .open(path)?;
+    let file = if create {
+        // An elevated administrator's token (and SYSTEM's) makes BUILTIN\Administrators the
+        // default owner of what it creates. Name the current user as the owner explicitly. With no
+        // DACL in the descriptor, the new file still inherits its private directory's grants.
+        let descriptor =
+            SecurityDescriptor::from_sddl(&format!("O:{}", current_user_sid_string()?))?;
+        let attributes = descriptor.attributes();
+        let wide = wide_z(path.as_os_str())?;
+        let raw = unsafe {
+            CreateFileW(
+                PCWSTR(wide.as_ptr()),
+                GENERIC_READ.0 | GENERIC_WRITE.0,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                Some(&attributes),
+                OPEN_ALWAYS,
+                FILE_FLAG_OPEN_REPARSE_POINT,
+                None,
+            )
+        }?;
+        // CreateFileW returned a valid handle that this File now owns.
+        unsafe { fs::File::from_raw_handle(raw.0) }
+    } else {
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+            .open(path)?
+    };
     let raw = HANDLE(file.as_raw_handle());
     let mut tag = FILE_ATTRIBUTE_TAG_INFO::default();
     unsafe {
@@ -704,6 +711,32 @@ fn open_no_links(path: &Path, is_directory: bool) -> io::Result<OwnedHandle> {
 }
 
 struct SecurityDescriptor(PSECURITY_DESCRIPTOR);
+
+impl SecurityDescriptor {
+    fn from_sddl(sddl: &str) -> io::Result<Self> {
+        let sddl = wide_z(OsStr::new(sddl))?;
+        let mut descriptor = SecurityDescriptor(PSECURITY_DESCRIPTOR::default());
+        unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                PCWSTR(sddl.as_ptr()),
+                SDDL_REVISION_1,
+                &mut descriptor.0,
+                None,
+            )
+        }
+        .map_err(io::Error::other)?;
+        Ok(descriptor)
+    }
+
+    /// Valid only while `self` lives.
+    fn attributes(&self) -> SECURITY_ATTRIBUTES {
+        SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: self.0 .0,
+            bInheritHandle: BOOL(0),
+        }
+    }
+}
 
 impl Drop for SecurityDescriptor {
     fn drop(&mut self) {
