@@ -27,10 +27,16 @@ mod key_menu;
 // Windows: the Computer launcher only, until its Intelligence and OpenBot sidecars exist there.
 #[cfg_attr(target_os = "windows", allow(dead_code))]
 mod native_computer_vm;
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
 mod native_intelligence;
 mod native_lifecycle;
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
 mod native_openbot;
 mod native_operator_license_commands;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -94,10 +100,16 @@ type AnswerPrompt = Box<dyn FnMut(&app_update::Prompt) -> bool + Send>;
 #[derive(Default)]
 struct Shell {
     native_vnext: std::sync::OnceLock<Result<Option<native_vnext::Profile>, Problem>>,
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
     native_intelligence: Mutex<Option<native_intelligence::Intelligence>>,
     /// The front remains bound while this shell can grant its origin to the native app window.
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
     native_front:
         Mutex<Option<std::sync::Arc<openbot_desktop_lib::native_owned_front::NativeOwnedFront>>>,
     /// An upgrade, or the app updating itself, excludes ordinary Start/Repair without replacing
@@ -6148,7 +6160,10 @@ async fn start_stack<R: tauri::Runtime>(
     desktop_connected::local_only(&app)?;
     if let Some(profile) = native_profile(&app)? {
         let root = profile.root(Some(&stack::root_from(&root)))?;
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        #[cfg(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        ))]
         {
             if security_floor_block(&app).is_some()
                 || app
@@ -6203,7 +6218,10 @@ async fn start_stack<R: tauri::Runtime>(
                 Problem::with("Native OpenBot Start failed.", error.to_string())
             })?;
         }
-        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+        #[cfg(not(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        )))]
         return Err(native_lifecycle::enrollment_blocker(profile, &root));
     }
     let asked = std::time::Instant::now();
@@ -7108,9 +7126,15 @@ fn stop_everything_for(shell: &Shell, fallback_root: &Path) -> Stopped {
         .stopped_in_session
         .store(true, std::sync::atomic::Ordering::SeqCst);
     if !legacy_engine_profile(shell) {
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        #[cfg(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        ))]
         return stop_native_intelligence(shell);
-        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+        #[cfg(not(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        )))]
         return Stopped::default();
     }
     let root = root_for_stop(shell, fallback_root);
@@ -7151,9 +7175,15 @@ where
     // A ChatGPT sign-in left waiting would keep its loopback port after Quit.
     openbot_desktop_lib::chatgpt_sign_in::cancel();
     if !legacy_engine_profile(shell) {
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        #[cfg(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        ))]
         return stop_native_intelligence(shell);
-        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+        #[cfg(not(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        )))]
         return Stopped::default();
     }
     let engine = engine_at_stop(shell, &cleanup_root(shell, &stack::default_root()));
@@ -8988,9 +9018,15 @@ async fn show_openbot<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(),
     let shown = tauri::async_runtime::spawn_blocking(move || {
         if native_build_selected(&app) {
             native_profile(&app)?;
-            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            #[cfg(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(target_os = "windows", target_arch = "x86_64")
+            ))]
             return show_native_openbot(&app);
-            #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+            #[cfg(not(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(target_os = "windows", target_arch = "x86_64")
+            )))]
             return Err(Problem::refusal(
                 "Native OpenBot is unavailable on this computer.",
             ));
@@ -9005,7 +9041,10 @@ async fn show_openbot<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(),
     shown
 }
 
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
 fn show_native_openbot<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), Problem> {
     let shell = app.state::<Shell>();
     let _startup = shell.startup.lock().unwrap();
@@ -11722,7 +11761,10 @@ fn read_native_desktop_status<R: tauri::Runtime>(
     status.root = root.display().to_string();
     status.updating = shell.updating.load(std::sync::atomic::Ordering::SeqCst);
     status.stopping = stop_under_way(&shell);
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
     {
         let front = shell.native_front.lock().unwrap().clone();
         if let Some(front) = front.filter(|front| front.owned_server_running()) {
@@ -13225,7 +13267,10 @@ async fn run_local_eval<R: tauri::Runtime>(
     action: local_eval::Action,
     stack: String,
 ) -> Result<local_eval::Report, local_eval::Failure> {
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
     if native_profile(&app)
         .map_err(|_| local_eval::Failure::Unverified)?
         .is_some()
@@ -13898,7 +13943,10 @@ async fn set_up_local_eval<R: tauri::Runtime>(
     let root = stack::root_from(&root);
     if let Some(profile) = native_profile(&app).map_err(SetupError::Unrecorded)? {
         desktop_connected::local_only(&app).map_err(SetupError::Unrecorded)?;
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        #[cfg(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        ))]
         {
             let validated = profile.root(Some(&root)).map_err(SetupError::Unrecorded)?;
             return native_intelligence_command(
@@ -13910,7 +13958,10 @@ async fn set_up_local_eval<R: tauri::Runtime>(
             .await
             .map_err(SetupError::Unrecorded);
         }
-        #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+        #[cfg(not(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        )))]
         return Err(SetupError::Unrecorded(
             native_lifecycle::enrollment_blocker(profile, &root),
         ));
@@ -14186,7 +14237,10 @@ fn need_legacy_local_eval<R: tauri::Runtime>(
     }
 }
 
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
 async fn native_intelligence_command<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     selected: Option<PathBuf>,
@@ -14246,7 +14300,10 @@ async fn native_intelligence_command<R: tauri::Runtime>(
     .map_err(|error| Problem::with("Could not manage the local backend.", error.to_string()))?
 }
 
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
 fn stop_native_intelligence(shell: &Shell) -> Stopped {
     let _startup = shell.startup.lock().unwrap();
     let mut owned = shell.native_intelligence.lock().unwrap();

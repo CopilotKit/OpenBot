@@ -41,7 +41,10 @@ pub mod move_to_cloud;
 pub mod native_alert;
 pub mod native_guest_delivery;
 pub mod native_operator_license;
-#[cfg(target_os = "macos")]
+#[cfg(any(
+    target_os = "macos",
+    all(target_os = "windows", target_arch = "x86_64")
+))]
 pub mod native_owned_front;
 #[cfg(target_os = "macos")]
 pub mod native_vnext_process;
