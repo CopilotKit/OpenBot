@@ -248,8 +248,7 @@ pub(super) fn private_record(path: &Path) -> Result<File, Problem> {
     if fs::symlink_metadata(path).is_ok() {
         return Err(prepare_error(io::Error::from(io::ErrorKind::AlreadyExists)));
     }
-    openbot_desktop_lib::native_vnext_process::open_private_file(path, true)
-        .map_err(prepare_error)
+    openbot_desktop_lib::native_vnext_process::open_private_file(path, true).map_err(prepare_error)
 }
 
 #[cfg(not(all(windows, target_arch = "x86_64")))]

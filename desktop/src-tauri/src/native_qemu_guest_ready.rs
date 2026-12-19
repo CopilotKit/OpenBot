@@ -1,6 +1,13 @@
 //! Verify a fresh Linux policy report over the owned QEMU child's private serial channel.
 
 use serde::{de::DeserializeOwned, Deserialize};
+use std::{
+    collections::BTreeSet,
+    io::{self, BufRead, BufReader, Write},
+    path::Path,
+    thread,
+    time::{Duration, Instant},
+};
 #[cfg(unix)]
 use std::{
     fs,
@@ -12,13 +19,6 @@ use std::{
         },
     },
     path::PathBuf,
-};
-use std::{
-    collections::BTreeSet,
-    io::{self, BufRead, BufReader, Write},
-    path::Path,
-    thread,
-    time::{Duration, Instant},
 };
 
 #[cfg(unix)]

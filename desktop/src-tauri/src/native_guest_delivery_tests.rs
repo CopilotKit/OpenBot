@@ -200,7 +200,10 @@ fn a_windows_guest_cache_is_owner_only_and_refuses_reparse_points() {
         .arg(root.join("guest-cache"))
         .output()
         .unwrap();
-    println!("WIN_CACHE_ICACLS={}", String::from_utf8_lossy(&acl.stdout).trim());
+    println!(
+        "WIN_CACHE_ICACLS={}",
+        String::from_utf8_lossy(&acl.stdout).trim()
+    );
     drop(cache);
 
     // A junction in place of the cache directory is refused, not followed.

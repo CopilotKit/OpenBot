@@ -69,7 +69,8 @@ mod host {
     pub(super) const VARIABLES: &str = "computer-vm/share/edk2-arm-vars.fd";
     pub(super) const RESOURCE_DIRECTORIES: &[&str] =
         &["computer-vm/bin", "computer-vm/lib", "computer-vm/share"];
-    pub(super) const MACHINE: [&str; 6] = ["-machine", "virt,accel=hvf", "-cpu", "host", "-smp", "4"];
+    pub(super) const MACHINE: [&str; 6] =
+        ["-machine", "virt,accel=hvf", "-cpu", "host", "-smp", "4"];
 }
 
 #[cfg(windows)]
@@ -376,7 +377,10 @@ impl ManagedComputer {
         // Winsock needs SystemRoot; nothing else of the caller's environment reaches QEMU.
         #[cfg(windows)]
         let environment = [
-            pair("SystemRoot", std::env::var_os("SystemRoot").unwrap_or_default()),
+            pair(
+                "SystemRoot",
+                std::env::var_os("SystemRoot").unwrap_or_default(),
+            ),
             pair("TEMP", &scratch.0),
             pair("TMP", &scratch.0),
         ];
@@ -1393,7 +1397,10 @@ fn iso9660(label: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
         extents.push((next, *data));
         next += data.len().div_ceil(SECTOR).max(1) as u32;
     }
-    assert!(directory.len() <= SECTOR, "the seed directory fits one sector");
+    assert!(
+        directory.len() <= SECTOR,
+        "the seed directory fits one sector"
+    );
     let mut image = vec![0u8; next as usize * SECTOR];
     let volume = &mut image[16 * SECTOR..17 * SECTOR];
     volume[0] = 1;
@@ -1460,10 +1467,7 @@ mod windows_host {
     pub(crate) const GUEST_PORT: u16 = 0;
 
     impl GuestRecorderRelay {
-        pub(crate) fn start(
-            endpoint: &RecorderEndpoint,
-            _: &Path,
-        ) -> io::Result<(Self, String)> {
+        pub(crate) fn start(endpoint: &RecorderEndpoint, _: &Path) -> io::Result<(Self, String)> {
             match *endpoint {}
         }
 
@@ -1496,10 +1500,7 @@ mod windows_host {
         )
     }
 
-    pub(crate) fn pair(
-        name: impl AsRef<OsStr>,
-        value: impl AsRef<OsStr>,
-    ) -> (OsString, OsString) {
+    pub(crate) fn pair(name: impl AsRef<OsStr>, value: impl AsRef<OsStr>) -> (OsString, OsString) {
         (name.as_ref().into(), value.as_ref().into())
     }
 
@@ -1536,7 +1537,9 @@ mod windows_host {
         }
 
         pub(crate) fn port(&self) -> u16 {
-            self.listener.local_addr().map_or(0, |address| address.port())
+            self.listener
+                .local_addr()
+                .map_or(0, |address| address.port())
         }
 
         pub(crate) fn expect_owned_qemu(&mut self, pid: u32) -> io::Result<()> {
@@ -1577,7 +1580,10 @@ mod windows_host {
             Ok(())
         }
 
-        pub(crate) fn admit_after_guest_policy(&mut self, verified_qemu_pid: u32) -> io::Result<()> {
+        pub(crate) fn admit_after_guest_policy(
+            &mut self,
+            verified_qemu_pid: u32,
+        ) -> io::Result<()> {
             if self.link.is_none() || self.qemu_pid != Some(verified_qemu_pid) {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
@@ -1634,7 +1640,9 @@ mod windows_tests {
         let profile =
             Profile::verify(&resources, &format!("{:x}", Sha256::digest(manifest))).unwrap();
         assert!(!profile.declares_resource("computer-vm/base.qcow2").unwrap());
-        println!("WIN_PROFILE=verified thin x86_64-pc-windows-msvc package (no bundled base.qcow2)");
+        println!(
+            "WIN_PROFILE=verified thin x86_64-pc-windows-msvc package (no bundled base.qcow2)"
+        );
 
         // Prepare's guard: the signed descriptor verifies before any installation state exists.
         let policy = guest_policy(&profile).unwrap().unwrap();
@@ -1652,14 +1660,18 @@ mod windows_tests {
         let mut computer = ManagedComputer::launch(&profile, &root, &token, None).unwrap();
         let (bytes, size) = guest_download_progress();
         println!("WIN_GUEST_DOWNLOAD={bytes}/{size}");
-        assert_eq!((bytes, size), (descriptor.byte_length(), descriptor.byte_length()));
+        assert_eq!(
+            (bytes, size),
+            (descriptor.byte_length(), descriptor.byte_length())
+        );
         for private in ["guest-cache", "computer-vm"] {
             native_vnext_process::require_private_directory(&root.join(private)).unwrap();
             println!("WIN_PRIVATE_DIR={private}=owner-only protected DACL, no reparse points");
         }
 
         let pid = computer.child.lock().unwrap().pid();
-        let query = format!("(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine");
+        let query =
+            format!("(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine");
         let line = Command::new("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-Command", &query])
             .output()
@@ -1701,6 +1713,9 @@ mod windows_tests {
         println!("WIN_STOP_JOB_ACTIVE_PROCESSES={active}");
         assert_eq!(active, 0);
         assert!(owned.wait_for_exit(Duration::ZERO).unwrap());
-        println!("WIN_THIN_COMPUTER=pass elapsed={}s", started.elapsed().as_secs());
+        println!(
+            "WIN_THIN_COMPUTER=pass elapsed={}s",
+            started.elapsed().as_secs()
+        );
     }
 }
