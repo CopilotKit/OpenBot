@@ -149,6 +149,10 @@ const REQUIRED: Record<string, string> = {
     "the image manifest the app is built against",
   ".github/workflows/desktop-macos-signing.yml | publish | actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333":
     "the signed disk images it publishes",
+  ".github/workflows/desktop-macos-signing.yml | sign | Prepare approved native guest input":
+    "the approved native guest stage the Apple silicon native build is made from",
+  ".github/workflows/native-guest-publish.yml | publish | actions/download-artifact native-guest-${{ inputs.host_target }}-${{ inputs.channel }}-${{ inputs.sequence }}":
+    "the signed guest and descriptors it publishes",
   ".github/workflows/desktop-signing.yml | sign-update | actions/download-artifact openbot-windows-signed-${{ github.run_id }}-${{ github.run_attempt }}":
     "the signed installers the update is signed from",
   ".github/workflows/publish-release.yml | signed-installers | Find the signing run of this tree at the cut":

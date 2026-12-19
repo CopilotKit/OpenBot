@@ -105,6 +105,13 @@ jobs:
       DATA_LAYOUT: ${{ inputs.data_layout }}
       PUBLIC_KEY: ${{ vars.OPENBOT_GUEST_PUBLIC_KEY }}
     steps:
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: OPENBOT_GUEST_SIGNING_KEY
+        env:
+          OPENBOT_GUEST_SIGNING_KEY: ${{ secrets.OPENBOT_GUEST_SIGNING_KEY != '' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -117,7 +124,9 @@ jobs:
           [[ "$GUEST_URL" == https://* ]] || { echo "guest_url must be HTTPS" >&2; exit 1; }
           [[ "$GUEST_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "guest_sha256 must be 64 lowercase hex" >&2; exit 1; }
           [[ -n "$PUBLIC_KEY" ]] || { echo "Set the OPENBOT_GUEST_PUBLIC_KEY variable" >&2; exit 1; }
-          curl --fail --silent --show-error --location --proto '=https' --retry 3 \
+          # not cached: a sealed guest given by hand for this one run, not a tool CI installs
+          curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 600 --connect-timeout 20 \
+            --fail --silent --show-error --location --proto '=https' \
             --output "$RUNNER_TEMP/guest.qcow2" "$GUEST_URL"
           echo "$GUEST_SHA256  $RUNNER_TEMP/guest.qcow2" | sha256sum --check --strict
       - name: Sign
@@ -186,7 +195,7 @@ jobs:
               aws s3 cp "$path" "s3://$DOWNLOADS_BUCKET/$path" --content-type "$type" \
                 --cache-control "public, max-age=31536000, immutable" --metadata "sha256=$want"
             fi
-            served=$(curl --fail --silent --show-error --proto '=https' --retry 3 "$DOWNLOADS_ORIGIN/$path" | sha256sum | cut -d' ' -f1)
+            served=$(curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 600 --connect-timeout 20 --fail --silent --show-error --proto '=https' "$DOWNLOADS_ORIGIN/$path" | sha256sum | cut -d' ' -f1)
             [[ "$served" == "$want" ]] || { echo "$DOWNLOADS_ORIGIN/$path serves $served, expected $want" >&2; exit 1; }
           }
           [[ "$(basename "$image")" == "$sha.qcow2" ]]
@@ -199,7 +208,7 @@ jobs:
           aws cloudfront create-invalidation --distribution-id "$DOWNLOADS_DISTRIBUTION_ID" --paths "/$current" >/dev/null
           want=$(sha256sum "$current" | cut -d' ' -f1)
           for _ in $(seq 1 30); do
-            served=$(curl --fail --silent --show-error --proto '=https' "$DOWNLOADS_ORIGIN/$current" | sha256sum | cut -d' ' -f1)
+            served=$(curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 --fail --silent --show-error --proto '=https' "$DOWNLOADS_ORIGIN/$current" | sha256sum | cut -d' ' -f1)
             [[ "$served" == "$want" ]] && { echo "Published $HOST_TARGET $CHANNEL sequence $SEQUENCE ($sha)"; exit 0; }
             sleep 10
           done

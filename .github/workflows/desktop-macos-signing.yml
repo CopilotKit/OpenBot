@@ -532,7 +532,7 @@ jobs:
               /\A[0-9a-f]{64}\z/.match?(pin.to_s)
           repo_id = Integer(ENV.fetch("GITHUB_REPOSITORY_ID"))
           api = "repos/#{ENV.fetch("GITHUB_REPOSITORY")}/actions/artifacts/#{artifact_id}"
-          output, status = Open3.capture2("gh", "api", api)
+          output, status = Open3.capture2("bash", "scripts/gh.sh", "api", api)
           abort "Could not read native guest artifact metadata" unless status.success?
           artifact = JSON.parse(output)
           run = artifact.fetch("workflow_run")
@@ -546,7 +546,7 @@ jobs:
           root = Dir.mktmpdir("openbot-native-guest-", File.realpath(ENV.fetch("RUNNER_TEMP")))
           begin
               zip = File.join(root, "artifact.zip")
-              File.open(zip, "wb") { |file| system("gh", "api", "#{api}/zip", out: file, exception: true) }
+              File.open(zip, "wb") { |file| system("bash", "scripts/gh.sh", "api", "#{api}/zip", out: file, exception: true) }
               abort "Native guest artifact digest changed" unless "sha256:#{Digest::SHA256.file(zip).hexdigest}" == zip_pin
               clean_env = { "PATH" => "/usr/bin:/bin" }
               archive = File.join(root, "native-guest-inputs.tar")
