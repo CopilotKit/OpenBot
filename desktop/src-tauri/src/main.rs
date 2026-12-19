@@ -20,7 +20,12 @@ mod downloads;
 mod first_paint;
 mod intelligence_bridge;
 mod key_menu;
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+// Windows: the Computer launcher only, until its Intelligence and OpenBot sidecars exist there.
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 mod native_computer_vm;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod native_intelligence;
@@ -30,7 +35,11 @@ mod native_openbot;
 mod native_operator_license_commands;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 mod native_qemu_egress;
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 mod native_qemu_guest_ready;
 mod native_vnext;
 mod notice;

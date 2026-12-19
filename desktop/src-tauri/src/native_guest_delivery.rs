@@ -897,6 +897,10 @@ impl GuestCache {
     }
 
     fn sync_directory(&self) -> Result<(), DeliveryError> {
+        // Windows cannot open a directory as a File; NTFS journals the rename itself.
+        #[cfg(windows)]
+        return Ok(());
+        #[cfg(not(windows))]
         File::open(&self.directory)?.sync_all().map_err(Into::into)
     }
 }
@@ -987,24 +991,45 @@ fn require_private_directory(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-// Windows cache admission belongs with the Windows owner/ACL adapter. Fail closed on that
-// platform until it can supply an equivalently verified root and handles.
-#[cfg(not(unix))]
+// Windows: an owner-only protected DACL stands for mode 0700/0600, and every path component is
+// opened without following reparse points.
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn open_private(path: &Path, create: bool) -> io::Result<File> {
+    crate::native_vnext_process::open_private_file(path, create)
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn create_private_directory(path: &Path) -> io::Result<()> {
+    match crate::native_vnext_process::create_private_directory(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            require_private_directory(path)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn require_private_directory(path: &Path) -> io::Result<()> {
+    crate::native_vnext_process::require_private_directory(path)
+}
+
+#[cfg(not(any(unix, all(windows, target_arch = "x86_64"))))]
 fn open_private(_: &Path, _: bool) -> io::Result<File> {
     Err(unsupported_cache())
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, all(windows, target_arch = "x86_64"))))]
 fn create_private_directory(_: &Path) -> io::Result<()> {
     Err(unsupported_cache())
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, all(windows, target_arch = "x86_64"))))]
 fn require_private_directory(_: &Path) -> io::Result<()> {
     Err(unsupported_cache())
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, all(windows, target_arch = "x86_64"))))]
 fn unsupported_cache() -> io::Error {
     io::Error::new(
         io::ErrorKind::Unsupported,

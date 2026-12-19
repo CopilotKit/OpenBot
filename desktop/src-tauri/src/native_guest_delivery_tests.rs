@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::fs::{self, DirBuilder};
 use std::path::PathBuf;
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use super::GuestCache as AcquisitionCache;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 use super::GuestSelection;
@@ -178,6 +178,46 @@ fn a_signed_guest_needing_new_launcher_or_firmware_requires_desktop_update() {
             "accepted {field}"
         );
     }
+}
+
+/// Windows: the cache lives under an owner-only, protected DACL and refuses a reparse point.
+#[test]
+#[cfg(windows)]
+fn a_windows_guest_cache_is_owner_only_and_refuses_reparse_points() {
+    let parent = temp_root("native-guest-delivery-windows");
+    fs::create_dir(&parent).unwrap();
+    let root = parent.join("installation");
+    let created = super::create_private_directory(&root);
+    println!("WIN_CACHE_PRIVATE_ROOT={created:?}");
+    created.expect("a Windows Desktop creates its private installation root");
+    let trusted = key();
+    let cache = AcquisitionCache::open(&root, policy(&trusted))
+        .expect("the guest cache opens inside the private root");
+    cache
+        .record_verified(&cache.policy.verify(&signed(&trusted, &payload())).unwrap())
+        .unwrap();
+    let acl = std::process::Command::new("icacls")
+        .arg(root.join("guest-cache"))
+        .output()
+        .unwrap();
+    println!("WIN_CACHE_ICACLS={}", String::from_utf8_lossy(&acl.stdout).trim());
+    drop(cache);
+
+    // A junction in place of the cache directory is refused, not followed.
+    let elsewhere = parent.join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    fs::remove_dir_all(root.join("guest-cache")).unwrap();
+    let junction = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(root.join("guest-cache"))
+        .arg(&elsewhere)
+        .status()
+        .unwrap();
+    assert!(junction.success());
+    let refused = AcquisitionCache::open(&root, policy(&trusted)).err();
+    println!("WIN_CACHE_JUNCTION={refused:?}");
+    assert!(refused.is_some());
+    let _ = fs::remove_dir_all(&parent);
 }
 
 #[test]

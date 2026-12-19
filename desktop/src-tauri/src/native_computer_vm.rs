@@ -1,13 +1,23 @@
-//! Apple Silicon managed Computer in an owned Linux guest.
+//! Managed Computer in an owned Linux guest: Apple Silicon under HVF, Windows x64 under WHPX.
 
+#[cfg(windows)]
+pub(super) use self::windows_host::random_hex;
+#[cfg(windows)]
+use self::windows_host::{
+    credential, free_port, pair, run, EgressCarrier, GuestRecorderRelay, RecorderEndpoint,
+    GUEST_PORT,
+};
+#[cfg(unix)]
 use crate::{
     native_intelligence::{
         credential, free_port, pair, random_hex,
         recorder::{GuestRecorderRelay, RecorderEndpoint, GUEST_PORT},
         run,
     },
-    native_lifecycle::{create_private, private_record},
     native_qemu_egress::{self, EgressCarrier},
+};
+use crate::{
+    native_lifecycle::{create_private, private_record},
     native_qemu_guest_ready::GuestReadiness,
     native_vnext::Profile,
 };
@@ -19,15 +29,16 @@ use openbot_desktop_lib::{
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+#[cfg(unix)]
+use std::os::unix::{
+    fs::{MetadataExt, PermissionsExt},
+    net::UnixStream,
+};
 use std::{
     ffi::OsString,
     fs,
     io::{self, BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, TcpListener},
-    os::unix::{
-        fs::{MetadataExt, PermissionsExt},
-        net::UnixStream,
-    },
     path::{Path, PathBuf},
     process::Command,
     sync::{
@@ -42,12 +53,43 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 const READY: &str = "/health/working";
+#[cfg(unix)]
 const QMP_SOCKET: &str = "monitor.sock";
 const GUEST_POLICY_MARKER: &str = "computer-vm/guest-policy-runtime";
 const GUEST_POLICY_VERSION: &[u8] = b"stock-qemu-egress-v1\n";
 const GUEST_DELIVERY: &str = "computer-vm/guest-delivery.json";
 // Sparse: the data disk only holds what the stock workspace and browser profiles write.
 const DATA_DISK_SIZE: &str = "16G";
+
+#[cfg(unix)]
+mod host {
+    pub(super) const QEMU: &str = "computer-vm/bin/qemu-system-aarch64";
+    pub(super) const QEMU_IMG: &str = "computer-vm/bin/qemu-img";
+    pub(super) const FIRMWARE: &str = "computer-vm/share/edk2-aarch64-code.fd";
+    pub(super) const VARIABLES: &str = "computer-vm/share/edk2-arm-vars.fd";
+    pub(super) const RESOURCE_DIRECTORIES: &[&str] =
+        &["computer-vm/bin", "computer-vm/lib", "computer-vm/share"];
+    pub(super) const MACHINE: [&str; 6] = ["-machine", "virt,accel=hvf", "-cpu", "host", "-smp", "4"];
+}
+
+#[cfg(windows)]
+mod host {
+    pub(super) const QEMU: &str = "computer-vm/bin/qemu-system-x86_64.exe";
+    pub(super) const QEMU_IMG: &str = "computer-vm/bin/qemu-img.exe";
+    pub(super) const FIRMWARE: &str = "computer-vm/share/edk2-x86_64-code.fd";
+    pub(super) const VARIABLES: &str = "computer-vm/share/edk2-i386-vars.fd";
+    // Windows QEMU keeps its DLLs beside the executables.
+    pub(super) const RESOURCE_DIRECTORIES: &[&str] = &["computer-vm/bin", "computer-vm/share"];
+    // SSE4.2 is the stock Computer's floor; Nehalem is the oldest model WHPX exposes with it.
+    pub(super) const MACHINE: [&str; 6] = [
+        "-machine",
+        "q35,accel=whpx",
+        "-cpu",
+        "Nehalem-v1",
+        "-smp",
+        "2",
+    ];
+}
 
 /// Where the Computer's system image comes from: bundled in the app, or downloaded by Setup.
 enum GuestSource {
@@ -71,11 +113,10 @@ impl ManagedComputer {
         token: &str,
         recorder: Option<&RecorderEndpoint>,
     ) -> Result<Self, Problem> {
-        let qemu = profile.verified_resource("computer-vm/bin/qemu-system-aarch64", true)?;
-        let image_tool = profile.verified_resource("computer-vm/bin/qemu-img", true)?;
-        let firmware =
-            profile.verified_resource("computer-vm/share/edk2-aarch64-code.fd", false)?;
-        let variables = profile.verified_resource("computer-vm/share/edk2-arm-vars.fd", false)?;
+        let qemu = profile.verified_resource(host::QEMU, true)?;
+        let image_tool = profile.verified_resource(host::QEMU_IMG, true)?;
+        let firmware = profile.verified_resource(host::FIRMWARE, false)?;
+        let variables = profile.verified_resource(host::VARIABLES, false)?;
         let (kind, source, base_digest) = if profile.declares_resource("computer-vm/base.qcow2")? {
             let (source, digest) =
                 profile.verified_resource_with_digest("computer-vm/base.qcow2", false)?;
@@ -96,10 +137,11 @@ impl ManagedComputer {
             );
             (GuestSource::Delivered, image.path().to_owned(), digest)
         };
-        profile.verify_resource_directory("computer-vm/bin")?;
-        profile.verify_resource_directory("computer-vm/lib")?;
-        profile.verify_resource_directory("computer-vm/share")?;
+        for directory in host::RESOURCE_DIRECTORIES {
+            profile.verify_resource_directory(directory)?;
+        }
         let governed = profile.declares_resource(GUEST_POLICY_MARKER)?;
+        #[cfg(unix)]
         if governed != profile.declares_resource(native_qemu_egress::RESOURCE)? {
             return Err(problem(
                 "The native bundle must pair its guest policy and QEMU egress carrier.",
@@ -112,7 +154,12 @@ impl ManagedComputer {
                     "The native bundle has an unsupported QEMU guest policy.",
                 ));
             }
-            Some(profile.verified_resource(native_qemu_egress::RESOURCE, true)?)
+            #[cfg(unix)]
+            let carrier = profile.verified_resource(native_qemu_egress::RESOURCE, true)?;
+            // Windows holds the private uplink in-process; it carries no guest data yet.
+            #[cfg(windows)]
+            let carrier = PathBuf::new();
+            Some(carrier)
         } else {
             None
         };
@@ -160,7 +207,11 @@ impl ManagedComputer {
         {
             return Err(problem("The managed Computer firmware state is damaged."));
         }
+        #[cfg(unix)]
         let scratch = Scratch::new()?;
+        // The per-run directory lives inside the private state, not in a shared temporary folder.
+        #[cfg(windows)]
+        let scratch = Scratch::new_in(&state)?;
         let pending_egress = carrier_executable
             .as_deref()
             .map(|executable| {
@@ -197,37 +248,54 @@ impl ManagedComputer {
             network.push(',');
             network.push_str(forward);
         }
-        let mut args: Vec<OsString> = [
-            "-machine",
-            "virt,accel=hvf",
-            "-cpu",
-            "host",
-            "-smp",
-            "4",
-            "-m",
-            "4096",
-            "-display",
-            "none",
-            "-monitor",
-            "none",
-            "-serial",
-            "none",
-            "-nodefaults",
-            "-run-with",
-            "exit-with-parent=on",
-            "-qmp",
-            "unix:monitor.sock,server=on,wait=off",
-            "-device",
-            "virtio-blk-pci,drive=primary,bootindex=0",
-            "-device",
-            "virtio-net-pci,netdev=network,romfile=",
-        ]
-        .into_iter()
-        .map(OsString::from)
-        .collect();
+        let mut args: Vec<OsString> = host::MACHINE.into_iter().map(OsString::from).collect();
+        args.extend(
+            [
+                "-m",
+                "4096",
+                "-display",
+                "none",
+                "-monitor",
+                "none",
+                "-serial",
+                "none",
+                "-nodefaults",
+            ]
+            .into_iter()
+            .map(OsString::from),
+        );
+        // Windows: the private Job Object ends QEMU with Desktop, and QMP is an owned loopback port.
+        #[cfg(unix)]
+        args.extend(
+            [
+                "-run-with",
+                "exit-with-parent=on",
+                "-qmp",
+                "unix:monitor.sock,server=on,wait=off",
+            ]
+            .into_iter()
+            .map(OsString::from),
+        );
+        #[cfg(windows)]
+        let qmp_port = free_port()?;
+        #[cfg(windows)]
+        args.extend([
+            "-qmp".into(),
+            format!("tcp:127.0.0.1:{qmp_port},server=on,wait=off").into(),
+        ]);
+        args.extend(
+            [
+                "-device",
+                "virtio-blk-pci,drive=primary,bootindex=0",
+                "-device",
+                "virtio-net-pci,netdev=network,romfile=",
+            ]
+            .into_iter()
+            .map(OsString::from),
+        );
         args.extend([
             "-L".into(),
-            firmware.parent().unwrap().as_os_str().into(),
+            plain(firmware.parent().unwrap()).into_os_string(),
             "-drive".into(),
             drive("if=pflash,format=raw,readonly=on", &firmware)?,
             "-drive".into(),
@@ -251,25 +319,39 @@ impl ManagedComputer {
                 format!("virtio-blk-pci,drive=data,serial={serial}").into(),
             ]);
         }
-        if let Some((_, readiness)) = &pending_egress {
-            let ready_socket = readiness
-                .socket_path()
-                .file_name()
-                .and_then(|socket| socket.to_str())
-                .ok_or_else(|| problem("Invalid QEMU guest readiness socket."))?;
+        if let Some((_carrier, readiness)) = &pending_egress {
+            #[cfg(unix)]
+            let (egress_address, ready_chardev) = {
+                let ready_socket = readiness
+                    .socket_path()
+                    .file_name()
+                    .and_then(|socket| socket.to_str())
+                    .ok_or_else(|| problem("Invalid QEMU guest readiness socket."))?;
+                (
+                    format!("addr.type=unix,addr.path={}", native_qemu_egress::SOCKET),
+                    format!("socket,id=guestready,path={ready_socket},server=off"),
+                )
+            };
+            #[cfg(windows)]
+            let (egress_address, ready_chardev) = (
+                format!(
+                    "addr.type=inet,addr.host=127.0.0.1,addr.port={}",
+                    _carrier.port()
+                ),
+                format!(
+                    "socket,id=guestready,host=127.0.0.1,port={},server=off",
+                    readiness.port()
+                ),
+            );
             args.extend([
                 "-netdev".into(),
-                format!(
-                    "stream,id=egress,server=off,addr.type=unix,addr.path={}",
-                    native_qemu_egress::SOCKET
-                )
-                .into(),
+                format!("stream,id=egress,server=off,{egress_address}").into(),
                 "-device".into(),
                 "virtio-net-pci,netdev=egress,mac=52:54:00:51:13:fa,romfile=".into(),
                 "-device".into(),
                 "virtio-serial-pci,id=guest-policy-bus".into(),
                 "-chardev".into(),
-                format!("socket,id=guestready,path={ready_socket},server=off").into(),
+                ready_chardev.into(),
                 "-device".into(),
                 "virtserialport,bus=guest-policy-bus.0,chardev=guestready,name=openbot-vnext.ready"
                     .into(),
@@ -288,11 +370,20 @@ impl ManagedComputer {
                 "scsi-cd,drive=seed,id=seed-device,bus=seed-bus.0".into(),
             ]);
         }
+        #[cfg(unix)]
+        let environment = [pair("HOME", &state)];
+        // Winsock needs SystemRoot; nothing else of the caller's environment reaches QEMU.
+        #[cfg(windows)]
+        let environment = [
+            pair("SystemRoot", std::env::var_os("SystemRoot").unwrap_or_default()),
+            pair("TEMP", &scratch.0),
+            pair("TMP", &scratch.0),
+        ];
         let spec = Launch {
             executable: &qemu,
             directory: &scratch.0,
             args: &args,
-            env: &[pair("HOME", &state)],
+            env: &environment,
             port,
             health_path: READY,
             timeout: Duration::from_secs(120),
@@ -316,6 +407,14 @@ impl ManagedComputer {
                 .map_err(|error| problem(format!("Guest health: {error}")))?;
             (child, None)
         };
+        #[cfg(windows)]
+        let child = {
+            let mut child = child;
+            child
+                .register_secondary_listener(qmp_port, Instant::now() + Duration::from_secs(10))
+                .map_err(|error| problem(format!("Verify the owned guest monitor: {error}")))?;
+            child
+        };
         let mut managed = Self {
             child: Arc::new(Mutex::new(child)),
             listener: None,
@@ -338,8 +437,14 @@ impl ManagedComputer {
             }
         }
         if boot_seed {
-            let mut monitor = Qmp::connect(&managed.scratch.0.join(QMP_SOCKET))
-                .map_err(|error| problem(format!("Open the guest monitor: {error}")))?;
+            let mut monitor = {
+                let mut child = managed
+                    .child
+                    .lock()
+                    .map_err(|_| problem("Computer ownership was interrupted."))?;
+                open_monitor(&managed.scratch.0, &mut child)
+            }
+            .map_err(|error| problem(format!("Open the guest monitor: {error}")))?;
             monitor
                 .command("eject", json!({"id": "seed-device", "force": true}))
                 .map_err(|error| problem(format!("Eject the initialization media: {error}")))?;
@@ -433,7 +538,7 @@ impl ManagedComputer {
             .lock()
             .map_err(|_| problem("Computer ownership was interrupted."))?;
         if !child.wait_for_exit(Duration::ZERO).map_err(problem)? {
-            let requested = Qmp::connect(&self.scratch.0.join(QMP_SOCKET))
+            let requested = open_monitor(&self.scratch.0, &mut child)
                 .and_then(|mut monitor| monitor.command("system_powerdown", json!({})));
             if requested.is_err()
                 || !child
@@ -456,10 +561,69 @@ impl Drop for ManagedComputer {
 }
 
 fn drive(options: &str, file: &Path) -> Result<OsString, Problem> {
+    let file = plain(file);
     let path = file
         .to_str()
         .ok_or_else(|| problem("Invalid managed Computer file path."))?;
     Ok(format!("{options},file={}", path.replace(',', ",,")).into())
+}
+
+/// The spelling QEMU is given for a local path. Windows QEMU does not take `\\?\` paths.
+#[cfg(unix)]
+fn plain(path: &Path) -> PathBuf {
+    path.to_path_buf()
+}
+
+#[cfg(windows)]
+fn plain(path: &Path) -> PathBuf {
+    use std::path::{Component, Prefix};
+    let mut components = path.components();
+    match components.next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::VerbatimDisk(drive) => {
+                let mut result = PathBuf::from(format!("{}:\\", drive as char));
+                result.extend(components.filter(|part| !matches!(part, Component::RootDir)));
+                result
+            }
+            _ => path.to_path_buf(),
+        },
+        _ => path.to_path_buf(),
+    }
+}
+
+#[cfg(unix)]
+fn seal_read_only(file: &fs::File) -> io::Result<()> {
+    file.set_permissions(fs::Permissions::from_mode(0o400))
+}
+
+#[cfg(windows)]
+fn seal_read_only(file: &fs::File) -> io::Result<()> {
+    let mut permissions = file.metadata()?.permissions();
+    permissions.set_readonly(true);
+    file.set_permissions(permissions)
+}
+
+#[cfg(unix)]
+fn writable(metadata: &fs::Metadata) -> bool {
+    metadata.mode() & 0o222 != 0
+}
+
+#[cfg(windows)]
+fn writable(metadata: &fs::Metadata) -> bool {
+    !metadata.permissions().readonly()
+}
+
+/// Windows: a file created in the private staging directory already inherits its owner-only DACL.
+#[cfg(unix)]
+fn make_private(path: &Path) -> Result<(), Problem> {
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(problem)
+}
+
+#[cfg(windows)]
+fn make_private(path: &Path) -> Result<(), Problem> {
+    private_file_exists(path)?
+        .then_some(())
+        .ok_or_else(|| problem("The private Computer disk was not created."))
 }
 
 fn prepare_base(state: &Path, source: &Path, digest: &str) -> Result<PathBuf, Problem> {
@@ -471,9 +635,7 @@ fn prepare_base(state: &Path, source: &Path, digest: &str) -> Result<PathBuf, Pr
         let mut input = fs::File::open(source).map_err(problem)?;
         let mut output = private_record(&staged)?;
         io::copy(&mut input, &mut output).map_err(problem)?;
-        output
-            .set_permissions(fs::Permissions::from_mode(0o400))
-            .map_err(problem)?;
+        seal_read_only(&output).map_err(problem)?;
         output.sync_all().map_err(problem)?;
         verify_base(&staged, digest)?;
         fs::rename(staged, &base).map_err(problem)?;
@@ -488,7 +650,7 @@ fn verify_base(base: &Path, digest: &str) -> Result<(), Problem> {
         return Err(problem("The managed Computer base image is missing."));
     }
     let mut file = fs::File::open(base).map_err(problem)?;
-    if file.metadata().map_err(problem)?.mode() & 0o222 != 0 {
+    if writable(&file.metadata().map_err(problem)?) {
         return Err(problem("The managed Computer base image is writable."));
     }
     let mut hash = Sha256::new();
@@ -518,16 +680,16 @@ fn prepare_disk(state: &Path, tool: &Path, base: &Path, name: &str) -> Result<Pa
             Command::new(tool)
                 .env_clear()
                 .args(["create", "-q", "-f", "qcow2", "-F", "qcow2", "-b"])
-                .arg(base)
-                .arg(&stage),
+                .arg(plain(base))
+                .arg(plain(&stage)),
             "Create the private Computer disk",
         )?;
-        fs::set_permissions(&stage, fs::Permissions::from_mode(0o600)).map_err(problem)?;
+        make_private(&stage)?;
         // An interrupted provisioning command only leaves a private staging directory.
         fs::rename(stage, &disk).map_err(problem)?;
     }
     let info = image_info(tool, &disk)?;
-    if info["backing-filename"].as_str().map(Path::new) != Some(base)
+    if info["backing-filename"].as_str().map(Path::new) != Some(plain(base).as_path())
         || info["backing-filename-format"] != "qcow2"
         || info["virtual-size"] != base_info["virtual-size"]
         || info["format-specific"]["data"].get("data-file").is_some()
@@ -549,11 +711,11 @@ fn prepare_data_disk(state: &Path, tool: &Path) -> Result<(PathBuf, bool), Probl
             Command::new(tool)
                 .env_clear()
                 .args(["create", "-q", "-f", "qcow2"])
-                .arg(&stage)
+                .arg(plain(&stage))
                 .arg(DATA_DISK_SIZE),
             "Create the private Computer data disk",
         )?;
-        fs::set_permissions(&stage, fs::Permissions::from_mode(0o600)).map_err(problem)?;
+        make_private(&stage)?;
         fs::rename(stage, &disk).map_err(problem)?;
     }
     let info = image_info(tool, &disk)?;
@@ -677,6 +839,22 @@ fn image_info(tool: &Path, path: &Path) -> Result<Value, Problem> {
     Ok(result)
 }
 
+#[cfg(windows)]
+fn private_file_exists(path: &Path) -> Result<bool, Problem> {
+    use openbot_desktop_lib::native_vnext_process::open_private_file;
+    match open_private_file(path, false) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(_) => Err(problem("Unsafe managed Computer state file.")),
+    }
+}
+
+#[cfg(windows)]
+fn safe_directory(path: &Path) -> io::Result<bool> {
+    Ok(openbot_desktop_lib::native_vnext_process::require_private_directory(path).is_ok())
+}
+
+#[cfg(unix)]
 fn private_file_exists(path: &Path) -> Result<bool, Problem> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_file() && metadata.nlink() == 1 && private_owner(&metadata) => {
@@ -688,11 +866,13 @@ fn private_file_exists(path: &Path) -> Result<bool, Problem> {
     }
 }
 
+#[cfg(unix)]
 fn safe_directory(path: &Path) -> io::Result<bool> {
     let metadata = fs::symlink_metadata(path)?;
     Ok(metadata.is_dir() && private_owner(&metadata) && path.canonicalize()? == path)
 }
 
+#[cfg(unix)]
 fn private_owner(metadata: &fs::Metadata) -> bool {
     metadata.uid() == unsafe { libc::geteuid() } && metadata.mode() & 0o077 == 0
 }
@@ -700,6 +880,7 @@ fn private_owner(metadata: &fs::Metadata) -> bool {
 struct Scratch(PathBuf);
 
 impl Scratch {
+    #[cfg(unix)]
     fn new() -> Result<Self, Problem> {
         Self::new_in(Path::new("/private/tmp"))
     }
@@ -717,8 +898,6 @@ impl Scratch {
         recorder: bool,
         governed: bool,
     ) -> Result<(), Problem> {
-        let inputs = self.0.join("inputs");
-        create_private(&inputs, false)?;
         let mut environment = Zeroizing::new(format!(
             "PORT=4100\nCOMPUTER_BROWSER_MODE=headed\nOPENBOT_EDITION=personal\nCOMPUTER_PERSON_ID=personal\nCOMPUTER_SEPARATE_WORKSPACES=on\nCOMPUTER_TOKEN={token}\n"
         ));
@@ -767,26 +946,46 @@ impl Scratch {
             "start",
             "openbot-managed-computer.service",
         ]);
-        let mut user = private_record(&inputs.join("user-data"))?;
-        user.write_all(b"#cloud-config\n").map_err(problem)?;
+        let mut user = Zeroizing::new(b"#cloud-config\n".to_vec());
         serde_json::to_writer(
-            &mut user,
+            &mut *user,
             &json!({
                 "write_files": write_files,
                 "runcmd": start
             }),
         )
         .map_err(problem)?;
-        user.write_all(b"\n").map_err(problem)?;
-        let mut metadata = private_record(&inputs.join("meta-data"))?;
-        serde_json::to_writer(
-            &mut metadata,
-            &json!({
-                "instance-id": instance, "local-hostname": "openbot-computer"
-            }),
-        )
+        user.push(b'\n');
+        let mut metadata = serde_json::to_vec(&json!({
+            "instance-id": instance, "local-hostname": "openbot-computer"
+        }))
         .map_err(problem)?;
-        metadata.write_all(b"\n").map_err(problem)?;
+        metadata.push(b'\n');
+        self.write_seed(&user, &metadata)
+    }
+
+    /// NoCloud media: an ISO 9660 volume labelled `cidata` holding the two documents.
+    #[cfg(windows)]
+    fn write_seed(&self, user: &[u8], metadata: &[u8]) -> Result<(), Problem> {
+        let image = Zeroizing::new(iso9660(
+            "cidata",
+            &[("META-DATA", metadata), ("USER-DATA", user)],
+        ));
+        private_record(&self.0.join("seed.iso"))?
+            .write_all(&image)
+            .map_err(problem)
+    }
+
+    #[cfg(unix)]
+    fn write_seed(&self, user: &[u8], metadata: &[u8]) -> Result<(), Problem> {
+        let inputs = self.0.join("inputs");
+        create_private(&inputs, false)?;
+        private_record(&inputs.join("user-data"))?
+            .write_all(user)
+            .map_err(problem)?;
+        private_record(&inputs.join("meta-data"))?
+            .write_all(metadata)
+            .map_err(problem)?;
         let seed = self.0.join("seed.iso");
         run(
             Command::new("/usr/bin/hdiutil")
@@ -815,11 +1014,32 @@ impl Drop for Scratch {
     }
 }
 
-struct Qmp(BufReader<UnixStream>);
+#[cfg(unix)]
+type MonitorStream = UnixStream;
+#[cfg(windows)]
+type MonitorStream = std::net::TcpStream;
+
+/// The owned QEMU's monitor: its private socket on the Mac, its owned loopback listener on Windows.
+#[cfg(unix)]
+fn open_monitor(scratch: &Path, _child: &mut OwnedChild) -> io::Result<Qmp> {
+    Qmp::connect(&scratch.join(QMP_SOCKET))
+}
+
+#[cfg(windows)]
+fn open_monitor(_scratch: &Path, child: &mut OwnedChild) -> io::Result<Qmp> {
+    let socket = child.open_owned_secondary_connection(Instant::now() + Duration::from_secs(5))?;
+    Qmp::with(socket)
+}
+
+struct Qmp(BufReader<MonitorStream>);
 
 impl Qmp {
+    #[cfg(unix)]
     fn connect(path: &Path) -> io::Result<Self> {
-        let socket = UnixStream::connect(path)?;
+        Self::with(UnixStream::connect(path)?)
+    }
+
+    fn with(socket: MonitorStream) -> io::Result<Self> {
         socket.set_read_timeout(Some(Duration::from_secs(5)))?;
         socket.set_write_timeout(Some(Duration::from_secs(5)))?;
         let mut monitor = Self(BufReader::new(socket));
@@ -990,7 +1210,7 @@ fn unavailable(detail: impl Into<String>) -> Problem {
     )
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(super) fn power_down_fixture_guest(monitor: &Path) {
     Qmp::connect(monitor)
         .unwrap()
@@ -998,7 +1218,7 @@ pub(super) fn power_down_fixture_guest(monitor: &Path) {
         .unwrap();
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[test]
 #[ignore = "requires a built native OpenBot bundle"]
 fn computer_broker_retains_its_port_after_the_accept_worker_exits() {
@@ -1026,7 +1246,7 @@ fn computer_broker_retains_its_port_after_the_accept_worker_exits() {
     );
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(super) fn prove_loss(profile: &Profile, root: &Path, token: &str) {
     use std::net::TcpStream;
 
@@ -1104,4 +1324,364 @@ pub(super) fn prove_loss(profile: &Profile, root: &Path, token: &str) {
     println!(
         "lost managed Computer refused the replacement listener and released its broker on Stop"
     );
+}
+
+/// A single-directory ISO 9660 volume (no extensions) holding small files. Linux reads the
+/// level-1 names in lower case without their `.;1` suffix, which is what NoCloud expects.
+#[cfg(windows)]
+fn iso9660(label: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
+    const SECTOR: usize = 2048;
+    const ROOT: u32 = 20;
+    fn both16(value: u16) -> [u8; 4] {
+        let [a, b] = value.to_le_bytes();
+        [a, b, b, a]
+    }
+    fn both32(value: u32) -> [u8; 8] {
+        let little = value.to_le_bytes();
+        let big = value.to_be_bytes();
+        [
+            little[0], little[1], little[2], little[3], big[0], big[1], big[2], big[3],
+        ]
+    }
+    fn record(name: &[u8], extent: u32, length: u32, directory: bool) -> Vec<u8> {
+        let mut entry = vec![0u8; 33];
+        entry[2..10].copy_from_slice(&both32(extent));
+        entry[10..18].copy_from_slice(&both32(length));
+        entry[18..25].copy_from_slice(&[80, 1, 1, 0, 0, 0, 0]);
+        entry[25] = if directory { 2 } else { 0 };
+        entry[28..32].copy_from_slice(&both16(1));
+        entry[32] = name.len() as u8;
+        entry.extend_from_slice(name);
+        if entry.len() % 2 == 1 {
+            entry.push(0);
+        }
+        entry[0] = entry.len() as u8;
+        entry
+    }
+    let mut sorted = files.to_vec();
+    sorted.sort_by_key(|(name, _)| *name);
+    let mut directory = record(&[0], ROOT, SECTOR as u32, true);
+    directory.extend(record(&[1], ROOT, SECTOR as u32, true));
+    let mut next = ROOT + 1;
+    let mut extents = Vec::new();
+    for (name, data) in &sorted {
+        directory.extend(record(
+            format!("{name}.;1").as_bytes(),
+            next,
+            data.len() as u32,
+            false,
+        ));
+        extents.push((next, *data));
+        next += data.len().div_ceil(SECTOR).max(1) as u32;
+    }
+    assert!(directory.len() <= SECTOR, "the seed directory fits one sector");
+    let mut image = vec![0u8; next as usize * SECTOR];
+    let volume = &mut image[16 * SECTOR..17 * SECTOR];
+    volume[0] = 1;
+    volume[1..6].copy_from_slice(b"CD001");
+    volume[6] = 1;
+    volume[8..72].fill(b' ');
+    volume[40..40 + label.len()].copy_from_slice(label.as_bytes());
+    volume[80..88].copy_from_slice(&both32(next));
+    volume[120..124].copy_from_slice(&both16(1));
+    volume[124..128].copy_from_slice(&both16(1));
+    volume[128..132].copy_from_slice(&both16(SECTOR as u16));
+    volume[132..140].copy_from_slice(&both32(10));
+    volume[140..144].copy_from_slice(&18u32.to_le_bytes());
+    volume[148..152].copy_from_slice(&19u32.to_be_bytes());
+    volume[156..190].copy_from_slice(&record(&[0], ROOT, SECTOR as u32, true));
+    volume[190..813].fill(b' ');
+    for date in 0..4 {
+        let start = 813 + date * 17;
+        volume[start..start + 16].fill(b'0');
+    }
+    volume[881] = 1;
+    let terminator = &mut image[17 * SECTOR..18 * SECTOR];
+    terminator[0] = 255;
+    terminator[1..6].copy_from_slice(b"CD001");
+    terminator[6] = 1;
+    // One path-table entry, the root: little-endian table, then big-endian table.
+    let little = &mut image[18 * SECTOR..18 * SECTOR + 10];
+    little[0] = 1;
+    little[2..6].copy_from_slice(&ROOT.to_le_bytes());
+    little[6..8].copy_from_slice(&1u16.to_le_bytes());
+    let big = &mut image[19 * SECTOR..19 * SECTOR + 10];
+    big[0] = 1;
+    big[2..6].copy_from_slice(&ROOT.to_be_bytes());
+    big[6..8].copy_from_slice(&1u16.to_be_bytes());
+    image[ROOT as usize * SECTOR..ROOT as usize * SECTOR + directory.len()]
+        .copy_from_slice(&directory);
+    for (extent, data) in extents {
+        let start = extent as usize * SECTOR;
+        image[start..start + data.len()].copy_from_slice(data);
+    }
+    image
+}
+
+/// Windows counterparts of the Mac launcher's sidecar helpers.
+#[cfg(windows)]
+mod windows_host {
+    use openbot_desktop_lib::{native_vnext_process, problem::Problem, quiet};
+    use std::{
+        ffi::{OsStr, OsString},
+        io::{self, Read},
+        net::{Ipv4Addr, Shutdown, TcpListener, TcpStream},
+        path::Path,
+        process::{Command, Output},
+        thread,
+        time::{Duration, Instant},
+    };
+    use zeroize::Zeroizing;
+
+    /// The Recorder relay is Mac-only; a Windows Computer never receives an endpoint.
+    pub(crate) enum RecorderEndpoint {}
+
+    pub(crate) struct GuestRecorderRelay;
+
+    pub(crate) const GUEST_PORT: u16 = 0;
+
+    impl GuestRecorderRelay {
+        pub(crate) fn start(
+            endpoint: &RecorderEndpoint,
+            _: &Path,
+        ) -> io::Result<(Self, String)> {
+            match *endpoint {}
+        }
+
+        pub(crate) fn seed_relay() -> String {
+            String::new()
+        }
+    }
+
+    pub(crate) fn free_port() -> Result<u16, Problem> {
+        TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .and_then(|listener| listener.local_addr())
+            .map(|address| address.port())
+            .map_err(super::problem)
+    }
+
+    /// The cloud-init instance identity is only read on the boot that seeds a fresh disk.
+    pub(crate) fn credential(
+        _: &Path,
+        _: &str,
+        mint: impl FnOnce() -> String,
+    ) -> Result<Zeroizing<String>, Problem> {
+        Ok(Zeroizing::new(mint()))
+    }
+
+    pub(crate) fn random_hex() -> String {
+        format!(
+            "{}{}",
+            uuid::Uuid::new_v4().simple(),
+            uuid::Uuid::new_v4().simple()
+        )
+    }
+
+    pub(crate) fn pair(
+        name: impl AsRef<OsStr>,
+        value: impl AsRef<OsStr>,
+    ) -> (OsString, OsString) {
+        (name.as_ref().into(), value.as_ref().into())
+    }
+
+    pub(crate) fn run(command: &mut Command, step: &str) -> Result<Output, Problem> {
+        let output = quiet::output_within(command, Duration::from_secs(120))
+            .map_err(|error| super::problem(format!("{step}: {error}")))?;
+        if output.status.success() {
+            Ok(output)
+        } else {
+            Err(super::problem(format!("{step}: {}", output.status)))
+        }
+    }
+
+    /// The guest's private uplink endpoint. QEMU's stream netdev must connect for the sealed
+    /// guest's policy to come up; the link is proven to belong to the owned QEMU and its frames
+    /// are discarded, so the guest has no route out yet.
+    pub(crate) struct EgressCarrier {
+        listener: TcpListener,
+        qemu_pid: Option<u32>,
+        link: Option<(TcpStream, thread::JoinHandle<()>)>,
+        admitted: bool,
+    }
+
+    impl EgressCarrier {
+        pub(crate) fn launch(_: &Path, _: &Path) -> io::Result<Self> {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+            listener.set_nonblocking(true)?;
+            Ok(Self {
+                listener,
+                qemu_pid: None,
+                link: None,
+                admitted: false,
+            })
+        }
+
+        pub(crate) fn port(&self) -> u16 {
+            self.listener.local_addr().map_or(0, |address| address.port())
+        }
+
+        pub(crate) fn expect_owned_qemu(&mut self, pid: u32) -> io::Result<()> {
+            if pid < 2 || self.qemu_pid.is_some() {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            self.qemu_pid = Some(pid);
+            Ok(())
+        }
+
+        pub(crate) fn wait_for_link(&mut self, deadline: Instant) -> io::Result<()> {
+            let pid = self.qemu_pid.ok_or(io::ErrorKind::InvalidInput)?;
+            let (stream, peer) = loop {
+                match self.listener.accept() {
+                    Ok(accepted) => break accepted,
+                    Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                        if Instant::now() >= deadline {
+                            return Err(io::Error::new(
+                                io::ErrorKind::TimedOut,
+                                "QEMU private link did not connect",
+                            ));
+                        }
+                        thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(error) => return Err(error),
+                }
+            };
+            native_vnext_process::verify_peer_process(pid, peer, stream.local_addr()?)?;
+            stream.set_nonblocking(false)?;
+            let mut reader = stream.try_clone()?;
+            let drain = thread::Builder::new()
+                .name("native-qemu-uplink".into())
+                .spawn(move || {
+                    let mut frames = [0u8; 16 * 1024];
+                    while matches!(reader.read(&mut frames), Ok(read) if read > 0) {}
+                })?;
+            self.link = Some((stream, drain));
+            Ok(())
+        }
+
+        pub(crate) fn admit_after_guest_policy(&mut self, verified_qemu_pid: u32) -> io::Result<()> {
+            if self.link.is_none() || self.qemu_pid != Some(verified_qemu_pid) {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            self.admitted = true;
+            Ok(())
+        }
+
+        pub(crate) fn prove_admitted(&mut self) -> io::Result<()> {
+            if self.admitted
+                && self
+                    .link
+                    .as_ref()
+                    .is_some_and(|(_, drain)| !drain.is_finished())
+            {
+                return Ok(());
+            }
+            Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "The QEMU private link is no longer connected.",
+            ))
+        }
+
+        pub(crate) fn stop(&mut self) -> io::Result<()> {
+            if let Some((stream, drain)) = self.link.take() {
+                let _ = stream.shutdown(Shutdown::Both);
+                let _ = drain.join();
+            }
+            Ok(())
+        }
+    }
+
+    impl Drop for EgressCarrier {
+        fn drop(&mut self) {
+            let _ = self.stop();
+        }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+    use openbot_desktop_lib::native_vnext_process;
+
+    fn env_path(name: &str) -> PathBuf {
+        PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("set {name}")))
+    }
+
+    #[test]
+    #[ignore = "requires WHPX, the thin Windows fixture package and its loopback guest feed"]
+    fn windows_thin_computer_downloads_and_boots_its_guest_under_whpx() {
+        let started = Instant::now();
+        let resources = env_path("OPENBOT_TEST_NATIVE_RESOURCES");
+        let manifest = fs::read(resources.join("manifest.json")).unwrap();
+        let profile =
+            Profile::verify(&resources, &format!("{:x}", Sha256::digest(manifest))).unwrap();
+        assert!(!profile.declares_resource("computer-vm/base.qcow2").unwrap());
+        println!("WIN_PROFILE=verified thin x86_64-pc-windows-msvc package (no bundled base.qcow2)");
+
+        // Prepare's guard: the signed descriptor verifies before any installation state exists.
+        let policy = guest_policy(&profile).unwrap().unwrap();
+        let descriptor = policy.check_source(&guest_client().unwrap()).unwrap();
+        println!(
+            "WIN_PREPARE_DESCRIPTOR=verified sequence={} sha256={} bytes={}",
+            descriptor.sequence(),
+            descriptor.sha256(),
+            descriptor.byte_length()
+        );
+
+        let root = env_path("OPENBOT_TEST_NATIVE_ROOT");
+        create_private(&root, false).unwrap();
+        let token = random_hex();
+        let mut computer = ManagedComputer::launch(&profile, &root, &token, None).unwrap();
+        let (bytes, size) = guest_download_progress();
+        println!("WIN_GUEST_DOWNLOAD={bytes}/{size}");
+        assert_eq!((bytes, size), (descriptor.byte_length(), descriptor.byte_length()));
+        for private in ["guest-cache", "computer-vm"] {
+            native_vnext_process::require_private_directory(&root.join(private)).unwrap();
+            println!("WIN_PRIVATE_DIR={private}=owner-only protected DACL, no reparse points");
+        }
+
+        let pid = computer.child.lock().unwrap().pid();
+        let query = format!("(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine");
+        let line = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &query])
+            .output()
+            .unwrap();
+        let line = String::from_utf8_lossy(&line.stdout).trim().to_owned();
+        println!("WIN_QEMU_PID={pid}");
+        println!("WIN_QEMU_COMMAND_LINE={line}");
+        assert!(line.contains("qemu-system-x86_64.exe") && line.contains("q35,accel=whpx"));
+        let accelerator = {
+            let mut child = computer.child.lock().unwrap();
+            open_monitor(&computer.scratch.0, &mut child)
+                .unwrap()
+                .command("query-accelerators", json!({}))
+                .unwrap()
+        };
+        println!("WIN_QMP_ACCELERATOR={accelerator}");
+        assert_eq!(accelerator["enabled"], "whpx");
+
+        computer.prove(&token).unwrap();
+        let health = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(10))
+            .build()
+            .unwrap()
+            .get(format!("{}{READY}", computer.origin()))
+            .send()
+            .unwrap()
+            .status();
+        println!(
+            "WIN_COMPUTER_READY=governed readiness, 401/404 credential checks, broker {READY} {health} after {}s",
+            started.elapsed().as_secs()
+        );
+        assert_eq!(health, 200);
+
+        let child = Arc::clone(&computer.child);
+        computer.stop().unwrap();
+        let owned = child.lock().unwrap();
+        let active = owned.active_processes().unwrap();
+        println!("WIN_STOP_JOB_ACTIVE_PROCESSES={active}");
+        assert_eq!(active, 0);
+        assert!(owned.wait_for_exit(Duration::ZERO).unwrap());
+        println!("WIN_THIN_COMPUTER=pass elapsed={}s", started.elapsed().as_secs());
+    }
 }

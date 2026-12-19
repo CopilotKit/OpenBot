@@ -12,10 +12,25 @@ use std::{
 };
 
 const MANIFEST_PIN: Option<&str> = option_env!("OPENBOT_BUNDLED_NATIVE_VNEXT_MANIFEST_SHA256");
+#[cfg(not(windows))]
 const TARGET: &str = "aarch64-apple-darwin";
+#[cfg(windows)]
+const TARGET: &str = "x86_64-pc-windows-msvc";
+#[cfg(not(windows))]
 const APP_API: &str = "intelligence/bin/intelligence-api";
+#[cfg(windows)]
+const APP_API: &str = "intelligence/bin/intelligence-api.exe";
+#[cfg(not(windows))]
 const OPENBOT_SERVER: &str = "openbot/bin/openbot";
+#[cfg(windows)]
+const OPENBOT_SERVER: &str = "openbot/bin/openbot.exe";
+#[cfg(not(windows))]
 const APPLE_SILICON_MACH_O: [u8; 8] = [0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1];
+/// Whether this Desktop build can host a native vNext profile at all.
+const NATIVE_HOST: bool = cfg!(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+));
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -32,10 +47,19 @@ impl Provider {
         }
     }
 
+    #[cfg(not(windows))]
     fn executable(self) -> &'static str {
         match self {
             Self::EmbeddedPostgres => "database/bin/postgres",
             Self::Pglite => "database/pglite-service",
+        }
+    }
+
+    #[cfg(windows)]
+    fn executable(self) -> &'static str {
+        match self {
+            Self::EmbeddedPostgres => "database/bin/postgres.exe",
+            Self::Pglite => "database/pglite-service.exe",
         }
     }
 }
@@ -99,7 +123,7 @@ pub(super) fn from_build() -> Result<Option<Profile>, Problem> {
 
 impl Profile {
     pub(super) fn verify(directory: &Path, pin: &str) -> Result<Self, Problem> {
-        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        if !NATIVE_HOST {
             return Err(invalid_package(
                 "This native package requires Apple Silicon.",
             ));
@@ -207,7 +231,10 @@ impl Profile {
         Ok((path, resource.sha256.clone()))
     }
 
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
     pub(super) fn declares_resource(&self, name: &str) -> Result<bool, Problem> {
         Ok(
             read_pinned_manifest(&self.resources, self.manifest_sha256())?
@@ -216,7 +243,10 @@ impl Profile {
         )
     }
 
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
     pub(super) fn verify_resource_directory(&self, directory: &str) -> Result<(), Problem> {
         if self.resources.canonicalize().map_err(invalid_package)? != self.resources
             || !owned_like(&self.resources, &self.resources)
@@ -323,9 +353,16 @@ fn verify_resource(directory: &Path, name: &str, resource: &Resource) -> Result<
     let path = verify_path(directory, Path::new(name), resource.executable)?;
     let mut file = File::open(&path).map_err(invalid_package)?;
     if resource.executable {
+        #[cfg(not(windows))]
         if !apple_silicon(&mut file).map_err(invalid_package)? {
             return Err(invalid_package(format!(
                 "{name} has no Apple Silicon executable slice."
+            )));
+        }
+        #[cfg(windows)]
+        if !windows_x64(&mut file).map_err(invalid_package)? {
+            return Err(invalid_package(format!(
+                "{name} is not an x64 Windows executable."
             )));
         }
         file.rewind().map_err(invalid_package)?;
@@ -344,6 +381,7 @@ fn is_hex(value: &str, size: usize) -> bool {
     value.len() == size && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+#[cfg(not(windows))]
 fn apple_silicon(file: &mut File) -> io::Result<bool> {
     let mut header = [0; 8];
     file.read_exact(&mut header)?;
@@ -437,11 +475,36 @@ fn owned_like(path: &Path, base: &Path) -> bool {
         base.metadata()
             .is_ok_and(|base| metadata.uid() == base.uid() && metadata.mode() & 0o022 == 0)
     }
-    #[cfg(not(unix))]
+    // Windows: a packaged resource is a plain entry, never a reparse point. Installed Program Files
+    // content is writable only by administrators, which the package location supplies.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        let _ = base;
+        fs::symlink_metadata(path)
+            .is_ok_and(|metadata| metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0)
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (path, base);
         false
     }
+}
+
+/// A PE32+ image for x86-64.
+#[cfg(windows)]
+fn windows_x64(file: &mut File) -> io::Result<bool> {
+    let mut dos = [0; 64];
+    file.read_exact(&mut dos)?;
+    if &dos[..2] != b"MZ" {
+        return Ok(false);
+    }
+    let offset = u32::from_le_bytes(dos[60..64].try_into().unwrap());
+    file.seek(SeekFrom::Start(u64::from(offset)))?;
+    let mut header = [0; 6];
+    file.read_exact(&mut header)?;
+    Ok(&header[..4] == b"PE\0\0" && u16::from_le_bytes([header[4], header[5]]) == 0x8664)
 }
 
 fn invalid_root(detail: impl std::fmt::Display) -> Problem {

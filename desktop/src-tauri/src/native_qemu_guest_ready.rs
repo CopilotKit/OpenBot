@@ -1,10 +1,9 @@
 //! Verify a fresh Linux policy report over the owned QEMU child's private serial channel.
 
 use serde::{de::DeserializeOwned, Deserialize};
+#[cfg(unix)]
 use std::{
-    collections::BTreeSet,
     fs,
-    io::{self, BufRead, BufReader, Write},
     os::{
         fd::AsRawFd,
         unix::{
@@ -12,11 +11,22 @@ use std::{
             net::{UnixListener, UnixStream},
         },
     },
-    path::{Path, PathBuf},
+    path::PathBuf,
+};
+use std::{
+    collections::BTreeSet,
+    io::{self, BufRead, BufReader, Write},
+    path::Path,
     thread,
     time::{Duration, Instant},
 };
 
+#[cfg(unix)]
+type Stream = UnixStream;
+#[cfg(windows)]
+type Stream = std::net::TcpStream;
+
+#[cfg(unix)]
 const SOCKET: &str = "guest-ready.sock";
 const REQUEST: &str = "openbot-guest-challenge-request/1";
 const END: &str = "openbot-guest-policy-end";
@@ -35,11 +45,64 @@ const HOOKS: [(&str, &str); 9] = [
     ("cgroup_inet_sock_release", "sockrelease"),
 ];
 
+#[cfg(unix)]
 pub(super) struct GuestReadiness {
     listener: UnixListener,
     path: PathBuf,
     inode: (u64, u64),
     uid: libc::uid_t,
+}
+
+/// Windows: QEMU's chardev connects to an owned loopback listener, and the connection's TCP
+/// owner proves it came from the owned QEMU child.
+#[cfg(windows)]
+pub(super) struct GuestReadiness {
+    listener: std::net::TcpListener,
+}
+
+#[cfg(windows)]
+impl GuestReadiness {
+    pub(super) fn listen(_: &Path) -> io::Result<Self> {
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+        listener.set_nonblocking(true)?;
+        Ok(Self { listener })
+    }
+
+    pub(super) fn port(&self) -> u16 {
+        self.listener
+            .local_addr()
+            .map_or(0, |address| address.port())
+    }
+
+    pub(super) fn verify(
+        self,
+        qemu_pid: u32,
+        deadline: Instant,
+        recorder_ports: &[u16],
+    ) -> io::Result<VerifiedGuest> {
+        if !(2..=i32::MAX as u32).contains(&qemu_pid) || recorder_ports.contains(&0) {
+            return Err(invalid("Invalid managed guest readiness inputs."));
+        }
+        let (stream, peer) = loop {
+            let time_left = remaining(deadline)?;
+            match self.listener.accept() {
+                Ok(accepted) => break accepted,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    thread::sleep(time_left.min(Duration::from_millis(20)));
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        openbot_desktop_lib::native_vnext_process::verify_peer_process(
+            qemu_pid,
+            peer,
+            stream.local_addr()?,
+        )
+        .map_err(|_| denied("Guest readiness did not come from the owned QEMU child."))?;
+        stream.set_nonblocking(false)?;
+        challenge(stream, qemu_pid, deadline, recorder_ports)
+    }
 }
 
 pub(super) struct VerifiedGuest {
@@ -56,6 +119,7 @@ impl VerifiedGuest {
     }
 }
 
+#[cfg(unix)]
 impl GuestReadiness {
     pub(super) fn listen(directory: &Path) -> io::Result<Self> {
         let metadata = fs::symlink_metadata(directory)?;
@@ -115,32 +179,45 @@ impl GuestReadiness {
             ));
         }
         stream.set_nonblocking(false)?;
-        let mut reader = BufReader::new(stream);
-        let mut request_budget = REQUEST.len() + 1;
-        if read_line(&mut reader, deadline, &mut request_budget)? != REQUEST {
-            return Err(invalid("Invalid guest readiness challenge request."));
-        }
-        let challenge = crate::native_intelligence::random_hex();
-        let response = format!("openbot-guest-challenge/1 {challenge}\n");
-        write_before(reader.get_mut(), response.as_bytes(), deadline)?;
-
-        let mut budget = MAX_REPORT_BYTES;
-        let mut report = Vec::with_capacity(8);
-        for _ in 0..8 {
-            report.push(read_line(&mut reader, deadline, &mut budget)?);
-        }
-        verify_report(&report, &challenge, recorder_ports)?;
-        remaining(deadline)?;
-        Ok(VerifiedGuest {
-            pid: qemu_pid,
-            #[cfg(test)]
-            challenge,
-            #[cfg(test)]
-            report,
-        })
+        challenge(stream, qemu_pid, deadline, recorder_ports)
     }
 }
 
+fn challenge(
+    stream: Stream,
+    qemu_pid: u32,
+    deadline: Instant,
+    recorder_ports: &[u16],
+) -> io::Result<VerifiedGuest> {
+    let mut reader = BufReader::new(stream);
+    let mut request_budget = REQUEST.len() + 1;
+    if read_line(&mut reader, deadline, &mut request_budget)? != REQUEST {
+        return Err(invalid("Invalid guest readiness challenge request."));
+    }
+    #[cfg(unix)]
+    let challenge = crate::native_intelligence::random_hex();
+    #[cfg(windows)]
+    let challenge = crate::native_computer_vm::random_hex();
+    let response = format!("openbot-guest-challenge/1 {challenge}\n");
+    write_before(reader.get_mut(), response.as_bytes(), deadline)?;
+
+    let mut budget = MAX_REPORT_BYTES;
+    let mut report = Vec::with_capacity(8);
+    for _ in 0..8 {
+        report.push(read_line(&mut reader, deadline, &mut budget)?);
+    }
+    verify_report(&report, &challenge, recorder_ports)?;
+    remaining(deadline)?;
+    Ok(VerifiedGuest {
+        pid: qemu_pid,
+        #[cfg(test)]
+        challenge,
+        #[cfg(test)]
+        report,
+    })
+}
+
+#[cfg(unix)]
 impl Drop for GuestReadiness {
     fn drop(&mut self) {
         if fs::symlink_metadata(&self.path).is_ok_and(|metadata| {
@@ -151,6 +228,7 @@ impl Drop for GuestReadiness {
     }
 }
 
+#[cfg(unix)]
 fn peer_identity(stream: &UnixStream) -> io::Result<(u32, libc::uid_t)> {
     let mut pid: libc::pid_t = 0;
     let mut length = std::mem::size_of_val(&pid) as libc::socklen_t;
@@ -193,7 +271,7 @@ fn remaining(deadline: Instant) -> io::Result<Duration> {
 }
 
 fn read_line(
-    reader: &mut BufReader<UnixStream>,
+    reader: &mut BufReader<Stream>,
     deadline: Instant,
     budget: &mut usize,
 ) -> io::Result<String> {
@@ -223,7 +301,7 @@ fn read_line(
     }
 }
 
-fn write_before(stream: &mut UnixStream, mut data: &[u8], deadline: Instant) -> io::Result<()> {
+fn write_before(stream: &mut Stream, mut data: &[u8], deadline: Instant) -> io::Result<()> {
     while !data.is_empty() {
         stream.set_write_timeout(Some(remaining(deadline)?))?;
         let size = stream.write(data)?;
@@ -417,7 +495,7 @@ fn denied(explanation: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::PermissionDenied, explanation)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::process::{Child, Command, Stdio};
