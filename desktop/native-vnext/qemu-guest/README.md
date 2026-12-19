@@ -11,3 +11,13 @@ The boot supervisor owns the host side of the `openbot-vnext.ready` virtio-seria
 Guest-only Recorder ports are explicit build inputs. The guest admits a Recorder port only when a socket owned by the registered stock process actually binds it on loopback.
 
 Workload-created guest services remain reachable on their live loopback ports while their registered sockets are open. The stock API and boot reporter retain their separate controls.
+
+## Guest data disk
+
+Build the thin native guest overlay with `ruby build.rb <new-output-directory> --split-data [recorder-loopback-port ...]`. This mode installs a separate data service and records `guestDataLayout` version `1` in the guest asset manifest. Without the flag the bundled pilot overlay stays the same.
+
+Attach one private data QCOW2 as a virtio block device. Set its serial to `openbot-data-v1` for an existing disk or `openbot-init-v1` only for a newly allocated, blank disk. The guest verifies the serial on an actual block device. It initializes a blank disk as ext4, mounts it, and records the layout version after preparing its two durable trees. Subsequent boots require that layout marker and both directories. Duplicate identities, a missing disk, and unrecognized layouts stop the Computer before it can report healthy.
+
+The data service binds `workspace` and `profiles` into the stock Computer's `/workspace` and `/profiles`. Fresh directories inherit the original stock directories' owners and modes. The managed Computer still uses its own per-generation root overlay, the same policy and readiness sequence, and the same stock Browser and Terminal routes. Start the guest with `openbot-data-v1` after successful initialization.
+
+One-time adoption attaches an already verified, stopped old overlay as a second virtio disk with serial `openbot-import-v1` and QEMU read-only mode. Use a freshly allocated data disk as its destination. The importer expects ext4 on partition 1 of the approved old disk. It mounts that partition read-only without journal replay, execution, devices, or set-user-ID support. It copies only the managed stock workspace and profile roots, supports directories and single-linked regular files, preserves ownership and permissions, and compares the resulting trees before recording the new layout. A failed import leaves the old disk available for recovery. The host retains responsibility for approving the exact old package and backing chain, discarding failed staged copies, and committing the new selection after readiness.

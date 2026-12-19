@@ -1,0 +1,16 @@
+[Unit]
+Description=Prepare the private OpenBot managed Computer data disk
+After=local-fs.target systemd-udev-trigger.service
+Before=openbot-managed-computer.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+RuntimeDirectory=openbot-vnext-guest-data
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=90s
+UMask=0077
+ExecStartPre=/usr/bin/mkdir -p -m 0700 /run/openbot-vnext-guest-data/data /run/openbot-vnext-guest-data/import
+ExecStart=/usr/lib/openbot-vnext-qemu/guest-data
+ExecStop=/usr/bin/umount /run/openbot-vnext-guest-data/data

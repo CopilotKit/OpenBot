@@ -27,7 +27,7 @@ def install(root, path, contents, mode: 0o644)
     File.chmod(mode, destination)
 end
 
-def guest_policy_dropin(recorder_ports)
+def guest_policy_dropin(recorder_ports, split_data)
     start = [
         "+/usr/bin/sha256sum --check #{ASSET_DIR}/stock-computer.sha256",
         "+/usr/bin/mkdir -p #{PINS}/maps",
@@ -52,7 +52,13 @@ def guest_policy_dropin(recorder_ports)
         "[Unit]",
         "Requires=openbot-vnext-private-uplink.service",
         "After=openbot-vnext-private-uplink.service",
-        "ConditionPathExists=/dev/virtio-ports/openbot-vnext.ready",
+        "ConditionPathExists=/dev/virtio-ports/openbot-vnext.ready"
+    ]
+    if split_data
+        lines << "Requires=openbot-vnext-guest-data.service"
+        lines << "After=openbot-vnext-guest-data.service"
+    end
+    lines.concat([
         "",
         "[Service]",
         "RootDirectoryStartOnly=yes",
@@ -60,16 +66,22 @@ def guest_policy_dropin(recorder_ports)
         "BindReadOnlyPaths=#{ASSET_DIR}/resolv.conf:/etc/resolv.conf",
         "BindReadOnlyPaths=#{GUEST_ROOT}/app/bin/openbot-computer:/app/bin/openbot-computer",
         "CapabilityBoundingSet=~CAP_MKNOD CAP_NET_RAW CAP_BPF CAP_NET_ADMIN CAP_SYS_ADMIN CAP_SYS_PTRACE"
-    ]
+    ])
+    if split_data
+        lines << "BindPaths=/run/openbot-vnext-guest-data/data/workspace:/workspace"
+        lines << "BindPaths=/run/openbot-vnext-guest-data/data/profiles:/profiles"
+    end
     lines.concat(start.map { |command| "ExecStartPre=#{command}" })
     lines << "ExecStartPost=+/usr/bin/systemctl --no-block start openbot-vnext-guest-ready.service"
     lines.concat(stop.map { |command| "ExecStopPost=#{command}" })
     lines.join("\n") + "\n"
 end
 
-abort "Usage: ruby build.rb OUTPUT_DIRECTORY [RECORDER_LOOPBACK_PORT ...]" if ARGV.empty?
+abort "Usage: ruby build.rb OUTPUT_DIRECTORY [--split-data] [RECORDER_LOOPBACK_PORT ...]" if ARGV.empty?
 output = File.expand_path(ARGV.shift)
 abort "The output directory must be new." if File.exist?(output) || File.symlink?(output)
+split_data = ARGV.first == "--split-data"
+ARGV.shift if split_data
 recorder_ports = ARGV.map do |token|
     abort "Invalid Recorder loopback port #{token.inspect}." unless token.match?(/\A[1-9]\d{0,4}\z/)
     port = Integer(token, 10)
@@ -113,7 +125,14 @@ Dir.mktmpdir(".openbot-guest-", File.dirname(output)) do |temporary|
             "[Unit]\nDescription=OpenBot Desktop vNext Computer policy scope\n\n[Slice]\n")
     install(root, "/etc/systemd/system/openbot-vnext-private-uplink.service", File.binread(File.join(__dir__, "uplink.service")))
     install(root, "/etc/systemd/system/openbot-vnext-guest-ready.service", File.binread(File.join(__dir__, "guest-ready.service")))
-    install(root, "/etc/systemd/system/#{SERVICE}.d/20-vnext-guest-policy.conf", guest_policy_dropin(recorder_ports))
+    if split_data
+        data_helper = File.join(temporary, "guest-data")
+        data_source = File.join(__dir__, "guest-data.c")
+        abort "The guest data helper failed to compile." unless system(clang, *reporter_flags, data_source, "-o", data_helper)
+        install(root, "#{ASSET_DIR}/guest-data", File.binread(data_helper), mode: 0o755)
+        install(root, "/etc/systemd/system/openbot-vnext-guest-data.service", File.binread(File.join(__dir__, "guest-data.service")))
+    end
+    install(root, "/etc/systemd/system/#{SERVICE}.d/20-vnext-guest-policy.conf", guest_policy_dropin(recorder_ports, split_data))
     assets = Dir.glob("**/*", base: root).sort.select { |path| File.file?(File.join(root, path)) }
     manifest = {
         "stockComputerSha256" => STOCK_SHA256,
@@ -121,6 +140,7 @@ Dir.mktmpdir(".openbot-guest-", File.dirname(output)) do |temporary|
         "recorderLoopbackPorts" => recorder_ports,
         "files" => assets.to_h { |path| [path, Digest::SHA256.file(File.join(root, path)).hexdigest] }
     }
+    manifest["guestDataLayout"] = 1 if split_data
     install(root, "#{ASSET_DIR}/manifest.json", JSON.pretty_generate(manifest) + "\n")
     File.rename(root, output)
 end
