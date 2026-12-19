@@ -582,6 +582,21 @@ describe.skipIf(!asked)("Self-Contained welcome disk guidance", () => {
                 });
               },
             });
+            // Every disk figure the page ever shows, from its first paint: a wrong one for a
+            // single frame counts.
+            globalThis.__diskShown = [];
+            new MutationObserver(() => {
+              for (const row of document.querySelectorAll(".needs-list li")) {
+                const said = row.textContent ?? "";
+                const shown = globalThis.__diskShown;
+                if (said.includes("free disk space") && shown.at(-1) !== said)
+                  shown.push(said);
+              }
+            }).observe(document, {
+              childList: true,
+              subtree: true,
+              characterData: true,
+            });
           `);
           await open(page);
           await page
@@ -596,12 +611,19 @@ describe.skipIf(!asked)("Self-Contained welcome disk guidance", () => {
           const disk = page.locator(".needs-list li", {
             hasText: "free disk space",
           });
-          // What the switch would set up is read once this computer is picked: let that land.
+          // What the switch would set up is read once this computer is picked: it must land.
           await page
             .locator(".needs-list li", { hasText: expected })
-            .waitFor({ timeout: 4_000 })
-            .catch(() => {});
+            .waitFor({ timeout: 4_000 });
           await settled(page);
+          const shown = await page.evaluate(
+            () => (globalThis as { __diskShown?: string[] }).__diskShown,
+          );
+          console.log(
+            `switching ${mode} ${width}x${height} shown: ${JSON.stringify(shown)}`,
+          );
+          // Only ever the right figure: never the other one first.
+          expect(shown).toEqual([expected]);
           const guidance = await disk.textContent();
           if (process.env.OPENBOT_DISK_GUIDANCE_SCREENSHOTS) {
             await disk.evaluate((row) =>
