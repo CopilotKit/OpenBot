@@ -1578,7 +1578,9 @@ fn thin_guest_update_activates_on_next_start_with_data_kept() {
     // Publish B, then check for updates. B is cached while A keeps running.
     fs::write(&feed_mode, "b\n").unwrap();
     let before = feed_requests();
-    tauri::async_runtime::block_on(check_app_update_now(app.handle().clone())).ok();
+    let asked = tauri::async_runtime::block_on(check_app_update_now(app.handle().clone()))
+        .expect("Check for Updates should answer");
+    println!("Check for Updates answered {asked:?}");
     let cached_b = directory.join(format!("guest-cache/{sha_b}.qcow2"));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(900);
     let quiet = std::time::Instant::now() + std::time::Duration::from_secs(60);
@@ -1598,6 +1600,19 @@ fn thin_guest_update_activates_on_next_start_with_data_kept() {
         "Check for Updates after B was published: B ready in the cache {ready_b}; feed requests since {}",
         feed_requests() - before
     );
+    assert!(
+        ready_b,
+        "Check for Updates must download B into the cache, ready, before any Start"
+    );
+    let asset_b = format!("\"path\":\"/assets/{sha_b}.qcow2\"");
+    assert!(
+        fs::read_to_string(&feed_log)
+            .unwrap()
+            .lines()
+            .skip(before)
+            .any(|line| line.contains(&asset_b) && line.contains("\"status\":200")),
+        "Check for Updates must have fetched B's image from the feed"
+    );
     computer
         .prove(&token)
         .expect("A must keep running while B downloads");
@@ -1605,13 +1620,21 @@ fn thin_guest_update_activates_on_next_start_with_data_kept() {
     computer.stop().unwrap();
     drop(computer);
 
-    // Next Start boots B over the same data disk and reads the marker back.
+    // Feed offline: the next Start can only use the B that Check for Updates cached. It boots B
+    // over the same data disk, reads the marker back, and asks the feed nothing.
+    fs::write(&feed_mode, "offline\n").unwrap();
+    let before = feed_requests();
     let mut computer = launch();
     let second = booted_root();
-    println!("Start after the update booted guest {second}");
+    println!("Start after the update, feed offline, booted guest {second}");
     assert_eq!(
         second, sha_b,
-        "the next Start must boot the updated guest B"
+        "the next Start must boot the updated guest B from the cache"
+    );
+    assert_eq!(
+        feed_requests(),
+        before,
+        "a Start after the update must not contact the feed"
     );
     {
         use std::os::unix::fs::MetadataExt as _;
@@ -1629,29 +1652,10 @@ fn thin_guest_update_activates_on_next_start_with_data_kept() {
         )["text"],
         marker.as_str()
     );
-    println!("guest B read back the marker written under guest A from the same data disk");
-    computer.stop().unwrap();
-    drop(computer);
-
-    // Feed offline: Start still boots the cached B and asks the feed nothing.
-    fs::write(&feed_mode, "offline\n").unwrap();
-    let before = feed_requests();
-    let mut computer = launch();
-    assert_eq!(booted_root(), sha_b);
-    assert_eq!(
-        post(
-            &computer.origin(),
-            "/files/read",
-            serde_json::json!({"path": file})
-        )["text"],
-        marker.as_str()
+    println!(
+        "feed offline: guest B, cached by Check for Updates, read back the marker written under \
+         guest A from the same data disk with no feed requests"
     );
-    assert_eq!(
-        feed_requests(),
-        before,
-        "a cached Start must not contact the feed"
-    );
-    println!("feed offline: Start booted cached guest B with no feed requests");
     computer.stop().unwrap();
     drop(computer);
     fs::remove_dir_all(&home).unwrap();
