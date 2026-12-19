@@ -296,4 +296,15 @@ test("official and fork desktop identities conform to actual publisher defaults"
       `OPENBOT_RELEASE_CHANNEL: ${githubExpression("vars.OPENBOT_RELEASE_CHANNEL || 'stable'")}`,
     );
   }
+  // The signed Mac build names the repository it is built in, as the Windows one does, so a
+  // fork's signed build is the fork's distribution and opens no welcome page.
+  const macSigning = readFileSync(
+    join(root, ".github/workflows/desktop-macos-signing.yml"),
+    "utf8",
+  );
+  expect(macSigning).toMatch(
+    new RegExp(
+      `\\nenv:\\n(?:  .*\\n)*  OPENBOT_RELEASE_REPOSITORY: ${githubExpression("github.repository").replace(/[$.{}]/g, "\\$&")}\\n`,
+    ),
+  );
 });

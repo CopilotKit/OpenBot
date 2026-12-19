@@ -6,6 +6,7 @@ use std::env;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -116,6 +117,12 @@ pub struct Telemetry {
     retry: Mutex<Retry>,
     /// The time the sink's wait is read against.
     clock: Clock,
+    /// This launch made the state: there was none, and setup had not already ended with a
+    /// connection. Kept in memory only, never in the saved state, which an older release put back
+    /// after a failed update would refuse with a field it does not know. The next launch finds the
+    /// state this one wrote, so only one launch of an installation ever sees it, and only once
+    /// (`take_new_installation`).
+    new_installation: AtomicBool,
 }
 
 /// The time the sink's wait is read against: the system's, unless a test stopped it
@@ -318,6 +325,7 @@ impl Telemetry {
             })),
             retry: Mutex::default(),
             clock: Clock::default(),
+            new_installation: AtomicBool::new(!existed && !setup_ended),
         }))
     }
 
@@ -409,7 +417,19 @@ impl Telemetry {
             launch: Mutex::new(None),
             retry: Mutex::default(),
             clock: Clock::default(),
+            new_installation: AtomicBool::new(false),
         })
+    }
+
+    /**
+    Whether this is a brand-new installation's first launch: the state did not exist until this
+    launch opened it, and setup had not already ended with a connection to an OpenBot that runs
+    elsewhere. True at most once a process, to its first caller; a launch on a state that exists
+    (the next one, or the first after an update) and an emitter opened with usage data off never
+    say it.
+    */
+    pub fn take_new_installation(&self) -> bool {
+        self.new_installation.swap(false, Ordering::SeqCst)
     }
 
     pub fn install_id(&self) -> Option<String> {
