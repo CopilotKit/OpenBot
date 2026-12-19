@@ -19,7 +19,7 @@
  *   412 counts as "already published".
  */
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, sign as signBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -92,31 +92,45 @@ describe("a publish never moves the channel back", () => {
   });
 
   const dir = mkdtempSync(join(tmpdir(), "native-guest-publish-"));
-  const { privateKey } = generateKeyPairSync("ed25519");
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const key = join(dir, "throwaway.pem");
   writeFileSync(
     key,
     privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
   );
-  const published = (fields: Record<string, unknown>) => {
+  // The raw 32-byte key, base64, as the workflow's OPENBOT_GUEST_PUBLIC_KEY holds it.
+  const trusted = publicKey
+    .export({ type: "spki", format: "der" })
+    .subarray(12)
+    .toString("base64");
+  // A descriptor envelope signed with the throwaway key, or with a forged all-zero signature.
+  const published = (
+    fields: Record<string, unknown>,
+    { forged = false }: { forged?: boolean } = {},
+  ) => {
     const path = join(
       dir,
-      `published-${Bun.hash(JSON.stringify(fields))}.json`,
+      `published-${Bun.hash(JSON.stringify([fields, forged]))}.json`,
     );
-    const payload = {
-      kind: "openbot-native-guest",
-      version: 1,
-      channel: "stable",
-      host_target: "aarch64-apple-darwin",
-      sequence: 5,
-      minimum_eligible_sequence: 3,
-      ...fields,
-    };
+    const payload = Buffer.from(
+      JSON.stringify({
+        kind: "openbot-native-guest",
+        version: 1,
+        channel: "stable",
+        host_target: "aarch64-apple-darwin",
+        sequence: 5,
+        minimum_eligible_sequence: 3,
+        ...fields,
+      }),
+    );
+    const signature = forged
+      ? Buffer.alloc(64)
+      : signBytes(null, payload, privateKey);
     writeFileSync(
       path,
       JSON.stringify({
-        payload: Buffer.from(JSON.stringify(payload)).toString("base64"),
-        signature: Buffer.alloc(64).toString("base64"),
+        payload: payload.toString("base64"),
+        signature: signature.toString("base64"),
       }),
     );
     return path;
@@ -224,6 +238,91 @@ describe("a publish never moves the channel back", () => {
       expect(stderr).toMatch(PAST_THE_CHECK);
     }
     expect(publish(1, 1, "--first-on-channel").stderr).toMatch(PAST_THE_CHECK);
+  });
+
+  test("a published descriptor whose signature does not verify is no baseline", () => {
+    const { ok, stderr } = publish(
+      6,
+      3,
+      "--published-descriptor",
+      published({}, { forged: true }),
+    );
+    expect(ok).toBe(false);
+    expect(stderr).toMatch(/not signed by the guest key Desktop trusts/);
+  });
+
+  // Right before descriptor.json is uploaded, the publish job checks again: a re-run of an older
+  // run's publish job uploads that run's kept artifact, long after its sign job checked.
+  const checkUpload = (upload: string, ...channelState: string[]) => {
+    const proc = Bun.spawnSync([
+      "ruby",
+      script,
+      "--check-upload",
+      upload,
+      ...channelState,
+      "--host-target",
+      "aarch64-apple-darwin",
+      "--channel",
+      "stable",
+      "--expect-public-key",
+      trusted,
+    ]);
+    return { ok: proc.exitCode === 0, stderr: proc.stderr.toString() };
+  };
+
+  test("the upload check refuses a descriptor behind the live one", () => {
+    const live = published({ sequence: 2, minimum_eligible_sequence: 2 });
+    const older = published({ sequence: 1, minimum_eligible_sequence: 1 });
+    const { ok, stderr } = checkUpload(older, "--published-descriptor", live);
+    expect(ok).toBe(false);
+    expect(stderr).toMatch(/sequence 1 is not higher than the published 2/);
+    const lowerFloor = published({
+      sequence: 3,
+      minimum_eligible_sequence: 1,
+    });
+    const floor = checkUpload(lowerFloor, "--published-descriptor", live);
+    expect(floor.ok).toBe(false);
+    expect(floor.stderr).toMatch(/floor 1 is lower than the published 2/);
+  });
+
+  test("the upload check refuses a live descriptor whose signature does not verify", () => {
+    const live = published(
+      { sequence: 2, minimum_eligible_sequence: 1 },
+      { forged: true },
+    );
+    const next = published({ sequence: 3, minimum_eligible_sequence: 1 });
+    const { ok, stderr } = checkUpload(next, "--published-descriptor", live);
+    expect(ok).toBe(false);
+    expect(stderr).toMatch(/published descriptor is not signed/);
+  });
+
+  test("the upload check refuses a descriptor to upload that the trusted key did not sign", () => {
+    const upload = published({ sequence: 3 }, { forged: true });
+    const { ok, stderr } = checkUpload(upload, "--first-on-channel");
+    expect(ok).toBe(false);
+    expect(stderr).toMatch(/descriptor to upload is not signed/);
+  });
+
+  test("the upload check lets a forward move, a retry of the same descriptor, and a first guest through", () => {
+    const live = published({ sequence: 2, minimum_eligible_sequence: 2 });
+    const next = published({ sequence: 3, minimum_eligible_sequence: 2 });
+    expect(checkUpload(next, "--published-descriptor", live).ok).toBe(true);
+    expect(checkUpload(live, "--published-descriptor", live).ok).toBe(true);
+    expect(checkUpload(next, "--first-on-channel").ok).toBe(true);
+  });
+
+  test("publish runs the upload check right before it uploads descriptor.json", () => {
+    const run =
+      jobs.publish?.steps?.find((step) =>
+        step.run?.includes("descriptor.immutable_path"),
+      )?.run ?? "";
+    const check = run.indexOf(
+      'publish-native-guest.rb" --check-upload "$current"',
+    );
+    const upload = run.indexOf('aws s3 cp "$current"');
+    expect(check).toBeGreaterThanOrEqual(0);
+    expect(check).toBeLessThan(upload);
+    expect(run.slice(check, upload)).toContain("--expect-public-key");
   });
 
   afterAll(() => rmSync(dir, { recursive: true, force: true }));

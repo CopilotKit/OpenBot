@@ -3204,8 +3204,12 @@ fn hold_below_security_floor<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         show_security_floor_notice(&app);
         if !desktop_connected::is_connected(&app) {
             let root = selected_root_or_default(&app);
-            if deployment::installed(&root).is_some() {
-                hold_running_for_security_floor(&app, &root);
+            // A native installation has no container deployment stamp; it stops all the same.
+            let native = !legacy_engine_profile(&app.state::<Shell>());
+            if native || deployment::installed(&root).is_some() {
+                if !native {
+                    hold_running_for_security_floor(&app, &root);
+                }
                 let asked = std::time::Instant::now();
                 log_stop_asked(&app.state::<Shell>(), &root, AskedFrom::SecurityFloor);
                 let stopped = stop_everything(&app, &root).into_result();

@@ -10,6 +10,26 @@ import {
 
 withSetupWindow();
 
+/** What the window shows now: its headings, buttons, problems and status lines, and the field. */
+async function shown(page: Awaited<ReturnType<typeof browser.newPage>>) {
+  return page.evaluate(() => {
+    const texts = (selector: string) =>
+      [...document.querySelectorAll(selector)].map(
+        (element) => element.textContent,
+      );
+    return {
+      headings: texts("h1, h2"),
+      buttons: texts("button"),
+      statusLines: texts('[role="status"]'),
+      licenseField: texts("#native-operator-license").length,
+      statusReads: globalThis.__workbench
+        ?.calls()
+        .filter(({ command }) => command === "native_operator_license_status")
+        .length,
+    };
+  });
+}
+
 describe.skipIf(!asked)("the native Self-Contained license step", () => {
   for (const [width, height, colorScheme] of [
     [375, 667, "light"],
@@ -155,6 +175,165 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
       }
     }, 30_000);
   }
+
+  test("a status read that keeps failing offers Retry, and a good read clears the problem", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 900, height: 750 },
+    });
+    try {
+      await open(page);
+      // The shell's status read fails with a real problem until the test repairs it.
+      await page.evaluate(() => {
+        const shell = globalThis as { __statusBroken?: boolean };
+        shell.__statusBroken = true;
+        globalThis.__workbench?.setAnswer("native_operator_license_status", {
+          mode: "script",
+          run: () =>
+            shell.__statusBroken
+              ? Promise.reject({ said: "The license store could not be read." })
+              : { status: "missing" },
+        });
+      });
+      await page.getByRole("button", { name: "Install", exact: true }).click();
+      const failure = page.getByText("The license store could not be read.", {
+        exact: true,
+      });
+      await failure.waitFor();
+      await settled(page);
+      console.log(
+        `after a failed status read: ${JSON.stringify(await shown(page))}`,
+      );
+      const retry = page.getByRole("button", { name: "Retry", exact: true });
+      await retry.waitFor({ timeout: 5_000 });
+      await page.evaluate(() => {
+        (globalThis as { __statusBroken?: boolean }).__statusBroken = false;
+      });
+      await retry.click();
+      await page
+        .getByLabel("Operator-issued license", { exact: true })
+        .waitFor();
+      expect(await failure.count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("a status problem from a failed preparation clears when Retry preparation runs", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 900, height: 750 },
+    });
+    try {
+      await open(page);
+      await page.evaluate(() => {
+        // The first preparation fails; the next one takes a moment and succeeds.
+        let prepared = 0;
+        globalThis.__workbench?.setAnswer("prepare_installation", {
+          mode: "script",
+          run: () => {
+            prepared += 1;
+            if (prepared === 1)
+              return Promise.reject({ said: "Preparation broke." });
+            return new Promise((resolve) =>
+              setTimeout(() => resolve(null), 1_500),
+            );
+          },
+        });
+        // The status read follows the latest preparation, as the shell's does: preparing while it
+        // runs, a real problem after it failed, missing once it completed.
+        globalThis.__workbench?.setAnswer("native_operator_license_status", {
+          mode: "script",
+          run: () => {
+            const latest = globalThis.__workbench
+              ?.calls()
+              .filter(({ command }) => command === "prepare_installation")
+              .at(-1);
+            if (!latest?.settled) return { status: "preparing" };
+            if (latest.settled === "rejected")
+              return Promise.reject({
+                said: "The license store could not be read.",
+              });
+            return { status: "missing" };
+          },
+        });
+      });
+      await page.getByRole("button", { name: "Install", exact: true }).click();
+      const failure = page.getByText("The license store could not be read.", {
+        exact: true,
+      });
+      await failure.waitFor();
+      await page.getByRole("button", { name: "Retry preparation" }).click();
+      await settled(page);
+      console.log(
+        `while preparation runs again: ${JSON.stringify(await shown(page))}`,
+      );
+      await page
+        .getByText("Preparing the local installation…", { exact: true })
+        .waitFor({ timeout: 5_000 });
+      expect(await failure.count()).toBe(0);
+      await page
+        .getByLabel("Operator-issued license", { exact: true })
+        .waitFor();
+      expect(await failure.count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("a status read that never answers offers Retry, never the license screen", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 900, height: 750 },
+    });
+    try {
+      await page.addInitScript(`
+        globalThis.__headings = [];
+        new MutationObserver(() => {
+          for (const heading of document.querySelectorAll("h1, h2")) {
+            const said = heading.textContent ?? "";
+            if (!globalThis.__headings.includes(said))
+              globalThis.__headings.push(said);
+          }
+        }).observe(document, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+        });
+      `);
+      await open(page);
+      // The status read hangs until the test repairs the shell.
+      await page.evaluate(() => {
+        const shell = globalThis as { __statusHung?: boolean };
+        shell.__statusHung = true;
+        globalThis.__workbench?.setAnswer("native_operator_license_status", {
+          mode: "script",
+          run: () =>
+            shell.__statusHung ? new Promise(() => {}) : { status: "missing" },
+        });
+      });
+      await page.getByRole("button", { name: "Install", exact: true }).click();
+      const retry = page.getByRole("button", { name: "Retry", exact: true });
+      try {
+        await retry.waitFor({ timeout: 20_000 });
+      } finally {
+        console.log(
+          `while the status read hangs: ${JSON.stringify(await shown(page))}`,
+        );
+      }
+      expect(
+        await page.evaluate(
+          () => (globalThis as { __headings?: string[] }).__headings,
+        ),
+      ).not.toContain("Deployment license");
+      await page.evaluate(() => {
+        (globalThis as { __statusHung?: boolean }).__statusHung = false;
+      });
+      await retry.click();
+      await page
+        .getByLabel("Operator-issued license", { exact: true })
+        .waitFor();
+    } finally {
+      await page.close();
+    }
+  }, 45_000);
 
   test("the connected path never requests an operator license", async () => {
     const page = await browser.newPage({

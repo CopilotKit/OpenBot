@@ -176,3 +176,104 @@ fn self_contained_preflight_uses_its_own_root_and_never_asks_an_engine() {
     }
     fs::remove_dir_all(&home).unwrap();
 }
+
+/// A raised security floor stops a native installation that is already running, as it stops a
+/// container one. A native root has no container deployment stamp, so a stop gated on that stamp
+/// left the native back end and front running below the floor; only a new Start was refused.
+#[test]
+fn a_raised_security_floor_stops_a_running_native_installation() {
+    let home = test_support::temp_root("native-security-floor");
+    let source = home.join("service.rs");
+    let program = home.join("service");
+    fs::create_dir_all(&home).unwrap();
+    fs::write(&source, "fn main() {}").unwrap();
+    test_support::compile_fixture(&source, &program);
+    let digest = format!("{:x}", Sha256::digest(fs::read(&program).unwrap()));
+    let bundle = home.join("bundle");
+    let mut files = serde_json::Map::new();
+    for relative in [
+        "intelligence/bin/intelligence-api",
+        "openbot/bin/openbot",
+        "database/bin/postgres",
+    ] {
+        let target = bundle.join(relative);
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::copy(&program, target).unwrap();
+        files.insert(
+            relative.to_string(),
+            serde_json::json!({"sha256": digest, "executable": true}),
+        );
+    }
+    let manifest = serde_json::to_vec(&serde_json::json!({
+        "version": 1, "target": "aarch64-apple-darwin", "provider": "embedded-postgres",
+        "intelligence_commit": "a52a20fcccad2ae508f3c9ce909087c64854b559",
+        "files": files
+    }))
+    .unwrap();
+    fs::write(bundle.join("manifest.json"), &manifest).unwrap();
+    let pin = format!("{:x}", Sha256::digest(&manifest));
+    let profile = native_vnext::Profile::verify(&bundle, &pin).unwrap();
+
+    let shell = Shell::default();
+    assert!(shell.native_vnext.set(Ok(Some(profile))).is_ok());
+    let app = tauri::test::mock_builder()
+        .manage(shell)
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let _window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    *app.state::<Shell>().setup_url.lock().unwrap() = Some("tauri://localhost/".into());
+    let config = home.join("config");
+    fs::create_dir_all(&config).unwrap();
+    let store = openbot_desktop_lib::connected::credentials::Store::of(
+        keyring_core::mock::Store::new().unwrap(),
+    );
+    desktop_connected::use_for_test(app.handle(), config, store);
+    // The native installation this run started, at its own root: no container deployment stamp.
+    let root = home.join("OpenBot-native").join("embedded-postgres");
+    fs::create_dir_all(&root).unwrap();
+    *app.state::<Shell>().selected_root.lock().unwrap() = Some(root.clone());
+    assert!(deployment::installed(&root).is_none());
+    assert!(!legacy_engine_profile(&app.state::<Shell>()));
+
+    // The floor rises above this app's version while it runs.
+    let mut above = app.package_info().version.clone();
+    above.patch += 1;
+    above.pre = semver::Prerelease::EMPTY;
+    let own = upgrade::own().version;
+    let own = semver::Version::parse(own.strip_prefix('v').unwrap_or(&own)).unwrap();
+    assert!(security_floor_block(app.handle()).is_none());
+    app.state::<Shell>()
+        .security_floor
+        .record(Some(security_floor::Floor {
+            serial: 1,
+            floors: std::collections::BTreeMap::from([
+                ("desktop".to_string(), above),
+                ("backend".to_string(), own),
+            ]),
+            cloud: vec![],
+        }));
+    assert!(security_floor_block(app.handle()).is_some());
+
+    hold_below_security_floor(app.handle());
+    let shell = app.state::<Shell>();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !shell
+        .stopped_in_session
+        .load(std::sync::atomic::Ordering::SeqCst)
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let stopped = shell
+        .stopped_in_session
+        .load(std::sync::atomic::Ordering::SeqCst);
+    println!("native installation stopped below the security floor: {stopped}");
+    assert!(
+        stopped,
+        "the security floor never stopped the running native installation"
+    );
+    assert!(shell.native_intelligence.lock().unwrap().is_none());
+    let _ = fs::remove_dir_all(&home);
+}

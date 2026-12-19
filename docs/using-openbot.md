@@ -811,6 +811,29 @@ out, the bar waits until it's done.
 In OpenBot Desktop, when the app itself has an update, its own bar shows instead. Its **Update and
 restart** brings the new version of both.
 
+## Set up OpenBot Desktop with a deployment license
+
+Some OpenBot Desktop builds for Apple silicon Macs run OpenBot (Self-Contained) natively, with
+no container engine. In place of the account step, they ask for a deployment license that your
+operator issued for the installation. Setup goes like this:
+
+1. **Where OpenBot runs.** Choose **OpenBot (Self-Contained)**. Under **What this computer needs**,
+   these builds ask for **10 GB of free disk space for setup**. Other builds, and Windows, ask for
+   **20 GB of free disk space**. Press **Install**.
+2. **Deployment license.** The screen says "Preparing the local installation…" while OpenBot gets
+   ready. Then paste the license your operator issued into **Operator-issued license** and press
+   **Import license**. Once it says "Deployment license verified.", press **Continue**. If the saved
+   license has expired, the screen says so: import a new one. If preparing fails, the screen says
+   why, with **Retry preparation**.
+3. **AI.** Choose an AI provider and give its key, as on any other setup.
+4. **Finishing setup.** OpenBot starts its local services ("Starting the local services…"). When it
+   says "OpenBot's local services are running.", press **Open OpenBot**. The usage-data choice is on
+   this screen too. If starting fails, the screen says why, with **Retry**, or **Back** to change
+   the AI provider.
+
+Later, **Start** in the Status window starts the local services again, for example after they
+stopped on their own.
+
 ## When OpenBot Desktop's license can't renew
 
 OpenBot Desktop, running on your computer, uses a free license that lasts 30 days. Two weeks before
