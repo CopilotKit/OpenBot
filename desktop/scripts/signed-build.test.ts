@@ -366,6 +366,11 @@ test.skipIf(process.platform !== "darwin")(
       "database/bin/postgres.exe",
       "intelligence/bin/intelligence-api.exe",
       "openbot/bin/openbot.exe",
+      "intelligence/bin/psql.exe",
+      "intelligence/bin/graphile-migrate.exe",
+      "intelligence/bin/buffer-guard.exe",
+      "intelligence/bin/learning-queue-migrate.exe",
+      "openbot/bin/esbuild.exe",
     ];
     const data = [
       "computer-vm/share/edk2-x86_64-code.fd",

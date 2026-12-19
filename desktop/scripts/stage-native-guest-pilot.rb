@@ -11,6 +11,10 @@ SHA256 = /\A[0-9a-f]{64}\z/
 # Each host target's thin profile. The Mac bundled tree carries the guest, which staging moves out.
 # The Windows installer can never carry it (NSIS refuses a file that large), so its bundled tree
 # may leave it out; when it is there, staging moves it out the same way.
+# The Windows profile also names the helpers native Start runs (psql, Graphile Migrate, the buffer
+# guard, the Learning queue migration and esbuild; build-windows-native-helpers.rb builds them).
+# It needs no openbot-computer or qemu-egress: Windows runs the managed guest and holds its uplink
+# in-process.
 PROFILES = {
     "aarch64-apple-darwin" => {
         executables: %w[
@@ -30,6 +34,11 @@ PROFILES = {
             database/bin/postgres.exe
             intelligence/bin/intelligence-api.exe
             openbot/bin/openbot.exe
+            intelligence/bin/psql.exe
+            intelligence/bin/graphile-migrate.exe
+            intelligence/bin/buffer-guard.exe
+            intelligence/bin/learning-queue-migrate.exe
+            openbot/bin/esbuild.exe
         ],
         data: %w[computer-vm/share/edk2-x86_64-code.fd computer-vm/share/edk2-i386-vars.fd],
         guest_required: false,

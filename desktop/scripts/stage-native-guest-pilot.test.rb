@@ -107,3 +107,48 @@ Dir.mktmpdir("openbot-native-guest-stage-test-") do |root|
         "Missing non-guest resource was accepted or left a partial result")
     puts "PASS changed and missing non-guest resources leave no partial stage"
 end
+
+# A Windows bundle without the helpers native Start runs is refused before anything is staged.
+Dir.mktmpdir("openbot-native-windows-stage-test-") do |root|
+    script = File.join(__dir__, "stage-native-guest-pilot.rb")
+    helpers = %w[
+        intelligence/bin/psql.exe intelligence/bin/graphile-migrate.exe intelligence/bin/buffer-guard.exe
+        intelligence/bin/learning-queue-migrate.exe openbot/bin/esbuild.exe
+    ]
+    executables = %w[
+        computer-vm/bin/qemu-system-x86_64.exe computer-vm/bin/qemu-img.exe database/bin/postgres.exe
+        intelligence/bin/intelligence-api.exe openbot/bin/openbot.exe
+    ] + helpers
+    data = %w[computer-vm/share/edk2-x86_64-code.fd computer-vm/share/edk2-i386-vars.fd]
+    policy = fixture_file(root, "policy.json", "{\"host_target\":\"x86_64-pc-windows-msvc\"}\n")
+    stage = lambda do |name, programs|
+        source = File.join(root, name, "input")
+        output = File.join(root, name, "output")
+        FileUtils.mkdir_p(output, mode: 0o700)
+        records = (programs + data).to_h do |file|
+            executable = programs.include?(file)
+            path = fixture_file(source, file, "fixture bytes for #{file}\n", executable ? 0o755 : 0o644)
+            [file, { "sha256" => digest(path), "executable" => executable }]
+        end
+        manifest = {
+            "version" => 1, "target" => "x86_64-pc-windows-msvc", "provider" => "embedded-postgres",
+            "intelligence_commit" => "a" * 40, "files" => records.sort.to_h,
+        }
+        manifest_path = fixture_file(source, "manifest.json", JSON.pretty_generate(manifest) + "\n")
+        result = Open3.capture3(RbConfig.ruby, script, source, digest(manifest_path), policy, digest(policy), output)
+        [*result, output]
+    end
+
+    _, stderr, status, output = stage.call("complete", executables)
+    assert(status.success?, "Expected the complete Windows bundle to stage: #{stderr}")
+    thin = File.join(output, "paired", "thin", "embedded-postgres")
+    helpers.each { |file| assert(File.file?(File.join(thin, file)), "Staged Windows bundle lacks #{file}") }
+    puts "PASS a Windows bundle with the native Start helpers stages them"
+
+    helpers.each do |missing|
+        _, stderr, status, output = stage.call("without-#{File.basename(missing)}", executables - [missing])
+        assert(!status.success? && stderr.include?(missing) && Dir.empty?(output),
+            "A Windows bundle without #{missing} was staged or left a partial result")
+    end
+    puts "PASS a Windows bundle without any one native Start helper is refused"
+end
