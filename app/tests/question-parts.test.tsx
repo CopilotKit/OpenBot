@@ -126,6 +126,58 @@ test("a question of one decision is answered as one question, with its options",
   await waitFor(() => expect(sent).toEqual(["Time zone: Europe/London"]));
 });
 
+test("typed answers are sent when the browser omits the input from FormData", async () => {
+  const OriginalFormData = globalThis.FormData;
+  globalThis.FormData = class extends OriginalFormData {
+    constructor(form?: HTMLFormElement) {
+      super(form);
+      if (form) {
+        for (const control of form.querySelectorAll<HTMLInputElement>(
+          'input[form=""]',
+        )) {
+          this.delete(control.name);
+        }
+      }
+    }
+  } as typeof FormData;
+
+  try {
+    const sent: string[] = [];
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <QuestionNotice
+          avatarSeed="assistant"
+          botName="Personal Assistant"
+          onAnswered={async (answer) => {
+            sent.push(answer);
+          }}
+          question={{
+            ...question,
+            question: "One written answer",
+            parts: [
+              { header: "Firewall check", question: "What did you check?" },
+            ],
+          }}
+        />
+      </QueryClientProvider>,
+    );
+
+    const input = view.getByRole("textbox", {
+      name: "Firewall check, in your own words",
+    }) as HTMLInputElement;
+    await userEvent.type(input, "Port 443 is open");
+    input.setAttribute("form", "");
+
+    fireEvent.click(view.getByRole("button", { name: "Send answer" }));
+
+    await waitFor(() =>
+      expect(sent).toEqual(["Firewall check: Port 443 is open"]),
+    );
+  } finally {
+    globalThis.FormData = OriginalFormData;
+  }
+});
+
 type Renderer = ComponentType<Record<string, unknown>>;
 
 /** The `ask_person` step as the transcript draws it, through the SDK's own registry. */
