@@ -34,6 +34,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { SearchInput } from "@/components/ui/search-input";
+import { isComposing } from "@/lib/composing";
 import { organizationMemberPagesQueryOptions } from "@/lib/organizations/queries";
 import { byToolMatch, toolMatches, toolName } from "@/lib/plugins/tool-words";
 import { cn } from "@/lib/utils";
@@ -598,7 +599,7 @@ function ToolPicker({
             if (shown.length === 0) return;
             const step = event.key === "ArrowDown" ? 1 : -1;
             setActive((current + step + shown.length) % shown.length);
-          } else if (event.key === "Enter") {
+          } else if (event.key === "Enter" && !isComposing(event)) {
             event.preventDefault();
             const tool = shown[current];
             if (tool) onChoose(tool.name);
