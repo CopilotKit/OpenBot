@@ -1,19 +1,37 @@
 import { Questionnaire as QuestionnairePrimitive } from "@shadcn/react/questionnaire";
-import { IconCheck } from "@/components/icons";
+import { createContext, useContext, useId } from "react";
 import type * as React from "react";
+import { IconCheck } from "@/components/icons";
 import { type Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+/**
+ * The enclosing `<form>`'s id, passed down so `QuestionnaireInput` keeps an explicit `form`
+ * attribute. `@shadcn/react/questionnaire` sets `form=""` while the input is empty and removes it
+ * once the person types; in Firefox (Gecko), removing an empty `form=""` attribute does not
+ * re-associate the `<input>` with its ancestor `<form>`, leaving `input.form === null` so
+ * `new FormData(form)` omits typed answers. Binding the input to the form's id preserves form
+ * association in every browser; empty inputs still omit `name` and stay excluded from `FormData`
+ * per the HTML specification.
+ */
+const QuestionnaireFormIdContext = createContext<string | undefined>(undefined);
+
 function Questionnaire({
   className,
+  id,
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Root>) {
+  const generatedId = useId();
+  const formId = id ?? generatedId;
   return (
-    <QuestionnairePrimitive.Root
-      data-slot="questionnaire"
-      className={cn("flex w-full min-w-0 flex-col gap-4", className)}
-      {...props}
-    />
+    <QuestionnaireFormIdContext.Provider value={formId}>
+      <QuestionnairePrimitive.Root
+        data-slot="questionnaire"
+        id={formId}
+        className={cn("flex w-full min-w-0 flex-col gap-4", className)}
+        {...props}
+      />
+    </QuestionnaireFormIdContext.Provider>
   );
 }
 
@@ -156,8 +174,17 @@ function QuestionnaireChoiceDescription({
 
 function QuestionnaireInput({
   className,
+  render,
   ...props
 }: React.ComponentProps<typeof QuestionnairePrimitive.Input>) {
+  const formId = useContext(QuestionnaireFormIdContext);
+  const inputRender: React.ComponentProps<
+    typeof QuestionnairePrimitive.Input
+  >["render"] =
+    render ??
+    (formId
+      ? (inputProps) => <input {...inputProps} form={formId} />
+      : undefined);
   return (
     <div
       data-slot="questionnaire-input-wrapper"
@@ -165,6 +192,7 @@ function QuestionnaireInput({
     >
       <QuestionnairePrimitive.Input
         data-slot="questionnaire-input"
+        render={inputRender}
         className={cn(
           "h-8 min-h-11 w-full min-w-0 rounded-md border border-input bg-transparent px-2.5 py-1 text-base transition-[color,box-shadow,background-color] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive sm:min-h-0 md:text-sm",
           "selection:bg-primary selection:text-primary-foreground placeholder:text-muted-foreground",
