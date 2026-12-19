@@ -11,6 +11,8 @@ import { SetupPage } from "./SetupPage";
 
 type Status = { status: "preparing" | "missing" | "valid" | "expired" };
 const STATUS = "native_operator_license_status";
+const STATUS_WAIT_MS = 10_000;
+const STATUS_TIMEOUT = "OpenBot did not hear back from the local installation.";
 
 export function NativeOperatorLicense({
   preparation,
@@ -29,21 +31,33 @@ export function NativeOperatorLicense({
   const [problem, setProblem] = useState<Problem | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  // Bumped by Retry to read the status again.
+  const [reads, setReads] = useState(0);
 
+  // `reads` changes only to ask for another status read.
   useEffect(() => {
     let ignore = false;
+    // A shell that never answers must not leave the window blank.
+    const timer = setTimeout(() => {
+      if (!ignore) setProblem({ said: STATUS_TIMEOUT });
+    }, STATUS_WAIT_MS);
     invoke<Status | null>(STATUS).then(
       (answer) => {
         if (ignore) return;
+        clearTimeout(timer);
         setLicense(answer ?? null);
-        if (answer?.status === "preparing" && preparation === "complete") {
-          setProblem({
-            said: "OpenBot could not verify the prepared native installation.",
-          });
-        }
+        // A good answer replaces any problem from an earlier read.
+        setProblem(
+          answer?.status === "preparing" && preparation === "complete"
+            ? {
+                said: "OpenBot could not verify the prepared native installation.",
+              }
+            : null,
+        );
       },
       (error: unknown) => {
         if (ignore) return;
+        clearTimeout(timer);
         if (String(error).toLowerCase() === `command ${STATUS} not found`) {
           setLicense(null);
         } else {
@@ -53,8 +67,9 @@ export function NativeOperatorLicense({
     );
     return () => {
       ignore = true;
+      clearTimeout(timer);
     };
-  }, [preparation]);
+  }, [preparation, reads]);
 
   if (license === null) return children;
   // Until the shell answers, this may be a legacy build: show nothing rather than the license screen.
@@ -82,10 +97,20 @@ export function NativeOperatorLicense({
   }
 
   const readyToImport = Boolean(license && license.status !== "preparing");
+  // A status read went wrong, and preparation's own Retry does not apply.
+  const canRetryRead = Boolean(
+    problem && !readyToImport && preparation !== "failed",
+  );
+  // No answer yet: this may still be a legacy build, so it is not the license screen.
+  const unknown = license === undefined;
   return (
     <SetupPage
-      heading="Deployment license"
-      lede="Enter the license your operator issued for this installation."
+      heading={unknown ? "Checking this installation" : "Deployment license"}
+      lede={
+        unknown
+          ? "OpenBot could not check this installation yet."
+          : "Enter the license your operator issued for this installation."
+      }
       footer={
         license?.status === "valid" && (
           <div className="row">
@@ -129,6 +154,13 @@ export function NativeOperatorLicense({
         <p role="status">The saved deployment license has expired.</p>
       )}
       {problem && <InlineFailure problem={problem} />}
+      {canRetryRead && (
+        <div className="row">
+          <button type="button" onClick={() => setReads((n) => n + 1)}>
+            Retry
+          </button>
+        </div>
+      )}
       {preparation === "failed" && failure && (
         <InlineFailure problem={failure} />
       )}
