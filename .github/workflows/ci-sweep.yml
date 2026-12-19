@@ -68,9 +68,17 @@ jobs:
       # The default branch's scripts, workflows and budgets, which every run is held to. Without the
       # files of older commits, so a pull request's .github can be fetched alone.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &sweep-checkout
           persist-credentials: false
           filter: blob:none
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *sweep-checkout
       - uses: $/.github/actions/setup-bun
       # For GitHub's expression parser (@actions/expressions), which reads the jobs' conditions; no
       # package's install scripts.

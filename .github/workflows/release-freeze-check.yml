@@ -78,11 +78,19 @@ jobs:
       # So the list comes from main too, from the same commit as the files:
       # .github/fetched-by-other-repos.json (scripts/workflow-script-commit.test.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &check-checkout
           ref: main
           persist-credentials: false
           sparse-checkout: .github/fetched-by-other-repos.json
           sparse-checkout-cone-mode: false
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *check-checkout
       # Added with git to the same checkout, so at the same commit. A sparse checkout is a partial
       # clone: the files come from GitHub as they are added.
       - name: The files main lists for the release freeze check

@@ -50,7 +50,9 @@ jobs:
       pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &release-note-checkout
           persist-credentials: false
           # The check and what it imports.
           sparse-checkout: |
@@ -64,6 +66,12 @@ jobs:
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *release-note-checkout
       - uses: $/.github/actions/setup-bun
       # Dispatched for a bot's pull request: the checks read the pull request from the event, so
       # they are given one that names it, as a pull_request run's does.

@@ -105,7 +105,9 @@ jobs:
       passed: ${{ steps.tree.outputs.passed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &reuse-checkout
           ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: |
@@ -113,6 +115,12 @@ jobs:
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *reuse-checkout
       - uses: $/.github/actions/setup-bun
         with:
           cache: "false"

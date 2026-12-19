@@ -179,12 +179,20 @@ jobs:
       # The commit this workflow runs from, not the one it builds: the script and this file always
       # come together, whatever older commit an internal build names.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &backend-images-checkout
           persist-credentials: false
           sparse-checkout: |
             scripts/release-images.ts
             scripts/fetch-retry.ts
           sparse-checkout-cone-mode: false
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *backend-images-checkout
       - uses: $/.github/actions/setup-bun
         with:
           cache: "false"
@@ -219,11 +227,19 @@ jobs:
     steps:
       # The whole first-parent history, without file contents: the plan compares trees, not files.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout-2
+        continue-on-error: true
+        with: &reuse-checkout-2
           ref: ${{ inputs.ref }}
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout-2.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *reuse-checkout-2
       - uses: $/.github/actions/setup-bun
         with:
           cache: "false"
@@ -244,12 +260,20 @@ jobs:
       # The registry retry from the commit this workflow runs from, not the one it builds, which can
       # be older than the script.
       - if: steps.plan.outputs.reuse != '[]'
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        with: &reuse-checkout
           path: ci
           persist-credentials: false
           sparse-checkout: scripts/registry-retry.sh
           sparse-checkout-cone-mode: false
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *reuse-checkout
       # One source makes `imagetools create` a carbon copy: the same index, byte for byte, under new
       # tags. Each tag is read back and must name the digest that was verified. Both go through
       # scripts/registry-retry.sh: ghcr.io can answer "not found" for a tag it wrote a moment ago
@@ -439,13 +463,21 @@ jobs:
       # The registry retry, and every file the attest action below runs, from the commit this
       # workflow runs from.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &component-manifests-checkout
           persist-credentials: false
           sparse-checkout: |
             scripts/registry-retry.sh
             .github/actions/attest
             scripts/attest-check.sh
           sparse-checkout-cone-mode: false
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *component-manifests-checkout
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:

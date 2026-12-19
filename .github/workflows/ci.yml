@@ -143,11 +143,19 @@ jobs:
       # A pull request's history, without file contents (a diff of names needs only the trees); any
       # other event needs none.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &changes-checkout
           persist-credentials: false
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
           filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *changes-checkout
       # A run that starts after the pull request's head already failed elsewhere stops here, and
       # the pull request's runs of older heads are cancelled, in every workflow
       # (.github/actions/stop-on-failure). CI alone, since it starts on every head: one listing.
@@ -232,12 +240,20 @@ jobs:
     steps:
       # The rate-limit policy for the requests the handoff makes.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &settle-checkout
           persist-credentials: false
           sparse-checkout: |
             .github/actions/stop-on-failure
             scripts/gh.sh
           sparse-checkout-cone-mode: false
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *settle-checkout
       - name: Wait for main's batch
         id: wait
         env:
@@ -1959,7 +1975,9 @@ jobs:
           SERVER_CHECK_REPOSITORY: ${{ secrets.SERVER_CHECK_REPOSITORY != '' }}
       # Only the actions its steps use.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &server-checkout
           persist-credentials: false
           sparse-checkout: |
             .github/actions/secrets-preflight
@@ -1969,6 +1987,12 @@ jobs:
           # The merge and its parents: the server's check reads what this pull request adds from the
           # merge's first parent (scripts/ci-changes.ts, ownBase).
           fetch-depth: 2
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *server-checkout
       - name: Switched on
         id: on
         run: |
@@ -2073,7 +2097,9 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &watched-checkout
           persist-credentials: false
           sparse-checkout: |
             .github/actions/stop-on-failure
@@ -2083,6 +2109,12 @@ jobs:
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *watched-checkout
       - uses: $/.github/actions/setup-bun
       - name: Every watched workflow passed on this commit
         env:
@@ -2161,7 +2193,9 @@ jobs:
     steps:
       # The rate-limit policy (scripts/gh.sh) and the release wait's script; git, not the API.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout-2
+        continue-on-error: true
+        with: &verify-checkout-2
           persist-credentials: false
           sparse-checkout: |
             scripts/gh.sh
@@ -2169,6 +2203,12 @@ jobs:
             scripts/retry.sh
             scripts/release-refs.ts
           sparse-checkout-cone-mode: false
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout-2.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *verify-checkout-2
       # Every job's result from `needs`, which costs no API request
       # (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#needs-context):
       # a green run reads nothing. Only a red one reads its jobs, once, to name what failed; a rate
@@ -2248,14 +2288,22 @@ jobs:
       # whose stop-on-failure stopped it, or the newer run that replaced it (scripts/cancelled-by.ts).
       # Without it a run another workflow stopped read as a failure of its own shards.
       - if: failure() && contains(join(needs.*.result, ' '), 'cancelled') && hashFiles('scripts/cancelled-by.ts') != ''
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        with: &verify-checkout
           persist-credentials: false
           sparse-checkout: |
             scripts/cancelled-by.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: always() && steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *verify-checkout
       - if: failure() && contains(join(needs.*.result, ' '), 'cancelled')
         uses: $/.github/actions/setup-bun
       - name: What cancelled this run

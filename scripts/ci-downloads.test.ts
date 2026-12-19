@@ -427,11 +427,18 @@ function fetchProblems(where: string, raw: string, before: string): string[] {
     found.push(`${where}: a chart fetched without scripts/retry.sh`);
   if (
     !retried &&
-    at(
+    (at(
       String.raw`git( -C \S+)?( -c \S+)* (fetch|clone|ls-remote|pull|submodule update)\b`,
-    )
+    ) ||
+      // A script's own git helper, its arguments on one line or one to a line:
+      // `git(["fetch", ...])`, or `git(\n  root,\n  "fetch",` (support-window.ts's tag fetch, which
+      // turned main red on 18 Dec 2026 with one try).
+      /\bgit\(\s*\[?\s*["'](fetch|clone|ls-remote|pull)\b/.test(raw) ||
+      /^\s*["'](fetch|clone|ls-remote)["'],?\s*$/.test(raw))
   )
-    found.push(`${where}: a git fetch without scripts/retry.sh`);
+    found.push(
+      `${where}: a git fetch without scripts/retry.sh (fetchRefs in scripts/git-file.ts, for a script's tags and commits)`,
+    );
   if (
     !retried &&
     at(
@@ -635,6 +642,47 @@ describe("a release's file, read from git (scripts/git-file.ts)", () => {
 
   test("a tag that is nowhere fails after its tries, saying so", () => {
     expect(() => fetchRefs(["v9"], gitIn(shallow), noWait)).toThrow(/No v9/);
+  });
+
+  test("a connection github.com drops is tried again, as the support window's tag fetch now is (main, 18 Dec 2026)", () => {
+    // The real fetch, through a stand-in for the far end that drops the first connection the way
+    // "The 12-month support window holds" saw it (SSL connection timeout), then serves.
+    const count = join(shallow, "..", `${shallow.split("/").pop()}-count`);
+    const wrapper = join(
+      shallow,
+      "..",
+      `${shallow.split("/").pop()}-upload-pack.sh`,
+    );
+    writeFileSync(
+      wrapper,
+      `#!/bin/sh
+n=$(( $(cat "${count}" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "${count}"
+if [ "$n" -eq 1 ]; then
+  echo "fatal: unable to access 'https://github.com/': SSL connection timeout" >&2
+  exit 128
+fi
+exec git-upload-pack "$@"
+`,
+      { mode: 0o755 },
+    );
+    run(shallow, "config", "remote.origin.uploadpack", wrapper);
+    const git = gitIn(shallow);
+    // One try, as support-window.ts had it: the dropped connection fails the job.
+    expect(
+      git([
+        "fetch",
+        "--no-tags",
+        "--depth=1",
+        "origin",
+        "+refs/tags/v1:refs/tags/v1",
+      ]).exitCode,
+    ).not.toBe(0);
+    rmSync(count, { force: true });
+    // fetchRefs, as it has it now: the second try reads the release's spec.
+    fetchRefs(["refs/tags/v1"], git, noWait);
+    expect(readFileSync(count, "utf8").trim()).toBe("2");
+    expect(fileAt("v1", "api/openapi.yaml", git)).toBe("openapi: 3.1.0 # v1\n");
   });
 });
 
@@ -864,6 +912,10 @@ ${before.replace("docker run --rm", "docker run --rm --pull=never")}`;
       "crane pull ghcr.io/x/y:1 y.tar",
       "apt-get -o Acquire::Retries=0 install -y jq",
       '  run(["git", "fetch", "origin", sha]);',
+      // support-window.ts's tag fetch through its own git helper, one argument to a line (main, 18
+      // Dec 2026, "The 12-month support window holds": SSL connection timeout, one try).
+      '      "fetch",',
+      '    git(["fetch", "--quiet", "--depth=100", "origin", "main"]);',
       '    : exec(["docker", "pull", "--quiet", imageOf(harness, tag)]);',
       "      - uses: some-org/some-action@0123456789abcdef0123456789abcdef01234567 # v1",
     ];
@@ -879,6 +931,8 @@ ${before.replace("docker run --rm", "docker run --rm --pull=never")}`;
       'bash scripts/retry.sh helm pull oci://ghcr.io/x/charts/y --version "$v" -d "$dir"',
       'helm install x "$dir/y-1.tgz"',
       "bash scripts/retry.sh git fetch --tags --quiet origin",
+      "fetchRefs([tag], gitIn(root));",
+      '// retried: five tries below\n    "fetch",',
       "bash scripts/retry.sh brew install minisign",
       "# retried: three tries over two registries, this loop\ndocker pull -q x",
       "apt-get install -y jq",
@@ -1328,4 +1382,169 @@ echo '{"ok":true}'`,
       expect(missing.stderr.toString()).toContain("HTTP 404");
       expect(calls()).toHaveLength(4);
     }));
+});
+
+/**
+ * A checkout actions/checkout cannot retry by itself is tried once more.
+ *
+ * actions/checkout v7.0.1 retries its fetch (3 tries, 10 to 20 s apart) and nothing else: its
+ * `git checkout` and `git submodule update` run once (src/git-command-manager.ts; its own fix,
+ * actions/checkout#2392, is unreleased). A partial clone (`sparse-checkout`, or a `filter`) fetches
+ * its files inside that `git checkout`, in one more connection to github.com; on 18 Dec 2026 that
+ * connection stalled for curl's 300 s and failed "watched workflows" on a pull request (#4330,
+ * "SSL connection timeout", "could not fetch <sha> from promisor remote"). A submodule's fetch is the
+ * same single try, and a step limit shorter than one stall stops even the retried fetch before its
+ * retry. So each such checkout is followed by the same checkout again, run only when the first
+ * failed, as GitLab (GET_SOURCES_ATTEMPTS) and Buildkite (the agent's checkout retries) try a whole
+ * source step again. A first try that runs after a failure needs a status function in its second
+ * try's `if`, or the failed job skips it.
+ */
+type CheckoutStep = {
+  id?: string;
+  if?: string;
+  uses?: string;
+  with?: Record<string, unknown>;
+  "continue-on-error"?: unknown;
+  "timeout-minutes"?: unknown;
+};
+const isCheckout = (step: CheckoutStep | undefined) =>
+  typeof step?.uses === "string" && step.uses.startsWith("actions/checkout@");
+const afterFailure = (step: CheckoutStep | undefined) =>
+  /\b(failure|always|cancelled)\(\)/.test(String(step?.if ?? ""));
+const secondTry = (step: CheckoutStep | undefined, id: string | undefined) =>
+  id !== undefined &&
+  isCheckout(step) &&
+  [
+    `steps.${id}.outcome == 'failure'`,
+    `always() && steps.${id}.outcome == 'failure'`,
+  ].includes(String(step?.if ?? "").trim());
+function needsSecondTry(step: CheckoutStep): string | undefined {
+  if (!isCheckout(step)) return undefined;
+  if (step.with?.["sparse-checkout"] || step.with?.filter)
+    return "a partial checkout";
+  if (["true", "recursive"].includes(String(step.with?.submodules ?? false)))
+    return "a checkout with submodules";
+  if (step["timeout-minutes"] !== undefined)
+    return "a checkout with a step limit";
+  return undefined;
+}
+
+export function checkoutProblems(where: string, text: string): string[] {
+  const doc = (Bun.YAML.parse(text) ?? {}) as {
+    jobs?: Record<string, { steps?: CheckoutStep[] }>;
+    runs?: { steps?: CheckoutStep[] };
+  };
+  const lists: [string, CheckoutStep[]][] = Object.entries(doc.jobs ?? {}).map(
+    ([name, job]) => [name, job?.steps ?? []],
+  );
+  if (Array.isArray(doc.runs?.steps)) lists.push(["runs", doc.runs.steps]);
+  const found: string[] = [];
+  for (const [job, steps] of lists)
+    steps.forEach((step, i) => {
+      const what = needsSecondTry(step);
+      if (!what || secondTry(step, steps[i - 1]?.id)) return;
+      const at = `${where} ${job} step ${i + 1}`;
+      if (!step.id) found.push(`${at}: ${what} has no id`);
+      if (step["continue-on-error"] !== true)
+        found.push(`${at}: ${what} without continue-on-error: true`);
+      const next = steps[i + 1];
+      if (!secondTry(next, step.id)) {
+        found.push(
+          `${at}: not followed by actions/checkout with if: steps.${step.id ?? "<id>"}.outcome == 'failure'`,
+        );
+        return;
+      }
+      if (afterFailure(step) && !afterFailure(next))
+        found.push(
+          `${at}: runs after a failure, but its second try's if has no status function, so a failed job skips it`,
+        );
+      if (next?.uses !== step.uses)
+        found.push(`${at}: the second try is another version (${next?.uses})`);
+      if (JSON.stringify(next?.with) !== JSON.stringify(step.with))
+        found.push(`${at}: the second try's inputs differ from the first's`);
+      if (next?.["timeout-minutes"] !== step["timeout-minutes"])
+        found.push(`${at}: the second try's timeout differs from the first's`);
+    });
+  return found;
+}
+
+describe("a checkout actions/checkout cannot retry is tried again", () => {
+  test("every partial or submodule checkout, and every checkout with a step limit, in every workflow and composite action, has its second try", () => {
+    const files = tracked().filter((path) =>
+      /^\.github\/(workflows|actions)\/.+\.ya?ml$/.test(path),
+    );
+    expect(files.length).toBeGreaterThan(10);
+    let partial = 0;
+    const found = files.flatMap((path) => {
+      const text = readFileSync(join(ROOT, path), "utf8");
+      partial += (text.match(/^\s+(sparse-checkout|filter): /gm) ?? []).length;
+      return checkoutProblems(path, text);
+    });
+    expect(found).toEqual([]);
+    // The rule saw them: there are dozens.
+    expect(partial).toBeGreaterThan(20);
+  });
+
+  test("the rule catches the checkout that failed watched workflows (#4330), and its kin", () => {
+    const watched = `
+jobs:
+  watched:
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/watched-on-pull.ts
+          sparse-checkout-cone-mode: false
+`;
+    expect(checkoutProblems("ci.yml", watched)).toEqual([
+      "ci.yml watched step 1: a partial checkout has no id",
+      "ci.yml watched step 1: a partial checkout without continue-on-error: true",
+      "ci.yml watched step 1: not followed by actions/checkout with if: steps.<id>.outcome == 'failure'",
+    ]);
+    const kin = `
+jobs:
+  verify:
+    steps:
+      - if: failure()
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: &v
+          sparse-checkout: scripts/cancelled-by.ts
+      - if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *v
+      - id: sub
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+      - if: steps.sub.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+`;
+    expect(checkoutProblems("ci.yml", kin)).toEqual([
+      "ci.yml verify step 1: runs after a failure, but its second try's if has no status function, so a failed job skips it",
+      "ci.yml verify step 3: the second try's inputs differ from the first's",
+      "ci.yml verify step 3: the second try's timeout differs from the first's",
+    ]);
+    const fixed = `
+jobs:
+  watched:
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        with: &watched-checkout
+          sparse-checkout: scripts/watched-on-pull.ts
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *watched-checkout
+`;
+    expect(checkoutProblems("ci.yml", fixed)).toEqual([]);
+  });
 });
