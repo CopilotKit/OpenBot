@@ -183,6 +183,7 @@ function plan(
   dir: string,
   run: Runner,
   platform: "darwin" | "win32" = "darwin",
+  nativeMac = false,
 ) {
   return planSignedBuild({
     desktop: dir,
@@ -196,6 +197,7 @@ function plan(
     workDir: join(dir, "work"),
     bun: "bun",
     run,
+    nativeMac,
   });
 }
 
@@ -225,6 +227,35 @@ test("an inherited native mode flag cannot select a native signed build", () => 
   };
   expect(prepareNativeMacStage(dir, "darwin", "arm64", env)).toBeUndefined();
   expect(buildEnv(env, plan(dir, run))).toEqual({ PATH: "/bin" });
+});
+
+test("the approved native Mac stage uses its own identifier with the stock updater disabled", () => {
+  const dir = desktop(stable);
+  const { run, calls } = fakeRun();
+  const result = plan(dir, run, "darwin", true);
+  expect(result.pinned).toBeNull();
+  expect(result.updater).toBe(false);
+  expect(result.configs[0]).toBe(PINNED_OVERLAY);
+  expect(result.configs.slice(-2)).toEqual([
+    "src-tauri/tauri.native-vnext-macos.conf.json",
+    JSON.stringify({
+      identifier: "ai.copilotkit.openbot.desktop.native.embedded-postgres",
+    }),
+  ]);
+  const overlay = JSON.parse(readFileSync(join(dir, PINNED_OVERLAY), "utf8"));
+  expect(overlay.plugins).toBeUndefined();
+  expect(overlay.bundle.createUpdaterArtifacts).toBeUndefined();
+  expect(
+    buildEnv(
+      {
+        PATH: "/bin",
+        TAURI_SIGNING_PRIVATE_KEY: "fixture",
+        TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "fixture",
+      },
+      result,
+    ),
+  ).toEqual({ PATH: "/bin", [nativeFlag]: "1" });
+  expect(calls).toEqual([]);
 });
 
 test("a half-configured native stage and wrong architecture are rejected before build planning", () => {
@@ -658,15 +689,19 @@ test("Desktop macOS signing builds through signed-build.ts", () => {
     jobs: {
       sign: {
         environment: string;
+        "runs-on": string;
         permissions: Record<string, string>;
         steps: {
           id?: string;
           name?: string;
           run?: string;
           if?: string;
+          uses?: string;
           env?: Record<string, string>;
+          with?: Record<string, string>;
         }[];
       };
+      publish: { if: string };
     };
   };
   const build = workflow.jobs.sign.steps.find(
@@ -692,6 +727,18 @@ test("Desktop macOS signing builds through signed-build.ts", () => {
   const native = others.find((step) => step.id === "native_guest");
   expect(native?.if).toBe(
     "inputs.native-guest-stage == true && matrix.platform.arch == 'arm64'",
+  );
+  expect(workflow.jobs.sign["runs-on"]).toContain(
+    `${native?.if} && 'depot-macos-27' || matrix.platform.runner`,
+  );
+  expect(workflow.jobs.publish.if).toContain(
+    "inputs.native-guest-stage != true",
+  );
+  const upload = others.find((step) =>
+    step.uses?.startsWith("actions/upload-artifact@"),
+  );
+  expect(upload?.with?.name).toContain(
+    "steps.native_guest.outputs.spec != '' && 'openbot-native-macos-qualified' || 'openbot-macos-signed'",
   );
   expect(native?.env?.INPUT_RUN_ID).toContain(
     "vars.OPENBOT_NATIVE_MAC_INPUT_RUN_ID",

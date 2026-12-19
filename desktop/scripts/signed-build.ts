@@ -68,7 +68,7 @@ export type Plan = {
   pinned: string | null;
   /** Whether the build carries the updater and makes updater archives. */
   updater: boolean;
-  /** The `--config` overlays, relative to desktop/, in the order Tauri merges them. */
+  /** The config paths and inline overrides in the order Tauri merges them. */
   configs: string[];
   /** Set for the build. */
   env: Record<string, string>;
@@ -86,6 +86,7 @@ const NATIVE_MAC_SPEC_PIN = "OPENBOT_NATIVE_MAC_STAGE_SPEC_SHA256";
 const NATIVE_FLAG = "OPENBOT_BUNDLED_NATIVE_VNEXT";
 const NATIVE_TARGET = "aarch64-apple-darwin";
 const NATIVE_PROVIDER = "embedded-postgres";
+const NATIVE_MAC_IDENTIFIER = `ai.copilotkit.openbot.desktop.native.${NATIVE_PROVIDER}`;
 const NATIVE_POLICY = "computer-vm/guest-delivery.json";
 const NATIVE_GUEST = "computer-vm/base.qcow2";
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -395,6 +396,8 @@ export function planSignedBuild(options: {
   workDir: string;
   bun: string;
   run: Runner;
+  /** Whether the approved native Mac resource stage is ready for Tauri. */
+  nativeMac?: boolean;
   /**
    * The Developer ID a Mac build signs with. The bundled CLI's binaries and the 1Password helper are
    * signed with it. Without one, or with one that is only whitespace, the helper is still signed,
@@ -492,12 +495,13 @@ export function planSignedBuild(options: {
   }
 
   const signing = readJson(join(desktop, overlay));
-  if (plan.pinned) {
+  if (plan.pinned || options.nativeMac) {
     writeFileSync(
       join(desktop, PINNED_OVERLAY),
       `${JSON.stringify(withoutUpdater(signing), null, 2)}\n`,
     );
     plan.configs.push(PINNED_OVERLAY);
+    if (!plan.pinned) plan.unset.push(...UPDATER_KEYS);
   } else {
     plan.configs.push(overlay);
     plan.updater = object(signing.plugins) && "updater" in signing.plugins;
@@ -594,6 +598,13 @@ export function planSignedBuild(options: {
     plan.configs.push(HELPER_OVERLAY);
     plan.env.OPENBOT_ONEPASSWORD_HELPER = "1";
   }
+  if (options.nativeMac) {
+    plan.configs.push(
+      NATIVE_MAC_OVERLAY,
+      JSON.stringify({ identifier: NATIVE_MAC_IDENTIFIER }),
+    );
+    plan.env[NATIVE_FLAG] = "1";
+  }
   return plan;
 }
 
@@ -686,11 +697,10 @@ function build(
     workDir: join(process.env.RUNNER_TEMP ?? tmpdir(), "signed-build"),
     bun,
     run: realRun,
+    nativeMac: manifestPin !== undefined,
     ...signingFromEnv(platform, process.env),
   });
   if (manifestPin) {
-    plan.configs.push(NATIVE_MAC_OVERLAY);
-    plan.env[NATIVE_FLAG] = "1";
     console.log(`Native Mac resource manifest SHA-256: ${manifestPin}.`);
   }
   console.log(
