@@ -3176,9 +3176,13 @@ fn hold_below_security_floor<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         // The notice first: nothing of OpenBot's page stays in use while the stop runs.
         show_security_floor_notice(&app);
         if !desktop_connected::is_connected(&app) {
-            let root = selected_root_or_default(&app);
             // A native installation has no container deployment stamp; it stops all the same.
             let native = !legacy_engine_profile(&app.state::<Shell>());
+            // Its stop is said in its own folder, not the legacy default one.
+            let root = native
+                .then(|| native_profile(&app).ok().flatten()?.root(None).ok())
+                .flatten()
+                .unwrap_or_else(|| selected_root_or_default(&app));
             if native || deployment::installed(&root).is_some() {
                 if !native {
                     hold_running_for_security_floor(&app, &root);
@@ -6153,6 +6157,13 @@ async fn start_stack<R: tauri::Runtime>(
             let started = tauri::async_runtime::spawn_blocking(move || {
                 let shell = app.state::<Shell>();
                 let _startup = shell.startup.lock().unwrap();
+                // Again under the lock the floor's one stop takes: a floor that rose while this
+                // Start waited for it found nothing running to stop, so this Start must not launch.
+                if security_floor_block(&app).is_some() {
+                    return Err(Problem::refusal(
+                        "Finish updating OpenBot before starting native services.",
+                    ));
+                }
                 let profile = native_profile(&app)?.expect("verified profile cannot change");
                 let root = profile.root(Some(&root))?;
                 if harness.is_some() {
@@ -14191,6 +14202,13 @@ async fn native_intelligence_command<R: tauri::Runtime>(
     tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
         let _startup = shell.startup.lock().unwrap();
+        // Again under the lock the floor's one stop takes: a floor that rose while this Start
+        // waited for it found nothing running to stop, so this Start must not launch either.
+        if action == local_eval::Action::Start && security_floor_block(&app).is_some() {
+            return Err(Problem::refusal(
+                "Update OpenBot before starting its local backend.",
+            ));
+        }
         let profile = native_profile(&app)?.expect("verified profile cannot change");
         let root = profile.root(selected.as_deref())?;
         if let Some(expected) = expected_stack.as_ref() {
