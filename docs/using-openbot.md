@@ -1173,8 +1173,9 @@ and everything that's only yours, right away, and you can't undo it.
    settings**, and make someone else an owner or delete it. One with other owners: **Leave
    organization**.
 2. Press **Delete account**. The dialog says what is deleted and what is kept, without your name:
-   messages you sent in conversations others are in, Bots others use (they pass to the
-   organization's owner), and security log entries, for 180 days.
+   messages you sent in conversations others are in, Bots others use and artifacts you shared (they
+   pass to the organization's owner), and security log entries, for 180 days. Artifacts nobody else
+   has are deleted. Versions you made of an artifact that stays show as by Deleted user.
 3. Type your email address, and type `delete my account`.
 4. Press **Delete account**. OpenBot says your account is deleted, and **Done** signs you out.
 
