@@ -1244,12 +1244,20 @@ function approvalParts(
     // One card for a hand-off that also shares: "hand this to Pipeline Bot".
     if (typeof handOff === "string" && handOff.trim())
       return { action: "hand this to", place: handOff.trim(), joiner: "" };
+    const label = typeof audience === "string" ? audience.trim() : "";
+    // Work given to another person's Bot, by whose Bot it is (`anotherPersonsBot`).
+    const bot = anotherPersonsBot(action.scope, label);
+    if (bot)
+      return {
+        action: "share your private information with",
+        place: bot.said,
+        joiner: "",
+      };
     /*
      * An app's send names its app and where it goes: "composio-slack: C0CPQKJ2HTN". It read "other
      * people", so the card hid where the text was going (PX-36 in the parity runs). Now it is the
      * place, on the app: "share private information with C0CPQKJ2HTN on Slack".
      */
-    const label = typeof audience === "string" ? audience.trim() : "";
     const sent = /^([^\s:]+):\s+(.+)$/.exec(label);
     if (sent?.[1] && sent[2])
       return {
@@ -1426,6 +1434,76 @@ const MESSAGE_TIME: Intl.DateTimeFormatOptions = {
 export const PRIVATE_SHARE_TOOL_REF = "openbot/share_private_information";
 /** How OpenBot asks before a Bot hands work to another Bot. */
 const HANDOFF_TOOL_REF = "bot/message_bot";
+
+/**
+ * Another person's Bot that a share gives work to (`handoff:<its owner>`), by whose Bot it is:
+ * "Sam Rivera's Bot “Pipeline”", as the server names it, with Sam Rivera as who reads it. A request
+ * from a server that named only the Bot ("LangGraph (TypeScript)", a colleague's Bot named after the
+ * framework it ran on) reads "someone else's Bot “LangGraph (TypeScript)”", never as if the name were
+ * an engine of OpenBot's. Undefined for any other audience.
+ */
+function anotherPersonsBot(
+  scope: string,
+  label: string,
+): { said: string; owner: string | undefined } | undefined {
+  if (!scope.startsWith("handoff:") || !label) return undefined;
+  const named = /^(.+)'s Bot “.+”$/.exec(label);
+  if (named?.[1]) return { said: label, owner: named[1] };
+  return { said: `someone else's Bot “${label}”`, owner: undefined };
+}
+
+/**
+ * What a request to share something private says under its title, on every card that shows one (the
+ * web app's conversation card, Needs you and the Bot's page, OpenBot Mobile's Notifications, chat and
+ * shared-conversation cards): what is shared, who reads it and why, in a sentence or two, and the text
+ * itself. Undefined for any other request.
+ *
+ * Work given to another person's Bot is instructions written for that Bot, so it is `forBot`: the
+ * card says in words what it is, and shows the instructions only when asked. A post to a channel or a
+ * group is what those people will read, so it is shown as it is.
+ *
+ * Its own fields (`audience`, `recipients`, `contentDigest`, `preview`) are the server's. FOUND IN
+ * DOGFOODING (18 Dec 2026): OpenBot Mobile listed them as they came, "Audience: LangGraph
+ * (TypeScript)", "Recipients: 1" and "Preview:" over a Chief of Staff's whole instructions to a
+ * colleague's Bot (times in Unix seconds, "Already known and not to repeat: …"), under a title that
+ * named the audience by its key, "share private information on handoff:1Mt7…". The person couldn't
+ * tell what was shared, with whom, or why. One rule for every card, so no surface reads them out again.
+ */
+export function shareWords(action: {
+  toolRef: string;
+  scope?: string;
+  target?: unknown;
+  args?: unknown;
+}):
+  | { caption: string | undefined; text: string | undefined; forBot: boolean }
+  | undefined {
+  if (action.toolRef !== PRIVATE_SHARE_TOOL_REF) return undefined;
+  const share = (action.args ?? {}) as {
+    preview?: unknown;
+    audience?: unknown;
+    handOff?: unknown;
+  };
+  const text =
+    typeof share.preview === "string" && share.preview.trim()
+      ? share.preview
+      : undefined;
+  const kind = (action.target as { kind?: unknown } | undefined)?.kind;
+  const scope =
+    action.scope ??
+    (kind === "handoff"
+      ? `handoff:${String((action.target as { id?: unknown }).id ?? "")}`
+      : "");
+  const label = typeof share.audience === "string" ? share.audience.trim() : "";
+  const bot = anotherPersonsBot(scope, label);
+  if (!bot) return { caption: undefined, text, forBot: false };
+  const reader = bot.owner ?? "That Bot's owner";
+  const read = `${reader} can read the instructions it gets, which may include things from your private conversations.`;
+  const caption =
+    typeof share.handOff === "string" && share.handOff.trim()
+      ? `This hands the work to ${bot.said}. ${read}`
+      : `This asks that Bot to do part of the work for you. ${read}`;
+  return { caption, text, forBot: true };
+}
 
 /**
  * What an approval would send, as labelled lines for its card: "Text: hello", "To: sam@example.test".

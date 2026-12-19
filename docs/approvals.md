@@ -112,6 +112,14 @@ A command shows the command itself, whole, and the heading says whose computer i
 command on Scout's computer" is the Bot's own computer, never yours. A command in a folder on your
 own computer names the folder.
 
+A card that asks to share something private names who it goes to in its heading. Work given to
+another person's Bot reads "Share your private information with Sam Rivera's Bot “Pipeline”". Under
+it, a sentence says that Bot would do part of the work for you, and that Sam Rivera can read the
+instructions it gets. The instructions are written for that Bot, so they show only when you press
+**Show the instructions**. A post to a channel or a group conversation is named by where it goes, and
+shows the text those people would read. The card reads the same in the web app, OpenBot Desktop and
+OpenBot Mobile.
+
 Under the heading, one sentence says why the card asks, in plain words: which kind of action it is,
 which rule asks, or that Auto-review checked it against your request and your rules and wants you
 to confirm it. Auto-review's own reasoning is written for a model, so it isn't on the card. OpenBot

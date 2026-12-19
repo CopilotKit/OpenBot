@@ -6076,6 +6076,21 @@ var ARTIFACT_COMMENT_TOOL_DESCRIPTIONS = {
     "ask them first. To answer a thread somebody sent you, use artifact_comment_reply."
   ].join(" ")
 };
+function artifactCommentAsk(args, target) {
+  const action = args && typeof args === "object" ? args.action : undefined;
+  const artifact = target && typeof target === "object" ? target.artifact : undefined;
+  const title = typeof artifact?.title === "string" && artifact.title.trim() ? `“${artifact.title.trim()}”` : "an artifact";
+  switch (action) {
+    case "start":
+      return `comment on ${title}`;
+    case "delete":
+      return `delete your comment on ${title}`;
+    case "reopen":
+      return `reopen a comment thread on ${title}`;
+    default:
+      return `change the comments on ${title}`;
+  }
+}
 
 var ARTIFACT_EXPORT_FORMATS = [
   "pdf",
@@ -6239,7 +6254,71 @@ var artifactManageParameters = object({
   message: string2().max(1000).optional().describe("request_access only: a short note for the owner, in the person's words."),
   request_id: string2().min(1).max(200).optional().describe("decline_request only: the request's id, from action requests.")
 });
+var ARTIFACT_SHARE_TOOL_REF = "openbot/artifact_share";
 var ARTIFACT_MANAGE_TOOL_REF = `openbot/${ARTIFACT_MANAGE_TOOL}`;
+function accessWord(role) {
+  return role === "editor" ? "edit" : "view";
+}
+function artifactManageAsk(args, target) {
+  const given = args && typeof args === "object" ? args : {};
+  const aimed = target && typeof target === "object" ? target : {};
+  const title = typeof aimed.artifact?.title === "string" && aimed.artifact.title.trim() ? `“${aimed.artifact.title.trim()}”` : "an artifact";
+  const named = (value) => typeof value === "string" && value.trim() ? value.trim() : null;
+  switch (given.action) {
+    case "delete":
+      return `delete ${title} and every version of it`;
+    case "duplicate":
+      return `make a private copy of ${title}`;
+    case "request_access":
+      return `ask ${named(aimed.owner) ?? "its owner"} for ${accessWord(given.role)} access to ${title}`;
+    case "decline_request": {
+      const who = named(aimed.requester);
+      return `turn down ${who ? `${who}'s` : "a"} request for ${title}`;
+    }
+    default:
+      return `change ${title}`;
+  }
+}
+function listed(items) {
+  if (items.length <= 1)
+    return items[0] ?? "";
+  return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+function artifactShareAsk(args, target) {
+  const given = args && typeof args === "object" ? args : {};
+  const artifact = target && typeof target === "object" ? target.artifact : undefined;
+  const title = typeof artifact?.title === "string" && artifact.title.trim() ? `“${artifact.title.trim()}”` : "an artifact";
+  const added = Array.isArray(given.add) ? given.add.flatMap((entry) => {
+    if (!entry || typeof entry !== "object")
+      return [];
+    const { who, role } = entry;
+    if (typeof who !== "string" || !who.trim())
+      return [];
+    return [
+      { who: who.trim(), role: role === "editor" ? "editor" : "viewer" }
+    ];
+  }) : [];
+  const removed = Array.isArray(given.remove) ? given.remove.flatMap((who) => typeof who === "string" && who.trim() ? [who.trim()] : []) : [];
+  const visibility = typeof given.visibility === "string" ? given.visibility : undefined;
+  const viewers = added.filter((one) => one.role === "viewer").map((one) => one.who);
+  const editors = added.filter((one) => one.role === "editor").map((one) => one.who);
+  const people = viewers.length > 0 && editors.length > 0 ? listed([
+    `${listed(viewers)} as ${viewers.length === 1 ? "a viewer" : "viewers"}`,
+    `${listed(editors)} as ${editors.length === 1 ? "an editor" : "editors"}`
+  ]) : editors.length > 0 ? `${listed(editors)} as ${editors.length === 1 ? "an editor" : "editors"}` : listed(viewers);
+  const clauses = [];
+  if (visibility === "public")
+    clauses.push(`share ${title} with anyone who has the link`);
+  else if (visibility === "organization")
+    clauses.push(`share ${title} with your organization`);
+  else if (visibility === "private")
+    clauses.push(`make ${title} private`);
+  if (people)
+    clauses.push(clauses.length > 0 ? `share it with ${people}` : `share ${title} with ${people}`);
+  if (removed.length > 0)
+    clauses.push(clauses.length > 0 ? `take ${listed(removed)} off it` : `take ${listed(removed)} off ${title}`);
+  return clauses.length > 0 ? listed(clauses) : `change who can open ${title}`;
+}
 var ARTIFACT_TOOL_DESCRIPTIONS = {
   [ARTIFACT_CREATE_TOOL]: "Make an artifact: a document, deck, dashboard, sheet, diagram or page the person can open beside the conversation, keep, edit and share, with its own link and version history. Use it only when the person asks to keep, save or share something, asks for a document or a website, or asks you to write or make something significant and self-contained that they are likely to edit, reuse or come back to. Not for an answer to what they wanted found out or worked out, research and analysis included, however long: give that in the conversation, once, in text or drawn. Make one artifact per piece of work and change it afterwards rather than making another. It is private to the person you work for until it is shared. Answers with its id, its version (1) and its link.",
   [ARTIFACT_EDIT_TOOL]: "Change part of an artifact by replacing exact pieces of text. Best for small changes: a sentence, a figure, a heading, a few lines. Each old text must appear exactly once; if one matches nothing or more than once, nothing is changed and you are told which one and how many times it matched, so read the artifact again and send a piece that is unique. Answers with the new version and the link.",
@@ -6798,6 +6877,10 @@ function nameInWords(label) {
   const said = words.map((word) => NAMES[word] ?? word).join(" ");
   return said.charAt(0).toUpperCase() + said.slice(1);
 }
+function lowerFirst(name) {
+  const first = name.split(" ")[0] ?? "";
+  return /^[A-Z][a-z]/.test(name) && !/[A-Z]/.test(first.slice(1)) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+}
 function verbPutLast(words) {
   const first = words[0] ?? "";
   return words.length > 1 && TOOL_VERBS.has(words.at(-1) ?? "") && !TOOL_VERBS.has(first) && !LEADS_A_VERB.has(first) && !words.some((word) => GLUE.has(word));
@@ -7136,6 +7219,19 @@ function appToolName(server, tool) {
 }
 function connectorName(server) {
   return appName(server);
+}
+function namedApp(key, titleOf) {
+  return appName(key, titleOf?.(key));
+}
+function approvalPhrase(action, whose, titleOf) {
+  const {
+    action: words,
+    place,
+    joiner
+  } = approvalParts(action, titleOf, whose);
+  if (joiner === null)
+    return words;
+  return joiner ? `${words} ${joiner} ${place}` : `${words} ${place}`;
 }
 var SETTINGS_APP = "openbot-settings";
 function settingsAsk(tool, args, target) {
@@ -7623,6 +7719,101 @@ function modelGatewayAsk(action, name) {
       return `change whether ${bot} uses this OpenBot's models`;
   }
 }
+function approvalParts(action, titleOf, whose) {
+  if (action.toolRef.startsWith(`${SETTINGS_APP}/`)) {
+    const ask = settingsAsk(action.toolRef.slice(SETTINGS_APP.length + 1), action.args, action.target);
+    if (ask)
+      return { action: ask, place: connectorName(SETTINGS_APP), joiner: null };
+  }
+  if (action.toolRef.startsWith(`${ROUTINES_APP}/`)) {
+    const ask = routinesAsk(action.toolRef.slice(ROUTINES_APP.length + 1), action.target);
+    if (ask)
+      return { action: ask, place: "", joiner: null };
+  }
+  if (action.toolRef === PRIVATE_SHARE_TOOL_REF) {
+    const { audience, handOff } = action.args ?? {};
+    if (typeof handOff === "string" && handOff.trim())
+      return { action: "hand this to", place: handOff.trim(), joiner: "" };
+    const label = typeof audience === "string" ? audience.trim() : "";
+    const bot = anotherPersonsBot(action.scope, label);
+    if (bot)
+      return {
+        action: "share your private information with",
+        place: bot.said,
+        joiner: ""
+      };
+    const sent = /^([^\s:]+):\s+(.+)$/.exec(label);
+    if (sent?.[1] && sent[2])
+      return {
+        action: `share private information with ${sent[2]}`,
+        place: namedApp(sent[1], titleOf),
+        joiner: "on"
+      };
+    return {
+      action: "share private information with",
+      place: label && !label.includes(":") ? label : "other people",
+      joiner: ""
+    };
+  }
+  if (action.toolRef === ARTIFACT_SHARE_TOOL_REF)
+    return {
+      action: artifactShareAsk(action.args, action.target),
+      place: "",
+      joiner: null
+    };
+  if (action.toolRef === ARTIFACT_MANAGE_TOOL_REF)
+    return {
+      action: artifactManageAsk(action.args, action.target),
+      place: "",
+      joiner: null
+    };
+  if (action.toolRef === ARTIFACT_COMMENT_TOOL_REF)
+    return {
+      action: artifactCommentAsk(action.args, action.target),
+      place: "",
+      joiner: null
+    };
+  if (action.toolRef === HANDOFF_TOOL_REF)
+    return { action: "ask", place: action.scope, joiner: "" };
+  const slash = action.toolRef.indexOf("/");
+  const app = action.toolRef.slice(0, slash);
+  if (slash > 0 && app === action.scope) {
+    const { label } = appToolName(app, action.toolRef.slice(slash + 1));
+    const words = lowerFirst(label);
+    return {
+      action: action.account ? `${words} from ${action.account}` : words,
+      place: namedApp(app, titleOf),
+      joiner: "on"
+    };
+  }
+  const browser = browserAction(action.toolRef, action.target);
+  if (browser)
+    return { action: browser, place: action.scope, joiner: "on" };
+  const own = ownToolAttempt(action.toolRef.replace(/^host\//, "host_"));
+  const words = own ? lowerFirst(own) : action.toolRef.replace(/^computer_|^host\//, "").replaceAll("_", " ");
+  if (action.toolRef.startsWith("host/")) {
+    const file = folderFile(action.target);
+    const folder = folderName(action.target);
+    if (file)
+      return {
+        action: words,
+        place: inFolder(file, folder) ?? file,
+        joiner: ""
+      };
+    if (folder)
+      return { action: words, place: folder, joiner: "in" };
+  }
+  const path = computerFile(action.target);
+  if (path)
+    return { action: words, place: path, joiner: "" };
+  if (action.toolRef.startsWith("computer_") && action.scope === "workspace")
+    return {
+      action: words,
+      place: whose ? `${whose}'s computer` : "its computer",
+      joiner: "on"
+    };
+  return { action: words, place: action.scope, joiner: "on" };
+}
 var INTERNAL_ARGS = new Set([
   "ref",
   "snapshotId",
@@ -7630,6 +7821,32 @@ var INTERNAL_ARGS = new Set([
   "signal",
   "contentDigest"
 ]);
+var PRIVATE_SHARE_TOOL_REF = "openbot/share_private_information";
+var HANDOFF_TOOL_REF = "bot/message_bot";
+function anotherPersonsBot(scope, label) {
+  if (!scope.startsWith("handoff:") || !label)
+    return;
+  const named = /^(.+)'s Bot “.+”$/.exec(label);
+  if (named?.[1])
+    return { said: label, owner: named[1] };
+  return { said: `someone else's Bot “${label}”`, owner: undefined };
+}
+function shareWords(action) {
+  if (action.toolRef !== PRIVATE_SHARE_TOOL_REF)
+    return;
+  const share = action.args ?? {};
+  const text = typeof share.preview === "string" && share.preview.trim() ? share.preview : undefined;
+  const kind = action.target?.kind;
+  const scope = action.scope ?? (kind === "handoff" ? `handoff:${String(action.target.id ?? "")}` : "");
+  const label = typeof share.audience === "string" ? share.audience.trim() : "";
+  const bot = anotherPersonsBot(scope, label);
+  if (!bot)
+    return { caption: undefined, text, forBot: false };
+  const reader = bot.owner ?? "That Bot's owner";
+  const read = `${reader} can read the instructions it gets, which may include things from your private conversations.`;
+  const caption = typeof share.handOff === "string" && share.handOff.trim() ? `This hands the work to ${bot.said}. ${read}` : `This asks that Bot to do part of the work for you. ${read}`;
+  return { caption, text, forBot: true };
+}
 var STRUCTURE_KEYS = new Set(["type", "style", "emoji", "verbatim"]);
 var WHERE_WORDS = new Set([
   "to",
@@ -7681,6 +7898,90 @@ var MESSAGE_WORDS = new Set([
   "blocks"
 ]);
 var TITLE_WORDS = new Set(["subject", "title", "summary", "name"]);
+var BROWSER_ACTIONS = {
+  computer_navigate: "open a page",
+  computer_click: "click",
+  computer_type: "fill in a field",
+  computer_key: "press a key",
+  computer_scroll: "scroll the page"
+};
+var CONTROL_WORDS = {
+  link: "link",
+  button: "button",
+  checkbox: "checkbox",
+  radio: "option",
+  option: "option",
+  tab: "tab",
+  menuitem: "menu item",
+  switch: "switch",
+  textbox: "field",
+  searchbox: "search field",
+  combobox: "list"
+};
+function browserAction(toolRef, target) {
+  const own = ownBrowserAction(toolRef, target);
+  if (own)
+    return own;
+  const base = BROWSER_ACTIONS[toolRef];
+  if (!base)
+    return;
+  const element = target && typeof target === "object" ? target.element : undefined;
+  const name = typeof element?.name === "string" ? element.name.replace(/\s+/g, " ").trim() : "";
+  const role = typeof element?.role === "string" ? CONTROL_WORDS[element.role] : undefined;
+  if (toolRef === "computer_click") {
+    if (name)
+      return `click ${role ? `the ${role} ` : ""}“${clipName(name)}”`;
+    return role ? `click ${/^[aeiou]/.test(role) ? "an" : "a"} ${role}` : base;
+  }
+  if (toolRef === "computer_type" && name)
+    return `fill in “${clipName(name)}”`;
+  return base;
+}
+function ownBrowserAction(toolRef, target) {
+  if (!toolRef.startsWith("own-browser/"))
+    return;
+  const action = toolRef.slice("own-browser/".length);
+  const element = target && typeof target === "object" ? target.element : undefined;
+  const name = typeof element?.name === "string" ? element.name.replace(/\s+/g, " ").trim() : "";
+  const role = typeof element?.role === "string" ? CONTROL_WORDS[element.role] : undefined;
+  if (action === "click") {
+    if (name)
+      return `click ${role ? `the ${role} ` : ""}“${clipName(name)}” in your browser`;
+    return "click in your browser";
+  }
+  if (action === "type")
+    return name ? `fill in “${clipName(name)}” in your browser` : "type in your browser";
+  return "use your browser";
+}
+function clipName(name) {
+  const chars = Array.from(name);
+  return chars.length > 60 ? `${chars.slice(0, 59).join("")}…` : name;
+}
+function computerFile(target) {
+  if (!target || typeof target !== "object")
+    return;
+  const { filePath } = target;
+  return typeof filePath === "string" && filePath.trim() ? filePath : undefined;
+}
+function inFolder(file, folder) {
+  if (file && folder)
+    return `${file} in ${folder}`;
+  if (folder)
+    return `in ${folder}`;
+  return file || undefined;
+}
+function folderFile(target) {
+  if (!target || typeof target !== "object")
+    return;
+  const { relativePath } = target;
+  return typeof relativePath === "string" && relativePath.trim() && relativePath !== "." ? relativePath : undefined;
+}
+function folderName(target) {
+  if (!target || typeof target !== "object")
+    return;
+  const { displayName } = target;
+  return typeof displayName === "string" && displayName.trim() ? displayName : undefined;
+}
 function goalTools(names) {
   return {
     [names.create]: { running: "Creating a goal", done: "Created a goal" },
@@ -10865,6 +11166,7 @@ export {
   SHOW_APP_ACCESS_TOOL,
   activityLookRun,
   appName,
+  approvalPhrase,
   botLookingBadge,
   botLookingState,
   desktopStepEnding,
@@ -10896,6 +11198,7 @@ export {
   scheduleChoiceLabel,
   scheduleZoneNamed,
   settingsAsk,
+  shareWords,
   unbreakable,
   withoutOpenBotNotes,
   zoneName
