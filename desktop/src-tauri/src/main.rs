@@ -3320,7 +3320,10 @@ fn watch_guest_updates<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 /// Download a newer signed Computer image for a prepared thin native installation, if the feed
 /// has one. Blocking: the schedule's thread, or one of its own when somebody checks for updates.
 fn refresh_native_guest<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
     {
         let Ok(Some(profile)) = native_profile(app) else {
             return;
@@ -3340,7 +3343,10 @@ fn refresh_native_guest<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             ),
         }
     }
-    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+    #[cfg(not(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )))]
     let _ = app;
 }
 

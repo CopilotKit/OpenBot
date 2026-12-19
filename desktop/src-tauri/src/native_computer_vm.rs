@@ -798,7 +798,7 @@ pub(super) fn refresh_guest(profile: &Profile, root: &Path) -> Result<Option<u64
     let Some(policy) = guest_policy(profile)? else {
         return Ok(None);
     };
-    let image_tool = profile.verified_resource("computer-vm/bin/qemu-img", true)?;
+    let image_tool = profile.verified_resource(host::QEMU_IMG, true)?;
     let cache = GuestCache::with_client(root, policy, guest_client()?).map_err(guest_problem)?;
     let image = cache
         .refresh(&image_tool, &GuestProgress::default())
