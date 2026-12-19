@@ -1425,13 +1425,18 @@ echo '{"ok":true}'`,
  * same single try, and a step limit shorter than one stall stops even the retried fetch before its
  * retry. So each such checkout is followed by the same checkout again, run only when the first
  * failed, as GitLab (GET_SOURCES_ATTEMPTS) and Buildkite (the agent's checkout retries) try a whole
- * source step again. A first try that runs after a failure needs a status function in its second
- * try's `if`, or the failed job skips it.
+ * source step again. Between the two, a step clears the first try's `.git`: a try cut off mid-fetch
+ * can leave a half-made repository, which actions/checkout would reuse (on 19 Dec 2026 a second try
+ * stopped at once on "Unable to find current revision in submodule path"); with no `.git` it empties
+ * the folder and starts clean, as Buildkite's agent wipes a failed checkout before it tries again. A
+ * first try that runs after a failure needs a status function in what follows it, or the failed job
+ * skips them.
  */
 type CheckoutStep = {
   id?: string;
   if?: string;
   uses?: string;
+  run?: string;
   with?: Record<string, unknown>;
   "continue-on-error"?: unknown;
   "timeout-minutes"?: unknown;
@@ -1440,13 +1445,23 @@ const isCheckout = (step: CheckoutStep | undefined) =>
   typeof step?.uses === "string" && step.uses.startsWith("actions/checkout@");
 const afterFailure = (step: CheckoutStep | undefined) =>
   /\b(failure|always|cancelled)\(\)/.test(String(step?.if ?? ""));
-const secondTry = (step: CheckoutStep | undefined, id: string | undefined) =>
+const afterFirst = (step: CheckoutStep | undefined, id: string | undefined) =>
   id !== undefined &&
-  isCheckout(step) &&
   [
     `steps.${id}.outcome == 'failure'`,
     `always() && steps.${id}.outcome == 'failure'`,
   ].includes(String(step?.if ?? "").trim());
+const clearing = (first: CheckoutStep) =>
+  `rm -rf "$GITHUB_WORKSPACE${first.with?.path ? `/${String(first.with.path)}` : ""}/.git"`;
+const clears = (
+  step: CheckoutStep | undefined,
+  first: CheckoutStep | undefined,
+) =>
+  first !== undefined &&
+  afterFirst(step, first.id) &&
+  String(step?.run ?? "").trim() === clearing(first);
+const secondTry = (step: CheckoutStep | undefined, id: string | undefined) =>
+  isCheckout(step) && afterFirst(step, id);
 function needsSecondTry(step: CheckoutStep): string | undefined {
   if (!isCheckout(step)) return undefined;
   if (step.with?.["sparse-checkout"] || step.with?.filter)
@@ -1471,19 +1486,35 @@ export function checkoutProblems(where: string, text: string): string[] {
   for (const [job, steps] of lists)
     steps.forEach((step, i) => {
       const what = needsSecondTry(step);
-      if (!what || secondTry(step, steps[i - 1]?.id)) return;
+      if (!what) return;
+      // The second try itself, after the first and the step that clears it.
+      const before = steps[i - 2];
+      if (
+        isCheckout(before) &&
+        secondTry(step, before?.id) &&
+        clears(steps[i - 1], before)
+      )
+        return;
       const at = `${where} ${job} step ${i + 1}`;
+      const id = step.id ?? "<id>";
       if (!step.id) found.push(`${at}: ${what} has no id`);
       if (step["continue-on-error"] !== true)
         found.push(`${at}: ${what} without continue-on-error: true`);
-      const next = steps[i + 1];
-      if (!secondTry(next, step.id)) {
+      const clear = steps[i + 1];
+      if (!clears(clear, step)) {
         found.push(
-          `${at}: not followed by actions/checkout with if: steps.${step.id ?? "<id>"}.outcome == 'failure'`,
+          `${at}: not followed by a step clearing it for the second try (if: steps.${id}.outcome == 'failure', run: ${clearing(step)})`,
         );
         return;
       }
-      if (afterFailure(step) && !afterFailure(next))
+      const next = steps[i + 2];
+      if (!secondTry(next, step.id)) {
+        found.push(
+          `${at}: not followed by actions/checkout with if: steps.${id}.outcome == 'failure'`,
+        );
+        return;
+      }
+      if (afterFailure(step) && !(afterFailure(clear) && afterFailure(next)))
         found.push(
           `${at}: runs after a failure, but its second try's if has no status function, so a failed job skips it`,
         );
@@ -1529,7 +1560,7 @@ jobs:
     expect(checkoutProblems("ci.yml", watched)).toEqual([
       "ci.yml watched step 1: a partial checkout has no id",
       "ci.yml watched step 1: a partial checkout without continue-on-error: true",
-      "ci.yml watched step 1: not followed by actions/checkout with if: steps.<id>.outcome == 'failure'",
+      "ci.yml watched step 1: not followed by a step clearing it for the second try (if: steps.<id>.outcome == 'failure', run: rm -rf \"$GITHUB_WORKSPACE/.git\")",
     ]);
     const kin = `
 jobs:
@@ -1541,6 +1572,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: &v
           sparse-checkout: scripts/cancelled-by.ts
+      - if: always() && steps.checkout.outcome == 'failure'
+        run: rm -rf "$GITHUB_WORKSPACE/.git"
       - if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: *v
@@ -1551,14 +1584,46 @@ jobs:
         with:
           submodules: true
       - if: steps.sub.outcome == 'failure'
+        run: rm -rf "$GITHUB_WORKSPACE/.git"
+      - if: steps.sub.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
+      # The second try straight after the first, over the half-made repository the first left
+      # (19 Dec 2026: "Unable to find current revision in submodule path"), and a clearing of the
+      # wrong folder.
+      - id: bare
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: &b
+          submodules: true
+      - if: steps.bare.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *b
+      - id: pipeline
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: &p
+          path: pipeline
+          sparse-checkout: scripts/gh.sh
+      - if: steps.pipeline.outcome == 'failure'
+        run: rm -rf "$GITHUB_WORKSPACE/.git"
+      - if: steps.pipeline.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *p
 `;
     expect(checkoutProblems("ci.yml", kin)).toEqual([
       "ci.yml verify step 1: runs after a failure, but its second try's if has no status function, so a failed job skips it",
-      "ci.yml verify step 3: the second try's inputs differ from the first's",
-      "ci.yml verify step 3: the second try's timeout differs from the first's",
+      "ci.yml verify step 4: the second try's inputs differ from the first's",
+      "ci.yml verify step 4: the second try's timeout differs from the first's",
+      "ci.yml verify step 7: not followed by a step clearing it for the second try (if: steps.bare.outcome == 'failure', run: rm -rf \"$GITHUB_WORKSPACE/.git\")",
+      "ci.yml verify step 8: a checkout with submodules has no id",
+      "ci.yml verify step 8: a checkout with submodules without continue-on-error: true",
+      "ci.yml verify step 8: not followed by a step clearing it for the second try (if: steps.<id>.outcome == 'failure', run: rm -rf \"$GITHUB_WORKSPACE/.git\")",
+      "ci.yml verify step 9: not followed by a step clearing it for the second try (if: steps.pipeline.outcome == 'failure', run: rm -rf \"$GITHUB_WORKSPACE/pipeline/.git\")",
+      "ci.yml verify step 11: a partial checkout has no id",
+      "ci.yml verify step 11: a partial checkout without continue-on-error: true",
+      "ci.yml verify step 11: not followed by a step clearing it for the second try (if: steps.<id>.outcome == 'failure', run: rm -rf \"$GITHUB_WORKSPACE/pipeline/.git\")",
     ]);
     const fixed = `
 jobs:
@@ -1569,6 +1634,10 @@ jobs:
         continue-on-error: true
         with: &watched-checkout
           sparse-checkout: scripts/watched-on-pull.ts
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        shell: bash
+        run: rm -rf "$GITHUB_WORKSPACE/.git"
       - name: Check out again, the first try having failed
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
