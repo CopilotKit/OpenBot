@@ -20,12 +20,16 @@ const FORMAT: u8 = 1;
 struct Prepared {
     version: u8,
     provider: String,
+    /// The native build that last used this installation. Not a compatibility gate: the record
+    /// format and provider are. A newer Desktop installed over it takes the installation over.
     manifest_sha256: String,
     installation_id: String,
 }
 
 /// A populated provider root must contain its own versioned native provenance.
 /// In particular, a CLI checkpoint or a database found at the same path is not an installation.
+/// A record another build of the same provider and record format wrote is re-pinned to this
+/// build, so updating Desktop keeps the installation.
 pub(super) fn prepared_at(root: &Path, profile: &Profile) -> Result<bool, Problem> {
     installation_id(root, profile).map(|record| record.is_some())
 }
@@ -42,11 +46,11 @@ pub(super) fn installation_id(root: &Path, profile: &Profile) -> Result<Option<S
     {
         return Err(prepare_error("Unsafe native installation record."));
     }
-    let data: Prepared = serde_json::from_reader(File::open(record).map_err(prepare_error)?)
+    let mut data: Prepared = serde_json::from_reader(File::open(&record).map_err(prepare_error)?)
         .map_err(prepare_error)?;
     if data.version != FORMAT
         || data.provider != profile.provider_name()
-        || data.manifest_sha256 != profile.manifest_sha256()
+        || !is_sha256(&data.manifest_sha256)
         || uuid::Uuid::parse_str(&data.installation_id).is_err()
     {
         return Err(prepare_error(
@@ -59,7 +63,35 @@ pub(super) fn installation_id(root: &Path, profile: &Profile) -> Result<Option<S
             "The prepared PostgreSQL data directory is unavailable or unsafe.",
         ));
     }
+    if data.manifest_sha256 != profile.manifest_sha256() {
+        data.manifest_sha256 = profile.manifest_sha256().into();
+        repin(root, &record, &data)?;
+    }
     Ok(Some(data.installation_id))
+}
+
+fn is_sha256(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Replace the record whole: a private sibling, synced, renamed over it, then the root synced.
+fn repin(root: &Path, record: &Path, data: &Prepared) -> Result<(), Problem> {
+    let staged = root.join(format!("{RECORD}.{}", uuid::Uuid::new_v4()));
+    let written = private_record(&staged).and_then(|file| {
+        serde_json::to_writer(&file, data).map_err(prepare_error)?;
+        file.sync_all().map_err(prepare_error)?;
+        fs::rename(&staged, record).map_err(prepare_error)
+    });
+    if written.is_err() {
+        let _ = fs::remove_file(&staged);
+    }
+    written?;
+    File::open(root)
+        .and_then(|directory| directory.sync_all())
+        .map_err(prepare_error)
 }
 
 pub(super) fn prepare(profile: &Profile, selected: &Path) -> Result<(), Problem> {

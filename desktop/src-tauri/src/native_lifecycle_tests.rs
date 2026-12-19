@@ -1072,6 +1072,188 @@ fn prepare_root_is_not_legacy(home: &Path, directory: &Path) -> bool {
                 .join("OpenBot-native/embedded-postgres")
 }
 
+/// Installing a newer native Desktop over a prepared installation is the update path. The record
+/// that build A prepared must not stop build B from launching: B's launch keeps the installation,
+/// takes it over as B's, and its setup window can go on to the license and Start. A root that is
+/// still unusable must reach that window as a problem, not end the launch with no window.
+#[test]
+fn a_newer_native_build_launches_over_an_installation_an_older_build_prepared() {
+    if test_support::isolated_process(
+        "native_lifecycle_tests::a_newer_native_build_launches_over_an_installation_an_older_build_prepared",
+    ) {
+        return;
+    }
+    let home = test_support::temp_root("native-update-launch");
+    fs::create_dir_all(&home).unwrap();
+    std::env::set_var("HOME", &home);
+    let source = home.join("service.rs");
+    let program = home.join("service");
+    fs::write(&source, "fn main() {}").unwrap();
+    test_support::compile_fixture(&source, &program);
+    let digest = format!("{:x}", Sha256::digest(fs::read(&program).unwrap()));
+    // Two builds of the same provider whose manifests differ, so their pins differ.
+    let build = |name: &str, commit: &str| {
+        let bundle = home.join(name);
+        let mut files = serde_json::Map::new();
+        for relative in [
+            "intelligence/bin/intelligence-api",
+            "openbot/bin/openbot",
+            "database/bin/postgres",
+        ] {
+            let target = bundle.join(relative);
+            fs::create_dir_all(target.parent().unwrap()).unwrap();
+            fs::copy(&program, target).unwrap();
+            files.insert(
+                relative.into(),
+                serde_json::json!({"sha256": digest, "executable": true}),
+            );
+        }
+        // The license status names these. With no license imported, neither one runs.
+        let target = bundle.join("intelligence/bin/bun");
+        fs::copy(&program, target).unwrap();
+        files.insert(
+            "intelligence/bin/bun".into(),
+            serde_json::json!({"sha256": digest, "executable": true}),
+        );
+        let helper = b"export {};\n";
+        fs::write(bundle.join("intelligence/bin/operator-license.mjs"), helper).unwrap();
+        files.insert(
+            "intelligence/bin/operator-license.mjs".into(),
+            serde_json::json!({
+                "sha256": format!("{:x}", Sha256::digest(helper)), "executable": false
+            }),
+        );
+        let manifest = serde_json::to_vec(&serde_json::json!({
+            "version": 1, "target": "aarch64-apple-darwin", "provider": "embedded-postgres",
+            "intelligence_commit": commit, "files": files
+        }))
+        .unwrap();
+        fs::write(bundle.join("manifest.json"), &manifest).unwrap();
+        let pin = format!("{:x}", Sha256::digest(&manifest));
+        let profile = native_vnext::Profile::verify(&bundle, &pin).unwrap();
+        (profile, pin)
+    };
+    let (old, old_pin) = build("build-a", "a52a20fcccad2ae508f3c9ce909087c64854b559");
+    let (new, new_pin) = build("build-b", "b52a20fcccad2ae508f3c9ce909087c64854b559");
+    assert_ne!(old_pin, new_pin);
+
+    // Build A's prepared installation, published the way Prepare publishes it.
+    let root = old.root(None).unwrap();
+    fs::create_dir_all(root.join("postgres")).unwrap();
+    let record = root.join(".openbot-native-vnext.json");
+    let id = uuid::Uuid::new_v4().to_string();
+    fs::write(
+        &record,
+        serde_json::to_vec(&serde_json::json!({
+            "version": 1, "provider": "embedded-postgres",
+            "manifest_sha256": old_pin, "installation_id": id
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    for (path, mode) in [
+        (&root, 0o700),
+        (&root.join("postgres"), 0o700),
+        (&record, 0o600),
+    ] {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+    assert_eq!(
+        native_lifecycle::installation_id(&root, &old).unwrap(),
+        Some(id.clone())
+    );
+
+    // Build B launches over it.
+    let launch = |profile| {
+        let shell = Shell::default();
+        assert!(shell.native_vnext.set(Ok(Some(profile))).is_ok());
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context.config_mut().identifier =
+            "ai.copilotkit.openbot.desktop.native.embedded-postgres".into();
+        let app = tauri::test::mock_builder()
+            .manage(shell)
+            .invoke_handler(tauri::generate_handler![
+                native_operator_license_commands::native_operator_license_status
+            ])
+            .build(context)
+            .unwrap();
+        let launched = initialize_local_installation(app.handle(), false);
+        (app, launched)
+    };
+    let (app, launched) = launch(new);
+    println!("build B launch over build A's prepared installation: {launched:?}");
+    assert!(
+        matches!(launched, Ok(None)),
+        "a newer native build must launch over the installation an older build prepared, got {launched:?}"
+    );
+    let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    let url = window.url().unwrap();
+    *app.state::<Shell>().setup_url.lock().unwrap() = Some(url.to_string());
+    let status = || {
+        tauri::test::get_ipc_response(
+            &window,
+            tauri::webview::InvokeRequest {
+                cmd: "native_operator_license_status".into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: url.clone(),
+                body: tauri::ipc::InvokeBody::Json(serde_json::json!({})),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.into(),
+            },
+        )
+        .map(|response| response.deserialize::<serde_json::Value>().unwrap())
+    };
+    let shown = status();
+    println!("build B setup window license status: {shown:?}");
+    assert_eq!(shown.unwrap(), serde_json::json!({"status": "missing"}));
+    let profile = native_profile(app.handle()).unwrap().unwrap();
+    assert_eq!(
+        native_lifecycle::installation_id(&root, profile).unwrap(),
+        Some(id.clone()),
+        "the update keeps the same installation"
+    );
+    let kept: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    assert_eq!(kept["manifest_sha256"], new_pin.as_str());
+    assert_eq!(kept["installation_id"], id.as_str());
+    assert_eq!(
+        fs::metadata(&record).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+
+    // A root that is still unusable keeps the window and shows the problem there.
+    fs::remove_file(&record).unwrap();
+    fs::write(root.join("unrelated"), "not an installation").unwrap();
+    let (app, launched) = launch(old);
+    println!("launch over a folder that already contains data: {launched:?}");
+    assert!(matches!(launched, Ok(None)), "got {launched:?}");
+    let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    *app.state::<Shell>().setup_url.lock().unwrap() = Some(window.url().unwrap().to_string());
+    let shown = tauri::test::get_ipc_response(
+        &window,
+        tauri::webview::InvokeRequest {
+            cmd: "native_operator_license_status".into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: window.url().unwrap(),
+            body: tauri::ipc::InvokeBody::Json(serde_json::json!({})),
+            headers: Default::default(),
+            invoke_key: tauri::test::INVOKE_KEY.into(),
+        },
+    )
+    .map(|response| response.deserialize::<serde_json::Value>().unwrap());
+    println!("setup window status for that folder: {shown:?}");
+    assert_eq!(
+        shown.unwrap_err()["detail"],
+        "The native installation folder already contains data."
+    );
+    fs::remove_dir_all(&home).unwrap();
+}
+
 #[test]
 fn saved_connected_startup_ignores_missing_native_resources() {
     let resources = test_support::temp_root("missing-native-resources");
@@ -1096,7 +1278,12 @@ fn saved_connected_startup_ignores_missing_native_resources() {
     println!("saved Connected with missing native resources: {connected:?}");
     assert!(matches!(connected, Ok(None)));
     assert!(app.state::<Shell>().selected_root.lock().unwrap().is_none());
-    assert!(initialize_local_installation(app.handle(), false).is_err());
+    // Local launch keeps its window too; the setup window's native commands show the problem.
+    assert!(matches!(
+        initialize_local_installation(app.handle(), false),
+        Ok(None)
+    ));
+    assert!(native_profile(app.handle()).is_err());
     fs::remove_dir_all(resources).unwrap();
 }
 
