@@ -215,19 +215,23 @@ export function decisionDescription(
 }
 
 /**
- * Under the request's title: why it asks, for a hand-off that it is the person's to do, or for a
- * share with another person's Bot, who reads it ("Pipeline belongs to someone else, so they can read
- * the text below."), as the web card says it.
+ * Under the request's title, as the web card says it: for a share with another person's Bot, what it
+ * shares, who reads it and why (shared/tool-name.ts `shareWords`); otherwise why it asks, or for a
+ * hand-off that it is the person's to do.
  */
 export function approvalCaption(
   action: ApprovalActionWords,
 ): string | undefined {
   return (
+    shareWords(action)?.caption ??
     action.policy?.reason ??
-    (handsOff(action)
-      ? "This one is yours to do."
-      : shareWords(action)?.caption)
+    (handsOff(action) ? "This one is yours to do." : undefined)
   );
+}
+
+/** Whether a share's text is instructions for another person's Bot, shown only when asked. */
+export function shareForBot(action: ApprovalActionWords): boolean {
+  return shareWords(action)?.forBot === true;
 }
 
 /** Whether a request is one to share something private with other people (`openbot/share_private_information`). */
@@ -739,11 +743,18 @@ export function approvalCard(action: ApprovalActionWords): {
   stacked?: true;
   /** What a share would send, whole: drawn as the text it is, never as "Preview", "Audience" and "Recipients". */
   text?: string;
+  /** The text is instructions for another person's Bot, shown only when asked. */
+  forBot?: true;
 } {
   const caption = approvalCaption(action);
   if (isShare(action)) {
     const text = approvalShareText(action);
-    return { caption, lines: [], ...(text ? { text } : {}) };
+    return {
+      caption,
+      lines: [],
+      ...(text ? { text } : {}),
+      ...(shareForBot(action) ? { forBot: true as const } : {}),
+    };
   }
   const change = approvalChange(action.target, action.toolRef);
   if (!change)

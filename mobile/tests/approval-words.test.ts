@@ -691,12 +691,15 @@ test("a share with another person's Bot reads as the web card does: who reads it
   );
   expect(title).not.toContain("handoff");
   expect(title).not.toContain("1Mt7tF67");
+  // A Bot named after a framework reads as someone's Bot, never as if it were OpenBot's engine.
+  expect(title).toContain("someone else's Bot “LangGraph (TypeScript)”");
   const card = approvalCard(chiefOfStaffShare);
-  // The sentence that says who reads it, the web card's own (shared/tool-name.ts `shareWords`).
+  // What it shares, who reads it and why: the web card's own sentence (shared/tool-name.ts `shareWords`).
   expect(card.caption).toBe(webShareWords(chiefOfStaffShare)?.caption);
-  expect(card.caption).toContain("LangGraph (TypeScript)");
-  // The whole text, as text, and none of the server's fields as rows.
+  expect(card.caption).toBeTruthy();
+  // The instructions for the other Bot are kept whole, shown only when asked, never as rows.
   expect(card.text).toBe(LOOK_TEXT);
+  expect(card.forBot).toBe(true);
   expect(card.lines).toEqual([]);
   // The same on the Notifications screen, which draws its rows from these.
   expect(approvalCaption(chiefOfStaffShare)).toBe(card.caption);
@@ -710,9 +713,21 @@ test("a share with another person's Bot reads as the web card does: who reads it
       audience: "Sam Rivera's Bot “LangGraph (TypeScript)”",
     },
   };
-  expect(approvalTitle(named, "Chief of Staff")).toContain(
-    "Sam Rivera's Bot “LangGraph (TypeScript)”",
+  expect(approvalTitle(named, "Chief of Staff")).toBe(
+    "Chief of Staff wants to share your private information with Sam Rivera's Bot “LangGraph (TypeScript)”",
   );
+  // The sentence names who reads it.
+  expect(approvalCaption(named)).toContain("Sam Rivera can read");
+  // A post to a group is what its people will read, so it shows as it is.
+  const group = {
+    botId: "scout",
+    toolRef: "openbot/share_private_information",
+    scope: "group:g-1:members:abc",
+    args: { audience: "Launch planning", recipients: 3, preview: "Hi all" },
+    target: { kind: "group", id: "g-1" },
+  };
+  expect(approvalCard(group).forBot).toBeUndefined();
+  expect(approvalCard(group).text).toBe("Hi all");
 });
 
 /*

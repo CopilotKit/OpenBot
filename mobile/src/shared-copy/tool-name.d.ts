@@ -65,14 +65,17 @@ export function approvalPhrase(
 ): string;
 
 /**
- * What a request to share something private says under its title: who reads it, as one sentence, and the text itself
- * (shared/tool-name.ts). Undefined for any other request.
+ * What a request to share something private says under its title: what is shared, who reads it and why, and the text
+ * itself, which is instructions for another Bot when `forBot` (shared/tool-name.ts). Undefined for any other request.
  */
 export function shareWords(action: {
   toolRef: string;
+  scope?: string;
   target?: unknown;
   args?: unknown;
-}): { caption: string | undefined; text: string | undefined } | undefined;
+}):
+  | { caption: string | undefined; text: string | undefined; forBot: boolean }
+  | undefined;
 
 /**
  * How a step on a person's Windows computer ended when it didn't simply happen, read from its answer as text

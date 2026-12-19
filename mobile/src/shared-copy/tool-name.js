@@ -7735,6 +7735,13 @@ function approvalParts(action, titleOf, whose) {
     if (typeof handOff === "string" && handOff.trim())
       return { action: "hand this to", place: handOff.trim(), joiner: "" };
     const label = typeof audience === "string" ? audience.trim() : "";
+    const bot = anotherPersonsBot(action.scope, label);
+    if (bot)
+      return {
+        action: "share your private information with",
+        place: bot.said,
+        joiner: ""
+      };
     const sent = /^([^\s:]+):\s+(.+)$/.exec(label);
     if (sent?.[1] && sent[2])
       return {
@@ -7816,15 +7823,29 @@ var INTERNAL_ARGS = new Set([
 ]);
 var PRIVATE_SHARE_TOOL_REF = "openbot/share_private_information";
 var HANDOFF_TOOL_REF = "bot/message_bot";
+function anotherPersonsBot(scope, label) {
+  if (!scope.startsWith("handoff:") || !label)
+    return;
+  const named = /^(.+)'s Bot “.+”$/.exec(label);
+  if (named?.[1])
+    return { said: label, owner: named[1] };
+  return { said: `someone else's Bot “${label}”`, owner: undefined };
+}
 function shareWords(action) {
   if (action.toolRef !== PRIVATE_SHARE_TOOL_REF)
     return;
   const share = action.args ?? {};
-  const handedTo = typeof share.handOff === "string" ? share.handOff : action.target?.kind === "handoff" && typeof share.audience === "string" ? share.audience : undefined;
-  return {
-    caption: handedTo ? typeof share.handOff === "string" ? `${handedTo} belongs to someone else, so this also shares the text below with them.` : `${handedTo} belongs to someone else, so they can read the text below.` : undefined,
-    text: typeof share.preview === "string" && share.preview.trim() ? share.preview : undefined
-  };
+  const text = typeof share.preview === "string" && share.preview.trim() ? share.preview : undefined;
+  const kind = action.target?.kind;
+  const scope = action.scope ?? (kind === "handoff" ? `handoff:${String(action.target.id ?? "")}` : "");
+  const label = typeof share.audience === "string" ? share.audience.trim() : "";
+  const bot = anotherPersonsBot(scope, label);
+  if (!bot)
+    return { caption: undefined, text, forBot: false };
+  const reader = bot.owner ?? "That Bot's owner";
+  const read = `${reader} can read the instructions it gets, which may include things from your private conversations.`;
+  const caption = typeof share.handOff === "string" && share.handOff.trim() ? `This hands the work to ${bot.said}. ${read}` : `This asks that Bot to do part of the work for you. ${read}`;
+  return { caption, text, forBot: true };
 }
 var STRUCTURE_KEYS = new Set(["type", "style", "emoji", "verbatim"]);
 var WHERE_WORDS = new Set([

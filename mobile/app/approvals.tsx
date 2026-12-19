@@ -28,6 +28,7 @@ import {
   decisionLabel,
   isShare,
   type PhoneDecision,
+  shareForBot,
 } from "../src/approval-words";
 import { ShareText } from "../src/approval-lines";
 import { authClient } from "../src/auth";
@@ -354,7 +355,9 @@ export default function TasksScreen() {
             </Text>
           ) : null}
           {change ? <ChangeRows change={change} /> : null}
-          {shared ? <ShareText text={shared} /> : null}
+          {shared ? (
+            <ShareText text={shared} forBot={shareForBot(request.action)} />
+          ) : null}
           {details.length > 0 ? (
             <View className="mt-1 gap-1.5">
               {details.map((line) => (

@@ -12,9 +12,29 @@ const SHARE_LINES = 6;
  * lines in a quiet box, then Show all to read the rest in place. Never its fields ("Preview", "Audience",
  * "Recipients"): the sentence above already says who reads it. The person allows only text they could read in full.
  */
-export function ShareText({ text }: { text: string }) {
+export function ShareText({
+  text,
+  forBot = false,
+}: {
+  text: string;
+  /** Instructions for another person's Bot: the caption says what they are, and they show on Show the instructions. */
+  forBot?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [long, setLong] = useState(false);
+  const [shown, setShown] = useState(!forBot);
+  if (!shown)
+    return (
+      <Button
+        size="sm"
+        variant="ghost"
+        className="self-start"
+        accessibilityState={{ expanded: false }}
+        onPress={() => setShown(true)}
+      >
+        Show the instructions
+      </Button>
+    );
   return (
     <View className="gap-1">
       <View className="rounded-lg bg-muted px-3 py-2">
@@ -56,7 +76,8 @@ export function ApprovalLines({
 }: {
   card: ReturnType<typeof approvalCard>;
 }) {
-  if (card.text) return <ShareText text={card.text} />;
+  if (card.text)
+    return <ShareText text={card.text} forBot={card.forBot === true} />;
   if (card.stacked)
     return (
       <View className="gap-2">
