@@ -542,6 +542,81 @@ describe.skipIf(!asked)("Self-Contained welcome disk guidance", () => {
           await page.close();
         }
       });
+
+      /*
+       * Away from a saved connection, picking this computer shows what it needs above the Continue
+       * that switches. That Continue starts the same setup as a first run, so the figure is the same.
+       */
+      test(`${mode} switching from a saved connection at ${width}x${height}`, async () => {
+        const page = await browser.newPage({
+          viewport: { width, height },
+          userAgent,
+        });
+        try {
+          await page.addInitScript(`
+            let control;
+            Object.defineProperty(globalThis, "__workbench", {
+              configurable: true,
+              get: () => control,
+              set: (next) => {
+                control = next;
+                next.setAnswer("connection", {
+                  mode: "value",
+                  value: {
+                    mode: "connected",
+                    address: "https://openbot.example.com",
+                    signedIn: false,
+                  },
+                });
+                next.setAnswer("take_connection_notice", {
+                  mode: "value",
+                  value: null,
+                });
+                next.setAnswer("already_configured", {
+                  mode: "value",
+                  value: {
+                    values: {},
+                    saved: { modelApiKeys: {}, modelSessions: {} },
+                    ${nativeMacFreshSetup ? "nativeMacFreshSetup: true," : ""}
+                  },
+                });
+              },
+            });
+          `);
+          await open(page);
+          await page
+            .locator('input[name="hosting"][value="this-computer"]')
+            .click();
+          const needs = page.getByRole("region", {
+            name: "What this computer needs",
+          });
+          await needs.waitFor();
+          // The switching variant: Continue signs out of the saved connection first.
+          await page.getByRole("button", { name: "Continue" }).waitFor();
+          const disk = page.locator(".needs-list li", {
+            hasText: "free disk space",
+          });
+          // What the switch would set up is read once this computer is picked: let that land.
+          await page
+            .locator(".needs-list li", { hasText: expected })
+            .waitFor({ timeout: 4_000 })
+            .catch(() => {});
+          await settled(page);
+          const guidance = await disk.textContent();
+          if (process.env.OPENBOT_DISK_GUIDANCE_SCREENSHOTS) {
+            await disk.evaluate((row) =>
+              row.scrollIntoView({ block: "nearest" }),
+            );
+            await page.screenshot({
+              path: `${process.env.OPENBOT_DISK_GUIDANCE_SCREENSHOTS}/switching-${mode.replace(" ", "-")}-${width}x${height}.png`,
+            });
+          }
+          console.log(`switching ${mode} ${width}x${height}: ${guidance}`);
+          expect(guidance).toBe(expected);
+        } finally {
+          await page.close();
+        }
+      });
     }
   }
 });
