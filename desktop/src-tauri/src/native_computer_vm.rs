@@ -382,14 +382,16 @@ impl ManagedComputer {
                 "SystemRoot",
                 std::env::var_os("SystemRoot").unwrap_or_default(),
             ),
-            pair("TEMP", &scratch.0),
-            pair("TMP", &scratch.0),
+            pair("TEMP", plain(&scratch.0)),
+            pair("TMP", plain(&scratch.0)),
         ];
-        // Windows QEMU finds its own files beside a plain executable path, never a `\\?\` one.
+        // Windows QEMU finds its own files beside a plain executable path, never a `\\?\` one,
+        // and runs from a plain working directory: a Start root is canonical, so `\\?\`.
         let qemu = plain(&qemu);
+        let directory = plain(&scratch.0);
         let spec = Launch {
             executable: &qemu,
-            directory: &scratch.0,
+            directory: &directory,
             args: &args,
             env: &environment,
             port,
