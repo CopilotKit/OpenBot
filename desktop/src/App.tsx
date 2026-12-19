@@ -267,6 +267,26 @@ function waitToReopen(
   });
 }
 
+/** Where setup on this computer is: the folder chosen for it, or the default. */
+function setupRoot(): Promise<string> {
+  return Promise.all([
+    invoke<string | null>("selected_root").catch((error: unknown) => {
+      // Older shells may not implement this read. A profile refusal from this shell must stop
+      // setup rather than send the renderer to its default installation.
+      if (error && typeof error === "object" && "said" in error) throw error;
+      return null;
+    }),
+    invoke<string>("default_root"),
+  ]).then(([selected, fallback]) => selected || fallback);
+}
+
+/** What a previous run already wrote under `root`, or null when the shell can't say. */
+function alreadyConfigured(root: string): Promise<AlreadyConfigured | null> {
+  return invoke<AlreadyConfigured>("already_configured", {
+    root: root.trim(),
+  }).catch(() => null);
+}
+
 /**
  * Asks where OpenBot runs before anything else. On this computer, setup carries on exactly as it
  * did (`LocalSetup`). Connected to an OpenBot that runs elsewhere, none of that is mounted, so
@@ -287,6 +307,18 @@ function Setup() {
   const alive = useRef(true);
   // Stop reconnecting: ends the wait, and the next go is not made.
   const stopReconnecting = useRef<(() => void) | null>(null);
+  // Away from a saved connection with this computer picked: the setup its Continue starts may be
+  // native Mac's, which asks for less disk. Read only once this computer is picked.
+  const [nativeMacFreshSetup, setNativeMacFreshSetup] = useState(false);
+  const readNativeMacFreshSetup = useCallback(() => {
+    void setupRoot()
+      .then(alreadyConfigured)
+      .then((configured) => {
+        if (alive.current)
+          setNativeMacFreshSetup(configured?.nativeMacFreshSetup === true);
+      })
+      .catch(() => {});
+  }, []);
   useEffect(() => {
     alive.current = true;
     if (!asked.current) {
@@ -350,6 +382,8 @@ function Setup() {
           onConnect={() => {}}
           // This computer's radio only picks it: its Continue switches (`use_this_computer`).
           switchesConnection
+          onThisComputerPicked={readNativeMacFreshSetup}
+          nativeMacFreshSetup={nativeMacFreshSetup}
           // The saved choice goes back to this computer, then setup carries on as a first run.
           onThisComputer={async () => {
             await invoke("use_this_computer");
@@ -809,20 +843,9 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         return found;
       })
       .catch(() => null);
-    Promise.all([
-      invoke<string | null>("selected_root").catch((error: unknown) => {
-        // Older shells may not implement this read. A profile refusal from this shell must stop
-        // setup rather than send the renderer to its default installation.
-        if (error && typeof error === "object" && "said" in error) throw error;
-        return null;
-      }),
-      invoke<string>("default_root"),
-      restartOwed,
-      interruptedRun,
-    ])
-      .then(async ([selected, fallback, owed, interrupted]) => {
+    Promise.all([setupRoot(), restartOwed, interruptedRun])
+      .then(async ([found, owed, interrupted]) => {
         if (!active) return;
-        const found = selected || fallback;
         setRoot(found);
         /*
          * Arrive filled in when a previous run already wrote these.
@@ -831,10 +854,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
          * a dotfile in a text editor — the exact thing this product exists not to require. Their own
          * file, read back to them on their own machine.
          */
-        const configured = await invoke<AlreadyConfigured>(
-          "already_configured",
-          { root: found.trim() },
-        ).catch(() => null);
+        const configured = await alreadyConfigured(found);
         if (!active) return;
         setNativeMacFreshSetup(configured?.nativeMacFreshSetup === true);
         if (configured) {

@@ -2492,9 +2492,13 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
   await userEvent.click(selfContained);
   expect(selfContained).toHaveProperty("checked", true);
   await new Promise((resolve) => setTimeout(resolve, 30));
+  // Only read, for what this computer needs: whether its setup would be native Mac's.
   expect(asked().map((call) => call.command)).toEqual([
     "connection",
     "take_connection_notice",
+    "selected_root",
+    "default_root",
+    "already_configured",
   ]);
   expect(setupEvents()).toEqual([
     { event: { kind: "step_viewed", step: "connect_openbot" } },
@@ -2503,8 +2507,8 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
   await userEvent.click(view.getByRole("button", { name: "Continue" }));
   await view.findByRole("button", { name: "Install" });
   const commands = asked().map((call) => call.command);
-  expect(commands.indexOf("use_this_computer")).toBe(2);
-  expect(commands).toContain("already_configured");
+  expect(commands.indexOf("use_this_computer")).toBe(5);
+  expect(commands.lastIndexOf("already_configured")).toBeGreaterThan(5);
   // The window then says the first screen of the setup this computer starts, as the shell's own
   // IPC test of `use_this_computer` takes it to.
   expect(setupEvents()).toEqual([

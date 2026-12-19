@@ -139,7 +139,10 @@ export function Welcome({
   onInstall,
   failure,
   switchesConnection = false,
+  onThisComputerPicked,
 }: {
+  /** With `switchesConnection`: this computer's radio was picked, before its Continue. */
+  onThisComputerPicked?: () => void;
   hosting: Hosting;
   /**
    * Going back to this computer switches away from a saved connection (`use_this_computer`): it
@@ -247,6 +250,7 @@ export function Welcome({
     if (switchesConnection) {
       setThisComputerPicked(true);
       setSwitching(false);
+      onThisComputerPicked?.();
     } else void connecting.leave();
   };
   // Back from the address: the choices again, with what the screen first picks picked.
@@ -468,6 +472,7 @@ export function Welcome({
               )
             }
             resumes
+            nativeMacFreshSetup={nativeMacFreshSetup}
           />
         ) : (
           <SelfContained
