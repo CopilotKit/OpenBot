@@ -53,7 +53,7 @@ Dir.mktmpdir("native-guest-fixtures") do |work|
         "--sequence", "11", "--minimum-eligible-sequence", "10",
         "--origin", "https://downloads.example.test", "--qemu-img", qemu_img,
         "--launcher", "1", "--firmware", "uefi-v1", "--boot-policy", "boot-v1", "--data-layout", "data-v1",
-        "--signing-key", key, "--output", output)
+        "--signing-key", key, "--first-on-channel", "--output", output)
     FileUtils.cp(File.join(output, "guest-delivery.json"), here)
     FileUtils.cp(File.join(output, "receipt.json"), here)
     FileUtils.cp(File.join(output, "guests/aarch64-apple-darwin/stable/descriptor.json"), here)
