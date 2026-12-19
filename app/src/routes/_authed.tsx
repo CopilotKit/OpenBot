@@ -27,17 +27,25 @@ import { showBeingDeleted } from "../lib/account-deletion/being-deleted";
 import { deletionUnfinished } from "../lib/account-deletion/queries";
 import { aiConnectionRequired } from "../lib/ai-connection/queries";
 import {
+  forgetSignUpClick,
+  keepSignUpClick,
+  signsInThroughCloud,
+  signUpClickApart,
+  withSignUpAttributionAsSent,
+} from "../lib/auth/hosted";
+import {
   connectedThroughDesktop,
   signInRefusedThroughDesktop,
 } from "../lib/auth/mutations";
 import {
   type AuthenticatedUser,
   authKeys,
+  authProvidersQueryOptions,
   needsOnboarding,
   refusedForNotBeingItsApp,
   signedInUser,
 } from "../lib/auth/queries";
-import { signInReturnPath } from "../lib/auth/resume";
+import { resumeUrlFor, signInReturnPath } from "../lib/auth/resume";
 import { fittedReturnPath } from "../lib/auth/return-address";
 import { forgetSignedIn, rememberSignedIn } from "../lib/auth/was-signed-in";
 import { CopilotProvider } from "../lib/copilot/provider";
@@ -228,13 +236,51 @@ async function guard({ context, location, preload }: GuardArgs) {
      * `?ask=`, the what-if page's action) goes as its path, its query kept in this tab until
      * sign-in brings them back (`fittedReturnPath`); a hover keeps nothing.
      */
-    const next = invitationIn(location.pathname)
-      ? undefined
-      : signInReturnPath(
-          preload ? location.href : fittedReturnPath(location.href),
-        );
+    let next: string | undefined;
+    if (preload)
+      next = invitationIn(location.pathname)
+        ? undefined
+        : signInReturnPath(location.href);
+    else if (
+      await signsInThroughCloud(
+        async () =>
+          (
+            await context.queryClient.ensureQueryData(
+              authProvidersQueryOptions(),
+            )
+          ).hosted,
+      )
+    ) {
+      const landing = invitationIn(location.pathname)
+        ? undefined
+        : signUpClickApart(
+            // An ad click goes as the visitor's address carried it, not as the router rewrote it.
+            withSignUpAttributionAsSent(location.href, window.location),
+            window.location.origin,
+          );
+      next = landing && signInReturnPath(fittedReturnPath(landing.path));
+      /*
+       * The click of a landing too long to carry waits in this tab for the sign-in screen returning
+       * to exactly this page (`keepSignUpClick`), not parked with the rest of its query; any other
+       * visit sent here forgets one kept before.
+       */
+      keepSignUpClick(
+        resumeUrlFor(window.location.origin, undefined, next),
+        landing?.attribution,
+      );
+    }
+    // Any other OpenBot (or none read): the page as it was, nothing of an ad click read or kept, and
+    // none kept by an earlier visit left for the sign-in screen.
+    else {
+      forgetSignUpClick();
+      next = invitationIn(location.pathname)
+        ? undefined
+        : signInReturnPath(fittedReturnPath(location.href));
+    }
     throw redirect({ to: "/sign", search: next ? { next } : {} });
   }
+  // Somebody is signed in: a click a long landing kept for the sign-in has gone with it.
+  if (!preload) forgetSignUpClick();
   /*
    * The last model list, Bots and apps this browser saw for this person, back in the cache before
    * any screen asks for them, so the composer and its model picker draw at once and refresh quietly

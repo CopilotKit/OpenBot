@@ -99,6 +99,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "as the person types a comment, their own draft",
   },
+  "app/src/lib/auth/hosted.ts": {
+    calls: 1,
+    when: "once, as OpenBot Cloud sends a visitor with an ad click too long to carry to sign in (sessionStorage)",
+  },
   "app/src/lib/auth/kept-typing.ts": {
     calls: 1,
     when: "once, as a sign-in renews over unsent words",
