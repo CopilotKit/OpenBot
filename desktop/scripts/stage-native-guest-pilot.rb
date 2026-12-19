@@ -64,8 +64,8 @@ def verify_inventory(directory, records)
         record = records[relative]
         abort "Undeclared resource: #{relative}" unless record
         mode = metadata.mode & 0o777
-        if record.fetch("executable") && (mode & 0o111).zero?
-            abort "Resource is not executable: #{relative}"
+        if record.fetch("executable") && (mode & 0o100).zero?
+            abort "Resource is not executable by its owner: #{relative}"
         end
         unless Digest::SHA256.file(path).hexdigest == record.fetch("sha256")
             abort "Resource SHA-256 mismatch: #{relative}"

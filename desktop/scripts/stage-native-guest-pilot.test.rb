@@ -28,14 +28,17 @@ Dir.mktmpdir("openbot-native-guest-stage-test-") do |root|
     Dir.mkdir(output, 0o700)
     guest = "computer-vm/base.qcow2"
     policy_path = "computer-vm/guest-delivery.json"
+    program = "database/bin/postgres"
+    helper_data = "openbot/bin/artifacts-bucket.mjs"
     executables = %w[
         computer-vm/bin/qemu-system-aarch64 computer-vm/bin/qemu-img
         database/bin/postgres intelligence/bin/intelligence-api openbot/bin/openbot
     ]
-    data = [guest, "computer-vm/share/edk2-aarch64-code.fd", "computer-vm/share/edk2-arm-vars.fd"]
+    data = [guest, "computer-vm/share/edk2-aarch64-code.fd", "computer-vm/share/edk2-arm-vars.fd", helper_data]
     records = (executables + data).to_h do |name|
         executable = executables.include?(name)
-        path = fixture_file(source, name, "fixture bytes for #{name}\n", executable ? 0o755 : 0o644)
+        mode = executable || name == helper_data ? 0o755 : 0o644
+        path = fixture_file(source, name, "fixture bytes for #{name}\n", mode)
         [name, { "sha256" => digest(path), "executable" => executable }]
     end
     manifest = {
@@ -71,6 +74,10 @@ Dir.mktmpdir("openbot-native-guest-stage-test-") do |root|
     receipt = JSON.parse(File.binread(File.join(pair, "receipt.json")))
     assert(JSON.parse(stdout) == receipt, "Reported and staged receipts differ")
     puts "PASS paired staging preserves bundled bytes and moves exactly the guest"
+    assert((File.stat(File.join(thin, helper_data)).mode & 0o777) == 0o755 &&
+        thin_manifest.fetch("files").fetch(helper_data).fetch("executable") == false,
+        "Helper data did not keep its mode and manifest classification")
+    puts "PASS executable helper data is preserved"
 
     _, stderr, status = Open3.capture3(*command)
     assert(!status.success? && stderr.include?("empty"), "Existing stage was not preserved")
@@ -84,13 +91,19 @@ Dir.mktmpdir("openbot-native-guest-stage-test-") do |root|
     assert(!status.success? && stderr.include?("policy") && Dir.empty?(rejected), "Unpinned policy entered the stage")
     puts "PASS policy with wrong pin is refused"
 
-    fixture_file(source, "database/bin/postgres", "changed non-guest bytes", 0o755)
+    File.chmod(0o645, File.join(source, program))
     _, stderr, status = Open3.capture3(*base_command, policy_pin, rejected)
-    assert(!status.success? && stderr.include?("database/bin/postgres") && Dir.empty?(rejected),
+    assert(!status.success? && stderr.include?(program) && Dir.empty?(rejected),
+        "Resource without owner execute permission was staged or left a partial result")
+    puts "PASS declared program without owner execute permission leaves no partial stage"
+
+    fixture_file(source, program, "changed non-guest bytes", 0o755)
+    _, stderr, status = Open3.capture3(*base_command, policy_pin, rejected)
+    assert(!status.success? && stderr.include?(program) && Dir.empty?(rejected),
         "Changed non-guest resource was accepted or left a partial result")
-    File.unlink(File.join(source, "database/bin/postgres"))
+    File.unlink(File.join(source, program))
     _, stderr, status = Open3.capture3(*base_command, policy_pin, rejected)
-    assert(!status.success? && stderr.include?("database/bin/postgres") && Dir.empty?(rejected),
+    assert(!status.success? && stderr.include?(program) && Dir.empty?(rejected),
         "Missing non-guest resource was accepted or left a partial result")
     puts "PASS changed and missing non-guest resources leave no partial stage"
 end
