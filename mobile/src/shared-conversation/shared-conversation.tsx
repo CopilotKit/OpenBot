@@ -55,7 +55,11 @@ import type {
 } from "../api/generated/model";
 import { ApprovalLines } from "../approval-lines";
 import { readConversation } from "../conversation-read";
-import { approvalCard, approvalTitle } from "../approval-words";
+import {
+  approvalCard,
+  approvalTitle,
+  sharedApprovalChoices,
+} from "../approval-words";
 import {
   AccessLost,
   BotOrb,
@@ -957,8 +961,13 @@ export function Waits({
 }) {
   const botName = (id: string) => names.bots.get(id) ?? "A Bot";
   const personName = (id: string) => names.people.get(id) ?? "someone who left";
+  // A card only where the server takes an answer from this reader (`sharedApprovalChoices`).
   const mine = waits.filter(
-    (wait) => wait.askedFor === me && wait.kind === "approval" && wait.approval,
+    (wait) =>
+      wait.askedFor === me &&
+      wait.kind === "approval" &&
+      wait.approval &&
+      sharedApprovalChoices(wait.approval.allowedDecisions).length > 0,
   );
   const myQuestions = waits.filter(
     (wait) => wait.askedFor === me && wait.kind === "question" && wait.question,
@@ -974,17 +983,25 @@ export function Waits({
       {mine.map((wait) => {
         const approval = wait.approval;
         if (!approval) return null;
+        // Only what the server takes from this reader: Don't allow alone for a member who may only read.
+        const choices = sharedApprovalChoices(approval.allowedDecisions);
+        const allows = choices.includes("allow_once");
         // Headed as a chat's approval is, the Bot first ("Planner wants to run a command on its computer"), so
         // "its" is the Bot's; with what it would do under it, as the web card shows the command.
         return (
           <DecisionCard
             key={approval.id}
             title={approvalTitle(approval.action, botName(wait.botId))}
-            caption={`${botName(wait.botId)} asks before it does this. A shared conversation offers no standing answer.`}
-            options={[
-              { value: "allow", label: "Allow once" },
-              { value: "deny", label: "Don't allow" },
-            ]}
+            caption={
+              allows
+                ? `${botName(wait.botId)} asks before it does this. A shared conversation offers no standing answer.`
+                : `${botName(wait.botId)} asks before it does this. You can read this conversation but not post in it, so you can stop this but not allow it.`
+            }
+            options={choices.map((choice) =>
+              choice === "allow_once"
+                ? { value: "allow", label: "Allow once" }
+                : { value: "deny", label: "Don't allow" },
+            )}
             onSubmit={(value) =>
               onDecide(approval.id, value === "allow" ? "allow" : "deny")
             }

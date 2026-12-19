@@ -584,6 +584,12 @@ async def test_a_stream_that_breaks_while_writing_a_call_is_not_asked_again_here
     assert len(provider.requests) == 1
     assert custom(events, "openbot.reconnecting") == []
     assert run_types(events)[-1] == "RUN_ERROR"
+    # And it says it made no retry of its own (`retryCount: 0`, retry-details.ts), so the server's
+    # carry-on owns it while a person watches too, rather than leaving it to retries never made.
+    # Before, it said nothing, the server read this engine as one that had retried, and a server
+    # error part way through a call ended the turn until the person pressed Continue.
+    ended = [event for event in events if event.get("type") == "RUN_ERROR"][-1]
+    assert (ended.get("metadata") or {}).get("retryCount") == 0
 
 
 @pytest.mark.asyncio

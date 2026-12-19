@@ -1,4 +1,5 @@
 import {
+  notReadReason,
   type ResearchRole,
   researchRoleOfToolName,
 } from "@openbot/shared/research";
@@ -157,7 +158,8 @@ function entriesOf(value: unknown): unknown[] {
 
 function fromEntry(value: unknown): ResearchSource | null {
   const entry = recordOf(value);
-  if (!entry) return null;
+  // A page the app could not read (a not-found page, an entry under `errors`) is not a source.
+  if (!entry || notReadReason(entry)) return null;
   const metadata = recordOf(entry.metadata) ?? {};
   const url = text(
     entry.url,

@@ -56,9 +56,21 @@ function commands(text: string) {
   return out;
 }
 
+/**
+ * Actions that download their tool from outside on every run. oven-sh/setup-bun did, with no time
+ * limit on a stalled download (18 Dec 2026: bun-linux-x64.zip sat at 0 bytes for about 5 minutes,
+ * three runs in 30 minutes, until each job's limit cancelled it). Bun comes from
+ * .github/actions/setup-bun, through cached-tool.
+ */
+const DOWNLOADING_ACTIONS: Record<string, string> = {
+  "oven-sh/setup-bun": ".github/actions/setup-bun",
+};
+/** Bun's pin, whose release addresses cached-tool downloads on a miss. */
+const BUN_PIN = ".github/actions/setup-bun/bun.sh";
+
 /** The downloads in one file that do not come through cached-tool. */
 export function uncached(path: string, text: string): string[] {
-  if (path.startsWith(ACTION)) return [];
+  if (path.startsWith(ACTION) || path === BUN_PIN) return [];
   const found: string[] = [];
   // The step being read uses cached-tool: its `url:` input is where the action downloads on a miss.
   let inCachedTool = false;
@@ -69,6 +81,13 @@ export function uncached(path: string, text: string): string[] {
     if (inCachedTool && /^\s*url:\s/.test(line)) continue;
     if (comment(line) || MARK.test(before) || MARK.test(line)) continue;
     const where = `${path}:${at}`;
+    const action = /^\s*-?\s*uses:\s*([\w.-]+\/[\w.-]+)@/.exec(line)?.[1];
+    if (action && DOWNLOADING_ACTIONS[action]) {
+      found.push(
+        `${where}: ${action} downloads its tool on every run; use ${DOWNLOADING_ACTIONS[action]} (cached, SHA-256 checked)`,
+      );
+      continue;
+    }
     const curlToFile = [...line.matchAll(/(^|[\s"'`(|;&$])curl\s[^|;]*/g)].some(
       ([command]) =>
         /\s(-[a-zA-Z]*[oO]|--output|--remote-name)(\s|=|$)/.test(command) &&
@@ -124,6 +143,22 @@ describe("CI's pinned tools", () => {
       expect(
         uncached(".github/workflows/x.yml", `run: |\n  ${line}\n`),
       ).toHaveLength(1);
+    // setup-bun, which sat at 0 bytes on bun-linux-x64.zip for about 5 minutes (18 Dec 2026), in a
+    // workflow and in a composite action, with or without its own cache.
+    // (Built from its name, so scripts/bun-pins.test.ts doesn't read these as real steps.)
+    const setupBun = ["oven-sh", "setup-bun"].join("/");
+    for (const step of [
+      `      - uses: ${setupBun}@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0\n        with:\n          no-cache: true\n`,
+      `    - uses: ${setupBun}@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0\n`,
+      `      - if: failure()\n        uses: ${setupBun}@v2\n`,
+    ])
+      expect(uncached(".github/actions/x/action.yml", step)).toHaveLength(1);
+    expect(
+      uncached(
+        ".github/workflows/x.yml",
+        '      - uses: $/.github/actions/setup-bun\n        with:\n          cache: "false"\n',
+      ),
+    ).toEqual([]);
   });
 
   test("the rule leaves alone what is not a download to keep, and what says why", () => {
@@ -187,13 +222,44 @@ const FILES: Record<string, Uint8Array<ArrayBuffer>> = {
 const sha256 = (bytes: Uint8Array) =>
   new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 
+// A zip laid out as Bun's release zips are: bun-linux-x64/bun.
+const bunDir = join(work, "bun-src");
+Bun.spawnSync(["mkdir", "-p", join(bunDir, "bun-linux-x64")]);
+writeFileSync(join(bunDir, "bun-linux-x64/bun"), TOOL, { mode: 0o755 });
+Bun.spawnSync(
+  ["zip", "-q", "-r", join(work, "bun-linux-x64.zip"), "bun-linux-x64"],
+  { cwd: bunDir },
+);
+FILES["bun-linux-x64.zip"] = new Uint8Array(
+  readFileSync(join(work, "bun-linux-x64.zip")),
+);
+
 let requests = 0;
+/** Names under /stall-once/ whose first request already stalled. */
+const stalled = new Set<string>();
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
+  // A stalled answer is held open far longer than the test waits for it.
+  idleTimeout: 0,
   fetch(request) {
     requests++;
-    const name = new URL(request.url).pathname.slice(1);
+    let name = new URL(request.url).pathname.slice(1);
+    // The first request answers 200 and a few bytes, then nothing more: the download sits at a
+    // byte count that never moves, as bun-linux-x64.zip did on 18 Dec 2026.
+    if (name.startsWith("stall-once/")) {
+      name = name.slice("stall-once/".length);
+      if (!stalled.has(name)) {
+        stalled.add(name);
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode("PK"));
+            },
+          }),
+        );
+      }
+    }
     const body = FILES[name];
     return body ? new Response(body) : new Response("no", { status: 404 });
   },
@@ -361,5 +427,133 @@ describe("cached-tool's tool.sh", () => {
     expect(requests).toBe(1);
     expect(runs(got.outputs.path as string)).toBe("pinned-tool-ran");
     expect(statSync(cached).size).toBe(TOOL.length);
+  });
+
+  test("a download that stalls is given up and tried again, in seconds, not left to the job's limit", async () => {
+    // STALL_SECONDS stands in for the 30 s a job waits on a download with no byte arriving.
+    requests = 0;
+    const got = await install(
+      {
+        ...bare,
+        VERSION: "4.0.0",
+        URL: url("stall-once/mytool-linux-amd64"),
+        STALL_SECONDS: "2",
+      },
+      "stall",
+    );
+    expect(got.code, got.log).toBe(0);
+    // A download left stalled would hang here until the test's own limit failed it.
+    expect(requests).toBe(2);
+    expect(runs(got.outputs.path as string)).toBe("pinned-tool-ran");
+  });
+});
+
+// ---- .github/actions/setup-bun: Bun, through cached-tool ----
+
+const BUN_SH = join(ROOT, ".github/actions/setup-bun/bun.sh");
+const PACKAGE_BUN = /^bun@(\d+\.\d+\.\d+)$/.exec(
+  JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).packageManager,
+)?.[1];
+
+/** bun.sh's pin for a runner, as the action's first step reads it. */
+function pin(os: string, arch: string) {
+  const ran = Bun.spawnSync(["bash", BUN_SH, "pin"], {
+    env: { PATH: process.env.PATH ?? "", RUNNER_OS: os, RUNNER_ARCH: arch },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  return {
+    code: ran.exitCode,
+    said: Object.fromEntries(
+      ran.stdout
+        .toString()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => line.split(/=(.*)/s).slice(0, 2) as [string, string]),
+    ),
+  };
+}
+
+describe("setup-bun", () => {
+  test("every runner CI uses gets package.json's Bun, from Bun's release, with its SHA-256", () => {
+    const runners: [string, string, string][] = [
+      ["Linux", "X64", "bun-linux-x64/bun"],
+      ["Linux", "ARM64", "bun-linux-aarch64/bun"],
+      ["macOS", "ARM64", "bun-darwin-aarch64/bun"],
+      ["macOS", "X64", "bun-darwin-x64/bun"],
+      ["Windows", "X64", "bun-windows-x64/bun.exe"],
+      ["Windows", "ARM64", "bun-windows-aarch64/bun.exe"],
+    ];
+    const sums = new Set<string>();
+    for (const [os, arch, extract] of runners) {
+      const { code, said } = pin(os, arch);
+      expect({ os, arch, code }).toEqual({ os, arch, code: 0 });
+      const asset = extract.split("/")[0];
+      expect(said).toEqual({
+        version: PACKAGE_BUN as string,
+        url: `https://github.com/oven-sh/bun/releases/download/bun-v${PACKAGE_BUN}/${asset}.zip`,
+        sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+        extract,
+      });
+      sums.add(said.sha256 as string);
+    }
+    expect(sums.size).toBe(runners.length);
+    expect(pin("FreeBSD", "X64").code).not.toBe(0);
+  });
+
+  test("the action hands bun.sh's pin to cached-tool, and never caches on Windows", () => {
+    const action = Bun.YAML.parse(
+      readFileSync(join(ROOT, ".github/actions/setup-bun/action.yml"), "utf8"),
+    ) as {
+      runs: {
+        steps: { id?: string; uses?: string; with?: Record<string, string> }[];
+      };
+    };
+    const install = action.runs.steps.find(
+      (step) => step.uses === "$/.github/actions/cached-tool",
+    );
+    // The workflow's own expressions, unexpanded.
+    const expr = (inner: string) => `\${{ ${inner} }}`;
+    expect(install?.with).toEqual({
+      name: "bun",
+      version: expr("steps.pin.outputs.version"),
+      url: expr("steps.pin.outputs.url"),
+      sha256: expr("steps.pin.outputs.sha256"),
+      extract: expr("steps.pin.outputs.extract"),
+      cache: expr("inputs.cache == 'true' && runner.os != 'Windows'"),
+    });
+  });
+
+  test("Bun's zip, opened as the action opens it: bun on the PATH, bunx beside it, and the cache hit asks nothing", async () => {
+    const zip = {
+      NAME: "bun",
+      VERSION: "0.0.1",
+      URL: url("bun-linux-x64.zip"),
+      SHA256: sha256(FILES["bun-linux-x64.zip"] as Uint8Array),
+      EXTRACT: "bun-linux-x64/bun",
+    };
+    requests = 0;
+    const first = await install(zip, "bun-miss");
+    expect(first.code, first.log).toBe(0);
+    expect(first.outputs.downloaded).toBe("true");
+    expect(first.outputs.path?.endsWith("/bun-linux-x64/bun")).toBe(true);
+    const second = await install(zip, "bun-hit");
+    expect(second.code, second.log).toBe(0);
+    expect(second.outputs.downloaded).toBe("false");
+    expect(requests).toBe(1);
+    // bunx, as the action's last step puts it beside bun.
+    const dir = second.outputs.dir as string;
+    const bunx = Bun.spawnSync(["bash", BUN_SH, "link", dir], {
+      env: {
+        PATH: process.env.PATH ?? "",
+        RUNNER_OS: "Linux",
+        RUNNER_ARCH: "X64",
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    // The stand-in "bun" prints the same line whatever it is asked.
+    expect(bunx.exitCode, bunx.stderr.toString()).toBe(0);
+    expect(runs(join(dir, "bunx"))).toBe("pinned-tool-ran");
   });
 });

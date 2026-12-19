@@ -194,6 +194,54 @@ test("a run narrowed to one new model adds it and keeps every other model", () =
   });
 });
 
+/*
+ * A RUN OF ONE PROVIDER KEEPS THE CODEX CLIENT VERSION. The check reads the version the LangGraph
+ * harness sends the ChatGPT plan only when it checks OpenAI. On 2026-12-18 a Google-only run for
+ * gemini-helium, written to the lock, dropped it, and the lock no longer matched the harness's pin.
+ */
+test("a run that didn't check OpenAI keeps the Codex client version the lock had", () => {
+  const harness = "agent-langgraph-agui";
+  const google = (model: string): Result =>
+    row(model, "pass", "OK", {
+      harness,
+      provider: "Google",
+      providerId: "google",
+    });
+  const before: ModelLock = {
+    checkedAt: "2026-12-12",
+    engines: {
+      [harness]: {
+        clients: { "codex-client": "0.177.3", openai: "3.55.0" },
+        providers: { google: { verified: ["gemini-4-neon"], refused: {} } },
+      },
+    },
+  };
+  const googleOnly: Results = {
+    results: [google("gemini-helium")],
+    clients: { [harness]: { source: { openai: "3.63.0" } } },
+    narrowed: "^gemini-helium$",
+  };
+  const after = buildLock(before, [googleOnly], "2026-12-18");
+  expect(after.engines[harness]).toEqual({
+    clients: { "codex-client": "0.177.3", openai: "3.63.0" },
+    providers: {
+      google: { verified: ["gemini-4-neon", "gemini-helium"], refused: {} },
+    },
+  });
+  // A run that did read it moves it.
+  const withOpenAI: Results = {
+    ...googleOnly,
+    clients: {
+      [harness]: {
+        source: { "codex-client": "0.180.0", openai: "3.63.0" },
+      },
+    },
+  };
+  expect(
+    buildLock(before, [withOpenAI], "2026-12-18").engines[harness]?.clients,
+  ).toEqual({ "codex-client": "0.180.0", openai: "3.63.0" });
+});
+
 test("a bad day for the runner takes nothing away", () => {
   const before = buildLock(undefined, [run], "2026-11-17");
   const flaky: Results = {

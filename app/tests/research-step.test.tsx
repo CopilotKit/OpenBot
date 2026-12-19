@@ -369,6 +369,66 @@ test("a finished search the server says it ran opens to the pages it found, neve
   }
 });
 
+/*
+ * A PAGE THE APP COULD NOT READ IS NEVER SHOWN AS A PAGE READ. Shapes read live from each research app
+ * on 18 Dec 2026, with made-up addresses: Firecrawl answers a page that is not there with the site's
+ * not-found page whole (its title and site name included) and `metadata.statusCode: 404`; Parallel
+ * lists it under `errors`; and the server marks each such entry `{ url, not_read }`.
+ */
+test("a page read that failed shows no page read, its error page's title never drawn as a source", () => {
+  const notFound = JSON.stringify({
+    markdown: "# Page not found\n\nThis page doesn't exist or has moved.",
+    metadata: {
+      title: "Quillmore Analytics | Market Data for Everyone",
+      ogSiteName: "Quillmore",
+      sourceURL: "https://quillmore.example/reports/q4",
+      url: "https://quillmore.example/reports/q4",
+      statusCode: 404,
+      error: "Not Found",
+    },
+  });
+  const parallelFailed = JSON.stringify({
+    extract_id: "extract_0",
+    results: [
+      {
+        url: "https://quillmore.example/about",
+        title: "About Quillmore",
+        excerpts: ["Quillmore was founded in 2019."],
+      },
+    ],
+    errors: [
+      {
+        url: "https://quillmore.example/reports/q4",
+        error_type: "http_error",
+        http_status_code: 404,
+        content: null,
+      },
+    ],
+  });
+  const marked = JSON.stringify({
+    url: "https://quillmore.example/reports/q4",
+    not_read: "the site answered 404 Not Found",
+  });
+  expect(readResearchSources(connectorResult(notFound))).toBeNull();
+  expect(readResearchSources(connectorResult(marked))).toBeNull();
+  expect(
+    readResearchSources(connectorResult(parallelFailed))?.map(
+      (source) => source.url,
+    ),
+  ).toEqual(["https://quillmore.example/about"]);
+
+  const view = renderStep(
+    call(
+      "f",
+      "mcp__firecrawl__firecrawl_scrape",
+      { url: "https://quillmore.example/reports/q4" },
+      connectorResult(notFound),
+    ),
+  );
+  expect(view.queryByRole("region", { name: "Pages read" })).toBeNull();
+  expect(view.queryByRole("link", { name: /Quillmore Analytics/ })).toBeNull();
+});
+
 /** Parallel's answer cut at the server's cap: one result whole, the next cut through. */
 const TRUNCATED_BODY = `{
   "search_id": "search_db4fc985823a44215150f7e8651d7c46",

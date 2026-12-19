@@ -150,6 +150,49 @@ test("the person who asked gets the approval card: once or no, and nothing that 
   expect(sent.at(-1)?.body).toEqual({ decision: "allow" });
 });
 
+/*
+ * FOUND WITH TRAVIS'S P2 (18 Dec 2026): the card offered Allow once to whoever asked, and the server
+ * refused it from a member who may only read the conversation. The card offers what the server says
+ * it takes from this reader (`allowedDecisions`): Don't allow alone for them, nothing where it takes
+ * nothing.
+ */
+test("the card offers only what the server takes from this reader", async () => {
+  waits = [
+    {
+      ...approvalWait,
+      approval: { ...approvalWait.approval, allowedDecisions: ["deny"] },
+    },
+  ];
+  const view = open("priya");
+  const card = await view.findByRole("region", {
+    name: "Waiting for your approval",
+  });
+  expect(
+    within(card)
+      .getAllByRole("radio")
+      .map((radio) => radio.getAttribute("value")),
+  ).toEqual(["deny"]);
+  fireEvent.click(within(card).getByRole("button", { name: /Don't allow/ }));
+  await waitFor(() =>
+    expect(sent.at(-1)?.path).toBe(
+      conversationPath(CHANNEL, "/approvals/a1/decide"),
+    ),
+  );
+  expect(sent.at(-1)?.body).toEqual({ decision: "deny" });
+  cleanup();
+  waits = [
+    {
+      ...approvalWait,
+      approval: { ...approvalWait.approval, allowedDecisions: [] },
+    },
+  ];
+  queryClient.clear();
+  const none = open("priya");
+  await settleReactWork();
+  expect(none.queryByRole("region")).toBeNull();
+  expect(none.queryByRole("radio")).toBeNull();
+});
+
 test("an answer already given elsewhere is taken as done, not an error", async () => {
   waits = [approvalWait];
   answerWith = () => {

@@ -950,14 +950,20 @@ paths:
       description: "Start an item the way this server takes work on. Where the server
         runs tasks in conversations of their own, it becomes a task, as
         startCheckInItem makes one, and `task` names it. Where it does not, no
-        task and no conversation is made: the item is started, and
-        `conversation` names the caller's own conversation with the item's Bot
-        (made if they have none yet) and the message to send there as the
-        caller's own, so the Bot works on it in that conversation like any other
-        request. Sent `startInConversation`, the server starts the Bot on the
-        item in that conversation itself, nothing is sent in the caller's
-        name, and `conversation.started` says so. One that is no longer open,
-        or is somebody else's, is refused."
+        task is made: the item is started, and `conversation` names a new
+        conversation of the caller's own with the item's Bot, made for this
+        item alone (the item's `conversationId` from then on), and the message
+        to send there as the caller's own, so the Bot works on it in that
+        conversation like any other request. Each item gets its own, so the
+        work on one never shares a conversation with another's. A server from
+        before answered the caller's one conversation with the Bot, shared by
+        every item. Sent `startInConversation`, the server starts the Bot on
+        the item in that conversation itself, nothing is sent in the caller's
+        name, and `conversation.started` says so; sent it again for an item
+        already started in its own conversation, the server starts nothing
+        more and answers that same conversation, `started` true. Any other
+        item that is no longer open, or one that is somebody else's, is
+        refused."
       security:
         - webSession: []
         - appOAuth:
@@ -3373,6 +3379,17 @@ components:
             speed: now is pushed within a minute, today is never pushed and
             waits for the morning brief. A server from before speeds leaves it
             out; read that as today."
+        conversationId:
+          type:
+            - string
+            - "null"
+          description: "Where the work on it goes on, once Work on it started it in a
+            conversation: the conversation made for this item alone
+            (workOnCheckInItem's `conversation.id`), which opening the item
+            again goes back to. Null while it is open, where it became a task
+            (that task is on the Tasks list), for an item started before each
+            item had a conversation of its own, and once that conversation is
+            deleted. A server from before leaves it out."
     CheckInItemOriginBot:
       type: object
       description: A Bot an item came from.
@@ -3601,15 +3618,18 @@ components:
             - object
             - "null"
           description: Where this server runs no tasks, the caller's own conversation with
-            the item's Bot and what to send there. Null when the item became a
-            task.
+            the item's Bot, made for this item, and what to send there. Null
+            when the item became a task.
           required:
             - id
             - message
           properties:
             id:
               type: string
-              description: The caller's conversation with the item's Bot, that Bot alone.
+              description: "The caller's conversation with the item's Bot, that Bot alone,
+                made for this item: a new one the first time, the same one
+                after. A server from before answered the caller's one
+                conversation with the Bot, shared by every item."
             message:
               type: string
               description: "The message to send in that conversation as the caller's own: the
@@ -3630,7 +3650,7 @@ components:
       properties:
         startInConversation:
           type: boolean
-          description: Where the item goes to the caller's own conversation with its Bot,
+          description: Where the item goes to a conversation of the caller's own with its Bot,
             start the Bot on it there now, with the item as the Bot's
             instruction and nothing sent in the caller's name, and answer with
             `conversation.started` true. Absent or false, the caller is answered
@@ -4943,7 +4963,7 @@ components:
           id: 1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
           conversationId: 8d7c6b5a-4f3e-4d2c-9b1a-0f9e8d7c6b5a
     CheckInItemWorkInConversationExample:
-      summary: An item, started in the caller's own conversation with its Bot.
+      summary: An item, started in a conversation of its own with its Bot.
       value:
         checkInItem:
           id: 9e8d7c6b-5a4f-4e3d-2c1b-0a9f8e7d6c5b
@@ -4959,6 +4979,7 @@ components:
           deliveredAt: null
           resolvedAt: 2026-11-14T10:12:00.000Z
           createdAt: 2026-11-14T09:00:36.000Z
+          conversationId: 5f0c2a52-3f1e-4a55-9d0a-7f6d2b1c8e90
         task: null
         conversation:
           id: 5f0c2a52-3f1e-4a55-9d0a-7f6d2b1c8e90

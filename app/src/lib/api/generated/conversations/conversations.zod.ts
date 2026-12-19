@@ -1418,6 +1418,8 @@ export const DecideConversationApprovalBody = zod.object({
 
 export const decideConversationApprovalResponseActionPolicySiteMax = 253;
 
+export const decideConversationApprovalResponseAllowedDecisionsMax = 16;
+
 export const DecideConversationApprovalResponse = zod
   .object({
     id: zod.string().min(1),
@@ -1555,6 +1557,19 @@ export const DecideConversationApprovalResponse = zod
           .describe("Why an action asks, as the card that asks about it says."),
       })
       .describe("The action an approval is about."),
+    allowedDecisions: zod
+      .array(
+        zod
+          .string()
+          .describe(
+            "An answer to an approval, as the server names one it takes (Approval.allowedDecisions): the values of ApprovalDecision. The list can grow: an app leaves off a value it doesn't know, and never sends one.",
+          ),
+      )
+      .max(decideConversationApprovalResponseAllowedDecisionsMax)
+      .optional()
+      .describe(
+        "The answers decideApproval accepts on this approval from the person reading it, in the order a card offers them. A card offers exactly these and no others: any other answer is refused. allow_once and deny on most; allow_conversation and allow_always too where the action may be allowed beyond this once; handled and deny on an action handed to the person. A link the Bot found (action.policy.source link) never lists allow_always, and nor does any approval of a person without the customRules capability. Neither allow_conversation nor allow_always is listed where the organization has switched custom rules off (customRulesEnabled false), nor in a shared conversation, where an approval covers one action. A member who may only read the conversation it was asked in is listed deny alone, and a member it isn't theirs to answer (anyone but askedFor on a conversation wait) is listed none. Empty once it is decided. An app leaves off a value it doesn't know. Missing from a server from before it said; an app then works the answers out from action.policy, as it did before.",
+      ),
   })
   .describe("One action a Bot asked a person about before running it.");
 
@@ -1913,6 +1928,8 @@ export const ListConversationWaitsQueryParams = zod.object({
 
 export const listConversationWaitsResponseWaitsItemApprovalActionPolicySiteMax = 253;
 
+export const listConversationWaitsResponseWaitsItemApprovalAllowedDecisionsMax = 16;
+
 export const listConversationWaitsResponseWaitsMax = 200;
 
 export const listConversationWaitsResponseNextCursorMax = 4096;
@@ -2134,6 +2151,21 @@ export const ListConversationWaitsResponse = zod.object({
                     ),
                 })
                 .describe("The action an approval is about."),
+              allowedDecisions: zod
+                .array(
+                  zod
+                    .string()
+                    .describe(
+                      "An answer to an approval, as the server names one it takes (Approval.allowedDecisions): the values of ApprovalDecision. The list can grow: an app leaves off a value it doesn't know, and never sends one.",
+                    ),
+                )
+                .max(
+                  listConversationWaitsResponseWaitsItemApprovalAllowedDecisionsMax,
+                )
+                .optional()
+                .describe(
+                  "The answers decideApproval accepts on this approval from the person reading it, in the order a card offers them. A card offers exactly these and no others: any other answer is refused. allow_once and deny on most; allow_conversation and allow_always too where the action may be allowed beyond this once; handled and deny on an action handed to the person. A link the Bot found (action.policy.source link) never lists allow_always, and nor does any approval of a person without the customRules capability. Neither allow_conversation nor allow_always is listed where the organization has switched custom rules off (customRulesEnabled false), nor in a shared conversation, where an approval covers one action. A member who may only read the conversation it was asked in is listed deny alone, and a member it isn't theirs to answer (anyone but askedFor on a conversation wait) is listed none. Empty once it is decided. An app leaves off a value it doesn't know. Missing from a server from before it said; an app then works the answers out from action.policy, as it did before.",
+                ),
             })
             .optional()
             .describe(

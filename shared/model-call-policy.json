@@ -472,6 +472,21 @@
         "on_miss": "full_request",
         "verified": true
       },
+      "stall": {
+        "first_event_seconds": 30,
+        "first_event_seconds_per_32kb": 1,
+        "idle_seconds": 300,
+        "retries": 5,
+        "fresh_connection": true,
+        "verified": true,
+        "sources": [
+          "first_event_seconds: response.created is the Responses stream's first event and comes as soon as the request is taken, before any reasoning or reading. Measured by hand on 2026-12-18, gpt-6.2-sol: at high effort, 13.5K-token requests with 60 tools, API over HTTP 323-873 ms (4 calls), API over WebSocket 223-366 ms (3), ChatGPT plan over HTTP 556-645 ms (2) and over WebSocket 235-236 ms (2), xhigh 427 ms; a 162K-token request 302 ms over HTTP and 238 ms over WebSocket. The first output came 13-54 s later. 30 s is over 30 times the slowest first event seen",
+          "first_event_seconds_per_32kb: Claude Code's first-byte deadline adds 1 s per 32 KB of request, for the time a large body takes to send (code.claude.com/docs/en/network-config, 'Streaming idle watchdogs', read 2026-12-18). Claude Code's own base is 180 s on Anthropic's API, set for proxies that hold the stream; this route reads OpenAI's own stream, whose first event was measured above",
+          "idle_seconds: Codex's stream idle limit, 300000 ms (openai/codex codex-rs/model-provider-info/src/lib.rs, stream_idle_timeout_ms), Claude Code's event watchdog, 300 s (same Claude Code page), and the gateway's own silence limit; measured gaps between events while gpt-6.2-sol reasons at high effort were 6.6-10.8 s",
+          "retries: Codex sends a stream that broke or went idle again up to 5 times (stream_max_retries 5, codex-rs/model-provider-info/src/lib.rs) and its HTTP requests up to 4 times; OpenAI's SDKs retry connection errors and timeouts twice, 0.5 s doubling to 8 s with jitter (github.com/openai/openai-node README, 'Retries' and 'Timeouts'); OpenAI: 'Limit both the number of attempts and the total elapsed time' (developers.openai.com/api/docs/guides/rate-limits). All read 2026-12-18",
+          "fresh_connection: Codex moves a session from its WebSocket to HTTPS when its retries on the socket are spent, for at least 5 minutes (codex-rs/core/src/client.rs try_switch_fallback_transport, WEBSOCKET_FALLBACK_COOLDOWN, read 2026-12-18). Here each try after a stall goes over HTTP on a new connection, and the quiet socket takes nothing new, since one dead request is not an outage of the endpoint"
+        ]
+      },
       "speed_tier": {
         "field": "service_tier",
         "value": "fast",

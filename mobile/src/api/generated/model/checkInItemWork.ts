@@ -16,7 +16,7 @@ export interface CheckInItemWork {
    */
   task: CheckInItemWorkTask;
   /**
-   * Where this server runs no tasks, the caller's own conversation with the item's Bot and what to send there. Null when the item became a task.
+   * Where this server runs no tasks, the caller's own conversation with the item's Bot, made for this item, and what to send there. Null when the item became a task.
    * @nullable
    */
   conversation: CheckInItemWorkConversation;

@@ -19,18 +19,24 @@ import {
   SHEETS_RULE,
 } from "../../app/tests/approval-edit-payloads";
 import {
+  offeredChoices as webOfferedChoices,
   offersStandingRule as webOffersStandingRule,
+  sharedChoices as webSharedChoices,
   standingChoices as webStandingChoices,
 } from "../../shared/standing-rule";
 import {
   approvalDetails as webApprovalDetails,
   approvalPhrase as webApprovalPhrase,
   ruleTitle as webRuleTitle,
+  shareWords as webShareWords,
 } from "../../shared/tool-name";
 import {
   type ApprovalActionWords,
   approvalAsk,
+  approvalCaption,
   approvalCard,
+  approvalShareText,
+  isShare,
   approvalChange,
   approvalChoices,
   approvalDetails,
@@ -38,6 +44,7 @@ import {
   decisionLabel,
   offersStandingRule,
   ruleTitle,
+  sharedApprovalChoices,
   standingChoices,
 } from "../src/approval-words";
 
@@ -601,6 +608,70 @@ test("a found link offers its website for the conversation, as the web card does
     expect(standingChoices(action)).toEqual(webStandingChoices(action));
 });
 
+/*
+ * The phone offers exactly the answers the server takes (`allowedDecisions`), as the web card does
+ * (dogfooding, 18 Dec 2026): a link's card offered Always allow, which the server refused. A rule the
+ * phone has never heard of is the server's to say; a value it doesn't know is left off.
+ */
+test("the answers offered are the server's own list, as the web's, and worked out only without one", () => {
+  const cases: [ApprovalActionWords, string[] | undefined][] = [
+    [
+      {
+        ...organizationChange,
+        policy: { source: "link", behaviour: "ask", site: "clerk.com" },
+      },
+      ["allow_once", "allow_conversation", "deny"],
+    ],
+    [
+      {
+        ...organizationChange,
+        policy: { source: "a_rule_added_later", behaviour: "ask" },
+      },
+      ["allow_once", "allow_for_a_week", "deny"],
+    ],
+    [organizationChange, ["allow_once", "deny"]],
+    [{ ...organizationChange, policy: { source: "default" } }, undefined],
+    [
+      {
+        ...organizationChange,
+        policy: { source: "team_rule", behaviour: "hand_off" },
+      },
+      undefined,
+    ],
+  ];
+  for (const [action, allowedDecisions] of cases)
+    expect(approvalChoices(action, allowedDecisions)).toEqual(
+      webOfferedChoices({ action, allowedDecisions }),
+    );
+  expect(approvalChoices(cases[0][0], cases[0][1])).not.toContain(
+    "allow_always",
+  );
+  expect(approvalChoices(cases[1][0], cases[1][1])).toEqual([
+    "allow_once",
+    "deny",
+  ]);
+});
+
+/*
+ * FOUND WITH TRAVIS'S P2 (18 Dec 2026): a shared conversation's card offered Allow once to a member
+ * who may only read it, which the server refused. Its answers are the server's list for that reader.
+ */
+test("a shared conversation's card offers what the server takes from this reader, as the web's", () => {
+  const lists: (string[] | undefined)[] = [
+    ["allow_once", "deny"],
+    ["deny"],
+    [],
+    ["allow_once", "allow_conversation", "allow_always", "deny"],
+    undefined,
+  ];
+  for (const allowedDecisions of lists)
+    expect(sharedApprovalChoices(allowedDecisions)).toEqual(
+      webSharedChoices({ allowedDecisions }),
+    );
+  expect(sharedApprovalChoices(["deny"])).toEqual(["deny"]);
+  expect(sharedApprovalChoices([])).toEqual([]);
+});
+
 test("another action's arguments read as labelled lines, as on the web", () => {
   const args = [
     { to: "sam@example.test", subject: "Hello", urgent: true, count: 3 },
@@ -656,4 +727,135 @@ test("an action on something named by its id shows what the server says it is, b
     ...webApprovalDetails({ to: "a", subject: "b" }).map((line) => line.label),
     ...webApprovalDetails({ draft_id: "x" }).map((line) => line.label),
   ]);
+});
+
+/*
+ * FOUND IN DOGFOODING (18 Dec 2026, OpenBot Mobile, Notifications): a Chief of Staff's share with a
+ * colleague's Bot read "Chief of Staff wants to share private information on
+ * handoff:1Mt7tF67ptV6GXI3SaG6ZWuKXJ8TZ4si", over "Preview", "Audience: LangGraph (TypeScript)" and
+ * "Recipients: 1". The phone named it from a copy of its own and listed the server's fields. The
+ * request below is that one's shape, as listApprovals sends it; the text is shortened.
+ */
+const LOOK_TEXT =
+  'Read-only check for Travis, time zone America/Los_Angeles. Look only at what is new since 2026-12-13T13:42:10Z.\n\nA short list of new items only, or "nothing new" if none.';
+const chiefOfStaffShare: ApprovalActionWords = {
+  botId: "chief-of-staff",
+  toolRef: "openbot/share_private_information",
+  scope: "handoff:1Mt7tF67ptV6GXI3SaG6ZWuKXJ8TZ4si",
+  args: {
+    audience: "LangGraph (TypeScript)",
+    recipients: 1,
+    contentDigest: "9f2c41",
+    preview: LOOK_TEXT,
+  },
+  target: { kind: "handoff", id: "1Mt7tF67ptV6GXI3SaG6ZWuKXJ8TZ4si" },
+};
+
+test("a share with another person's Bot reads as the web card does: who reads it and the text, never its fields or ids", () => {
+  const title = approvalTitle(chiefOfStaffShare, "Chief of Staff");
+  expect(title).toBe(
+    `Chief of Staff wants to ${webApprovalPhrase(chiefOfStaffShare)}`,
+  );
+  expect(title).not.toContain("handoff");
+  expect(title).not.toContain("1Mt7tF67");
+  // A Bot named after a framework reads as someone's Bot, never as if it were OpenBot's engine.
+  expect(title).toContain("someone else's Bot “LangGraph (TypeScript)”");
+  const card = approvalCard(chiefOfStaffShare);
+  // What it shares, who reads it and why: the web card's own sentence (shared/tool-name.ts `shareWords`).
+  expect(card.caption).toBe(webShareWords(chiefOfStaffShare)?.caption);
+  expect(card.caption).toBeTruthy();
+  // The instructions for the other Bot are kept whole, shown only when asked, never as rows.
+  expect(card.text).toBe(LOOK_TEXT);
+  expect(card.forBot).toBe(true);
+  expect(card.lines).toEqual([]);
+  // The same on the Notifications screen, which draws its rows from these.
+  expect(approvalCaption(chiefOfStaffShare)).toBe(card.caption);
+  expect(approvalShareText(chiefOfStaffShare)).toBe(LOOK_TEXT);
+  expect(isShare(chiefOfStaffShare)).toBe(true);
+  // From a server that names whose Bot it is, the title names them.
+  const named = {
+    ...chiefOfStaffShare,
+    args: {
+      ...(chiefOfStaffShare.args as object),
+      audience: "Sam Rivera's Bot “LangGraph (TypeScript)”",
+    },
+  };
+  expect(approvalTitle(named, "Chief of Staff")).toBe(
+    "Chief of Staff wants to share your private information with Sam Rivera's Bot “LangGraph (TypeScript)”",
+  );
+  // The sentence names who reads it.
+  expect(approvalCaption(named)).toContain("Sam Rivera can read");
+  // A post to a group is what its people will read, so it shows as it is.
+  const group = {
+    botId: "scout",
+    toolRef: "openbot/share_private_information",
+    scope: "group:g-1:members:abc",
+    args: { audience: "Launch planning", recipients: 3, preview: "Hi all" },
+    target: { kind: "group", id: "g-1" },
+  };
+  expect(approvalCard(group).forBot).toBeUndefined();
+  expect(approvalCard(group).text).toBe("Hi all");
+});
+
+/*
+ * THE CLASS: every approval's title on the phone is the web's, whatever it acts on, so nothing the
+ * web names in words (a folder, a page's control, a hand-off, a share, an artifact) reads on the
+ * phone by its ref, its key or an id.
+ */
+test("every kind of approval reads on the phone exactly as the web names it", () => {
+  const actions: ApprovalActionWords[] = [
+    chiefOfStaffShare,
+    // A share to a Slack channel, by its name, and to a group.
+    {
+      botId: "scout",
+      toolRef: "openbot/share_private_information",
+      scope: "slack_channel:C0CPQKJ2HTN",
+      args: { audience: "composio-slack: #design", recipients: 4 },
+      target: { kind: "slack_channel", id: "C0CPQKJ2HTN" },
+    },
+    {
+      botId: "scout",
+      toolRef: "openbot/share_private_information",
+      scope: "group:g-1:members:abc",
+      args: { audience: "Launch planning", recipients: 3 },
+      target: { kind: "group", id: "g-1" },
+    },
+    // A share that also hands the work over.
+    {
+      botId: "dana-desk",
+      toolRef: "openbot/share_private_information",
+      scope: "handoff:noor",
+      args: { audience: "Ledger Bot", recipients: 1, handOff: "Ledger Bot" },
+      target: { kind: "handoff", id: "noor" },
+    },
+    // A hand-off to another Bot.
+    { botId: "scout", toolRef: "bot/message_bot", scope: "Pipeline Bot" },
+    // A file in a folder on the person's computer, by the folder's name, never its grant's id.
+    {
+      botId: "scout",
+      toolRef: "host/write_file",
+      scope: "host-grant-15407-1794112361547002000",
+      target: { relativePath: "todo.txt", displayName: "share" },
+    },
+    // A click in the Bot's browser, by the control it presses.
+    {
+      botId: "scout",
+      toolRef: "computer_click",
+      scope: "en.wikipedia.org",
+      target: { element: { role: "link", name: "Python" } },
+    },
+    { botId: "scout", toolRef: "computer_run_command", scope: "workspace" },
+    // Settings and an app's own tool, which the phone already named.
+    organizationChange,
+    {
+      botId: "scout",
+      toolRef: "composio-gmail/GMAIL_SEND_EMAIL",
+      scope: "composio-gmail",
+      account: "dana@work.example",
+    },
+  ];
+  for (const action of actions) {
+    expect(approvalAsk(action)).toBe(webApprovalPhrase(action));
+    expect(approvalAsk(action)).not.toMatch(/handoff:|host-grant-|composio-/);
+  }
 });
