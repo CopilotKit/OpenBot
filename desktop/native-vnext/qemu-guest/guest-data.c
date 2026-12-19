@@ -371,19 +371,20 @@ static int import_roots(const char *disk)
                    MS_RDONLY | MS_NODEV | MS_NOSUID | MS_NOEXEC, (long)"noload") != 0)
         return 0;
 
-    /* App-generated or older data can contain links. Copy only supported regular files and directories. */
-    const char *const safe[] = {
+    /* App-generated or older data can contain links. Copy only supported regular files and directories.
+     * Static tables keep the compiler from emitting a memcpy call, which this freestanding helper does not link. */
+    static const char *const safe[] = {
         "/usr/bin/find", "-P", import_workspace, import_profiles, "-xdev", "(", "!", "-type", "d", "!", "-type", "f",
         "-o", "-type", "f", "-links", "+1", ")", "-exec", "/usr/bin/false", "{}", "+", 0
     };
-    const char *const copy[] = {
+    static const char *const copy[] = {
         "/usr/bin/cp", "--recursive", "--no-dereference", "--one-file-system", "--preserve=mode,ownership,timestamps",
         "--", import_workspace, import_profiles, data_mount, 0
     };
-    const char *const workspace_ok[] = {
+    static const char *const workspace_ok[] = {
         "/usr/bin/diff", "--recursive", "--brief", "--no-dereference", "--", import_workspace, data_workspace, 0
     };
-    const char *const profiles_ok[] = {
+    static const char *const profiles_ok[] = {
         "/usr/bin/diff", "--recursive", "--brief", "--no-dereference", "--", import_profiles, data_profiles, 0
     };
     int imported = safe_import_roots() && run(safe) && run(copy) && run(workspace_ok) && run(profiles_ok);

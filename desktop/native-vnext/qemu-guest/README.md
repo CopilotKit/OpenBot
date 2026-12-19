@@ -1,6 +1,6 @@
 # OpenBot Desktop guest network policy
 
-Run `ruby build.rb <new-output-directory> [recorder-loopback-port ...]` to create a guest filesystem overlay for native Self-Contained mode. The build uses LLVM 23.1.7 and records the stock Computer and asset SHA-256 digests. `OPENBOT_BPF_CLANG` can select an installation of that exact LLVM version.
+Run `ruby build.rb <new-output-directory> [recorder-loopback-port ...]` to create a guest filesystem overlay for native Self-Contained mode. The build uses LLVM 23.1.7 and records the stock Computer and asset SHA-256 digests. Pass `--arch=amd64` right after the output directory to build the static x86-64 helpers and pin the Linux amd64 stock Computer; the default is `--arch=arm64`. `OPENBOT_BPF_CLANG` can select an installation of that exact LLVM version.
 
 Install the overlay before starting the Computer. Keep `openbot-managed-computer.service` pointed at the stock executable in `/opt/openbot-managed-stock`. Its policy drop-in verifies those executable bytes and attaches all the cgroup hooks before the executable starts. Each systemd invocation gets fresh pinned maps. Service shutdown detaches and removes only that invocation's pins.
 
