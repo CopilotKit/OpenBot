@@ -572,8 +572,10 @@ impl GuestCache {
 
     /// Update time: fetch the channel's current signed descriptor and, when it names a guest this
     /// installation has not made ready yet, download and verify it into the cache. The running
-    /// Computer is untouched; the next Start selects the newest ready guest. A guest already ready
-    /// is not hashed again, so a check with nothing new costs one descriptor request.
+    /// Computer is untouched; the next Start selects the newest ready guest. A sequence already
+    /// ready is not hashed again, so a check with nothing new costs one descriptor request. A new
+    /// sequence that names an image already in the cache is hashed once and committed without a
+    /// download.
     ///
     /// With no ready guest yet, it does nothing: the first download belongs to Start, which the
     /// person can stop. An update holding that image's lock for the whole download would make
@@ -752,7 +754,8 @@ impl GuestCache {
     }
 
     /// Make a verified image ready. Only now does its minimum eligible sequence raise the floor
-    /// and retire older guests, so a failed download leaves the previous guest bootable.
+    /// and retire older guests from selection (their files stay in the cache), so a failed
+    /// download leaves the previous guest bootable.
     fn commit_image(
         &self,
         descriptor: &VerifiedGuestDescriptor,

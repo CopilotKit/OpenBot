@@ -818,8 +818,10 @@ no container engine. In place of the account step, they ask for a deployment lic
 operator issued for the installation. Setup goes like this:
 
 1. **Where OpenBot runs.** Choose **OpenBot (Self-Contained)**. Under **What this computer needs**,
-   these builds ask for **10 GB of free disk space for setup**. Other builds, and Windows, ask for
-   **20 GB of free disk space**. Press **Install**.
+   these builds ask for **10 GB of free disk space for setup** on a first setup. Other builds,
+   Windows, and a Mac where this installation was already prepared ask for **20 GB of free disk
+   space**. Press **Install**. The installer does not include the Computer image. OpenBot
+   downloads it at the first Start (step 4).
 2. **Deployment license.** The screen says "Preparing the local installation…" while OpenBot gets
    ready. Then paste the license your operator issued into **Operator-issued license** and press
    **Import license**. Once it says "Deployment license verified.", press **Continue**. If the saved
@@ -844,8 +846,25 @@ operator issued for the installation. Setup goes like this:
    this screen too. If starting fails, the screen says why, with **Retry**, or **Back** to change
    the AI provider.
 
+   On the first Start, OpenBot first downloads and checks its Computer image (about 2 GB). This
+   step can take several minutes. **Stop**, or quitting OpenBot, ends the download. The next Start
+   continues from where the download stopped only when the download server allows it. If it does
+   not, the next Start downloads the image again from the beginning. If Start fails because of the
+   image, the screen shows one of these problems:
+
+   - "OpenBot could not download its Computer. Check your connection and try again.": the download
+     did not finish. Check your connection, then press **Retry**.
+   - "Update Desktop for the newer Agent Computer.": the Computer image needs a newer version of
+     OpenBot Desktop. Update OpenBot Desktop, then start again.
+   - "OpenBot refused the downloaded Computer image.": the image did not pass OpenBot's checks, so
+     OpenBot does not use it. Tell your operator.
+
 Later, **Start** in the Status window starts the local services again, for example after they
 stopped on their own.
+
+OpenBot checks for a newer Computer image when it opens, and then every 12 to 18 minutes. It
+downloads a newer image in the background, beside the Computer that runs now. The next Start uses
+the newer image. Before the first Start has downloaded an image, these checks do nothing.
 
 ## When OpenBot Desktop's license can't renew
 

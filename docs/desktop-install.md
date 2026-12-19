@@ -133,7 +133,8 @@ license](using-openbot.md#set-up-openbot-desktop-with-a-deployment-license).
 
 - **Welcome's disk figure.** What this computer needs says "10 GB of free disk space for setup"
   when the native side reports `nativeMacFreshSetup` in `already_configured`, and "20 GB of free
-  disk space" otherwise (stock Mac and Windows). The native package no longer carries the Computer
+  disk space" otherwise: stock Mac, Windows, and a native Mac whose installation is already
+  prepared (`already_configured` sets the flag only before `native_lifecycle::prepared_at`). The native package no longer carries the Computer
   image, which downloads on first Start. On the screen shown when switching from a saved
   connection, the disk line waits until that flag is read, so a native Mac never shows 20 GB first
   (`desktop/src/Welcome.tsx`).
@@ -165,8 +166,10 @@ license](using-openbot.md#set-up-openbot-desktop-with-a-deployment-license).
   a verified license, and the form stays so the person can import again. If the import made a
   status read out of date, the screen also shows **Retry** to read the status again. A read that
   failed during the import keeps its problem, unless a later read answered before the import
-  failed, or the license is verified (then the failure is only logged, as above). Otherwise a
-  failed import shows no **Retry**. The
+  failed, or the license is verified (then the failure is only logged, as above). A problem that a
+  read showed before the import also stays after a failed import, even when a read answered during
+  the import. **Retry** recovers: a good answer clears that problem. Otherwise a failed import
+  shows no **Retry**. The
   import's problem stays until the next import: a good answer to **Retry** clears only what a
   status read said. A failed preparation shows **Retry preparation** instead.
 - **Native Start and Finishing setup.** Continue on AI calls `start_stack` for the native root
@@ -174,6 +177,19 @@ license](using-openbot.md#set-up-openbot-desktop-with-a-deployment-license).
   then "OpenBot's local services are running." with **Open OpenBot** (`show_openbot`) and the
   usage-data choice. A failed Start shows its problem with **Retry** and **Back** to AI. Start in
   the Status window starts the services again once they have stopped, also from a ready screen.
+- **First-Start Computer download.** The installer does not carry the Computer image. The first
+  Start downloads and verifies the signed image (`GuestCache::select` → `acquire_candidate`)
+  under the startup lock. Stop and Quit end the download (`stop_guest_download`). The next Start
+  resumes the partial file only when the source sent one strong ETag (`download_immutable`).
+  Otherwise it downloads the image again from the start. The refusals come from `guest_problem`
+  in `native_computer_vm.rs`: "Update Desktop for the newer Agent Computer." (the image needs a
+  newer Desktop), "OpenBot could not download its Computer. Check your connection and try again."
+  (the download did not finish), and "OpenBot refused the downloaded Computer image." (the image
+  failed verification).
+- **Computer image updates.** `watch_guest_updates` checks the feed at launch and every 12 to 18
+  minutes. `GuestCache::refresh` does nothing until a first image is ready, because the first
+  download belongs to Start. After that, it downloads a newer image beside the running Computer,
+  and the next Start uses it.
 
 ## Usage data and account attribution
 

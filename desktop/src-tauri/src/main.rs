@@ -2011,7 +2011,8 @@ fn native_profile<R: tauri::Runtime>(
     }
 }
 
-/// A preflight-only bundle has no local processes to stop, and must never stop the legacy app.
+/// Whether this build runs the legacy container engine. A native profile has its own stop
+/// (`stop_native_intelligence`) and must never stop the legacy app's containers.
 fn legacy_engine_profile(shell: &Shell) -> bool {
     matches!(
         shell.native_vnext.get_or_init(native_vnext::from_build),
@@ -3268,7 +3269,8 @@ fn watch_security_floor<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 }
 
 /// Check for a newer signed Computer image at launch and every 12 to 18 minutes after, on the
-/// security floor's schedule: the native package has no app updater of its own. A newer image is
+/// same cadence as the security floor (a schedule of its own): the native package has no app
+/// updater of its own. A newer image is
 /// downloaded beside the running Computer, and the next Start boots it.
 fn watch_guest_updates<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let handle = app.clone();
@@ -14260,7 +14262,8 @@ Native Start's work, under the startup lock that Stop and Quit also take.
 A first Start downloads the Computer image under it, which can take many minutes. A Stop or Quit
 asked meanwhile (`stop_native_intelligence`) counts first, so that download ends and this Start
 gives the lock up instead of making them wait. A Start still waiting for the lock when the Stop
-came does not run at all. What the download kept is resumed by the next Start.
+came does not run at all. The next Start resumes what the download kept, when the source gave a
+strong ETag.
 */
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 fn native_start_locked<T>(
