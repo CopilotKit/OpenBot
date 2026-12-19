@@ -2675,114 +2675,10 @@ describe.concurrent.skipIf(!asked)(
 );
 
 /*
- * Seen on Windows K: on "Finishing setup" the usage data checkbox sat under the step's rows, and the
- * rows come one at a time. It was on screen and could be clicked from the step's first moment, and
- * then moved down 49 px three times in about three seconds as the second, third and fourth rows
- * arrived, 147 px in all. A click aimed at it landed on nothing, and the box stayed ticked. The
- * choice sits in its own footer now and holds its place for the whole step.
- * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of the step's first and last moments at each size.
- */
-describe.concurrent.skipIf(!asked)(
-  "Finishing setup's usage data choice",
-  () => {
-    endWaitsAfterAll();
-    for (const [width, height] of [
-      [1000, 800],
-      [720, 560],
-    ] as const) {
-      test(`at ${width}x${height}, holds its place from the step's first row to its last, and unticks where it was`, async () => {
-        const page = await browser.newPage({ viewport: { width, height } });
-        try {
-          await toTheAiStep(page);
-          await page.getByText("Anthropic", { exact: true }).click();
-          await page
-            .getByRole("tab", { name: "Use an API key", exact: true })
-            .click();
-          await page
-            .getByLabel("Anthropic API key", { exact: true })
-            .fill("a-key-for-this-test");
-          await page
-            .getByRole("button", { name: "Continue", exact: true })
-            .click();
-          await page
-            .getByRole("heading", { name: "Finishing setup" })
-            .waitFor();
-          const box = page.getByRole("checkbox");
-          await box.waitFor();
-          // The entrance animation settles before anything is measured.
-          await page.waitForTimeout(600);
-          /** Where the checkbox is in the window, and whether a click at its middle reaches it. */
-          const where = async () => {
-            const at = await steadyBox(box);
-            const reached = await page.evaluate(() => {
-              const found = document.querySelector(
-                '.usage-choice input[type="checkbox"]',
-              ) as HTMLInputElement;
-              const rect = found.getBoundingClientRect();
-              return (
-                document.elementFromPoint(
-                  rect.left + rect.width / 2,
-                  rect.top + rect.height / 2,
-                ) === found
-              );
-            });
-            return { x: at?.x, y: at?.y, reached };
-          };
-          const rows = () =>
-            page.locator(".finishing-layout .steps > .step").count();
-          const shots = process.env.OPENBOT_APP_SHOTS;
-          const keep = async (moment: string) => {
-            if (shots)
-              await page.screenshot({
-                path: `${shots}/finishing-setup-${moment}-${width}x${height}.png`,
-              });
-          };
-
-          // The step's first moment: one current journey, setting up, and the choice already there to click.
-          await page.locator(".journey").waitFor();
-          const first = await where();
-          expect(await rows()).toBe(0);
-          expect(first.y).toBeGreaterThan(0);
-          expect(first.reached).toBe(true);
-          await keep("first-row");
-
-          // Setting up ends, and the rest of the rows arrive one after another.
-          await page.evaluate(() =>
-            (
-              globalThis as unknown as { __fake: { finishSetUp: () => void } }
-            ).__fake.finishSetUp(),
-          );
-          await page.locator(".cannot-cancel").waitFor();
-          await page.waitForTimeout(600);
-          expect(await rows()).toBe(3);
-          await keep("last-row");
-          expect(await where()).toEqual(first);
-
-          // A click where the box was at the step's first moment unticks it.
-          await page.mouse.click((first.x ?? 0) + 6, (first.y ?? 0) + 6);
-          await page.waitForTimeout(200);
-          expect(
-            await page.evaluate(() =>
-              (
-                globalThis as unknown as { __fake: { calls: string[] } }
-              ).__fake.calls.filter(
-                (call) => call === "plugin:openbot-desktop|set_usage_data",
-              ),
-            ),
-          ).toEqual(["plugin:openbot-desktop|set_usage_data"]);
-        } finally {
-          await page.close();
-        }
-      }, 40_000);
-    }
-  },
-);
-
-/*
- * Seen on a clean Mac's first install: Finishing setup, with its usage-data checkbox, was on screen
- * for about 10 seconds before OpenBot opened by itself, too short to read the choice or untick it.
- * Once OpenBot is up it stays now, saying OpenBot is ready, with Open OpenBot under the choice, in
- * view at both window sizes, light and dark. `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of it.
+ * Seen on a clean Mac's first install: Finishing setup was on screen for about 10 seconds before
+ * OpenBot opened by itself, too short to read. Once OpenBot is up it stays now, saying OpenBot is
+ * ready, with Open OpenBot in view at both window sizes, light and dark, and no usage-data choice.
+ * `OPENBOT_APP_SHOTS=<folder>` keeps a screenshot of it.
  */
 describe.concurrent.skipIf(!asked)(
   "Finishing setup once OpenBot is ready",
@@ -2793,7 +2689,7 @@ describe.concurrent.skipIf(!asked)(
       [720, 560],
     ] as const)
       for (const colorScheme of ["light", "dark"] as const)
-        test(`at ${width}x${height} (${colorScheme}), waits for Open OpenBot under the choice, which an untick before it keeps`, async () => {
+        test(`at ${width}x${height} (${colorScheme}), waits for Open OpenBot, in view, and asks nothing about usage data`, async () => {
           const page = await browser.newPage({
             viewport: { width, height },
             colorScheme,
@@ -2824,7 +2720,6 @@ describe.concurrent.skipIf(!asked)(
               "OpenBot is setting up on this computer. This can take a few minutes.",
             );
             await settled(page);
-            const before = await steadyBox(page.getByRole("checkbox"));
             // OpenBot comes up: the screen stays, and says so.
             await page.evaluate(() =>
               (
@@ -2859,14 +2754,10 @@ describe.concurrent.skipIf(!asked)(
             await expectSettled(() =>
               page.locator(".step-spinner").count(),
             ).toBe(0);
-            // The choice, then the button, both in the window as it is, nothing to scroll to.
-            const box = await steadyBox(page.getByRole("checkbox"));
+            // No usage-data choice; the button in the window as it is, nothing to scroll to.
+            expect(await page.getByRole("checkbox").count()).toBe(0);
             const button = await steadyBox(open);
-            expect(box).not.toBeNull();
             expect(button).not.toBeNull();
-            // The button arriving never moves the choice a click may be aimed at.
-            expect(box).toEqual(before);
-            expect(button?.y ?? 0).toBeGreaterThan(box?.y ?? 0);
             expect(
               (button?.y ?? 0) + (button?.height ?? 0),
             ).toBeLessThanOrEqual(height);
@@ -2878,17 +2769,13 @@ describe.concurrent.skipIf(!asked)(
               ),
             ).toBe(true);
 
-            // Untick, then Open OpenBot: the untick is saved before OpenBot opens.
-            await page.getByRole("checkbox").click();
-            await page.waitForTimeout(200);
             await open.click();
             await page.waitForTimeout(400);
             const made = await calls();
-            const untick = made.lastIndexOf(
-              "plugin:openbot-desktop|set_usage_data",
+            expect(made).toContain("show_openbot");
+            expect(made.filter((call) => call.endsWith("usage_data"))).toEqual(
+              [],
             );
-            expect(untick).toBeGreaterThan(-1);
-            expect(made.indexOf("show_openbot")).toBeGreaterThan(untick);
           } finally {
             await page.close();
           }

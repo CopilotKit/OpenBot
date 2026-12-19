@@ -54,8 +54,6 @@ export const COMMANDS = [
   "open_log_folder",
   "open_moved_cloud",
   "page_error",
-  "plugin:openbot-desktop|set_usage_data",
-  "plugin:openbot-desktop|usage_data",
   "plugin:opener|open_url",
   "podman_machine_plan",
   "prepare_installation",

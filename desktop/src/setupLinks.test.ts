@@ -88,7 +88,7 @@ function setupCalls(): Map<string, string> {
 
 test("every Tauri plugin command the setup screens ask for is granted to their window", () => {
   const calls = setupCalls();
-  // The browser, and the usage-data choice, at the least.
+  // The browser, at the least.
   expect([...calls.keys()]).toContain("plugin:opener|open_url");
   const refused = [...calls]
     .filter(([call]) => !allows(call))

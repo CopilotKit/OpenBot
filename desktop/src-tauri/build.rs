@@ -96,9 +96,8 @@ fn main() {
                     "cancel_sign_in_redirect",
                     "prepare_ai_connection",
                     "settle_ai_connection",
-                    // Settings' Share usage data. See `src/usage_data.rs`.
+                    // Whether usage data is sent: always, in a release build. Nothing switches it.
                     "usage_data",
-                    "set_usage_data",
                     // Ctrl+Q in the window on Windows. See `src/quit-shortcut.js`.
                     "quit",
                     // The zoom keys no menu carries. See `src/zoom-shortcut.js`.

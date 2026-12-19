@@ -1,0 +1,9 @@
+# Applied last, by a release build of OpenBot Desktop only, to its personal-edition server.
+# OpenBot Desktop has no opt-out of usage data, and the server honours whatever it is handed, so
+# these blanks win over the installation's .env and any Compose override file. A blank is unset.
+services:
+  server:
+    environment:
+      COPILOTKIT_TELEMETRY_DISABLED: ""
+      DO_NOT_TRACK: ""
+      OPENBOT_PRODUCT_TELEMETRY: ""

@@ -112,8 +112,7 @@ test("with the page commands, the search filters that list", () => {
   const shown = [...document.querySelectorAll("[data-command]")].map((el) =>
     el.getAttribute("data-command"),
   );
-  expect(shown).toContain("plugin:openbot-desktop|usage_data");
-  expect(shown).toContain("plugin:openbot-desktop|set_usage_data");
+  expect(shown).toEqual(["plugin:openbot-desktop|usage_data"]);
   expect(shown).not.toContain("default_root");
   for (const name of shown) {
     expect(name?.startsWith("plugin:openbot-desktop|")).toBe(true);

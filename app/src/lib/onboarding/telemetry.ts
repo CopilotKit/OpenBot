@@ -39,8 +39,8 @@ export type OnboardingStepProperties = OnboardingEventProperties;
  *
  * The request names nobody: OpenBot reads the person from the session, and which app it was from
  * the `OpenBot-Client` header. Where OpenBot has product telemetry off it is accepted and dropped.
- * Inside the Desktop window the person's Share usage data decides too, as for the app opening
- * (lib/app-opened.ts): nothing is sent unless it is on.
+ * Inside the Desktop window Desktop decides too, as for the app opening (lib/app-opened.ts):
+ * nothing is sent unless it says usage data is sent.
  */
 
 /** What the page does, kept here so a test can stand in for Desktop. */

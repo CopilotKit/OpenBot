@@ -2491,7 +2491,7 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
 
 /*
  * On the first screen the line keeps the height of its tallest state, the line, the bar and the
- * bytes under it, whatever it says: the usage-data text under it never moves (`EarlyDownloadsLine`).
+ * bytes under it, whatever it says: what sits under it never moves (`EarlyDownloadsLine`).
  * Its own box, so the line's top margin is inside the height it holds.
  */
 .early-downloads.first-screen {
@@ -2790,48 +2790,6 @@ main > .sheet > .step-footer > .row:first-child:empty {
  */
 main > .sheet > .step-footer > .row:first-child:empty:has(+ .behind-slot) {
   padding-top: 24px;
-}
-
-/*
- * Usage data, on the last screen of setup: a small checkbox and a line or two beside it, in the
- * footnote's size and colour. No card: it is a choice, not a step. Under the step's words and above
- * its rows, the lede's own gap on either side, so nothing that comes and goes below can move it.
- */
-.usage-choice {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  column-gap: 8px;
-  align-items: start;
-  margin: 0 0 20px;
-  font-size: var(--text-xs);
-  line-height: 16px;
-  color: var(--text-secondary);
-}
-
-.usage-choice p {
-  margin: 0;
-  text-wrap: pretty;
-}
-
-/* The app's `Checkbox`: 14px, its primary fill when checked. */
-.usage-choice input[type="checkbox"] {
-  width: 13px;
-  height: 13px;
-  margin: 1px 0 0;
-  accent-color: var(--primary);
-  cursor: pointer;
-}
-
-.usage-choice input[type="checkbox"]:disabled {
-  cursor: default;
-}
-
-.usage-choice label {
-  cursor: pointer;
-}
-
-.usage-choice .usage-choice-failed {
-  grid-column: 2;
 }
 
 /*

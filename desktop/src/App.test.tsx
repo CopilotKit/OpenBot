@@ -2741,7 +2741,7 @@ test("a person who went back to this computer finds the address they connected t
   ).toBe(ELSEWHERE);
 });
 
-test("the first screen says nothing about usage data: that is the last screen's choice", async () => {
+test("the first screen says nothing about usage data", async () => {
   setupRootConfiguration("/tmp/local-eval-welcome-usage", async () =>
     emptyConfiguration(),
   );
@@ -4372,124 +4372,62 @@ test("Continue during setup shows Finishing setup, which starts OpenBot and open
 });
 
 /*
- * The usage-data choice is the last thing setup asks, as a small checkbox, and it is Settings' own
- * setting: the same `usage_data` and `set_usage_data` that Settings > General > Privacy > Share
- * usage data asks. Checked by default, as sharing always was; unchecked turns usage data off there
- * too.
+ * OpenBot Desktop always shares usage data, so Finishing setup asks nothing about it: no checkbox,
+ * and nothing that changes it. The shell here still answers the old commands, as an older one does,
+ * so the screen has every chance to draw the choice it used to.
  */
-test("Finishing setup has a usage-data checkbox, checked by default, that turns Settings' usage data off", async () => {
-  setupRootConfiguration("/tmp/local-eval-usage-checkbox", async () =>
+test("Finishing setup has no usage-data checkbox and never changes usage data", async () => {
+  setupRootConfiguration("/tmp/local-eval-no-usage-choice", async () =>
     emptyConfiguration(),
   );
-  // The desktop's setting, as `usage_data.rs` keeps it: shared until it is turned off.
-  let shared = true;
-  const setUp = deferred<unknown>();
-  withLocalCli({
-    set_up_local_eval: () => setUp.promise,
-    connect_local_eval: () => new Promise(() => {}),
-    "plugin:openbot-desktop|usage_data": () => ({
-      shared,
-      offByEnvironment: false,
-    }),
-    "plugin:openbot-desktop|set_usage_data": (args: { share: boolean }) => {
-      shared = args.share;
-      return { shared, offByEnvironment: false };
-    },
-  });
-  const view = await renderApp();
-  // Not before the last screen.
-  expect(view.queryByRole("checkbox")).toBeNull();
-  await installLocal(view);
-  await chooseOpenAi(view);
-  await view.findByRole("heading", { name: "Finishing setup" });
-  const box = (await view.findByRole("checkbox", {
-    name: /^Help make OpenBot better by sharing diagnostics/,
-  })) as HTMLInputElement;
-  const sheet = view.container.querySelector<HTMLElement>(
-    ".sheet.setup-layout.finishing-layout",
-  );
-  expect(sheet).not.toBeNull();
-  expect(sheet?.classList.contains("returning-layout")).toBe(false);
-  const header = sheet?.querySelector<HTMLElement>(
-    ":scope > .setup-header-block",
-  );
-  const body = sheet?.querySelector<HTMLElement>(":scope > .setup-body");
-  const content = body?.querySelector<HTMLElement>(":scope > .setup-content");
-  const footer = sheet?.querySelector<HTMLElement>(":scope > .setup-footer");
-  expect(
-    header?.contains(view.getByRole("heading", { name: "Finishing setup" })),
-  ).toBe(true);
-  expect(
-    content?.contains(view.getByRole("region", { name: "How far along" })),
-  ).toBe(true);
-  expect(footer?.contains(box)).toBe(true);
-  expect(body?.contains(box)).toBe(false);
-  expect([...sheet!.children]).toEqual([header!, body!, footer!]);
-  expect(box.checked).toBe(true);
-  expect(box.labels?.[0]?.textContent).toBe(
-    "Help make OpenBot better by sharing diagnostics like errors, hangs, updates and available memory, never any content. OpenBot is built to respect your privacy.",
-  );
-  expect(
-    view.getByRole("link", { name: "What OpenBot sends" }).getAttribute("href"),
-  ).toBe(
-    "https://github.com/CopilotKit/OpenBot/blob/main/desktop/TELEMETRY.md",
-  );
-  // Never called anonymous: once signed in, it is joined to the account.
-  expect(view.container.textContent).not.toMatch(/anonymi[sz]ed|anonymous/i);
-
-  await userEvent.click(box);
-  await waitFor(() => expect(box.checked).toBe(false));
-  expect(shared).toBe(false);
-  const reads = invokeCalls.filter(
-    (call) => call.command === "plugin:openbot-desktop|usage_data",
-  ).length;
-  // Completing setup adds a milestone without replacing the choice or rereading its setting.
-  await act(async () => setUp.resolve(localStatus("starting", "valid")));
-  await waitFor(() => expectCompletedMilestones(view, ["Setting up OpenBot"]));
-  expect(view.getByRole("checkbox") as HTMLInputElement).toBe(box);
-  expect(box.checked).toBe(false);
-  expect(
-    invokeCalls.filter(
-      (call) => call.command === "plugin:openbot-desktop|usage_data",
-    ),
-  ).toHaveLength(reads);
-  expect(footer?.contains(box)).toBe(true);
-  expect(
-    invokeCalls.filter(
-      (call) => call.command === "plugin:openbot-desktop|set_usage_data",
-    ),
-  ).toEqual([
-    {
-      command: "plugin:openbot-desktop|set_usage_data",
-      args: { share: false },
-    },
-  ]);
-});
-
-/*
- * Seen on a clean Mac's first install: Finishing setup, which holds the usage-data checkbox, was on
- * screen for about 10 seconds before OpenBot opened by itself, too short to read the choice or
- * untick it. It stays now, saying OpenBot is ready, until the person presses Open OpenBot, and the
- * choice in effect is the one the box shows then.
- */
-test("Finishing setup stays once OpenBot is up, and opens it only on Open OpenBot, with the usage-data choice unticked first kept off", async () => {
-  setupRootConfiguration("/tmp/local-eval-open-when-ready", async () =>
-    emptyConfiguration(),
-  );
-  let shared = true;
   const setUp = deferred<unknown>();
   withLocalCli({
     set_up_local_eval: () => setUp.promise,
     connect_local_eval: localConnection,
     run_local_eval: localStatus("ready", "valid"),
     "plugin:openbot-desktop|usage_data": () => ({
-      shared,
+      shared: true,
       offByEnvironment: false,
     }),
-    "plugin:openbot-desktop|set_usage_data": (args: { share: boolean }) => {
-      shared = args.share;
-      return { shared, offByEnvironment: false };
-    },
+    "plugin:openbot-desktop|set_usage_data": (args: { share: boolean }) => ({
+      shared: args.share,
+      offByEnvironment: false,
+    }),
+  });
+  const view = await renderApp();
+  await installLocal(view);
+  await chooseOpenAi(view);
+  await view.findByRole("heading", { name: "Finishing setup" });
+  await act(async () => setUp.resolve(localStatus("starting", "valid")));
+  const open = await view.findByRole("button", { name: "Open OpenBot" });
+  // Up and ready, with nothing left to ask: no checkbox anywhere on the screen.
+  expect(view.queryByRole("checkbox")).toBeNull();
+  const footer = view.container.querySelector<HTMLElement>(
+    ".finishing-layout > .setup-footer",
+  );
+  expect(footer?.contains(open)).toBe(true);
+  await userEvent.click(open);
+  await expectHandover();
+  // The setup window may call neither: its permissions grant no usage-data command.
+  expect(
+    invokeCalls.filter((call) => call.command.endsWith("usage_data")),
+  ).toEqual([]);
+});
+
+/*
+ * Seen on a clean Mac's first install: Finishing setup was on screen for about 10 seconds before
+ * OpenBot opened by itself, too short to read. It stays now, saying OpenBot is ready, until the
+ * person presses Open OpenBot.
+ */
+test("Finishing setup stays once OpenBot is up, and opens it only on Open OpenBot", async () => {
+  setupRootConfiguration("/tmp/local-eval-open-when-ready", async () =>
+    emptyConfiguration(),
+  );
+  const setUp = deferred<unknown>();
+  withLocalCli({
+    set_up_local_eval: () => setUp.promise,
+    connect_local_eval: localConnection,
+    run_local_eval: localStatus("ready", "valid"),
   });
   const view = await renderApp();
   await installLocal(view);
@@ -4510,7 +4448,7 @@ test("Finishing setup stays once OpenBot is up, and opens it only on Open OpenBo
       "start_stack",
     ]),
   );
-  // Given time, it still waits: the screen, its choice and its steps, all done.
+  // Given time, it still waits: the screen and its steps, all done.
   await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
   expect(invokeCalls.some((call) => call.command === "show_openbot")).toBe(
     false,
@@ -4526,42 +4464,15 @@ test("Finishing setup stays once OpenBot is up, and opens it only on Open OpenBo
   expect(view.container.querySelector(".step-spinner")).toBeNull();
   expect(view.queryByText(/You can't cancel this last step/)).toBeNull();
   expect(buttons(view)).toEqual(["Open OpenBot"]);
-  const box = view.getByRole("checkbox", {
-    name: /^Help make OpenBot better by sharing diagnostics/,
-  }) as HTMLInputElement;
   const footer = view.container.querySelector<HTMLElement>(
     ".finishing-layout > .setup-footer",
   );
-  // The choice comes first, then the button: read before OpenBot opens.
   const open = view.getByRole("button", { name: "Open OpenBot" });
-  expect(footer?.contains(box)).toBe(true);
   expect(footer?.contains(open)).toBe(true);
-  expect(
-    box.compareDocumentPosition(open) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  expect(box.checked).toBe(true);
   expectPlain(view);
 
-  // Unticked on this screen, then Open OpenBot: off is what is kept.
-  await userEvent.click(box);
-  await waitFor(() => expect(box.checked).toBe(false));
   await userEvent.click(open);
   await expectHandover();
-  expect(shared).toBe(false);
-  const commands = invokeCalls.map((call) => call.command);
-  expect(
-    commands.lastIndexOf("plugin:openbot-desktop|set_usage_data"),
-  ).toBeLessThan(commands.indexOf("show_openbot"));
-  expect(
-    invokeCalls.filter(
-      (call) => call.command === "plugin:openbot-desktop|set_usage_data",
-    ),
-  ).toEqual([
-    {
-      command: "plugin:openbot-desktop|set_usage_data",
-      args: { share: false },
-    },
-  ]);
   expect(
     invokeCalls.filter((call) => call.command === "start_stack"),
   ).toHaveLength(1);

@@ -616,7 +616,7 @@ After the move's own fresh sign-in, tell OpenBot Cloud which installation this i
 (`recordDesktopInstallation`), so usage data can join what the installation did before the sign-in
 with what the person does in OpenBot Cloud. On a thread of its own: the move never waits on it. A
 sign-in kept from earlier in this run has told it already, or resumed one, so only a fresh one comes
-here. Nothing at all when usage data is not shared now.
+here. Nothing at all when the installation has no id (a developer build launched with the opt-out).
 */
 fn report_installation<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
@@ -647,8 +647,8 @@ fn report_installation<R: tauri::Runtime>(
 
 /**
 Whether the report is still wanted, just before it goes: the sign-in is to OpenBot Cloud itself
-(`cloud::links_installation`, never its staging copy or a company's OpenBot); the person still
-shares usage data, and under the same id; the sign-in has not ended; no sign-out has begun since
+(`cloud::links_installation`, never its staging copy or a company's OpenBot); the installation's
+id is still the same; the sign-in has not ended; no sign-out has begun since
 it started; and its time (`until`) has not passed.
 */
 pub(crate) fn installation_wanted<R: tauri::Runtime>(
@@ -1165,7 +1165,7 @@ mod installation_report_tests {
 
     /**
     The move's report of the installation goes only while every check holds just before it goes: a
-    sign-in to OpenBot Cloud itself, usage data still shared under the same id, the sign-in not
+    sign-in to OpenBot Cloud itself, the installation's id still the same, the sign-in not
     ended, no sign-out begun since it started, and within its 20 seconds (a deadline handed in, so
     the test does not wait). Each failing check sends nothing at all; with all of them holding, one
     report goes.
@@ -1177,9 +1177,6 @@ mod installation_report_tests {
         ) {
             return;
         }
-        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
-        std::env::remove_var("DO_NOT_TRACK");
-        openbot_desktop_lib::usage_data::set_off(false);
         let app = tauri::test::mock_builder()
             .manage(Shell::default())
             .manage(crate::desktop_telemetry::DesktopTelemetry::for_tests(
@@ -1219,18 +1216,7 @@ mod installation_report_tests {
         }
         assert_eq!(reports(&paths), 1);
 
-        // Usage data turned off in Settings, or by either environment opt-out: nothing.
-        openbot_desktop_lib::usage_data::set_off(true);
-        assert_eq!(send(&cloud), None);
-        openbot_desktop_lib::usage_data::set_off(false);
-        for variable in ["COPILOTKIT_TELEMETRY_DISABLED", "DO_NOT_TRACK"] {
-            std::env::set_var(variable, "1");
-            assert_eq!(send(&cloud), None, "{variable}");
-            std::env::remove_var(variable);
-        }
-        assert_eq!(reports(&paths), 1);
-
-        // Another id than the one read at the sign-in (off and on again makes a new one): nothing.
+        // Another id than the one read at the sign-in (a sign-out makes a new one): nothing.
         let other_id = InstallationReport {
             installation_id: "0b6e2d4f-1c88-4a35-8e1b-3f2c9a648c7d".into(),
             ..report("https://api.open.bot")

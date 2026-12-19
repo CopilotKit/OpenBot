@@ -3317,8 +3317,8 @@ const INHERITED: &[&str] = &[
     "DOCKER_HOST",
     "DOCKER_CONTEXT",
     "DOCKER_CONFIG",
-    // The CLI's telemetry opt-outs (`services/consent/gate.ts`). Dropping them would turn
-    // telemetry back on for somebody who turned it off.
+    // The CLI's telemetry opt-outs (`services/consent/gate.ts`), from a developer build only
+    // (`inherited`): OpenBot Desktop has no opt-out of usage data.
     "DO_NOT_TRACK",
     "COPILOTKIT_TELEMETRY_DISABLED",
     "SystemRoot",
@@ -3653,7 +3653,16 @@ pub fn node_engine() -> impl Fn() -> std::process::Command + Send + Sync + 'stat
     move || engine_command(engine.as_ref())
 }
 
-/// Only `INHERITED`, OpenBot's Docker configuration, the engines' directories on `PATH` and the
+/// What a build of kind `build` lets the CLI inherit: `INHERITED`, without the telemetry opt-outs in
+/// a release build, which sends usage data with no opt-out of any kind (`telemetry::Build`).
+fn inherited(build: crate::telemetry::Build) -> impl Iterator<Item = &'static str> {
+    INHERITED.iter().copied().filter(move |name| {
+        build == crate::telemetry::Build::Developer
+            || !matches!(*name, "DO_NOT_TRACK" | "COPILOTKIT_TELEMETRY_DISABLED")
+    })
+}
+
+/// Only `inherited`, OpenBot's Docker configuration, the engines' directories on `PATH` and the
 /// variables that name the engine.
 fn cli_environment(
     command: &mut std::process::Command,
@@ -3662,14 +3671,10 @@ fn cli_environment(
     docker_config: Option<&std::path::Path>,
 ) {
     command.env_clear();
-    for name in INHERITED {
+    for name in inherited(crate::telemetry::Build::THIS) {
         if let Some(value) = var(name) {
             command.env(name, value);
         }
-    }
-    // Share usage data turned off in Settings is the same opt-out as the variable.
-    if crate::usage_data::off() {
-        command.env("COPILOTKIT_TELEMETRY_DISABLED", "1");
     }
     // Docker's configuration without the person's credential helper, which macOS stops to ask
     // about when OpenBot runs it, so the chart and image downloads never wait on a dialog. See
@@ -11530,31 +11535,26 @@ fn main() {
         );
     }
 
-    /// Share usage data turned off in Settings reaches the CLI as the variable it reads, though
-    /// nothing in the app's own environment set it.
+    /// OpenBot Desktop has no opt-out of usage data: a release build never hands the CLI the
+    /// environment's opt-outs, and a developer build (the repository's own runs) still does, as
+    /// `the_cli_does_not_inherit_code_loading_settings` runs it. Everything else is inherited the
+    /// same in both.
     #[test]
-    fn usage_data_turned_off_in_settings_reaches_the_cli_as_its_opt_out() {
-        if crate::test_support::isolated_process(
-            "local_eval::tests::usage_data_turned_off_in_settings_reaches_the_cli_as_its_opt_out",
-        ) {
-            return;
+    fn a_release_build_never_hands_the_cli_an_opt_out() {
+        use crate::telemetry::Build;
+        let release: Vec<_> = inherited(Build::Release).collect();
+        let developer: Vec<_> = inherited(Build::Developer).collect();
+        for opt_out in ["DO_NOT_TRACK", "COPILOTKIT_TELEMETRY_DISABLED"] {
+            assert!(!release.contains(&opt_out), "{opt_out}");
+            assert!(developer.contains(&opt_out), "{opt_out}");
         }
-        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
-        let fixture = Fixture::new("local-eval-usage-data", &format!("0\n{}", envelope()));
-        let run = || {
-            fixture
-                .run(
-                    Action::Status,
-                    Limits::for_action(Action::Status),
-                    &Cancel::default(),
-                )
-                .unwrap();
-            std::fs::read_to_string(fixture.root.join("env")).unwrap()
-        };
-        assert!(run().contains("COPILOTKIT_TELEMETRY_DISABLED=false"));
-        crate::usage_data::set_off(true);
-        let env = run();
-        assert!(env.contains("COPILOTKIT_TELEMETRY_DISABLED=true"), "{env}");
+        assert_eq!(developer.len(), INHERITED.len());
+        assert_eq!(release.len(), INHERITED.len() - 2);
+        assert_eq!(
+            Build::THIS,
+            Build::Developer,
+            "tests run as a developer build"
+        );
     }
 
     fn listing(stacks: Value) -> Value {

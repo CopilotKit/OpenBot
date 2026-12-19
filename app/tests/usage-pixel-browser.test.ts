@@ -7,18 +7,21 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 
 /**
- * THE USAGE PIXEL: OPENBOT CLOUD AND OPENBOT DESKTOP ONLY, NEVER AN OPENBOT A COMPANY RUNS ITSELF.
+ * THE USAGE PIXEL: WHEREVER USAGE DATA IS ON. OPENBOT CLOUD AND OPENBOT DESKTOP ALWAYS; AN OPENBOT A
+ * COMPANY RUNS ITSELF UNLESS ITS ADMIN TURNED USAGE DATA OFF.
  *
- * David's line (15 Dec 2026). The signed-in app's `<UsagePixel />` in a real browser, reading the real
- * deployment answer through the app's own client, each kind of OpenBot answered as its server
- * answers it (`usagePixel`, decided by the server). Every request the page makes is watched:
+ * The signed-in app's `<UsagePixel />` in a real browser, reading the real deployment answer through
+ * the app's own client, each kind of OpenBot answered as its server answers it (`usagePixel`, decided
+ * by the server). Every request the page makes is watched:
  *
- * 1. A company's own OpenBot (`usagePixel: false`), and a server from before the field: no request to
- *    Scarf at all, and the pixel's own file is never even fetched.
- * 2. OpenBot Cloud, where consent allows: exactly one request to Scarf's pixel for the load, drawn
- *    twice, with the app's origin and never the page's path. None in a GDPR region, where the time
- *    zone names no place, or with Global Privacy Control, as open.bot's own pixel.
- * 3. OpenBot Desktop's window: one where Share usage data is on, none where it is off.
+ * 1. An OpenBot whose admin turned usage data off (`usagePixel: false`), and a server from before the
+ *    field: no request to Scarf at all, and the pixel's own file is never even fetched.
+ * 2. OpenBot Cloud, and a company's own OpenBot with usage data on (the default), where consent
+ *    allows: exactly one request to Scarf's pixel for the load, drawn twice, with the app's origin
+ *    and never the page's path. None in a GDPR region, where the time zone names no place, or with
+ *    Global Privacy Control, as open.bot's own pixel.
+ * 3. OpenBot Desktop's window: one where Desktop says usage data is sent (every release build now),
+ *    none where an older Desktop says its switch is off.
  * 4. What the page loads at once never names Scarf: only the pixel's own chunk does.
  *
  *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/usage-pixel-browser.test.ts
@@ -40,6 +43,10 @@ const NEW_YORK = "America/New_York";
 /** One kind of OpenBot: where its app is opened, and what its server says. */
 type Kind = { origin: string; usagePixel?: boolean };
 const SELF_HOSTED: Kind = {
+  origin: "https://openbot.example.com",
+  usagePixel: true,
+};
+const TURNED_OFF: Kind = {
   origin: "https://openbot.example.com",
   usagePixel: false,
 };
@@ -223,7 +230,7 @@ describe.skipIf(!asked)("the usage pixel", () => {
 
   for (const engine of engines) {
     for (const [name, kind] of [
-      ["a company's own OpenBot", SELF_HOSTED],
+      ["an OpenBot whose admin turned usage data off", TURNED_OFF],
       ["a server from before the field", OLDER_SERVER],
     ] as const)
       test(`${engine}: ${name} sends nothing to Scarf and never fetches the pixel's file`, async () => {
@@ -250,6 +257,17 @@ describe.skipIf(!asked)("the usage pixel", () => {
         expect(sent.referer).toBe(`${CLOUD.origin}/`);
     }, 60_000);
 
+    test(`${engine}: a company's own OpenBot with usage data on counts the load once, with its origin`, async () => {
+      const opened = await open(engine, SELF_HOSTED);
+      await waitUntil(() => opened.scarf.length > 0, "a request to Scarf");
+      const seen = await settledRequests(opened);
+      expect(seen.toScarf).toHaveLength(1);
+      expect(seen.scarf[0]?.url.searchParams.get("Page")).toBe(
+        `${SELF_HOSTED.origin}/`,
+      );
+      expect(seen.scarf[0]?.url.toString()).not.toContain("bot_8f3a9c2e");
+    }, 60_000);
+
     for (const [name, settings] of [
       ["in a GDPR region (Berlin)", { timezoneId: "Europe/Berlin" }],
       ["in the UK", { timezoneId: "Europe/London" }],
@@ -263,7 +281,7 @@ describe.skipIf(!asked)("the usage pixel", () => {
         expect(seen.pixelFile).toEqual([]);
       }, 60_000);
 
-    test(`${engine}: OpenBot Desktop's window counts the load once where Share usage data is on`, async () => {
+    test(`${engine}: OpenBot Desktop's window counts the load once where Desktop says usage data is sent`, async () => {
       const opened = await open(engine, DESKTOP, { desktop: "on" });
       await waitUntil(() => opened.scarf.length > 0, "a request to Scarf");
       const seen = await settledRequests(opened);
@@ -273,7 +291,7 @@ describe.skipIf(!asked)("the usage pixel", () => {
       );
     }, 60_000);
 
-    test(`${engine}: OpenBot Desktop's window sends nothing where Share usage data is off`, async () => {
+    test(`${engine}: OpenBot Desktop's window sends nothing where an older Desktop says its switch is off`, async () => {
       const seen = await settledRequests(
         await open(engine, DESKTOP, { desktop: "off" }),
       );

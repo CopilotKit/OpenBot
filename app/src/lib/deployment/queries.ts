@@ -57,9 +57,9 @@ export type DeploymentCapabilities = {
   openbotUpdates?: boolean;
   /**
    * Whether this app counts its loads with OpenBot by CopilotKit's usage pixel (Scarf,
-   * `lib/usage-pixel`): true only on OpenBot Cloud and the OpenBot that OpenBot Desktop runs, as the
-   * server decides. Absent from an older server, and from every OpenBot a company runs itself, which
-   * read as false: nothing is loaded and nothing is sent.
+   * `lib/usage-pixel`): true wherever usage data is on, as the server decides, so false where an
+   * admin of an OpenBot their company runs turned usage data off. Absent from an older server, which
+   * reads as false: nothing is loaded and nothing is sent.
    */
   usagePixel?: boolean;
   /**

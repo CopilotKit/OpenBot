@@ -55,9 +55,6 @@ describe("page defaults", () => {
   test("the fallback gives scripts first, then defaults", () => {
     const fallback = pageFallback();
     expect(
-      fallback("plugin:openbot-desktop|set_usage_data", { share: false }),
-    ).toEqual({ shared: false, offByEnvironment: false });
-    expect(
       fallback("plugin:openbot-desktop|intelligence", { action: "status" }),
     ).toEqual({ readiness: "ready" });
     expect(

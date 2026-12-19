@@ -53,8 +53,8 @@ pub fn of(address: &str) -> Option<Cloud> {
 /**
 Whether a sign-in at `address` may be told this installation's usage-data id
 (`recordDesktopInstallation`): only when it is OpenBot Cloud itself, by either of its names, over
-https on the usual port (`of`), and never its staging copy. Settings' Share usage data is consent
-to CopilotKit, which runs OpenBot Cloud, not to a company's own OpenBot, nor to the copy where
+https on the usual port (`of`), and never its staging copy. OpenBot Desktop's usage data goes to
+CopilotKit, which runs OpenBot Cloud, not to a company's own OpenBot, nor to the copy where
 CopilotKit's own people try each merge, so neither is ever handed the id.
 */
 pub fn links_installation(address: &str) -> bool {
