@@ -1,0 +1,255 @@
+# Turns one sealed Agent Computer guest image into the signed, publishable layout that Desktop's
+# native guest acquisition (desktop/src-tauri/src/native_guest_delivery.rs) consumes.
+#
+# The output directory mirrors the download distribution's paths, so it can be uploaded as is:
+#
+#   guests/<host_target>/images/<sha256>.qcow2           immutable guest, named by its digest
+#   guests/<host_target>/<channel>/descriptors/<n>.json  immutable signed descriptor, sequence n
+#   guests/<host_target>/<channel>/descriptor.json       the channel's current signed descriptor
+#   guest-delivery.json                                  the matching packaged policy for Desktop
+#   receipt.json                                         what was signed, with digests
+#
+# Publish in this order: the image, then descriptors/<n>.json, check the distribution serves both
+# with the expected bytes, and only then descriptor.json (.github/workflows/native-guest-publish.yml).
+#
+# The descriptor is the signed envelope Desktop verifies: {"payload": base64(JSON),
+# "signature": base64(Ed25519 over those exact payload bytes)}, the same pattern as
+# security_floor.rs, under the separate guest trust keys of the packaged policy.
+#
+# The signing key is an Ed25519 private key in PEM, read from a file (--signing-key) or from an
+# environment variable (--signing-key-env), never from the command line. --expect-public-key pins
+# the key Desktop trusts, so a wrong secret fails here instead of in every installed app.
+
+require "base64"
+require "digest"
+require "fileutils"
+require "json"
+require "open3"
+require "openssl"
+require "optparse"
+require "uri"
+
+TARGETS = {
+    "aarch64-apple-darwin" => "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc" => "x86_64-unknown-linux-gnu",
+}.freeze
+MAX_SEQUENCE = (1 << 53) - 1
+DOCUMENT_LIMIT = 64 * 1024
+SHA256 = /\A[0-9a-f]{64}\z/
+NAME = /\A[a-z0-9][a-z0-9.-]{0,63}\z/
+ED25519_SPKI_PREFIX = ["302a300506032b6570032100"].pack("H*")
+
+options = { launcher: nil }
+parser = OptionParser.new do |opts|
+    opts.banner = "Usage: ruby publish-native-guest.rb --image GUEST.qcow2 --host-target TARGET --channel NAME " \
+        "--sequence N --minimum-eligible-sequence N --origin https://HOST --qemu-img PATH " \
+        "--launcher N --firmware ID --boot-policy ID --data-layout ID " \
+        "(--signing-key PEM | --signing-key-env VAR) [--expect-public-key BASE64] " \
+        "[--seal-receipt JSON] --output EMPTY_DIRECTORY"
+    opts.on("--image PATH") { |value| options[:image] = value }
+    opts.on("--host-target TARGET") { |value| options[:host_target] = value }
+    opts.on("--channel NAME") { |value| options[:channel] = value }
+    opts.on("--sequence N", Integer) { |value| options[:sequence] = value }
+    opts.on("--minimum-eligible-sequence N", Integer) { |value| options[:minimum] = value }
+    opts.on("--origin URL") { |value| options[:origin] = value }
+    opts.on("--qemu-img PATH") { |value| options[:qemu_img] = value }
+    opts.on("--launcher N", Integer) { |value| options[:launcher] = value }
+    opts.on("--firmware ID") { |value| options[:firmware] = value }
+    opts.on("--boot-policy ID") { |value| options[:boot_policy] = value }
+    opts.on("--data-layout ID") { |value| options[:data_layout] = value }
+    opts.on("--signing-key PATH") { |value| options[:signing_key] = value }
+    opts.on("--signing-key-env VAR") { |value| options[:signing_key_env] = value }
+    opts.on("--expect-public-key BASE64") { |value| options[:expect_public_key] = value }
+    opts.on("--seal-receipt PATH") { |value| options[:seal_receipt] = value }
+    opts.on("--output PATH") { |value| options[:output] = value }
+end
+begin
+    parser.parse!(ARGV)
+rescue OptionParser::ParseError => error
+    abort "#{error.message}\n#{parser.banner}"
+end
+abort parser.banner unless ARGV.empty?
+missing = %i[image host_target channel sequence minimum origin qemu_img launcher firmware boot_policy data_layout output]
+    .reject { |key| options[key] }
+abort "Missing #{missing.map { |key| "--#{key.to_s.tr('_', '-')}" }.join(', ')}\n#{parser.banner}" unless missing.empty?
+unless options[:signing_key].nil? ^ options[:signing_key_env].nil?
+    abort "Give exactly one of --signing-key or --signing-key-env"
+end
+
+host_target = options.fetch(:host_target)
+guest_target = TARGETS[host_target] or abort "Unsupported host target #{host_target}; expected #{TARGETS.keys.join(' or ')}"
+channel = options.fetch(:channel)
+abort "The channel must be a short lowercase name" unless NAME.match?(channel)
+sequence = options.fetch(:sequence)
+minimum = options.fetch(:minimum)
+abort "The sequence must be between 1 and #{MAX_SEQUENCE}" unless (1..MAX_SEQUENCE).cover?(sequence)
+abort "The minimum eligible sequence must be between 1 and the sequence" unless (1..sequence).cover?(minimum)
+abort "The launcher contract must be at least 1" unless options.fetch(:launcher) >= 1
+%i[firmware boot_policy data_layout].each do |key|
+    abort "--#{key.to_s.tr('_', '-')} must be a short lowercase name" unless NAME.match?(options.fetch(key))
+end
+
+# Desktop accepts only exact HTTPS origins (scheme, host and optional port, nothing else).
+origin = options.fetch(:origin)
+parsed = URI.parse(origin) rescue nil
+unless parsed.is_a?(URI::HTTPS) && parsed.host && !parsed.host.empty? && parsed.userinfo.nil? &&
+    parsed.path.empty? && parsed.query.nil? && parsed.fragment.nil? &&
+    origin == "https://#{parsed.host}#{parsed.port == 443 ? '' : ":#{parsed.port}"}"
+    abort "The origin must be an exact HTTPS origin such as https://downloads.copilotkit.ai"
+end
+
+def run(*command)
+    output, error, status = Open3.capture3(*command)
+    abort "#{File.basename(command.first)} failed (#{status.exitstatus}): #{error.strip}" unless status.success?
+    output
+end
+
+# The private key: Ed25519 only, from a file or the named environment variable.
+pem = if options[:signing_key]
+    File.read(options.fetch(:signing_key))
+else
+    ENV.fetch(options.fetch(:signing_key_env)) { abort "#{options.fetch(:signing_key_env)} is not set" }
+end
+begin
+    key = OpenSSL::PKey.read(pem)
+rescue OpenSSL::PKey::PKeyError
+    abort "The signing key is not a readable private key"
+end
+pem = nil
+abort "The signing key must be an Ed25519 private key" unless key.oid == "ED25519"
+begin
+    key.private_to_der
+rescue OpenSSL::PKey::PKeyError
+    abort "The signing key must be an Ed25519 private key"
+end
+spki = key.public_to_der
+abort "Unexpected Ed25519 public key encoding" unless spki.bytesize == 44 && spki.start_with?(ED25519_SPKI_PREFIX)
+public_key = Base64.strict_encode64(spki.byteslice(12, 32))
+if options[:expect_public_key] && options.fetch(:expect_public_key).strip != public_key
+    abort "The signing key does not match the expected public key that Desktop trusts"
+end
+
+# The image: a regular, standalone QCOW2 (no backing file, no external data file, not encrypted,
+# not corrupt), checked with the same bundled inspector and the same rules Desktop applies.
+image = File.expand_path(options.fetch(:image))
+abort "The guest image must be a regular file: #{image}" unless File.lstat(image).file?
+qemu_img = File.expand_path(options.fetch(:qemu_img))
+info = JSON.parse(run(qemu_img, "info", "--output=json", "-f", "qcow2", image))
+details = info.dig("format-specific", "data")
+unless info["format"] == "qcow2" && info["virtual-size"].to_i.positive? &&
+    !info.key?("backing-filename") && !info.key?("full-backing-filename") && info["encrypted"] != true &&
+    details.is_a?(Hash) && !details.key?("data-file") && details["corrupt"] != true
+    abort "The guest is not a standalone QCOW2 image"
+end
+run(qemu_img, "check", "-q", "-f", "qcow2", image)
+
+output = File.expand_path(options.fetch(:output))
+FileUtils.mkdir_p(output, mode: 0o700)
+abort "The output directory must be empty: #{output}" unless Dir.empty?(output)
+File.umask(0o022)
+
+guest_root = File.join(output, "guests", host_target)
+images = File.join(guest_root, "images")
+channel_root = File.join(guest_root, channel)
+descriptors = File.join(channel_root, "descriptors")
+[images, descriptors].each { |path| FileUtils.mkdir_p(path) }
+
+# Copy once (a clone where the filesystem allows), then hash the copy that will be published.
+staged = File.join(images, ".staged.qcow2")
+if RUBY_PLATFORM.include?("darwin")
+    run("/bin/cp", "-c", image, staged)
+else
+    run("cp", "--reflink=auto", image, staged)
+end
+File.chmod(0o444, staged)
+bytes = File.size(staged)
+sha256 = Digest::SHA256.file(staged).hexdigest
+abort "The guest changed while it was copied" unless bytes == File.size(image)
+image_path = File.join(images, "#{sha256}.qcow2")
+File.rename(staged, image_path)
+
+if options[:seal_receipt]
+    seal = JSON.parse(File.read(options.fetch(:seal_receipt)))
+    unless seal["cleanPolicyImageSha256"] == sha256 && seal["cleanPolicyImageBytes"] == bytes
+        abort "The guest does not match its seal receipt (expected #{seal['cleanPolicyImageSha256']}, " \
+            "#{seal['cleanPolicyImageBytes']} bytes)"
+    end
+end
+
+asset_uri = "#{origin}/guests/#{host_target}/images/#{sha256}.qcow2"
+payload = {
+    "kind" => "openbot-native-guest",
+    "version" => 1,
+    "sequence" => sequence,
+    "minimum_eligible_sequence" => minimum,
+    "channel" => channel,
+    "host_target" => host_target,
+    "guest_target" => guest_target,
+    "compatibility" => {
+        "minimum_launcher" => options.fetch(:launcher),
+        "firmware" => options.fetch(:firmware),
+        "boot_policy" => options.fetch(:boot_policy),
+        "data_layout" => options.fetch(:data_layout),
+    },
+    "asset" => { "byte_length" => bytes, "sha256" => sha256, "uri" => asset_uri },
+}
+payload_bytes = JSON.generate(payload)
+signature = key.sign(nil, payload_bytes)
+abort "Expected a 64-byte Ed25519 signature" unless signature.bytesize == 64
+verifier = OpenSSL::PKey.read(spki)
+abort "The new signature does not verify" unless verifier.verify(nil, signature, payload_bytes)
+envelope = JSON.generate({
+    "payload" => Base64.strict_encode64(payload_bytes),
+    "signature" => Base64.strict_encode64(signature),
+}) + "\n"
+abort "The signed descriptor is larger than Desktop accepts" if envelope.bytesize > DOCUMENT_LIMIT
+File.write(File.join(descriptors, "#{sequence}.json"), envelope)
+File.write(File.join(channel_root, "descriptor.json"), envelope)
+
+# The packaged policy that trusts this key and reads this channel. Desktop's capabilities must
+# meet every descriptor requirement; the producer writes exactly the published ones.
+policy = {
+    "kind" => "openbot-native-guest-policy",
+    "version" => 1,
+    "keys" => [public_key],
+    "origins" => [origin],
+    "descriptor_uri" => "#{origin}/guests/#{host_target}/#{channel}/descriptor.json",
+    "channel" => channel,
+    "host_target" => host_target,
+    "guest_target" => guest_target,
+    "capabilities" => {
+        "launcher" => options.fetch(:launcher),
+        "firmware" => options.fetch(:firmware),
+        "boot_policy" => options.fetch(:boot_policy),
+        "data_layout" => options.fetch(:data_layout),
+    },
+}
+policy_bytes = JSON.pretty_generate(policy) + "\n"
+File.write(File.join(output, "guest-delivery.json"), policy_bytes)
+
+receipt = {
+    "time_local" => Time.now.strftime("%Y-%m-%d %I:%M:%S %p %Z"),
+    "host_target" => host_target,
+    "guest_target" => guest_target,
+    "channel" => channel,
+    "sequence" => sequence,
+    "minimum_eligible_sequence" => minimum,
+    "public_key" => public_key,
+    "image" => {
+        "path" => image_path.delete_prefix("#{output}/"),
+        "uri" => asset_uri,
+        "bytes" => bytes,
+        "sha256" => sha256,
+        "virtual_bytes" => info.fetch("virtual-size"),
+    },
+    "descriptor" => {
+        "path" => File.join(channel_root, "descriptor.json").delete_prefix("#{output}/"),
+        "immutable_path" => File.join(descriptors, "#{sequence}.json").delete_prefix("#{output}/"),
+        "uri" => policy.fetch("descriptor_uri"),
+        "payload_sha256" => Digest::SHA256.hexdigest(payload_bytes),
+        "envelope_sha256" => Digest::SHA256.hexdigest(envelope),
+    },
+    "policy_sha256" => Digest::SHA256.hexdigest(policy_bytes),
+}
+File.write(File.join(output, "receipt.json"), JSON.pretty_generate(receipt) + "\n")
+puts JSON.pretty_generate(receipt)

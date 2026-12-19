@@ -1,0 +1,207 @@
+name: Native guest publish
+
+# Signs one sealed Agent Computer guest and publishes it, with its signed channel descriptor, to
+# downloads.copilotkit.ai, where Desktop's native Self-Contained mode downloads it
+# (desktop/scripts/publish-native-guest.rb, desktop/src-tauri/src/native_guest_delivery.rs).
+#
+# Started by hand only. The guest is sealed elsewhere (it needs HVF or WHPX/KVM to seal) and given
+# here as an HTTPS URL pinned by its SHA-256. Without "publish" the run only signs and keeps the
+# layout as a workflow artifact, so it can be checked first.
+#
+# Publish order, so Desktop never reads a descriptor whose image is not served yet: the immutable
+# image, then the immutable descriptors/<sequence>.json, check the distribution serves both bytes
+# exactly, and only then the channel's descriptor.json. Images and numbered descriptors are never
+# replaced with different bytes.
+#
+# Desktop verifies the descriptor with the guest keys packaged in computer-vm/guest-delivery.json.
+# OPENBOT_GUEST_PUBLIC_KEY pins that key here, so a wrong signing secret fails before anything is
+# published. The signing key and AWS role live in the protected native-guest-publish environment.
+on:
+  workflow_dispatch:
+    inputs:
+      host_target:
+        description: Desktop target the guest is for
+        type: choice
+        options:
+          - aarch64-apple-darwin
+          - x86_64-pc-windows-msvc
+        required: true
+      channel:
+        description: Guest channel
+        type: string
+        default: stable
+        required: true
+      sequence:
+        description: Ordered guest version on the channel (higher than every published one)
+        type: string
+        required: true
+      minimum_eligible_sequence:
+        description: Lowest guest sequence Desktop may still run (the security floor)
+        type: string
+        required: true
+      guest_url:
+        description: HTTPS URL of the sealed guest QCOW2
+        type: string
+        required: true
+      guest_sha256:
+        description: SHA-256 of the sealed guest QCOW2
+        type: string
+        required: true
+      launcher:
+        description: Minimum Desktop launcher contract the guest needs
+        type: string
+        default: "1"
+        required: true
+      firmware:
+        description: Firmware contract the guest needs
+        type: string
+        default: uefi-v1
+        required: true
+      boot_policy:
+        description: Boot policy contract the guest needs
+        type: string
+        default: vnext-boot-v1
+        required: true
+      data_layout:
+        description: Guest data layout version
+        type: string
+        default: split-data-v1
+        required: true
+      publish:
+        description: Upload to downloads.copilotkit.ai. Off signs and keeps the layout as an artifact only.
+        type: boolean
+        default: false
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: native-guest-publish-${{ inputs.host_target }}-${{ inputs.channel }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
+
+jobs:
+  sign:
+    name: Sign the guest and its descriptor
+    if: github.repository == 'CopilotKit/OpenBot'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 30
+    environment: native-guest-publish
+    permissions:
+      contents: read
+    env:
+      HOST_TARGET: ${{ inputs.host_target }}
+      CHANNEL: ${{ inputs.channel }}
+      SEQUENCE: ${{ inputs.sequence }}
+      MINIMUM: ${{ inputs.minimum_eligible_sequence }}
+      GUEST_URL: ${{ inputs.guest_url }}
+      GUEST_SHA256: ${{ inputs.guest_sha256 }}
+      LAUNCHER: ${{ inputs.launcher }}
+      FIRMWARE: ${{ inputs.firmware }}
+      BOOT_POLICY: ${{ inputs.boot_policy }}
+      DATA_LAYOUT: ${{ inputs.data_layout }}
+      PUBLIC_KEY: ${{ vars.OPENBOT_GUEST_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Ruby and qemu-img
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ruby qemu-utils
+      - name: Download the sealed guest
+        run: |
+          [[ "$GUEST_URL" == https://* ]] || { echo "guest_url must be HTTPS" >&2; exit 1; }
+          [[ "$GUEST_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "guest_sha256 must be 64 lowercase hex" >&2; exit 1; }
+          [[ -n "$PUBLIC_KEY" ]] || { echo "Set the OPENBOT_GUEST_PUBLIC_KEY variable" >&2; exit 1; }
+          curl --fail --silent --show-error --location --proto '=https' --retry 3 \
+            --output "$RUNNER_TEMP/guest.qcow2" "$GUEST_URL"
+          echo "$GUEST_SHA256  $RUNNER_TEMP/guest.qcow2" | sha256sum --check --strict
+      - name: Sign
+        env:
+          OPENBOT_GUEST_SIGNING_KEY: ${{ secrets.OPENBOT_GUEST_SIGNING_KEY }}
+        run: |
+          ruby desktop/scripts/publish-native-guest.rb \
+            --image "$RUNNER_TEMP/guest.qcow2" \
+            --host-target "$HOST_TARGET" --channel "$CHANNEL" \
+            --sequence "$SEQUENCE" --minimum-eligible-sequence "$MINIMUM" \
+            --origin https://downloads.copilotkit.ai --qemu-img "$(command -v qemu-img)" \
+            --launcher "$LAUNCHER" --firmware "$FIRMWARE" --boot-policy "$BOOT_POLICY" --data-layout "$DATA_LAYOUT" \
+            --signing-key-env OPENBOT_GUEST_SIGNING_KEY --expect-public-key "$PUBLIC_KEY" \
+            --output "$RUNNER_TEMP/layout"
+          rm -f "$RUNNER_TEMP/guest.qcow2"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-guest-${{ inputs.host_target }}-${{ inputs.channel }}-${{ inputs.sequence }}
+          path: ${{ runner.temp }}/layout
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+
+  publish:
+    name: Publish to downloads.copilotkit.ai
+    needs: sign
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 30
+    environment: native-guest-publish
+    permissions:
+      contents: read
+      id-token: write # sign in to AWS as openbot-guest-publish
+    env:
+      DOWNLOADS_BUCKET: copilotkit-openbot-downloads
+      DOWNLOADS_DISTRIBUTION_ID: EQ4EH8L79LPGX
+      DOWNLOADS_ORIGIN: https://downloads.copilotkit.ai
+      HOST_TARGET: ${{ inputs.host_target }}
+      CHANNEL: ${{ inputs.channel }}
+      SEQUENCE: ${{ inputs.sequence }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-guest-${{ inputs.host_target }}-${{ inputs.channel }}-${{ inputs.sequence }}
+          path: ${{ runner.temp }}/layout
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::604598162673:role/openbot-guest-publish
+          role-session-name: openbot-native-guest-publish
+          aws-region: us-east-1
+      - name: Publish the image, then the descriptors
+        working-directory: ${{ runner.temp }}/layout
+        run: |
+          image=$(jq -r .image.path receipt.json)
+          numbered=$(jq -r .descriptor.immutable_path receipt.json)
+          current=$(jq -r .descriptor.path receipt.json)
+          sha=$(jq -r .image.sha256 receipt.json)
+
+          # Immutable objects: upload once, and refuse different bytes under a published name.
+          put_immutable() {
+            local path=$1 type=$2 want
+            want=$(sha256sum "$path" | cut -d' ' -f1)
+            if aws s3api head-object --bucket "$DOWNLOADS_BUCKET" --key "$path" >/dev/null 2>&1; then
+              echo "$path is already published; checking it is the same"
+            else
+              aws s3 cp "$path" "s3://$DOWNLOADS_BUCKET/$path" --content-type "$type" \
+                --cache-control "public, max-age=31536000, immutable" --metadata "sha256=$want"
+            fi
+            served=$(curl --fail --silent --show-error --proto '=https' --retry 3 "$DOWNLOADS_ORIGIN/$path" | sha256sum | cut -d' ' -f1)
+            [[ "$served" == "$want" ]] || { echo "$DOWNLOADS_ORIGIN/$path serves $served, expected $want" >&2; exit 1; }
+          }
+          [[ "$(basename "$image")" == "$sha.qcow2" ]]
+          put_immutable "$image" application/octet-stream
+          put_immutable "$numbered" application/json
+
+          # Last: the channel's current descriptor, short-cached, then invalidated and checked.
+          aws s3 cp "$current" "s3://$DOWNLOADS_BUCKET/$current" --content-type application/json \
+            --cache-control "public, max-age=60"
+          aws cloudfront create-invalidation --distribution-id "$DOWNLOADS_DISTRIBUTION_ID" --paths "/$current" >/dev/null
+          want=$(sha256sum "$current" | cut -d' ' -f1)
+          for _ in $(seq 1 30); do
+            served=$(curl --fail --silent --show-error --proto '=https' "$DOWNLOADS_ORIGIN/$current" | sha256sum | cut -d' ' -f1)
+            [[ "$served" == "$want" ]] && { echo "Published $HOST_TARGET $CHANNEL sequence $SEQUENCE ($sha)"; exit 0; }
+            sleep 10
+          done
+          echo "$DOWNLOADS_ORIGIN/$current still serves $served, expected $want" >&2
+          exit 1
