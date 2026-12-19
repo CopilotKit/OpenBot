@@ -34,7 +34,7 @@ serde_json = "1"
 rand = "0.9"
 base64 = "0.22"
 # `stream`: the relay hands a request's and a response's body on as it arrives. See `connected/relay.rs`.
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "blocking", "json", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "blocking", "json", "stream"] }
 flate2 = "1"
 # Checking the digest of an installer before running it. See `install.rs`.
 sha2 = "0.10"
