@@ -282,7 +282,10 @@ impl Profile {
         Ok(())
     }
 
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
     pub(super) fn stage_intelligence_migrations(&self, destination: &Path) -> Result<(), Problem> {
         if self.resources.canonicalize().map_err(invalid_package)? != self.resources {
             return Err(invalid_package(

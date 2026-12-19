@@ -1,7 +1,58 @@
 //! The verified Self-Contained adapter owns only its direct PostgreSQL and Intelligence children.
 
+#[cfg(unix)]
 #[path = "native_recorder.rs"]
 pub(super) mod recorder;
+#[cfg(windows)]
+#[path = "native_intelligence_windows.rs"]
+mod windows;
+
+/// The native Recorder relay is Mac-only: a Windows Start never launches it.
+#[cfg(windows)]
+pub(super) mod recorder {
+    pub(crate) use crate::native_computer_vm::RecorderEndpoint;
+    use openbot_desktop_lib::native_vnext_process::OwnedChild;
+    use std::{
+        ffi::OsString,
+        io,
+        sync::{Arc, Mutex},
+    };
+
+    impl RecorderEndpoint {
+        pub(crate) fn environment(&self) -> [(OsString, OsString); 2] {
+            match *self {}
+        }
+
+        pub(crate) fn attach(&self, _: &Arc<Mutex<OwnedChild>>) -> io::Result<()> {
+            match *self {}
+        }
+    }
+
+    pub(in crate::native_intelligence) enum RecorderRelay {}
+
+    impl RecorderRelay {
+        pub(in crate::native_intelligence) fn start(_: Arc<Mutex<OwnedChild>>) -> io::Result<Self> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+
+        pub(in crate::native_intelligence) fn endpoint(&self) -> RecorderEndpoint {
+            match *self {}
+        }
+    }
+}
+
+#[cfg(unix)]
+pub(super) const BUN: &str = "intelligence/bin/bun";
+#[cfg(windows)]
+pub(super) const BUN: &str = "intelligence/bin/bun.exe";
+#[cfg(unix)]
+pub(super) const PSQL: &str = "intelligence/bin/psql";
+#[cfg(windows)]
+pub(super) const PSQL: &str = "intelligence/bin/psql.exe";
+#[cfg(unix)]
+const API: &str = "intelligence/bin/intelligence-api";
+#[cfg(windows)]
+const API: &str = "intelligence/bin/intelligence-api.exe";
 
 use crate::{
     native_lifecycle::{create_private, enrollment_blocker, installation_id, private_record},
@@ -24,14 +75,24 @@ use std::{
     fs::{self, File},
     io::{self, Read, Write},
     net::{Ipv4Addr, TcpListener},
-    os::unix::fs::{MetadataExt as _, OpenOptionsExt as _},
     path::{Path, PathBuf},
-    process::{Child, Command, Output, Stdio},
+    process::{Command, Output},
     sync::{Arc, Mutex},
-    thread,
     time::{Duration, Instant},
 };
+#[cfg(unix)]
+use std::{
+    os::unix::fs::{MetadataExt as _, OpenOptionsExt as _},
+    process::{Child, Stdio},
+    thread,
+};
 use uuid::Uuid;
+#[cfg(windows)]
+pub(super) use windows::Postgres;
+#[cfg(windows)]
+pub(super) use windows::{command as clean, host_environment, search_path};
+#[cfg(windows)]
+use windows::{hold_installation, private_owner};
 use zeroize::Zeroizing;
 
 const DB: &str = "intelligence_app";
@@ -59,7 +120,7 @@ pub(super) struct Intelligence {
 
 impl Intelligence {
     pub(super) fn launch(profile: &Profile, root: &Path) -> Result<Self, Problem> {
-        if profile.declares_resource("computer-vm/recorder-runtime")? {
+        if cfg!(unix) && profile.declares_resource("computer-vm/recorder-runtime")? {
             return Self::launch_with_recorder(profile, root);
         }
         Self::launch_selected(profile, root, false)
@@ -81,12 +142,12 @@ impl Intelligence {
         })?;
         let lock = hold_installation(root)?;
         let verifier = Verifier::from_verified_resources(
-            profile.verified_resource("intelligence/bin/bun", true)?,
+            profile.verified_resource(BUN, true)?,
             profile.verified_resource("intelligence/bin/operator-license.mjs", false)?,
         );
         let org_file = root.join(".openbot-intelligence-organization");
         let prior = match fs::symlink_metadata(&org_file) {
-            Ok(metadata) if private_file(&metadata) && metadata.len() < 256 => {
+            Ok(metadata) if private_file(&org_file, &metadata) && metadata.len() < 256 => {
                 Some(fs::read_to_string(&org_file).map_err(lifecycle)?)
             }
             Ok(_) => return Err(lifecycle("Unsafe backend organization record.")),
@@ -115,12 +176,12 @@ impl Intelligence {
         {
             return Err(lifecycle("Invalid stored native project credential."));
         }
-        let psql = profile.verified_resource("intelligence/bin/psql", true)?;
+        let psql = profile.verified_resource(PSQL, true)?;
         let postgres = Postgres::start(profile, root, &psql)?;
         let owner = postgres.url(&postgres.user, "", DB)?;
         let owner_admin = postgres.url(&postgres.user, "", "postgres")?;
         if run(
-            Command::new(&psql).env_clear().args([
+            clean(&psql).args([
                 owner_admin.as_str(),
                 "-XAt",
                 "-c",
@@ -132,7 +193,7 @@ impl Intelligence {
         .is_empty()
         {
             run(
-                Command::new(&psql).env_clear().args([
+                clean(&psql).args([
                     owner_admin.as_str(),
                     "-X",
                     "-v",
@@ -155,14 +216,14 @@ impl Intelligence {
             &license.organization_id,
         )?;
 
-        let api_path = profile.verified_resource("intelligence/bin/intelligence-api", true)?;
-        let bun = profile.verified_resource("intelligence/bin/bun", true)?;
+        let api_path = profile.verified_resource(API, true)?;
+        let bun = profile.verified_resource(BUN, true)?;
         profile.verified_resource("intelligence/bin/worker-child-main.mjs", false)?;
         let receipt_keys = receipt_keys(root)?;
         let objects = root.join("intelligence-objects");
         create_private(&objects, true)?;
         let metadata = fs::symlink_metadata(&objects).map_err(lifecycle)?;
-        if !metadata.is_dir() || !private_owner(&metadata) {
+        if !metadata.is_dir() || !private_owner(&objects, &metadata) {
             return Err(lifecycle("Unsafe native backend object directory."));
         }
         let port = free_port()?;
@@ -173,15 +234,34 @@ impl Intelligence {
             ));
         }
         let origin = format!("http://127.0.0.1:{port}");
-        let mut env = vec![
-            pair("PATH", "/usr/bin:/bin"),
+        #[cfg(unix)]
+        let spelled = |path: &Path| path.to_path_buf();
+        #[cfg(windows)]
+        let spelled = crate::native_computer_vm::plain;
+        #[cfg(unix)]
+        let mut env = vec![pair("PATH", "/usr/bin:/bin")];
+        // Windows: what Windows itself needs, a private TEMP, and the bundled tools on PATH.
+        #[cfg(windows)]
+        let mut env = {
+            let temp = root.join("intelligence-temp");
+            create_private(&temp, true)?;
+            let temp = crate::native_computer_vm::plain(&temp);
+            let mut env = windows::host_environment();
+            env.extend([
+                pair("PATH", windows::search_path(bun.parent().unwrap())?),
+                pair("TEMP", &temp),
+                pair("TMP", &temp),
+            ]);
+            env
+        };
+        env.extend([
             pair("NODE_ENV", "production"),
             pair("HOST", "127.0.0.1"),
             pair("PORT", port.to_string()),
             pair("INTELLIGENCE_DEPLOYMENT_MODE", "self_hosted"),
             pair("INTELLIGENCE_NATIVE_SELF_CONTAINED", "1"),
             pair("INTELLIGENCE_SCALE_ENABLED", "false"),
-            pair("APP_API_WORKER_CHILD_BUN_PATH", &bun),
+            pair("APP_API_WORKER_CHILD_BUN_PATH", spelled(&bun)),
             pair("APP_API_STOP_BUDGET_MS", "60000"),
             pair(
                 "APP_API_SOCKETS_ENABLED",
@@ -192,12 +272,12 @@ impl Intelligence {
             pair("AUTH_TRUST_HOST", "true"),
             pair("AUTH_SECRET", random_hex()),
             pair("FF_RUNTIME_V2_RUN_WRITES", "true"),
-            pair("APP_API_V2_RECEIPT_KEYS_FILE", &receipt_keys),
-            pair("APP_OBJECT_STORE_DIRECTORY", &objects),
+            pair("APP_API_V2_RECEIPT_KEYS_FILE", spelled(&receipt_keys)),
+            pair("APP_OBJECT_STORE_DIRECTORY", spelled(&objects)),
             pair("DATABASE_URL", runtime),
             pair("LEARNING_QUEUE_DATABASE_URL", runtime),
             pair("OTEL_SDK_DISABLED", "true"),
-        ];
+        ]);
         if let Some(capture_port) = capture_port {
             env.extend([
                 pair("APP_API_SOCKET_PORT", capture_port.to_string()),
@@ -216,8 +296,8 @@ impl Intelligence {
             }
         }
         let mut api = OwnedChild::launch(Launch {
-            executable: &api_path,
-            directory: root,
+            executable: &spelled(&api_path),
+            directory: &spelled(root),
             args: &[],
             env: &env,
             port,
@@ -332,6 +412,7 @@ impl Intelligence {
     }
 }
 
+#[cfg(unix)]
 fn prepare_database(
     profile: &Profile,
     root: &Path,
@@ -399,14 +480,7 @@ fn prepare_database(
     // SHA-256 token hash, with the digest in its first field.
     let source = source.replace("sha256sum |", "/usr/bin/shasum -a 256 |");
     fs::write(bootstrap, source).map_err(lifecycle)?;
-    let config = json!({
-        "organizations": [{"id":org, "slug":"openbot-desktop-local", "name":ORG}],
-        "projects": [{
-            "organizationSlug":"openbot-desktop-local", "slug":"desktop", "name":ORG,
-            "apiKey":{"existingSecret":"native-vault", "key":"project-key"}
-        }]
-    });
-    let config = STANDARD.encode(config.to_string());
+    let config = bootstrap_config(org);
     run(
         base(Path::new("/bin/bash"))
             .arg("./bootstrap-self-hosted.sh")
@@ -415,6 +489,41 @@ fn prepare_database(
         "Provision the licensed organization and scoped project",
     )?;
     Ok(())
+}
+
+/// Windows runs `migrate.sh` and `bootstrap-self-hosted.sh` step by step, without a shell.
+#[cfg(windows)]
+fn prepare_database(
+    profile: &Profile,
+    root: &Path,
+    scratch: &Path,
+    owner: &str,
+    runtime: &str,
+    key: &str,
+    org: &str,
+) -> Result<(), Problem> {
+    windows::prepare_database(
+        profile,
+        root,
+        scratch,
+        owner,
+        runtime,
+        key,
+        org,
+        bootstrap_config(org),
+    )
+}
+
+/// The bootstrap input: the licensed organization and its one scoped Desktop project.
+fn bootstrap_config(org: &str) -> String {
+    let config = json!({
+        "organizations": [{"id":org, "slug":"openbot-desktop-local", "name":ORG}],
+        "projects": [{
+            "organizationSlug":"openbot-desktop-local", "slug":"desktop", "name":ORG,
+            "apiKey":{"existingSecret":"native-vault", "key":"project-key"}
+        }]
+    });
+    STANDARD.encode(config.to_string())
 }
 
 fn prove_active_entitlement(api: &mut OwnedChild, key: &str, org: &str) -> Result<(), Problem> {
@@ -465,6 +574,7 @@ fn owned_get(api: &mut OwnedChild, path: &str, key: &str) -> Result<Value, Probl
         .map_err(|_| lifecycle(format!("Invalid owned API response to {path}.")))
 }
 
+#[cfg(unix)]
 pub(super) struct Postgres {
     child: Child,
     socket: PrivateSocket,
@@ -472,6 +582,7 @@ pub(super) struct Postgres {
     admin: Option<Zeroizing<String>>,
 }
 
+#[cfg(unix)]
 impl Postgres {
     fn start(profile: &Profile, root: &Path, psql: &Path) -> Result<Self, Problem> {
         let program = profile.verified_resource("database/bin/postgres", true)?;
@@ -656,6 +767,7 @@ impl Postgres {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Postgres {
     fn drop(&mut self) {
         let _ = self.stop();
@@ -670,6 +782,7 @@ impl Drop for PrivateSocket {
     }
 }
 
+#[cfg(unix)]
 fn hold_installation(root: &Path) -> Result<File, Problem> {
     let lock = fs::OpenOptions::new()
         .read(true)
@@ -688,7 +801,7 @@ fn hold_installation(root: &Path) -> Result<File, Problem> {
 fn receipt_keys(root: &Path) -> Result<PathBuf, Problem> {
     let path = root.join("intelligence-receipt-keys.json");
     match fs::symlink_metadata(&path) {
-        Ok(metadata) if private_file(&metadata) => return Ok(path),
+        Ok(metadata) if private_file(&path, &metadata) => return Ok(path),
         Ok(_) => return Err(lifecycle("Unsafe native backend receipt keys.")),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(lifecycle(error)),
@@ -709,12 +822,21 @@ fn receipt_keys(root: &Path) -> Result<PathBuf, Problem> {
     Ok(path)
 }
 
-fn private_owner(metadata: &fs::Metadata) -> bool {
+#[cfg(unix)]
+fn private_owner(_: &Path, metadata: &fs::Metadata) -> bool {
     metadata.uid() == unsafe { libc::geteuid() } && metadata.mode() & 0o077 == 0
 }
 
-fn private_file(metadata: &fs::Metadata) -> bool {
-    metadata.is_file() && private_owner(metadata)
+fn private_file(path: &Path, metadata: &fs::Metadata) -> bool {
+    metadata.is_file() && private_owner(path, metadata)
+}
+
+/// A child with an empty environment.
+#[cfg(unix)]
+pub(super) fn clean(program: &Path) -> Command {
+    let mut command = Command::new(program);
+    command.env_clear();
+    command
 }
 
 pub(super) fn credential(
@@ -743,6 +865,13 @@ pub(super) fn run(command: &mut Command, step: &str) -> Result<Output, Problem> 
         .map_err(|error| lifecycle(format!("{step}: {error}")))?;
     if output.status.success() {
         Ok(output)
+    } else if cfg!(windows) {
+        // Windows: keep the step's own words while its port is new.
+        Err(lifecycle(format!(
+            "{step}: {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        )))
     } else {
         Err(lifecycle(format!("{step}: {}", output.status)))
     }

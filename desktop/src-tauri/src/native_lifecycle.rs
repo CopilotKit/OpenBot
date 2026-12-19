@@ -14,6 +14,15 @@ use std::{
 const RECORD: &str = ".openbot-native-vnext.json";
 const POSTGRES: &str = "postgres";
 const FORMAT: u8 = 1;
+#[cfg(not(windows))]
+const INITDB: &str = "database/bin/initdb";
+#[cfg(windows)]
+const INITDB: &str = "database/bin/initdb.exe";
+/// Windows: the PostgreSQL cluster owner. Its password is in the installation's protected store.
+#[cfg(windows)]
+pub(super) const WINDOWS_CLUSTER_OWNER: &str = "openbot_owner";
+#[cfg(windows)]
+pub(super) const WINDOWS_CLUSTER_PASSWORD: &str = "NATIVE_POSTGRES_ADMIN_PASSWORD";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -69,7 +78,7 @@ pub(super) fn prepare(profile: &Profile, selected: &Path) -> Result<(), Problem>
         return Ok(());
     }
     ensure_guest_source(profile)?;
-    let initdb = profile.verified_resource("database/bin/initdb", true)?;
+    let initdb = profile.verified_resource(INITDB, true)?;
     let parent = root
         .parent()
         .expect("native provider directories have a parent");
@@ -80,24 +89,42 @@ pub(super) fn prepare(profile: &Profile, selected: &Path) -> Result<(), Problem>
         ));
     }
     let stage = Stage::create(parent)?;
-    let mut command = quiet::command(initdb);
+    // Windows PostgreSQL finds its own files beside a plain path, never a `\\?\` one.
+    #[cfg(not(windows))]
+    let spelled = |path: &Path| path.to_path_buf();
+    #[cfg(windows)]
+    let spelled = crate::native_computer_vm::plain;
+    let mut command = quiet::command(spelled(&initdb));
     command
         .env_clear()
-        .env("PATH", "/usr/bin:/bin")
         .env("LC_ALL", "C")
-        .current_dir(&stage.0)
+        .current_dir(spelled(&stage.0))
         .stdin(Stdio::null())
         .arg("--pgdata")
-        .arg(stage.0.join(POSTGRES))
-        .args([
-            "--auth-local=peer",
-            "--auth-host=scram-sha-256",
-            "--locale=C",
-            "--encoding=UTF8",
-        ]);
-    let outcome =
-        quiet::output_within(&mut command, Duration::from_secs(60)).map_err(prepare_error)?;
+        .arg(spelled(&stage.0.join(POSTGRES)));
+    #[cfg(not(windows))]
+    command.env("PATH", "/usr/bin:/bin").args([
+        "--auth-local=peer",
+        "--auth-host=scram-sha-256",
+        "--locale=C",
+        "--encoding=UTF8",
+    ]);
+    // Windows has no peer authentication: the cluster owner gets a password from the start,
+    // kept in this installation's protected store, and every rule asks for it.
+    #[cfg(windows)]
+    let password_file = windows_cluster_owner(&stage.0, &mut command)?;
+    let outcome = quiet::output_within(&mut command, Duration::from_secs(60));
+    #[cfg(windows)]
+    let _ = fs::remove_file(password_file);
+    let outcome = outcome.map_err(prepare_error)?;
     if !outcome.status.success() {
+        #[cfg(windows)]
+        return Err(prepare_error(format!(
+            "Bundled PostgreSQL initdb exited {}: {}",
+            outcome.status,
+            String::from_utf8_lossy(&outcome.stderr).trim()
+        )));
+        #[cfg(not(windows))]
         return Err(prepare_error(format!(
             "Bundled PostgreSQL initdb exited {}.",
             outcome.status
@@ -113,21 +140,33 @@ pub(super) fn prepare(profile: &Profile, selected: &Path) -> Result<(), Problem>
     let file = private_record(&stage.0.join(RECORD))?;
     serde_json::to_writer(&file, &record).map_err(prepare_error)?;
     file.sync_all().map_err(prepare_error)?;
-    File::open(&stage.0)
-        .and_then(|directory| directory.sync_all())
-        .map_err(prepare_error)?;
+    sync_directory(&stage.0).map_err(prepare_error)?;
     // Never replace a populated directory. A concurrent preparation can win this rename,
     // in which case its completed native installation is the one both invocations use.
     match fs::rename(&stage.0, &root) {
         Ok(()) => {
-            File::open(parent)
-                .and_then(|directory| directory.sync_all())
-                .map_err(prepare_error)?;
+            sync_directory(parent).map_err(prepare_error)?;
             Ok(())
         }
         Err(_) if prepared_at(&root, profile)? => Ok(()),
+        #[cfg(windows)]
+        Err(error) => Err(prepare_error(format!(
+            "Publish the prepared installation: {error}"
+        ))),
+        #[cfg(not(windows))]
         Err(error) => Err(prepare_error(error)),
     }
+}
+
+#[cfg(not(windows))]
+fn sync_directory(path: &Path) -> io::Result<()> {
+    File::open(path).and_then(|directory| directory.sync_all())
+}
+
+/// Windows opens no directory as a file, and NTFS journals the directory entries itself.
+#[cfg(windows)]
+fn sync_directory(_: &Path) -> io::Result<()> {
+    Ok(())
 }
 
 pub(super) fn enrollment_blocker(profile: &Profile, selected: &Path) -> Problem {
@@ -143,6 +182,48 @@ pub(super) fn enrollment_blocker(profile: &Profile, selected: &Path) -> Problem 
         ),
         Err(problem) => problem,
     }
+}
+
+/// Mint the cluster owner's password into the stage's protected store (it moves with the stage),
+/// hand it to initdb in a private file, and ask for SCRAM on every connection.
+#[cfg(windows)]
+fn windows_cluster_owner(
+    stage: &Path,
+    command: &mut std::process::Command,
+) -> Result<PathBuf, Problem> {
+    use std::io::Write as _;
+    let password = crate::native_computer_vm::random_hex();
+    openbot_desktop_lib::vault::remember(stage, WINDOWS_CLUSTER_PASSWORD, &password)?;
+    let path = stage.join("initdb-password");
+    let mut file = private_record(&path)?;
+    file.write_all(password.as_bytes())
+        .and_then(|()| file.sync_all())
+        .map_err(prepare_error)?;
+    drop(file);
+    // initdb runs its bootstrap steps through the command interpreter, which it finds on PATH.
+    for (name, value) in crate::native_intelligence::host_environment() {
+        command.env(name, value);
+    }
+    let program = Path::new(command.get_program()).to_path_buf();
+    command
+        .env(
+            "PATH",
+            crate::native_intelligence::search_path(program.parent().unwrap())?,
+        )
+        .env("TEMP", crate::native_computer_vm::plain(stage))
+        .env("TMP", crate::native_computer_vm::plain(stage))
+        .args(["-U", WINDOWS_CLUSTER_OWNER])
+        .arg(format!(
+            "--pwfile={}",
+            crate::native_computer_vm::plain(&path).display()
+        ))
+        .args([
+            "--auth-local=scram-sha-256",
+            "--auth-host=scram-sha-256",
+            "--locale=C",
+            "--encoding=UTF8",
+        ]);
+    Ok(path)
 }
 
 fn ensure_provider(profile: &Profile) -> Result<(), Problem> {

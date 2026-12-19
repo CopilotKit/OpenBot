@@ -3,9 +3,10 @@
 #[cfg(windows)]
 pub(super) use self::windows_host::random_hex;
 #[cfg(windows)]
+pub(crate) use self::windows_host::RecorderEndpoint;
+#[cfg(windows)]
 use self::windows_host::{
-    credential, free_port, pair, run, EgressCarrier, GuestRecorderRelay, RecorderEndpoint,
-    GUEST_PORT,
+    credential, free_port, pair, run, EgressCarrier, GuestRecorderRelay, GUEST_PORT,
 };
 #[cfg(unix)]
 use crate::{
@@ -598,7 +599,7 @@ fn plain(path: &Path) -> PathBuf {
 }
 
 #[cfg(windows)]
-fn plain(path: &Path) -> PathBuf {
+pub(super) fn plain(path: &Path) -> PathBuf {
     use std::path::{Component, Prefix};
     let mut components = path.components();
     match components.next() {
