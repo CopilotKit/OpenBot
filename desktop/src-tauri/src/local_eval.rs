@@ -3314,6 +3314,9 @@ const INHERITED: &[&str] = &[
     "http_proxy",
     "https_proxy",
     "no_proxy",
+    // A TLS-inspecting proxy re-signs under a CA the person installed; Node only
+    // trusts it when told where it is. See `NODE_USE_SYSTEM_CA` below.
+    "NODE_EXTRA_CA_CERTS",
     "DOCKER_HOST",
     "DOCKER_CONTEXT",
     "DOCKER_CONFIG",
@@ -3662,6 +3665,9 @@ fn cli_environment(
     docker_config: Option<&std::path::Path>,
 ) {
     command.env_clear();
+    // Behind a TLS-inspecting proxy the sign-in fetch fails unless Node trusts
+    // the operating system store, where that proxy root CA is installed.
+    command.env("NODE_USE_SYSTEM_CA", "1");
     for name in INHERITED {
         if let Some(value) = var(name) {
             command.env(name, value);
@@ -10067,6 +10073,33 @@ printf '%s' '{completed}'
         }
         assert_eq!(config["currentContext"], "desktop-linux");
         assert!(owned.join("contexts/meta/fe9c6bd7").is_dir());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Behind a TLS-inspecting proxy, the CLI's Node must trust the system store
+    /// and keep any extra CA the person named, or sign-in cannot reach CopilotKit.
+    #[cfg(unix)]
+    #[test]
+    fn the_cli_trusts_the_system_ca_store() {
+        let root = temp_root("cli-system-ca");
+        let home = root.join("home");
+        docker_desktop_home(&home);
+        let owned = root.join("docker-config");
+        let ca = Path::new("/etc/ssl/corp-root.pem");
+
+        let variables = cli_environment(
+            &[("HOME", &home), ("NODE_EXTRA_CA_CERTS", ca)],
+            &owned,
+        );
+
+        assert_eq!(
+            variables.get("NODE_USE_SYSTEM_CA"),
+            Some(&Some("1".to_string()))
+        );
+        assert_eq!(
+            variables.get("NODE_EXTRA_CA_CERTS"),
+            Some(&Some(ca.to_string_lossy().into_owned()))
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 
