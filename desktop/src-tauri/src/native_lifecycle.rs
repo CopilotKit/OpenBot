@@ -158,7 +158,10 @@ fn ensure_provider(profile: &Profile) -> Result<(), Problem> {
 /// Preparation first fetches and verifies the channel's signed descriptor, so an unreachable or
 /// untrusted guest source refuses before the provider root, PostgreSQL data or an installation
 /// record exist. Start downloads and verifies the image itself into the prepared installation.
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
 fn ensure_guest_source(profile: &Profile) -> Result<(), Problem> {
     if profile.declares_resource("computer-vm/base.qcow2")? {
         return Ok(());
@@ -175,7 +178,10 @@ fn ensure_guest_source(profile: &Profile) -> Result<(), Problem> {
         .map_err(crate::native_computer_vm::guest_problem)
 }
 
-#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+#[cfg(not(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+)))]
 fn ensure_guest_source(_: &Profile) -> Result<(), Problem> {
     Ok(())
 }
@@ -215,11 +221,38 @@ fn private_owned(root: &Path, path: &Path) -> bool {
         .is_ok_and(|metadata| metadata.uid() == root.uid() && metadata.mode() & 0o077 == 0)
 }
 
-#[cfg(not(unix))]
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn private_owned(_: &Path, path: &Path) -> bool {
+    openbot_desktop_lib::native_vnext_process::is_owner_only(path)
+}
+
+#[cfg(not(any(unix, all(windows, target_arch = "x86_64"))))]
 fn private_owned(_: &Path, _: &Path) -> bool {
     false
 }
 
+/// Windows: an owner-only protected DACL in place of mode 0700.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(super) fn create_private(path: &Path, reuse_parent: bool) -> Result<(), Problem> {
+    use openbot_desktop_lib::native_vnext_process as process;
+    match process::create_private_directory(path) {
+        Ok(()) => Ok(()),
+        Err(error) if reuse_parent && error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(prepare_error(error)),
+    }
+}
+
+/// Windows: the new file inherits its private directory's owner-only DACL.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(super) fn private_record(path: &Path) -> Result<File, Problem> {
+    if fs::symlink_metadata(path).is_ok() {
+        return Err(prepare_error(io::Error::from(io::ErrorKind::AlreadyExists)));
+    }
+    openbot_desktop_lib::native_vnext_process::open_private_file(path, true)
+        .map_err(prepare_error)
+}
+
+#[cfg(not(all(windows, target_arch = "x86_64")))]
 pub(super) fn create_private(path: &Path, reuse_parent: bool) -> Result<(), Problem> {
     let mut create = fs::DirBuilder::new();
     #[cfg(unix)]
@@ -234,6 +267,7 @@ pub(super) fn create_private(path: &Path, reuse_parent: bool) -> Result<(), Prob
     }
 }
 
+#[cfg(not(all(windows, target_arch = "x86_64")))]
 pub(super) fn private_record(path: &Path) -> Result<File, Problem> {
     let mut create = fs::OpenOptions::new();
     create.write(true).create_new(true);

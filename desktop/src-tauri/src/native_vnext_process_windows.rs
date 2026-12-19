@@ -1,10 +1,12 @@
 //! Direct native sidecar ownership for Windows Self-Contained.
 
 use std::ffi::{c_void, OsStr, OsString};
+use std::fs;
 use std::io::{self, Read, Write};
 use std::mem::{offset_of, size_of, size_of_val};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
 use std::os::windows::ffi::OsStrExt;
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::thread;
@@ -12,22 +14,27 @@ use std::time::{Duration, Instant};
 
 use windows::core::{BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    LocalFree, ERROR_INSUFFICIENT_BUFFER, HANDLE, HLOCAL, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    LocalFree, ERROR_ALREADY_EXISTS, ERROR_INSUFFICIENT_BUFFER, HANDLE, HLOCAL, WAIT_OBJECT_0,
+    WAIT_TIMEOUT,
 };
 use windows::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID, MIB_TCP_STATE_ESTAB,
     MIB_TCP_STATE_LISTEN, TCP_TABLE_OWNER_PID_ALL,
 };
 use windows::Win32::Networking::WinSock::AF_INET;
-use windows::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
+use windows::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+    GetSecurityInfo, SDDL_REVISION_1, SE_FILE_OBJECT,
+};
 use windows::Win32::Security::{
     EqualSid, GetAce, GetSecurityDescriptorControl, GetTokenInformation, IsWellKnownSid, TokenUser,
     WinBuiltinAdministratorsSid, WinLocalSystemSid, ACCESS_ALLOWED_ACE, ACE_HEADER, ACL,
     DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
-    SE_DACL_PROTECTED, TOKEN_QUERY, TOKEN_USER,
+    SECURITY_ATTRIBUTES, SE_DACL_PROTECTED, TOKEN_QUERY, TOKEN_USER,
 };
 use windows::Win32::Storage::FileSystem::{
-    CreateFileW, FileAttributeTagInfo, GetFileInformationByHandleEx, GetVolumeInformationByHandleW,
+    CreateDirectoryW, CreateFileW, FileAttributeTagInfo, GetFileInformationByHandle,
+    GetFileInformationByHandleEx, GetVolumeInformationByHandleW, BY_HANDLE_FILE_INFORMATION,
     FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO,
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
     FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, READ_CONTROL,
@@ -261,6 +268,158 @@ impl OwnedChild {
             pause_until(deadline)?;
         }
     }
+
+    /// How many processes the private Job Object still holds.
+    pub fn active_processes(&self) -> io::Result<u32> {
+        let mut accounting = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        unsafe {
+            QueryInformationJobObject(
+                Some(handle(&self.job)),
+                JobObjectBasicAccountingInformation,
+                (&mut accounting as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION).cast(),
+                size_of_val(&accounting) as u32,
+                None,
+            )
+        }
+        .map_err(io::Error::other)?;
+        Ok(accounting.ActiveProcesses)
+    }
+
+    pub fn pid(&self) -> u32 {
+        self.pid
+    }
+}
+
+/// Prove that the loopback connection `local` <- `peer` was opened by the process `pid`.
+pub fn verify_peer_process(pid: u32, peer: SocketAddr, local: SocketAddr) -> io::Result<()> {
+    let (SocketAddr::V4(peer), SocketAddr::V4(local)) = (peer, local) else {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    };
+    if *peer.ip() != Ipv4Addr::LOCALHOST
+        || *local.ip() != Ipv4Addr::LOCALHOST
+        || !owns_connection(&tcp_rows()?, pid, peer, local)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "the loopback peer is not the owned child",
+        ));
+    }
+    Ok(())
+}
+
+/// Create a directory whose protected DACL grants only the current user, inherited by
+/// everything created inside it. An existing entry is refused with `AlreadyExists`.
+pub fn create_private_directory(path: &Path) -> io::Result<()> {
+    let sid = current_user_sid_string()?;
+    let sddl = wide_z(OsStr::new(&format!("O:{sid}D:P(A;OICI;FA;;;{sid})")))?;
+    let mut descriptor = SecurityDescriptor(PSECURITY_DESCRIPTOR::default());
+    unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            PCWSTR(sddl.as_ptr()),
+            SDDL_REVISION_1,
+            &mut descriptor.0,
+            None,
+        )
+    }
+    .map_err(io::Error::other)?;
+    let attributes = SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: descriptor.0 .0,
+        bInheritHandle: BOOL(0),
+    };
+    let wide = wide_z(path.as_os_str())?;
+    unsafe { CreateDirectoryW(PCWSTR(wide.as_ptr()), Some(&attributes)) }.map_err(|error| {
+        if error.code() == windows::core::HRESULT::from_win32(ERROR_ALREADY_EXISTS.0) {
+            io::Error::from(io::ErrorKind::AlreadyExists)
+        } else {
+            io::Error::other(error)
+        }
+    })?;
+    require_private_directory(path)
+}
+
+/// A local NTFS directory reached without links, owned by the current user, whose protected
+/// DACL grants only the current user, SYSTEM or Administrators.
+pub fn require_private_directory(path: &Path) -> io::Result<()> {
+    let handles = open_local_path(path, true)?;
+    verify_owner_only(handle(handles.last().unwrap()), true)
+}
+
+/// Open a regular, single-link, user-owned file whose DACL grants only the current user,
+/// SYSTEM or Administrators. A created file inherits its private directory's DACL.
+pub fn open_private_file(path: &Path, create: bool) -> io::Result<fs::File> {
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(create)
+        .create(create)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(path)?;
+    let raw = HANDLE(file.as_raw_handle());
+    let mut tag = FILE_ATTRIBUTE_TAG_INFO::default();
+    unsafe {
+        GetFileInformationByHandleEx(
+            raw,
+            FileAttributeTagInfo,
+            (&mut tag as *mut FILE_ATTRIBUTE_TAG_INFO).cast(),
+            size_of_val(&tag) as u32,
+        )
+    }
+    .map_err(io::Error::other)?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(raw, &mut info) }.map_err(io::Error::other)?;
+    if tag.FileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT.0 | FILE_ATTRIBUTE_DIRECTORY.0) != 0
+        || info.nNumberOfLinks != 1
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "the private file is a link or not a regular file",
+        ));
+    }
+    verify_owner_only(raw, false)?;
+    Ok(file)
+}
+
+/// Whether `path` (a file or directory, not a link) is held privately by the current user.
+pub fn is_owner_only(path: &Path) -> bool {
+    let Ok(handles) = open_local_path(path, path.is_dir()) else {
+        return false;
+    };
+    verify_owner_only(handle(handles.last().unwrap()), path.is_dir()).is_ok()
+}
+
+fn current_user_sid_string() -> io::Result<String> {
+    let token_info = current_user()?;
+    // The successful call initialized a TOKEN_USER with a SID in the held token buffer.
+    let sid = unsafe { (*token_info.as_ptr().cast::<TOKEN_USER>()).User.Sid };
+    let mut text = PWSTR::null();
+    unsafe { ConvertSidToStringSidW(sid, &mut text) }.map_err(io::Error::other)?;
+    let value = unsafe { text.to_string() }.map_err(io::Error::other);
+    let _ = unsafe { LocalFree(Some(HLOCAL(text.0.cast()))) };
+    value
+}
+
+fn current_user() -> io::Result<Vec<usize>> {
+    let mut raw_token = HANDLE::default();
+    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw_token) }
+        .map_err(io::Error::other)?;
+    let token = own(raw_token);
+    let mut length = 0;
+    let _ = unsafe { GetTokenInformation(handle(&token), TokenUser, None, 0, &mut length) };
+    if (length as usize) < size_of::<TOKEN_USER>() {
+        return Err(io::Error::last_os_error());
+    }
+    let mut token_info = vec![0usize; (length as usize).div_ceil(size_of::<usize>())];
+    unsafe {
+        GetTokenInformation(
+            handle(&token),
+            TokenUser,
+            Some(token_info.as_mut_ptr().cast()),
+            length,
+            &mut length,
+        )
+    }
+    .map_err(io::Error::other)?;
+    Ok(token_info)
 }
 
 struct JobAttribute {
@@ -552,6 +711,11 @@ impl Drop for SecurityDescriptor {
 }
 
 fn verify_private_directory(directory: HANDLE) -> io::Result<()> {
+    verify_owner_only(directory, true)
+}
+
+/// `protected`: a directory must not inherit its parent's grants. A file inside one inherits.
+fn verify_owner_only(directory: HANDLE, protected: bool) -> io::Result<()> {
     let mut filesystem = [0u16; 32];
     unsafe {
         GetVolumeInformationByHandleW(directory, None, None, None, None, Some(&mut filesystem))
@@ -569,26 +733,7 @@ fn verify_private_directory(directory: HANDLE) -> io::Result<()> {
         ));
     }
 
-    let mut raw_token = HANDLE::default();
-    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw_token) }
-        .map_err(io::Error::other)?;
-    let token = own(raw_token);
-    let mut length = 0;
-    let _ = unsafe { GetTokenInformation(handle(&token), TokenUser, None, 0, &mut length) };
-    if (length as usize) < size_of::<TOKEN_USER>() {
-        return Err(io::Error::last_os_error());
-    }
-    let mut token_info = vec![0usize; (length as usize).div_ceil(size_of::<usize>())];
-    unsafe {
-        GetTokenInformation(
-            handle(&token),
-            TokenUser,
-            Some(token_info.as_mut_ptr().cast()),
-            length,
-            &mut length,
-        )
-    }
-    .map_err(io::Error::other)?;
+    let token_info = current_user()?;
     // The successful call initialized a TOKEN_USER with a SID in the held token buffer.
     let sid = unsafe { (*token_info.as_ptr().cast::<TOKEN_USER>()).User.Sid };
     let mut descriptor = SecurityDescriptor(PSECURITY_DESCRIPTOR::default());
@@ -620,7 +765,7 @@ fn verify_private_directory(directory: HANDLE) -> io::Result<()> {
     };
     if owner.0.is_null()
         || unsafe { EqualSid(sid, owner) }.is_err()
-        || control & SE_DACL_PROTECTED.0 == 0
+        || (protected && control & SE_DACL_PROTECTED.0 == 0)
         || acl.is_null()
     {
         return Err(unsafe_acl());
