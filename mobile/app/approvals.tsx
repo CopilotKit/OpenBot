@@ -23,10 +23,13 @@ import {
   approvalCaption,
   approvalChange,
   approvalChoices,
+  approvalShareText,
   approvalTitle,
   decisionLabel,
+  isShare,
   type PhoneDecision,
 } from "../src/approval-words";
+import { ShareText } from "../src/approval-lines";
 import { authClient } from "../src/auth";
 import { SwipeItemRow, TaskRow } from "../src/check-ins";
 import {
@@ -322,9 +325,12 @@ export default function TasksScreen() {
         request.action.target,
         request.action.toolRef,
       );
-      const details = change
-        ? []
-        : actionDetails(request.action.target, request.action.args);
+      // A share says who reads it in its caption and shows its text whole, never its fields.
+      const shared = approvalShareText(request.action);
+      const details =
+        change || isShare(request.action)
+          ? []
+          : actionDetails(request.action.target, request.action.args);
       const choices = approvalChoices(request.action);
       // Allow once and Deny side by side (I did it myself and Don't do it for a hand-off); the standing answers,
       // when the server takes them, quieter under them.
@@ -348,6 +354,7 @@ export default function TasksScreen() {
             </Text>
           ) : null}
           {change ? <ChangeRows change={change} /> : null}
+          {shared ? <ShareText text={shared} /> : null}
           {details.length > 0 ? (
             <View className="mt-1 gap-1.5">
               {details.map((line) => (

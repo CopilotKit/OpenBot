@@ -1428,6 +1428,49 @@ export const PRIVATE_SHARE_TOOL_REF = "openbot/share_private_information";
 const HANDOFF_TOOL_REF = "bot/message_bot";
 
 /**
+ * What a request to share something private says under its title, on every card that shows one (the
+ * web app's conversation card, Needs you and the Bot's page, OpenBot Mobile's Notifications, chat and
+ * shared-conversation cards): who reads it, as one sentence, and the text itself. Undefined for any
+ * other request.
+ *
+ * Its own fields (`audience`, `recipients`, `contentDigest`, `preview`) are the server's. FOUND IN
+ * DOGFOODING (18 Dec 2026): OpenBot Mobile listed them as they came, "Audience: LangGraph
+ * (TypeScript)", "Recipients: 1" and "Preview:" over the whole text, under a title that named the
+ * audience by its key, "share private information on handoff:1Mt7…". One rule for every card, so no
+ * surface reads them out again.
+ */
+export function shareWords(action: {
+  toolRef: string;
+  target?: unknown;
+  args?: unknown;
+}): { caption: string | undefined; text: string | undefined } | undefined {
+  if (action.toolRef !== PRIVATE_SHARE_TOOL_REF) return undefined;
+  const share = (action.args ?? {}) as {
+    preview?: unknown;
+    audience?: unknown;
+    handOff?: unknown;
+  };
+  const handedTo =
+    typeof share.handOff === "string"
+      ? share.handOff
+      : (action.target as { kind?: unknown } | undefined)?.kind === "handoff" &&
+          typeof share.audience === "string"
+        ? share.audience
+        : undefined;
+  return {
+    caption: handedTo
+      ? typeof share.handOff === "string"
+        ? `${handedTo} belongs to someone else, so this also shares the text below with them.`
+        : `${handedTo} belongs to someone else, so they can read the text below.`
+      : undefined,
+    text:
+      typeof share.preview === "string" && share.preview.trim()
+        ? share.preview
+        : undefined,
+  };
+}
+
+/**
  * What an approval would send, as labelled lines for its card: "Text: hello", "To: sam@example.test".
  * The card showed the arguments as JSON, and a click read `{ "ref": "f3e43", "snapshotId": 4 }`, two
  * handles to a page snapshot nobody can see. Those are left out, so a click has nothing to add to its

@@ -1,5 +1,5 @@
 import { attachmentUrl as storedAttachmentUrl } from "@openbot/shared/attachments";
-import { PRIVATE_SHARE_TOOL_REF } from "@openbot/shared/tool-name";
+import { shareWords } from "@openbot/shared/tool-name";
 import { useState } from "react";
 import { SentFileCard } from "@/components/channels/sent-file-card";
 import { useOverflows } from "@/hooks/use-overflows";
@@ -27,31 +27,12 @@ export function shareOf(action: ShareAction): {
   text: string | undefined;
   files: SentFile[];
 } | null {
-  if (action.toolRef !== PRIVATE_SHARE_TOOL_REF) return null;
-  const share = (action.args ?? {}) as {
-    preview?: unknown;
-    audience?: unknown;
-    handOff?: unknown;
-    files?: unknown;
-  };
-  const handedTo =
-    typeof share.handOff === "string"
-      ? share.handOff
-      : (action.target as { kind?: unknown } | undefined)?.kind === "handoff" &&
-          typeof share.audience === "string"
-        ? share.audience
-        : undefined;
+  // The sentence and the text are every card's, OpenBot Mobile's included (shared/tool-name.ts).
+  const words = shareWords(action);
+  if (!words) return null;
   return {
-    caption: handedTo
-      ? typeof share.handOff === "string"
-        ? `${handedTo} belongs to someone else, so this also shares the text below with them.`
-        : `${handedTo} belongs to someone else, so they can read the text below.`
-      : undefined,
-    text:
-      typeof share.preview === "string" && share.preview.trim()
-        ? share.preview
-        : undefined,
-    files: filesOf(share.files),
+    ...words,
+    files: filesOf((action.args as { files?: unknown } | undefined)?.files),
   };
 }
 
