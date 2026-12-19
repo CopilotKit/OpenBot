@@ -147,7 +147,12 @@ license](using-openbot.md#set-up-openbot-desktop-with-a-deployment-license).
   pending. If the shell does not answer within 10 seconds, or the read fails, the screen becomes
   **Checking this installation** ("OpenBot could not check this installation yet."). It shows the
   problem, such as "OpenBot did not hear back from the local installation.", with **Retry**. Retry
-  reads the status again, and a good answer clears the problem.
+  reads the status again, and a good answer clears the problem. The status is read again when
+  preparation changes. If that later read times out or fails after an earlier read answered, the
+  **Deployment license** screen stays, with the import form, and shows the problem with **Retry**.
+  The answer "OpenBot could not verify the prepared native installation." also shows **Retry**. A
+  failed import shows its problem with no **Retry**. A failed preparation shows **Retry
+  preparation** instead.
 - **Native Start and Finishing setup.** Continue on AI calls `start_stack` for the native root
   (`startNative` in `desktop/src/App.tsx`). Finishing setup says "Starting the local services…",
   then "OpenBot's local services are running." with **Open OpenBot** (`show_openbot`) and the
