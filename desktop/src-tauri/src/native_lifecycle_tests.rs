@@ -1011,3 +1011,139 @@ fn saved_connected_startup_ignores_missing_native_resources() {
     assert!(initialize_local_installation(app.handle(), false).is_err());
     fs::remove_dir_all(resources).unwrap();
 }
+
+#[test]
+#[ignore = "requires the independently pinned paired bundled and thin G2 resources"]
+fn verified_thin_profile_refuses_prepare_until_guest_boot_is_wired() {
+    const BUNDLED: &str = "b4bd4357e40825602abf79ff40e73dcd8dced0d08180458dab3b593def198525";
+    const THIN: &str = "0a8c1a30b0b9891b2cbcc2fc164858632361fdd9ec6879ef616c985777736a8a";
+
+    let fixture = PathBuf::from(std::env::var_os("OPENBOT_G4A_G2_PAIR").expect("paired G2 root"));
+    let scratch = test_support::temp_root("g4a-profile-proof");
+    fs::create_dir(&scratch).unwrap();
+    fs::set_permissions(&scratch, fs::Permissions::from_mode(0o700)).unwrap();
+    let command_log = scratch.join("engine.log");
+    let bin = scratch.join("bin");
+    fs::create_dir(&bin).unwrap();
+    for tool in ["docker", "podman", "k3d", "kubectl"] {
+        let path = bin.join(tool);
+        fs::write(&path, "#!/usr/bin/ruby --disable-gems\nFile.open(ENV.fetch('OPENBOT_TEST_ENGINE_LOG'),'a') { |log| log.puts $PROGRAM_NAME }\nexit 91\n").unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    std::env::set_var("PATH", &bin);
+    std::env::set_var("OPENBOT_TEST_ENGINE_LOG", &command_log);
+    std::env::set_var("OPENBOT_TEST_NATIVE_REQUIRE_MANAGED", "1");
+
+    for (label, pin) in [("bundled", BUNDLED), ("thin", THIN)] {
+        let home = scratch.join(label);
+        fs::create_dir(&home).unwrap();
+        std::env::set_var("HOME", &home);
+        let resources = fixture.join(label).join("embedded-postgres");
+        let profile =
+            native_vnext::Profile::verify(&resources, pin).expect("exact pinned G2 profile");
+        let preflight = serde_json::to_value(profile.report(None).unwrap()).unwrap();
+        assert_eq!(preflight["kind"], "native-preflight");
+        assert_eq!(preflight["provider"], "embedded-postgres");
+        assert_eq!(preflight["setupPending"], true);
+        let shell = Shell::default();
+        assert!(shell.native_vnext.set(Ok(Some(profile))).is_ok());
+        let app = tauri::test::mock_builder()
+            .manage(shell)
+            .invoke_handler(tauri::generate_handler![
+                default_root,
+                prepare_installation,
+                set_up_local_eval,
+                start_stack,
+                desktop_status
+            ])
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        *app.state::<Shell>().setup_url.lock().unwrap() = Some(window.url().unwrap().to_string());
+        let invoke = |command: &str, body| {
+            tauri::test::get_ipc_response(
+                &window,
+                tauri::webview::InvokeRequest {
+                    cmd: command.into(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: "tauri://localhost".parse().unwrap(),
+                    body: tauri::ipc::InvokeBody::Json(body),
+                    headers: Default::default(),
+                    invoke_key: tauri::test::INVOKE_KEY.into(),
+                },
+            )
+            .map(|response| response.deserialize::<serde_json::Value>().unwrap())
+        };
+        let root = invoke("default_root", serde_json::json!({})).unwrap();
+        let root_string = root.as_str().unwrap();
+        let directory = Path::new(root_string);
+        assert_eq!(preflight["installationRoot"], root);
+        assert!(!directory.exists());
+        let preparation = invoke(
+            "prepare_installation",
+            serde_json::json!({
+                "root": root, "harness": null
+            }),
+        );
+        let setup = invoke(
+            "set_up_local_eval",
+            serde_json::json!({
+                "root": root, "attempt": "g4a-private-setup", "acceptedEulaVersion": null
+            }),
+        );
+        let start = invoke(
+            "start_stack",
+            serde_json::json!({
+                "root": root, "apiUrl": "", "gatewayWsUrl": "", "harness": null,
+                "model": {"provider": "openai", "login": "api-key"}
+            }),
+        );
+        let status = invoke("desktop_status", serde_json::json!({"memory": false})).unwrap();
+        let record = directory.join(".openbot-native-vnext.json").exists();
+        let postgres = directory.join("postgres/global/pg_control").exists();
+        let children = live_fixture_children()
+            .into_iter()
+            .filter(|(_, executable)| executable != Path::new("/bin/ps"))
+            .collect::<Vec<_>>();
+        println!("G4a {label} verified preflight profile setupPending=true");
+        println!("G4a {label} ordinary Prepare: {preparation:?}");
+        println!("G4a {label} ordinary Setup: {setup:?}");
+        println!("G4a {label} ordinary Start: {start:?}");
+        println!("G4a {label} state: provider_root={} installation_record={record} postgres_control={postgres} running={} child_processes={}",
+            directory.exists(), status["openbotRunning"], children.len());
+        assert_eq!(status["native"], true);
+        assert_eq!(status["openbotRunning"], false);
+        assert!(setup.is_err() && start.is_err());
+        assert!(
+            children.is_empty(),
+            "unexpected native children: {children:?}"
+        );
+        assert!(!command_log.exists());
+        assert!(!home.join("OpenBot").exists());
+        assert!(!directory.join("postgres/postmaster.pid").exists());
+        assert!(app
+            .state::<Shell>()
+            .native_intelligence
+            .lock()
+            .unwrap()
+            .is_none());
+        assert!(app.state::<Shell>().native_front.lock().unwrap().is_none());
+        if label == "bundled" {
+            assert!(preparation.is_ok() && record && postgres);
+            assert_eq!(
+                fs::read_to_string(directory.join("postgres/PG_VERSION"))
+                    .unwrap()
+                    .trim(),
+                "16"
+            );
+        } else {
+            assert!(
+                preparation.is_err() && !home.join("OpenBot-native").exists() && !record && !postgres,
+                "thin Setup must refuse before publishing any native state until guest boot is wired"
+            );
+        }
+    }
+}

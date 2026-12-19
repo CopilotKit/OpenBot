@@ -64,6 +64,7 @@ pub(super) fn installation_id(root: &Path, profile: &Profile) -> Result<Option<S
 
 pub(super) fn prepare(profile: &Profile, selected: &Path) -> Result<(), Problem> {
     ensure_provider(profile)?;
+    ensure_guest_source(profile)?;
     let root = profile.root(Some(selected))?;
     if prepared_at(&root, profile)? {
         return Ok(());
@@ -150,6 +151,26 @@ fn ensure_provider(profile: &Profile) -> Result<(), Problem> {
             "PGlite cannot apply the required backend migrations in this build. Use the embedded PostgreSQL build.",
         ));
     }
+    Ok(())
+}
+
+/// A thin package declares a guest delivery policy in place of the bundled Computer image.
+/// This build cannot boot a delivered guest yet, so preparation refuses before it creates
+/// the provider root, PostgreSQL data or an installation record.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn ensure_guest_source(profile: &Profile) -> Result<(), Problem> {
+    if profile.declares_resource("computer-vm/guest-delivery.json")?
+        && !profile.declares_resource("computer-vm/base.qcow2")?
+    {
+        return Err(Problem::refusal(
+            "This OpenBot package downloads its Computer separately, and this build cannot start a downloaded Computer yet. Use the full native package.",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+fn ensure_guest_source(_: &Profile) -> Result<(), Problem> {
     Ok(())
 }
 
