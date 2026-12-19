@@ -93,7 +93,8 @@ mod host {
     ];
 }
 
-/// Where the Computer's system image comes from: bundled in the app, or downloaded by Setup.
+/// Where the Computer's system image comes from: bundled in the app, or downloaded into the
+/// installation's verified guest cache (by Start on a cache miss, or by an update check).
 enum GuestSource {
     Bundled,
     Delivered,
@@ -186,10 +187,21 @@ impl ManagedComputer {
             ),
             GuestSource::Delivered => {
                 let root = format!("root-{base_digest}.qcow2");
+                let initialized = state.join(format!("root-{base_digest}.initialized"));
+                // A root overlay whose first boot was never recorded holds only a cut-off guest
+                // initialization; boot this image from its verified base again.
+                if !private_file_exists(&initialized)? {
+                    match fs::remove_file(state.join(&root)) {
+                        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                            return Err(problem(error))
+                        }
+                        _ => {}
+                    }
+                }
                 let data = prepare_data_disk(&state, &image_tool)?;
                 (
                     prepare_disk(&state, &image_tool, &base, &root)?,
-                    state.join(format!("root-{base_digest}.initialized")),
+                    initialized,
                     Some(data),
                 )
             }
@@ -730,7 +742,11 @@ fn prepare_disk(state: &Path, tool: &Path, base: &Path, name: &str) -> Result<Pa
 /// The private durable data disk, and whether the guest has already initialized it.
 fn prepare_data_disk(state: &Path, tool: &Path) -> Result<(PathBuf, bool), Problem> {
     let disk = state.join("data.qcow2");
-    if !private_file_exists(&disk)? {
+    let initialized = private_file_exists(&data_marker(&disk))?;
+    // The guest formats only a blank disk sent with the initialization serial, and the marker is
+    // recorded before any Start hands the Computer out. So an unmarked disk holds no user data:
+    // a first Start cut off after the guest formatted it gets a fresh blank disk next time.
+    if !initialized {
         let scratch = Scratch::new_in(state)?;
         let stage = scratch.0.join("data.qcow2");
         run(
@@ -752,7 +768,6 @@ fn prepare_data_disk(state: &Path, tool: &Path) -> Result<(PathBuf, bool), Probl
             "The managed Computer data disk depends on another disk.",
         ));
     }
-    let initialized = private_file_exists(&data_marker(&disk))?;
     Ok((disk, initialized))
 }
 

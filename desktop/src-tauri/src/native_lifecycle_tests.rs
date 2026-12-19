@@ -1154,10 +1154,16 @@ fn prepare_root_is_not_legacy(home: &Path, directory: &Path) -> bool {
 fn saved_connected_startup_ignores_missing_native_resources() {
     let resources = test_support::temp_root("missing-native-resources");
     fs::create_dir_all(&resources).unwrap();
-    let pin = "669b9163dd5917cd0a583cf85ff186cc7d69175fec9cb33dcdfe7be423b56b452";
+    // A well-formed SHA-256 pin, so the absent manifest is the only thing wrong.
+    let pin = "669b9163dd5917cd0a583cf85ff186cc7d69175fec9cb33dcdfe7be423b56b45";
     let missing = native_vnext::Profile::verify(&resources, pin)
         .err()
         .expect("the manifest is missing");
+    let detail = missing.detail.as_deref().unwrap_or_default();
+    assert!(
+        detail.starts_with("manifest.json: ") && detail.contains("No such file or directory"),
+        "expected the missing-manifest problem, got {missing:?}"
+    );
     let shell = Shell::default();
     assert!(shell.native_vnext.set(Err(missing)).is_ok());
     let app = tauri::test::mock_builder()
@@ -1172,10 +1178,15 @@ fn saved_connected_startup_ignores_missing_native_resources() {
     fs::remove_dir_all(resources).unwrap();
 }
 
+/// The bundled profile prepares in full. The thin profile's signed guest source (the pinned G2
+/// fixture names a loopback feed that nothing serves here) cannot be reached, so its Prepare refuses
+/// with the download problem before any provider root, installation record or PostgreSQL data exist.
+/// `thin_guest_update_activates_on_next_start_with_data_kept` proves Prepare succeeds once the feed
+/// is reachable and trusted.
 #[cfg(unix)]
 #[test]
 #[ignore = "requires the independently pinned paired bundled and thin G2 resources"]
-fn verified_thin_profile_refuses_prepare_until_guest_boot_is_wired() {
+fn verified_thin_profile_refuses_prepare_while_its_guest_source_is_unreachable() {
     const BUNDLED: &str = "b4bd4357e40825602abf79ff40e73dcd8dced0d08180458dab3b593def198525";
     const THIN: &str = "0a8c1a30b0b9891b2cbcc2fc164858632361fdd9ec6879ef616c985777736a8a";
 
@@ -1194,6 +1205,8 @@ fn verified_thin_profile_refuses_prepare_until_guest_boot_is_wired() {
     std::env::set_var("PATH", &bin);
     std::env::set_var("OPENBOT_TEST_ENGINE_LOG", &command_log);
     std::env::set_var("OPENBOT_TEST_NATIVE_REQUIRE_MANAGED", "1");
+    // No fixture authority: the thin feed must be neither reachable nor trusted.
+    std::env::remove_var("OPENBOT_TEST_NATIVE_GUEST_CA");
 
     for (label, pin) in [("bundled", BUNDLED), ("thin", THIN)] {
         let home = scratch.join(label);
@@ -1307,9 +1320,15 @@ fn verified_thin_profile_refuses_prepare_until_guest_boot_is_wired() {
                 "16"
             );
         } else {
+            let refusal = preparation.expect_err("thin Prepare must refuse an unreachable feed");
+            assert_eq!(
+                refusal["said"],
+                "OpenBot could not download its Computer. Check your connection and try again.",
+                "thin Prepare must refuse for its unreachable guest source, got {refusal:?}"
+            );
             assert!(
-                preparation.is_err() && !home.join("OpenBot-native").exists() && !record && !postgres,
-                "thin Setup must refuse before publishing any native state until guest boot is wired"
+                !home.join("OpenBot-native").exists() && !record && !postgres,
+                "thin Prepare must refuse before publishing any native state"
             );
         }
     }
@@ -1538,6 +1557,185 @@ fn thin_guest_update_activates_on_next_start_with_data_kept() {
         "a cached Start must not contact the feed"
     );
     println!("feed offline: Start booted cached guest B with no feed requests");
+    computer.stop().unwrap();
+    drop(computer);
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "requires the thin fixture bundle and a local signed guest feed"]
+fn thin_first_start_interrupted_after_data_format_starts_again() {
+    use std::os::unix::fs::MetadataExt as _;
+
+    openbot_desktop_lib::native_vnext_process::set_test_patience(patience_secs());
+    let bundle = PathBuf::from(std::env::var("OPENBOT_TEST_NATIVE_BUNDLE").unwrap());
+    let resources = bundle.join("Contents/Resources/native-vnext");
+    let manifest = fs::read(resources.join("manifest.json")).unwrap();
+    let profile =
+        native_vnext::Profile::verify(&resources, &format!("{:x}", Sha256::digest(manifest)))
+            .expect("the thin fixture resources should be valid");
+    assert!(!profile.declares_resource("computer-vm/base.qcow2").unwrap());
+    let home = test_support::temp_root("native-guest-interrupted");
+    fs::create_dir_all(home.join("bin")).unwrap();
+    std::env::set_var("HOME", &home);
+    std::env::set_var("PATH", home.join("bin"));
+    let shell = Shell::default();
+    assert!(shell.native_vnext.set(Ok(Some(profile))).is_ok());
+    let app = tauri::test::mock_builder()
+        .manage(shell)
+        .invoke_handler(tauri::generate_handler![default_root, prepare_installation])
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    let invoke = |command: &str, body| {
+        tauri::test::get_ipc_response(
+            &window,
+            tauri::webview::InvokeRequest {
+                cmd: command.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: "tauri://localhost".parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(body),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.into(),
+            },
+        )
+        .map(|response| response.deserialize::<serde_json::Value>().unwrap())
+    };
+    let root = invoke("default_root", serde_json::json!({})).unwrap();
+    invoke(
+        "prepare_installation",
+        serde_json::json!({"root": root, "harness": null}),
+    )
+    .expect("thin Prepare should verify the feed");
+    let directory = PathBuf::from(root.as_str().unwrap());
+    let profile = native_profile(app.handle()).unwrap().unwrap();
+    let token = native_intelligence::credential(
+        &directory,
+        "NATIVE_OPENBOT_COMPUTER_TOKEN",
+        native_intelligence::random_hex,
+    )
+    .unwrap();
+    let data = directory.join("computer-vm/data.qcow2");
+    let allocated = || {
+        fs::metadata(&data)
+            .map(|meta| meta.blocks() * 512)
+            .unwrap_or(0)
+    };
+    let qemu = profile
+        .verified_resource("computer-vm/bin/qemu-system-aarch64", true)
+        .unwrap();
+
+    // First Start: stop QEMU hard once the guest has written its data disk, before readiness.
+    let (killed, interrupted) = std::thread::scope(|scope| {
+        let first = scope.spawn(|| {
+            native_computer_vm::ManagedComputer::launch(profile, &directory, &token, None)
+                .map(|_| ())
+        });
+        let deadline = std::time::Instant::now() + patient(900);
+        let mut baseline = None;
+        let killed = loop {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the guest never wrote its data disk"
+            );
+            assert!(
+                !first.is_finished(),
+                "first Start finished before the interruption"
+            );
+            let size = allocated();
+            let qemu_pid = live_fixture_children()
+                .into_iter()
+                .find(|(_, executable)| *executable == qemu)
+                .map(|(pid, _)| pid);
+            if let Some(pid) = qemu_pid {
+                // mkfs writes several MiB; the first MiB is enough to make the disk non-blank.
+                let start = *baseline.get_or_insert(size);
+                if size > start + 1024 * 1024 {
+                    let status = std::process::Command::new("/bin/kill")
+                        .args(["-KILL", &pid.to_string()])
+                        .status()
+                        .unwrap();
+                    assert!(status.success());
+                    break (pid, start, size);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        (killed, first.join().unwrap())
+    });
+    println!(
+        "interrupted first Start: killed QEMU pid {} after the data disk grew from {} to {} bytes; Start returned {:?}",
+        killed.0, killed.1, killed.2, interrupted
+    );
+    assert!(
+        interrupted.is_err() && !directory.join("computer-vm/data.initialized").exists(),
+        "the interruption came after readiness; nothing was proved"
+    );
+
+    // Next Start must boot with a usable data disk, and that disk must keep its data afterwards.
+    let started = std::time::Instant::now();
+    let mut computer =
+        native_computer_vm::ManagedComputer::launch(profile, &directory, &token, None)
+            .unwrap_or_else(|problem| {
+                panic!(
+                    "Start after the interrupted first Start failed after {} s: {problem:?}",
+                    started.elapsed().as_secs()
+                )
+            });
+    println!(
+        "Start after the interrupted first Start: Ok in {} s",
+        started.elapsed().as_secs()
+    );
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .unwrap();
+    let post = |origin: &str, path: &str, body: serde_json::Value| -> serde_json::Value {
+        client
+            .post(format!("{origin}{path}"))
+            .bearer_auth(token.as_str())
+            .header("x-openbot-bot-id", "guest-interrupted-fixture")
+            .json(&body)
+            .send()
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .unwrap()
+    };
+    let file = "guest-interrupted-marker.txt";
+    let marker = format!(
+        "kept-after-interrupted-start-{}",
+        native_intelligence::random_hex()
+    );
+    post(
+        &computer.origin(),
+        "/files/write",
+        serde_json::json!({"path": file, "contents": marker}),
+    );
+    let inode = fs::metadata(&data).unwrap().ino();
+    computer.stop().unwrap();
+    drop(computer);
+    assert!(directory.join("computer-vm/data.initialized").exists());
+
+    let mut computer =
+        native_computer_vm::ManagedComputer::launch(profile, &directory, &token, None)
+            .expect("restart over the initialized data disk");
+    assert_eq!(fs::metadata(&data).unwrap().ino(), inode, "same data disk");
+    assert_eq!(
+        post(
+            &computer.origin(),
+            "/files/read",
+            serde_json::json!({"path": file})
+        )["text"],
+        marker.as_str()
+    );
+    println!("restart kept the data disk and read the marker back");
     computer.stop().unwrap();
     drop(computer);
     fs::remove_dir_all(&home).unwrap();

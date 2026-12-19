@@ -1,12 +1,15 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -89,11 +92,45 @@ const nativeFlag = "OPENBOT_BUNDLED_NATIVE_VNEXT";
 const sha256 = (bytes: string | Buffer) =>
   createHash("sha256").update(bytes).digest("hex");
 
-function nativeFixture() {
+/**
+ * Runs the real stage script, then, for `fault`, changes what it left the way a broken or raced
+ * producer would. The checks it runs first fail the stage when the script is given anything but
+ * the bare PATH, so the build's environment never reaches it.
+ */
+function stageWrapper(fault: string) {
+  return `abort "unexpected stage environment" unless ENV["PATH"] == "/usr/bin:/bin" && !ENV.key?("OPENBOT_STAGE_CANARY")
+FAULT = ${JSON.stringify(fault)}
+Dir.mkdir("src-tauri/native-vnext") if FAULT == "stage-appears"
+load File.join(__dir__, "stage-native-guest-pilot.real.rb")
+pair = File.join(ARGV[4], "paired")
+thin = File.join(pair, "thin", "embedded-postgres")
+receipt_path = File.join(pair, "receipt.json")
+receipt = JSON.parse(File.read(receipt_path))
+case FAULT
+when "receipt-policy" then receipt["policy_sha256"] = "0" * 64
+when "receipt-bundled" then receipt["bundled_manifest_sha256"] = "0" * 64
+when "receipt-target" then receipt["target"] = "x86_64-apple-darwin"
+when "receipt-provider" then receipt["provider"] = "external-postgres"
+when "thin-policy" then File.write(File.join(thin, "computer-vm/guest-delivery.json"), "{}\\n")
+when "thin-manifest" then File.write(File.join(thin, "manifest.json"), File.read(File.join(thin, "manifest.json")) + " ")
+when "thin-guest" then File.write(File.join(thin, "computer-vm/base.qcow2"), "guest\\n")
+end
+File.write(receipt_path, JSON.generate(receipt))
+`;
+}
+
+/** A real packaged policy, written by publish-native-guest.rb with a throwaway Ed25519 key. */
+const policyFixture = join(
+  import.meta.dir,
+  "fixtures",
+  "native-guest-policy.json",
+);
+
+function nativeFixture(fault = "none") {
   const dir = realpathSync(desktop(stable));
   const input = join(dir, "inputs");
   const spec = join(input, "stage-spec.json");
-  const policy = '{"fixture":true}\n';
+  const policy = readFileSync(policyFixture, "utf8");
   const guest = "computer-vm/base.qcow2";
   const programs = [
     "computer-vm/bin/qemu-system-aarch64",
@@ -111,7 +148,11 @@ function nativeFixture() {
   mkdirSync(join(dir, "scripts"));
   copyFileSync(
     join(import.meta.dir, "stage-native-guest-pilot.rb"),
+    join(dir, "scripts", "stage-native-guest-pilot.real.rb"),
+  );
+  writeFileSync(
     join(dir, "scripts", "stage-native-guest-pilot.rb"),
+    stageWrapper(fault),
   );
   const resources = join(input, "embedded-postgres");
   const files = Object.fromEntries(
@@ -148,7 +189,7 @@ function nativeFixture() {
     writeFileSync(spec, record, { mode: 0o600 });
     return { [specEnv]: spec, [specPinEnv]: sha256(record) };
   };
-  return { dir, input, policy, guest, makeEnv };
+  return { dir, input, spec, policy, guest, makeEnv };
 }
 
 /**
@@ -292,7 +333,14 @@ test.skipIf(!nativeMac)(
     const { dir, policy, guest, makeEnv } = nativeFixture();
     const root = join(dir, "src-tauri", "native-vnext");
     const spec = makeEnv();
-    const staged = prepareNativeMacStage(dir, "darwin", "arm64", spec);
+    process.env.OPENBOT_STAGE_CANARY = "the build's environment";
+    let staged: ReturnType<typeof prepareNativeMacStage>;
+    try {
+      staged = prepareNativeMacStage(dir, "darwin", "arm64", spec);
+    } finally {
+      delete process.env.OPENBOT_STAGE_CANARY;
+    }
+    const target = join(dir, "src-tauri", "target");
     try {
       const manifest = readFileSync(join(root, "manifest.json"));
       expect(staged?.manifestPin).toBe(sha256(manifest));
@@ -300,13 +348,90 @@ test.skipIf(!nativeMac)(
         readFileSync(join(root, "computer-vm/guest-delivery.json"), "utf8"),
       ).toBe(policy);
       expect(existsSync(join(root, guest))).toBe(false);
+      expect(readdirSync(target).sort()).toEqual([".native-vnext-stage-lock"]);
     } finally {
       staged?.cleanup();
     }
     expect(existsSync(root)).toBe(false);
-    expect(
-      existsSync(join(dir, "src-tauri", "target", ".native-vnext-stage-lock")),
-    ).toBe(false);
+    expect(readdirSync(target)).toEqual([]);
+  },
+);
+
+test.skipIf(!nativeMac)(
+  "a resource stage replaced during the build is left alone and fails the cleanup",
+  () => {
+    const { dir, makeEnv } = nativeFixture();
+    const root = join(dir, "src-tauri", "native-vnext");
+    const staged = prepareNativeMacStage(dir, "darwin", "arm64", makeEnv());
+    renameSync(root, `${root}.moved`);
+    mkdirSync(root);
+    writeFileSync(join(root, "owner-sentinel"), "replacement");
+    expect(() => staged?.cleanup()).toThrow(/changed during the build/);
+    expect(readFileSync(join(root, "owner-sentinel"), "utf8")).toBe(
+      "replacement",
+    );
+    expect(readdirSync(join(dir, "src-tauri", "target"))).toEqual([]);
+  },
+);
+
+test.skipIf(!nativeMac)(
+  "a stage receipt or thin tree that disagrees with the approved inputs is refused and removed",
+  () => {
+    for (const fault of [
+      "receipt-policy",
+      "receipt-bundled",
+      "receipt-target",
+      "receipt-provider",
+      "thin-policy",
+      "thin-manifest",
+      "thin-guest",
+    ]) {
+      const { dir, makeEnv } = nativeFixture(fault);
+      expect(() =>
+        prepareNativeMacStage(dir, "darwin", "arm64", makeEnv()),
+      ).toThrow(/receipt does not match the thin resources/);
+      expect(existsSync(join(dir, "src-tauri", "native-vnext"))).toBe(false);
+      expect(readdirSync(join(dir, "src-tauri", "target"))).toEqual([]);
+    }
+  },
+);
+
+test.skipIf(!nativeMac)(
+  "a resource stage that appears while the guest is staged is not replaced",
+  () => {
+    const { dir, makeEnv } = nativeFixture("stage-appears");
+    const root = join(dir, "src-tauri", "native-vnext");
+    expect(() =>
+      prepareNativeMacStage(dir, "darwin", "arm64", makeEnv()),
+    ).toThrow(/already exists/);
+    expect(readdirSync(root)).toEqual([]);
+    expect(readdirSync(join(dir, "src-tauri", "target"))).toEqual([]);
+  },
+);
+
+test.skipIf(!nativeMac)(
+  "a stage spec that is malformed or readable by others is refused before staging",
+  () => {
+    const { dir, spec, makeEnv } = nativeFixture();
+    for (const overrides of [
+      { extra: true },
+      { version: 2 },
+      { source_sha: "A".repeat(40) },
+      { source_sha: "a".repeat(39) },
+      { review_sha256: "B".repeat(64) },
+      { review_sha256: "b".repeat(63) },
+    ]) {
+      expect(() =>
+        prepareNativeMacStage(dir, "darwin", "arm64", makeEnv(overrides)),
+      ).toThrow(/Invalid native Mac stage spec/);
+    }
+    const env = makeEnv();
+    chmodSync(spec, 0o640);
+    expect(() => prepareNativeMacStage(dir, "darwin", "arm64", env)).toThrow(
+      /must be private and owned by this user/,
+    );
+    chmodSync(spec, 0o600);
+    expect(existsSync(join(dir, "src-tauri", "native-vnext"))).toBe(false);
   },
 );
 

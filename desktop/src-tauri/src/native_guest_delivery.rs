@@ -454,6 +454,8 @@ struct GuestRecord {
 }
 
 impl InstallState {
+    /// Only a guest that became ready binds its sequence: a sequence whose download never
+    /// completed (a record from an earlier Desktop) may still be signed again.
     fn check(&self, descriptor: &VerifiedGuestDescriptor) -> Result<(), DeliveryError> {
         if descriptor.sequence < self.floor {
             return Err(DeliveryError::Unsafe(
@@ -463,7 +465,7 @@ impl InstallState {
         if self
             .versions
             .get(&descriptor.sequence)
-            .is_some_and(|record| record.identity != descriptor.identity)
+            .is_some_and(|record| record.ready && record.identity != descriptor.identity)
         {
             return Err(DeliveryError::Unsafe(
                 "this guest sequence has already been verified with a different identity".into(),
@@ -552,7 +554,10 @@ impl GuestCache {
             .map(GuestSelection::CompatibleCandidate)
     }
 
-    /// An explicit update check can fetch a candidate without changing the active guest selection.
+    /// Fetch the channel's current signed descriptor and download and verify its guest into the
+    /// cache, with retry waits. This applies the descriptor's eligibility floor (records below it
+    /// are dropped) and marks the guest ready, so the next selection without a pinned sequence
+    /// picks the newest ready guest. Start uses it on a cache miss.
     pub fn acquire_candidate(
         &self,
         qemu_img: &Path,
@@ -615,7 +620,7 @@ impl GuestCache {
         progress: &dyn Progress,
         waits: &[Duration],
     ) -> Result<VerifiedGuestImage, DeliveryError> {
-        self.record_verified(&descriptor)?;
+        self.check_eligible(&descriptor)?;
 
         let _only = self.lock(&format!("{}.lock", descriptor.sha256))?;
         let path = self.directory.join(format!("{}.qcow2", descriptor.sha256));
@@ -639,8 +644,8 @@ impl GuestCache {
         Ok(VerifiedGuestImage { path, descriptor })
     }
 
-    /// An active-state consumer can request one exact sequence. The first setup can use the
-    /// newest eligible image when it has no active sequence yet.
+    /// With `Some(sequence)`, return that exact ready guest if it is at or above the floor. With
+    /// `None`, return the newest ready guest at or above the floor. Normal Start uses `None`.
     pub fn cached(
         &self,
         sequence: Option<u64>,
@@ -719,24 +724,16 @@ impl GuestCache {
         self.write_record("state.json", state, STATE_LIMIT)
     }
 
-    fn record_verified(&self, descriptor: &VerifiedGuestDescriptor) -> Result<(), DeliveryError> {
+    /// Refuse a guest below the floor, or one that conflicts with a ready guest, before
+    /// downloading it. Nothing changes here: the ready guests stay selectable until a new one
+    /// is verified and committed.
+    fn check_eligible(&self, descriptor: &VerifiedGuestDescriptor) -> Result<(), DeliveryError> {
         let _state = self.lock("state.lock")?;
-        let mut state = self.state()?;
-        state.check(descriptor)?;
-        state.floor = state.floor.max(descriptor.minimum_eligible_sequence);
-        state
-            .versions
-            .retain(|sequence, _| *sequence >= state.floor);
-        state
-            .versions
-            .entry(descriptor.sequence)
-            .or_insert_with(|| GuestRecord {
-                identity: descriptor.identity.clone(),
-                ready: false,
-            });
-        self.write_state(&state)
+        self.state()?.check(descriptor)
     }
 
+    /// Make a verified image ready. Only now does its minimum eligible sequence raise the floor
+    /// and retire older guests, so a failed download leaves the previous guest bootable.
     fn commit_image(
         &self,
         descriptor: &VerifiedGuestDescriptor,
@@ -746,14 +743,6 @@ impl GuestCache {
         let _state = self.lock("state.lock")?;
         let mut state = self.state()?;
         state.check(descriptor)?;
-        let record = state
-            .versions
-            .get_mut(&descriptor.sequence)
-            .ok_or_else(|| {
-                DeliveryError::Unsafe(
-                    "the verified guest was not recorded before acquisition".into(),
-                )
-            })?;
         if let Some(partial) = partial {
             fs::rename(partial, path)?;
             self.sync_directory()?;
@@ -762,7 +751,17 @@ impl GuestCache {
             &format!("descriptor-{}.json", descriptor.sequence),
             &descriptor.envelope,
         )?;
-        record.ready = true;
+        state.floor = state.floor.max(descriptor.minimum_eligible_sequence);
+        state
+            .versions
+            .retain(|sequence, _| *sequence >= state.floor);
+        state.versions.insert(
+            descriptor.sequence,
+            GuestRecord {
+                identity: descriptor.identity.clone(),
+                ready: true,
+            },
+        );
         self.write_state(&state)
     }
 
@@ -860,6 +859,7 @@ impl GuestCache {
                 Ok(()) => return Ok(lock),
                 Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
                 Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    // exact-wait: polls a lock file on this machine only
                     std::thread::sleep(Duration::from_millis(50))
                 }
                 Err(std::fs::TryLockError::WouldBlock) => {

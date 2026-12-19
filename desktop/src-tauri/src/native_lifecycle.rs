@@ -46,8 +46,8 @@ pub(super) fn installation_id(root: &Path, profile: &Profile) -> Result<Option<S
     };
     if !metadata.is_file()
         || metadata.len() > 1_024
-        || !private_owned(root, root)
-        || !private_owned(root, &record)
+        || !private_owned(root)
+        || !private_owned(&record)
     {
         return Err(prepare_error("Unsafe native installation record."));
     }
@@ -63,7 +63,7 @@ pub(super) fn installation_id(root: &Path, profile: &Profile) -> Result<Option<S
         ));
     }
     let pg = root.join(POSTGRES);
-    if !present(&pg)?.is_some_and(|metadata| metadata.is_dir()) || !private_owned(root, &pg) {
+    if !present(&pg)?.is_some_and(|metadata| metadata.is_dir()) || !private_owned(&pg) {
         return Err(prepare_error(
             "The prepared PostgreSQL data directory is unavailable or unsafe.",
         ));
@@ -298,23 +298,24 @@ impl Drop for Stage {
     }
 }
 
+/// The path is held by the effective user alone: owned by this account, with no group or other bits.
 #[cfg(unix)]
-fn private_owned(root: &Path, path: &Path) -> bool {
+fn private_owned(path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt as _;
-    let Ok(root) = fs::symlink_metadata(root) else {
-        return false;
-    };
-    fs::symlink_metadata(path)
-        .is_ok_and(|metadata| metadata.uid() == root.uid() && metadata.mode() & 0o077 == 0)
+    fs::symlink_metadata(path).is_ok_and(|metadata| {
+        metadata.uid() == unsafe { libc::geteuid() } && metadata.mode() & 0o077 == 0
+    })
 }
 
+/// Windows: owned by the current user's SID, with a protected DACL that grants only that user,
+/// SYSTEM and Administrators.
 #[cfg(all(windows, target_arch = "x86_64"))]
-fn private_owned(_: &Path, path: &Path) -> bool {
+fn private_owned(path: &Path) -> bool {
     openbot_desktop_lib::native_vnext_process::is_owner_only(path)
 }
 
 #[cfg(not(any(unix, all(windows, target_arch = "x86_64"))))]
-fn private_owned(_: &Path, _: &Path) -> bool {
+fn private_owned(_: &Path) -> bool {
     false
 }
 
@@ -370,4 +371,43 @@ fn prepare_error(detail: impl std::fmt::Display) -> Problem {
         "OpenBot cannot prepare this native installation.",
         detail.to_string(),
     )
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::MetadataExt as _;
+
+    /// A private root another account owns is not this person's installation, even at mode 0700.
+    #[test]
+    fn a_private_root_owned_by_another_user_is_refused() {
+        let me = unsafe { libc::geteuid() };
+        let foreign = ["/private/var/audit", "/root"]
+            .into_iter()
+            .map(Path::new)
+            .find(|path| {
+                fs::symlink_metadata(path).is_ok_and(|metadata| {
+                    metadata.is_dir() && metadata.uid() != me && metadata.mode() & 0o077 == 0
+                })
+            });
+        let Some(foreign) = foreign else {
+            println!("no private directory owned by another account exists here; skipped");
+            return;
+        };
+        println!(
+            "foreign root {} uid {}; effective uid {me}",
+            foreign.display(),
+            fs::symlink_metadata(foreign).unwrap().uid()
+        );
+        assert!(
+            !private_owned(foreign),
+            "a 0700 root owned by another account passed the owner check"
+        );
+
+        let own = crate::test_support::temp_root("native-lifecycle-owner");
+        create_private(&own, false).unwrap();
+        let accepted = private_owned(&own);
+        fs::remove_dir_all(&own).unwrap();
+        assert!(accepted, "a 0700 root owned by this account must pass");
+    }
 }

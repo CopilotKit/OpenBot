@@ -371,8 +371,9 @@ static int import_roots(const char *disk)
                    MS_RDONLY | MS_NODEV | MS_NOSUID | MS_NOEXEC, (long)"noload") != 0)
         return 0;
 
-    /* App-generated or older data can contain links. Copy only supported regular files and directories.
-     * Static tables keep the compiler from emitting a memcpy call, which this freestanding helper does not link. */
+    /* App-generated or older data can contain links. Refuse the whole import if either root holds anything
+       other than directories and single-linked regular files. Static tables keep the compiler from emitting
+       a memcpy call, which this freestanding helper does not link. */
     static const char *const safe[] = {
         "/usr/bin/find", "-P", import_workspace, import_profiles, "-xdev", "(", "!", "-type", "d", "!", "-type", "f",
         "-o", "-type", "f", "-links", "+1", ")", "-exec", "/usr/bin/false", "{}", "+", 0

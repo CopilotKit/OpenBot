@@ -27,13 +27,16 @@ require "json"
 require "open3"
 require "openssl"
 require "optparse"
-require "uri"
 
 TARGETS = {
     "aarch64-apple-darwin" => "aarch64-unknown-linux-gnu",
     "x86_64-pc-windows-msvc" => "x86_64-unknown-linux-gnu",
 }.freeze
 MAX_SEQUENCE = (1 << 53) - 1
+MAX_U32 = (1 << 32) - 1
+DECIMAL = /\A(?:0|[1-9][0-9]*)\z/
+OCTET = /\A(?:0|[1-9][0-9]{0,2})\z/
+HOST_LABEL = /\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\z/
 DOCUMENT_LIMIT = 64 * 1024
 SHA256 = /\A[0-9a-f]{64}\z/
 NAME = /\A[a-z0-9][a-z0-9.-]{0,63}\z/
@@ -45,21 +48,23 @@ parser = OptionParser.new do |opts|
         "--sequence N --minimum-eligible-sequence N --origin https://HOST --qemu-img PATH " \
         "--launcher N --firmware ID --boot-policy ID --data-layout ID " \
         "(--signing-key PEM | --signing-key-env VAR) [--expect-public-key BASE64] " \
-        "[--seal-receipt JSON] --output EMPTY_DIRECTORY"
+        "(--published-descriptor JSON | --first-on-channel) [--seal-receipt JSON] --output EMPTY_DIRECTORY"
     opts.on("--image PATH") { |value| options[:image] = value }
     opts.on("--host-target TARGET") { |value| options[:host_target] = value }
     opts.on("--channel NAME") { |value| options[:channel] = value }
-    opts.on("--sequence N", Integer) { |value| options[:sequence] = value }
-    opts.on("--minimum-eligible-sequence N", Integer) { |value| options[:minimum] = value }
+    opts.on("--sequence N") { |value| options[:sequence] = value }
+    opts.on("--minimum-eligible-sequence N") { |value| options[:minimum] = value }
     opts.on("--origin URL") { |value| options[:origin] = value }
     opts.on("--qemu-img PATH") { |value| options[:qemu_img] = value }
-    opts.on("--launcher N", Integer) { |value| options[:launcher] = value }
+    opts.on("--launcher N") { |value| options[:launcher] = value }
     opts.on("--firmware ID") { |value| options[:firmware] = value }
     opts.on("--boot-policy ID") { |value| options[:boot_policy] = value }
     opts.on("--data-layout ID") { |value| options[:data_layout] = value }
     opts.on("--signing-key PATH") { |value| options[:signing_key] = value }
     opts.on("--signing-key-env VAR") { |value| options[:signing_key_env] = value }
     opts.on("--expect-public-key BASE64") { |value| options[:expect_public_key] = value }
+    opts.on("--published-descriptor PATH") { |value| options[:published_descriptor] = value }
+    opts.on("--first-on-channel") { options[:first_on_channel] = true }
     opts.on("--seal-receipt PATH") { |value| options[:seal_receipt] = value }
     opts.on("--output PATH") { |value| options[:output] = value }
 end
@@ -75,27 +80,81 @@ abort "Missing #{missing.map { |key| "--#{key.to_s.tr('_', '-')}" }.join(', ')}\
 unless options[:signing_key].nil? ^ options[:signing_key_env].nil?
     abort "Give exactly one of --signing-key or --signing-key-env"
 end
+unless options[:published_descriptor].nil? ^ options[:first_on_channel].nil?
+    abort "Give exactly one of --published-descriptor or --first-on-channel"
+end
 
 host_target = options.fetch(:host_target)
 guest_target = TARGETS[host_target] or abort "Unsupported host target #{host_target}; expected #{TARGETS.keys.join(' or ')}"
 channel = options.fetch(:channel)
 abort "The channel must be a short lowercase name" unless NAME.match?(channel)
-sequence = options.fetch(:sequence)
-minimum = options.fetch(:minimum)
-abort "The sequence must be between 1 and #{MAX_SEQUENCE}" unless (1..MAX_SEQUENCE).cover?(sequence)
-abort "The minimum eligible sequence must be between 1 and the sequence" unless (1..sequence).cover?(minimum)
-abort "The launcher contract must be at least 1" unless options.fetch(:launcher) >= 1
+# Numbers are plain decimal only. Ruby's Integer() reads 010 as 8, 0x2 as 2 and 1_1 as 11, and the
+# script would sign the changed value. The ranges are the Rust types Desktop reads them into.
+def decimal(flag, text, range)
+    unless DECIMAL.match?(text) && range.cover?(text.to_i)
+        abort "#{flag} must be a plain decimal number from #{range.first} to #{range.last}, not #{text.inspect}"
+    end
+    text.to_i
+end
+sequence = decimal("--sequence", options.fetch(:sequence), 1..MAX_SEQUENCE)
+minimum = decimal("--minimum-eligible-sequence", options.fetch(:minimum), 1..MAX_SEQUENCE)
+abort "The minimum eligible sequence must be between 1 and the sequence" unless minimum <= sequence
+options[:launcher] = decimal("--launcher", options.fetch(:launcher), 1..MAX_U32)
 %i[firmware boot_policy data_layout].each do |key|
     abort "--#{key.to_s.tr('_', '-')} must be a short lowercase name" unless NAME.match?(options.fetch(key))
 end
 
-# Desktop accepts only exact HTTPS origins (scheme, host and optional port, nothing else).
+# Desktop accepts an origin only when the url crate serialises it back to the same text. Accept
+# only text already in that form: https, a lowercase ASCII host name or a dotted-quad IPv4 address,
+# and an optional port from 1 to 65535 other than 443. Nothing else: no user, path, query, fragment,
+# percent-encoding, IPv6, short or hexadecimal IPv4 (127.1, 0x7f.1), or punycode, which this script
+# cannot check the way the url crate does. Port 0 is refused too: Desktop accepts it, but nothing can
+# download from it.
+def canonical_origin?(origin)
+    match = %r{\Ahttps://([a-z0-9.-]+)(?::([1-9][0-9]{0,4}))?\z}.match(origin) or return false
+    host, port = match.captures
+    return false if port && (port.to_i > 65_535 || port == "443")
+    labels = host.split(".", -1)
+    return false if host.length > 253 || labels.any?(&:empty?)
+    # The url crate reads a host whose last label is a number as IPv4, and rewrites short forms.
+    if labels.last.match?(/\A(?:[0-9]+|0x[0-9a-f]*)\z/)
+        return labels.length == 4 && labels.all? { |octet| OCTET.match?(octet) && octet.to_i <= 255 }
+    end
+    labels.all? { |label| HOST_LABEL.match?(label) && !label.start_with?("xn--") }
+end
 origin = options.fetch(:origin)
-parsed = URI.parse(origin) rescue nil
-unless parsed.is_a?(URI::HTTPS) && parsed.host && !parsed.host.empty? && parsed.userinfo.nil? &&
-    parsed.path.empty? && parsed.query.nil? && parsed.fragment.nil? &&
-    origin == "https://#{parsed.host}#{parsed.port == 443 ? '' : ":#{parsed.port}"}"
-    abort "The origin must be an exact HTTPS origin such as https://downloads.copilotkit.ai"
+unless canonical_origin?(origin)
+    abort "The origin must be an exact HTTPS origin, lowercase, with no path and a port from 1 to " \
+        "65535 if any, such as https://downloads.copilotkit.ai, not #{origin.inspect}"
+end
+
+# The channel only moves forward. Desktop keeps a floor per installation only, so a new install
+# would take a lower sequence (an older guest) or a lower security floor without complaint. Compare
+# with the descriptor the channel serves now; --first-on-channel says nothing is published yet.
+def check_moves_forward(path, host_target, channel, sequence, minimum)
+    envelope = JSON.parse(File.read(path))
+    published = JSON.parse(Base64.strict_decode64(envelope.fetch("payload")))
+    unless published["kind"] == "openbot-native-guest" && published["host_target"] == host_target &&
+        published["channel"] == channel
+        abort "The published descriptor is for #{published['host_target']} #{published['channel']} " \
+            "(#{published['kind']}), not #{host_target} #{channel}"
+    end
+    was_sequence = published["sequence"]
+    was_minimum = published["minimum_eligible_sequence"]
+    unless was_sequence.is_a?(Integer) && was_minimum.is_a?(Integer)
+        abort "The published descriptor has no integer sequence and minimum eligible sequence"
+    end
+    unless sequence > was_sequence
+        abort "The sequence #{sequence} is not higher than the published #{was_sequence}"
+    end
+    unless minimum >= was_minimum
+        abort "The security floor #{minimum} is lower than the published #{was_minimum}"
+    end
+rescue JSON::ParserError, ArgumentError, KeyError, TypeError => error
+    abort "The published descriptor cannot be read: #{error.message}"
+end
+if options[:published_descriptor]
+    check_moves_forward(options.fetch(:published_descriptor), host_target, channel, sequence, minimum)
 end
 
 def run(*command)
@@ -130,7 +189,8 @@ if options[:expect_public_key] && options.fetch(:expect_public_key).strip != pub
 end
 
 # The image: a regular, standalone QCOW2 (no backing file, no external data file, not encrypted,
-# not corrupt), checked with the same bundled inspector and the same rules Desktop applies.
+# not corrupt), checked with the rules Desktop applies, plus a `qemu-img check`. Desktop runs its
+# bundled qemu-img; this script runs the one given with --qemu-img.
 image = File.expand_path(options.fetch(:image))
 abort "The guest image must be a regular file: #{image}" unless File.lstat(image).file?
 qemu_img = File.expand_path(options.fetch(:qemu_img))
