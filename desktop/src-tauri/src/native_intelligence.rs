@@ -142,8 +142,8 @@ impl Intelligence {
         })?;
         let lock = hold_installation(root)?;
         let verifier = Verifier::from_verified_resources(
-            profile.verified_resource(BUN, true)?,
-            profile.verified_resource("intelligence/bin/operator-license.mjs", false)?,
+            spelled(&profile.verified_resource(BUN, true)?),
+            spelled(&profile.verified_resource("intelligence/bin/operator-license.mjs", false)?),
         );
         let org_file = root.join(".openbot-intelligence-organization");
         let prior = match fs::symlink_metadata(&org_file) {
@@ -181,8 +181,7 @@ impl Intelligence {
         let owner = postgres.url(&postgres.user, "", DB)?;
         let owner_admin = postgres.url(&postgres.user, "", "postgres")?;
         if run(
-            clean(&psql).args([
-                owner_admin.as_str(),
+            clean(&psql).args(database(&owner_admin)).args([
                 "-XAt",
                 "-c",
                 "SELECT 1 FROM pg_database WHERE datname = 'intelligence_app'",
@@ -193,8 +192,7 @@ impl Intelligence {
         .is_empty()
         {
             run(
-                clean(&psql).args([
-                    owner_admin.as_str(),
+                clean(&psql).args(database(&owner_admin)).args([
                     "-X",
                     "-v",
                     "ON_ERROR_STOP=1",
@@ -234,10 +232,6 @@ impl Intelligence {
             ));
         }
         let origin = format!("http://127.0.0.1:{port}");
-        #[cfg(unix)]
-        let spelled = |path: &Path| path.to_path_buf();
-        #[cfg(windows)]
-        let spelled = crate::native_computer_vm::plain;
         #[cfg(unix)]
         let mut env = vec![pair("PATH", "/usr/bin:/bin")];
         // Windows: what Windows itself needs, a private TEMP, and the bundled tools on PATH.
@@ -830,6 +824,25 @@ fn private_owner(_: &Path, metadata: &fs::Metadata) -> bool {
 fn private_file(path: &Path, metadata: &fs::Metadata) -> bool {
     metadata.is_file() && private_owner(path, metadata)
 }
+
+/// psql's database argument. Windows psql stops reading options at the first positional
+/// argument, so there the address goes after `-d`.
+pub(super) fn database(url: &reqwest::Url) -> Vec<&str> {
+    if cfg!(windows) {
+        vec!["-d", url.as_str()]
+    } else {
+        vec![url.as_str()]
+    }
+}
+
+/// Windows programs take plain paths, never `\\?\` ones.
+#[cfg(unix)]
+fn spelled(path: &Path) -> PathBuf {
+    path.to_path_buf()
+}
+
+#[cfg(windows)]
+use crate::native_computer_vm::plain as spelled;
 
 /// A child with an empty environment.
 #[cfg(unix)]

@@ -79,8 +79,21 @@ fn prepared_license<R: tauri::Runtime>(
     if !native_lifecycle::prepared_at(&root, profile)? {
         return Ok(None);
     }
-    let bun = profile.verified_resource("intelligence/bin/bun", true)?;
+    let bun = profile.verified_resource(
+        if cfg!(windows) {
+            "intelligence/bin/bun.exe"
+        } else {
+            "intelligence/bin/bun"
+        },
+        true,
+    )?;
     let helper = profile.verified_resource("intelligence/bin/operator-license.mjs", false)?;
+    // Windows programs take plain paths, never `\\?\` ones.
+    #[cfg(windows)]
+    let (bun, helper) = (
+        crate::native_computer_vm::plain(&bun),
+        crate::native_computer_vm::plain(&helper),
+    );
     Ok(Some((root, Verifier::from_verified_resources(bun, helper))))
 }
 

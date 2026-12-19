@@ -99,6 +99,8 @@ impl Postgres {
             .write_all(HBA.as_bytes())
             .map_err(lifecycle)?;
         let port = super::free_port()?;
+        let log_path = socket.0.join("postgres.log");
+        let log = private_record(&log_path)?;
         let child = command(&program)
             .env("PATH", search_path(program.parent().unwrap())?)
             .env("LC_ALL", "C")
@@ -115,7 +117,7 @@ impl Postgres {
             .arg(format!("hba_file={}", plain(&hba).display()))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(log)
             .spawn()
             .map_err(lifecycle)?;
         let mut pg = Self {
@@ -126,25 +128,32 @@ impl Postgres {
             admin,
         };
         let deadline = Instant::now() + Duration::from_secs(30);
+        let mut last = String::new();
         while Instant::now() < deadline {
             if pg.child.try_wait().map_err(lifecycle)?.is_some() {
-                return Err(lifecycle("The owned PostgreSQL child exited."));
+                return Err(lifecycle(format!(
+                    "The owned PostgreSQL child exited: {}",
+                    log_tail(&log_path)
+                )));
             }
             let connection = pg.url(&pg.user, "", "postgres")?;
-            if quiet::output_within(
-                command(psql).args([connection.as_str(), "-XAt", "-c", "SELECT 1"]),
+            match quiet::output_within(
+                command(psql).args(["-d", connection.as_str(), "-XAt", "-c", "SELECT 1"]),
                 Duration::from_secs(2),
-            )
-            .is_ok_and(|output| output.status.success() && trimmed(&output.stdout) == "1")
-            {
-                return Ok(pg);
+            ) {
+                Ok(output) if output.status.success() && trimmed(&output.stdout) == "1" => {
+                    return Ok(pg);
+                }
+                Ok(output) => last = String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+                Err(error) => last = error.to_string(),
             }
             // exact-wait: probes this installation's loopback PostgreSQL listener.
             thread::sleep(Duration::from_millis(100));
         }
-        Err(lifecycle(
-            "The owned loopback PostgreSQL listener did not become ready.",
-        ))
+        Err(lifecycle(format!(
+            "The owned loopback PostgreSQL listener did not become ready. psql: {last}; postgres: {}",
+            log_tail(&log_path)
+        )))
     }
 
     /// The owner's own address carries its password: Windows has no peer rule to fall back on.
@@ -263,6 +272,14 @@ fn trimmed(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).trim().to_owned()
 }
 
+/// The end of the owned server's own log, for a start that failed.
+fn log_tail(path: &Path) -> String {
+    let text = fs::read(path).unwrap_or_default();
+    let text = String::from_utf8_lossy(&text);
+    let lines: Vec<&str> = text.lines().collect();
+    lines[lines.len().saturating_sub(12)..].join(" | ")
+}
+
 /// The values `migration-options.mjs` writes for `migrate.sh` to source: `NAME='value'` lines.
 fn migration_options(file: &Path) -> Result<BTreeMap<String, String>, Problem> {
     let text = fs::read_to_string(file).map_err(lifecycle)?;
@@ -358,8 +375,7 @@ impl Steps<'_> {
         let mut command = self.base(&self.psql);
         command
             .env("PGOPTIONS", pgoptions)
-            .arg(self.owner)
-            .arg("-X");
+            .args(["-d", self.owner, "-X"]);
         command
     }
 
@@ -607,7 +623,7 @@ pub(super) fn prepare_database(
             steps
                 .base(&steps.psql)
                 .env("PGOPTIONS", &pgoptions)
-                .arg(owner)
+                .args(["-d", owner])
                 .args(["-v", "ON_ERROR_STOP=1", "-f"])
                 .arg(plain(&sql)),
             "Apply a current backend migration",
@@ -757,7 +773,7 @@ fn bootstrap_self_hosted(
     let result = run(
         steps
             .base(&steps.psql)
-            .arg(steps.owner)
+            .args(["-d", steps.owner])
             .args(["-v", "ON_ERROR_STOP=1", "-v"])
             .arg(format!("bootstrap_json={bootstrap}"))
             .arg("-v")

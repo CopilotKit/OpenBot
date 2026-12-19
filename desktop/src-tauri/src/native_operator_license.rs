@@ -150,10 +150,22 @@ impl Verifier {
     }
 
     fn verify(&self, token: &str) -> Result<Verification, Problem> {
-        let mut child = Command::new(&self.bun)
-            .env_clear()
+        let mut command = Command::new(&self.bun);
+        command.env_clear();
+        // Windows programs need the system directories to load at all.
+        #[cfg(windows)]
+        for name in ["SystemRoot", "SystemDrive", "WINDIR"] {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
+        }
+        let mut child = command
             .arg("--no-env-file")
-            .arg("--config=/dev/null")
+            .arg(if cfg!(windows) {
+                "--config=NUL"
+            } else {
+                "--config=/dev/null"
+            })
             .arg(&self.script)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
