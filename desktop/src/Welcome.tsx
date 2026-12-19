@@ -66,13 +66,17 @@ const BUSINESS_CHOICES: readonly {
 /**
  * The least a computer needs to run every part of OpenBot itself.
  *
- * From the installer's own checks: the engine needs 4 CPUs, and the backend 15 GiB of free disk
- * and the 5% of the engine's disk it keeps free, about 18 GiB on Docker Desktop's 64 GB disk, with
- * OpenBot's own downloads beside it (`local_eval::MIN_ENGINE_CPUS`, `STACK_DISK_BYTES`,
- * `needed_in_engine`). Said as 20 GB. It was 40 GB, the CLI's figure until 19 November 2026.
+ * From the installer's own checks: the engine needs 4 CPUs (`local_eval::MIN_ENGINE_CPUS`).
  * OpenBot's own machine takes 6 to
  * 8 GiB of memory while 4 GiB is kept for the computer itself (`machine_size.rs`). Memory is said as
  * 16 GB, room for that plus the person's own apps, as decided with David on 13 Nov 2026.
+ *
+ * Disk is not in this list: it depends on the setup, so `SelfContained` adds it once known. Stock
+ * setups say 20 GB: the backend's 15 GiB plus the 5% of the engine's disk it keeps free, about
+ * 18 GiB on Docker Desktop's 64 GB disk, with OpenBot's own downloads beside it
+ * (`STACK_DISK_BYTES`, `needed_in_engine`); it was 40 GB, the CLI's figure until 19 November 2026.
+ * Native Mac says 10 GB, because its package no longer carries the Computer image (about 1.84 GB,
+ * downloaded on first Start); the figure comes from the bundled clean-setup peak.
  */
 const SELF_CONTAINED_NEEDS = [
   "A Mac or a 64-bit Windows PC",
