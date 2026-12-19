@@ -10,6 +10,7 @@ use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -18,6 +19,32 @@ const POLL_SOCKET: Duration = Duration::from_millis(250);
 const VERIFY_CONNECTION: Duration = Duration::from_millis(400);
 const INVENTORY_TIMEOUT: Duration = Duration::from_secs(2);
 const STOP_GRACE: Duration = Duration::from_secs(1);
+
+static TEST_PATIENCE_SECS: AtomicU64 = AtomicU64::new(0);
+
+/// Test harness only: the ignored headless entry raises the load-sensitive ownership deadlines on
+/// a heavily loaded shared host. Nothing in the app calls this, so the app keeps every default.
+#[doc(hidden)]
+pub fn set_test_patience(secs: u64) {
+    TEST_PATIENCE_SECS.store(secs, Ordering::Relaxed);
+}
+
+fn test_patience_secs() -> Option<u64> {
+    match TEST_PATIENCE_SECS.load(Ordering::Relaxed) {
+        0 => None,
+        secs => Some(secs),
+    }
+}
+
+/// The overall deadline: at least the test patience from now.
+pub fn test_patience(default: Duration) -> Duration {
+    test_patience_secs().map_or(default, |secs| default.max(Duration::from_secs(secs)))
+}
+
+/// One bounded step inside a deadline (a single `lsof` or socket check): a twelfth of it.
+fn test_patience_step(default: Duration) -> Duration {
+    test_patience_secs().map_or(default, |secs| default.max(Duration::from_secs(secs) / 12))
+}
 
 /// A direct invocation prepared by the signed-resource and installation-root validator.
 pub struct Launch<'a> {
@@ -50,7 +77,7 @@ impl OwnedChild {
         validate_launch(&spec)?;
         let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, spec.port);
         let reservation = TcpListener::bind(address)?;
-        let deadline = Instant::now() + spec.timeout;
+        let deadline = Instant::now() + test_patience(spec.timeout);
         let mut command = Command::new(spec.executable);
         command
             .args(spec.args)
@@ -131,6 +158,7 @@ impl OwnedChild {
     }
 
     fn connect_owned(&mut self, address: SocketAddrV4, deadline: Instant) -> io::Result<TcpStream> {
+        let deadline = deadline.max(Instant::now() + test_patience(Duration::ZERO));
         loop {
             self.assert_running()?;
             let timeout = remaining(deadline)?.min(POLL_SOCKET);
@@ -139,7 +167,8 @@ impl OwnedChild {
                     let client = stream.local_addr()?;
                     let expected = format!("n{address}->{client}");
                     let literal_listener = format!("n{address}");
-                    let candidate_deadline = deadline.min(Instant::now() + VERIFY_CONNECTION);
+                    let candidate_deadline =
+                        deadline.min(Instant::now() + test_patience_step(VERIFY_CONNECTION));
                     while let Ok(timeout) = remaining(candidate_deadline) {
                         self.assert_running()?;
                         let sockets = match tcp_names(self.child.id(), address.port(), timeout) {
@@ -273,7 +302,10 @@ fn tcp_names(pid: u32, port: u16, timeout: Duration) -> io::Result<String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
-    if !wait_for_exit(&mut lsof, timeout.min(INVENTORY_TIMEOUT))? {
+    if !wait_for_exit(
+        &mut lsof,
+        timeout.min(test_patience_step(INVENTORY_TIMEOUT)),
+    )? {
         let _ = lsof.kill();
         let _ = lsof.wait();
         return Err(io::Error::new(

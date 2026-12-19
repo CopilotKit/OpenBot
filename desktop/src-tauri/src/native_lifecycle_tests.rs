@@ -27,9 +27,23 @@ async fn prepare_installation<R: tauri::Runtime>(
     .await
 }
 
+/// `OPENBOT_TEST_NATIVE_PATIENCE_SECS` raises this harness's load-sensitive deadlines (the owned
+/// connection checks and the probe timeouts) on a heavily loaded shared host. Unset keeps them.
+fn patience_secs() -> u64 {
+    std::env::var("OPENBOT_TEST_NATIVE_PATIENCE_SECS")
+        .ok()
+        .and_then(|secs| secs.parse().ok())
+        .unwrap_or(0)
+}
+
+fn patient(secs: u64) -> std::time::Duration {
+    std::time::Duration::from_secs(secs.max(patience_secs()))
+}
+
 #[test]
 #[ignore = "requires a built native OpenBot bundle"]
 fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
+    openbot_desktop_lib::native_vnext_process::set_test_patience(patience_secs());
     let bundle = std::env::var_os("OPENBOT_TEST_NATIVE_BUNDLE").expect("set the real bundle path");
     let resources = PathBuf::from(bundle).join("Contents/Resources/native-vnext");
     let manifest = fs::read(resources.join("manifest.json")).unwrap();
@@ -599,7 +613,7 @@ fn prove_native_front(
     let client = reqwest::blocking::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(std::time::Duration::from_secs(15))
+        .timeout(patient(15))
         .build()
         .unwrap();
     let enter = client
@@ -741,7 +755,7 @@ async fn connect_computer_socket(
         tokio::net::TcpStream::connect((address.host_str().unwrap(), address.port().unwrap()))
             .await?;
     let (socket, response) = tokio::time::timeout(
-        std::time::Duration::from_secs(12),
+        patient(12),
         tokio_tungstenite::client_async(request, stream),
     )
     .await
@@ -848,7 +862,7 @@ fn prove_native_terminal(
     let taken = ask("take", serde_json::json!({"requestId":id}));
     assert_eq!(taken["holder"], "human");
     tauri::async_runtime::block_on(async {
-        tokio::time::timeout(std::time::Duration::from_secs(18), async {
+        tokio::time::timeout(patient(18), async {
             let mut output = Vec::new();
             let mut sent = false;
             while let Some(frame) = socket.next().await {
@@ -916,7 +930,7 @@ fn prove_native_screen(origin: &tauri::Url, cookie: &str) -> ComputerSocket {
         404
     );
     let (width, height, format) = tauri::async_runtime::block_on(async {
-        tokio::time::timeout(std::time::Duration::from_secs(25), async {
+        tokio::time::timeout(patient(25), async {
             while let Some(frame) = socket.next().await {
                 match frame.expect("managed screen frame should arrive") {
                     Message::Text(text) => {
@@ -986,7 +1000,7 @@ fn prove_computer_socket_live(socket: &mut ComputerSocket) {
     use futures_util::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
     tauri::async_runtime::block_on(async {
-        tokio::time::timeout(std::time::Duration::from_secs(4), async {
+        tokio::time::timeout(patient(4), async {
             let marker = bytes::Bytes::from_static(b"native-computer-socket-live");
             socket.send(Message::Ping(marker.clone())).await.unwrap();
             while let Some(frame) = socket.next().await {
@@ -1013,7 +1027,7 @@ fn prove_computer_socket_stopped(
     use std::io::ErrorKind;
     use tokio_tungstenite::tungstenite::{error::ProtocolError, Error, Message};
     tauri::async_runtime::block_on(async {
-        tokio::time::timeout(std::time::Duration::from_secs(4), async {
+        tokio::time::timeout(patient(4), async {
             loop {
                 match socket.next().await {
                     None
