@@ -52,7 +52,6 @@ export function CheckForUpdates() {
   const [installing, setInstalling] = useState(false);
   const [progress, setProgress] = useState<AppUpdate["installing"]>(null);
   const [installFailure, setInstallFailure] = useState<string | null>(null);
-  const [ready, setReady] = useState<UpdateReadiness | null>(null);
   const [movesFirst, setMovesFirst] = useState<boolean | undefined>();
 
   useEffect(() => {
@@ -94,14 +93,21 @@ export function CheckForUpdates() {
   }, [installing]);
 
   // A newer version found goes on getting ready after the check: asked again until it is.
-  const found = checked?.found === "available";
+  const available = checked?.found === "available" ? checked : null;
+  const version = available?.version;
+  const readiness = available?.ready;
   useEffect(() => {
-    if (!found || ready?.state === "ready") return;
+    if (!version || readiness?.state === "ready") return;
     let current = true;
     const ask = async () => {
       try {
         const offer = await invoke<AppUpdate>("app_update_offer");
-        if (current && offer.ready) setReady(offer.ready);
+        if (current && offer.version === version)
+          setChecked((latest) =>
+            latest?.found === "available" && latest.version === version
+              ? { ...latest, ready: offer.ready }
+              : latest,
+          );
       } catch {
         // How ready it is is a courtesy. The check already said it is there.
       }
@@ -111,7 +117,7 @@ export function CheckForUpdates() {
       current = false;
       clearInterval(timer);
     };
-  }, [found, ready?.state]);
+  }, [version, readiness?.state]);
 
   async function check() {
     setChecking(true);
@@ -173,8 +179,8 @@ export function CheckForUpdates() {
       {checked?.found === "available" && (
         <>
           <p role="status">
-            {updateOffered(checked.version, ready ?? checked.ready)} You are
-            running {checked.current}.
+            {updateOffered(checked.version, readiness)} You are running{" "}
+            {checked.current}.
           </p>
           <button type="button" disabled={busy} onClick={() => void install()}>
             {busy ? describe(progress) : "Update and restart"}

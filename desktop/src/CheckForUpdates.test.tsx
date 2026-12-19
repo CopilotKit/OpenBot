@@ -192,7 +192,7 @@ test("while an update downloads it says so", async () => {
   );
 });
 
-test("a newer version says it is downloading in the background, then that it is ready to install", async () => {
+test("update readiness follows only the version it was reported for", async () => {
   checked = {
     found: "available",
     version: "0.3.3",
@@ -213,5 +213,14 @@ test("a newer version says it is downloading in the background, then that it is 
         "OpenBot 0.3.3 is ready to install. It takes a few minutes. You are running 0.3.2.",
       ),
     { timeout: 7_000 },
+  );
+
+  // Another release is now available. The readiness polled for 0.3.3 no longer applies.
+  checked = { found: "available", version: "0.3.4", current: "0.3.2" };
+  fireEvent.click(view.getByRole("button", { name: "Check for updates" }));
+  await waitFor(() =>
+    expect(view.getByRole("status").textContent).toBe(
+      "OpenBot 0.3.4 is available. You are running 0.3.2.",
+    ),
   );
 }, 10_000);
