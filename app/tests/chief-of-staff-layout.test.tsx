@@ -656,8 +656,7 @@ for (const engine of engines)
               const open = page.getByRole("button", {
                 name: "Open: Reply to the three tickets about the login outage",
               });
-              await open.waitFor();
-              expect(await open.getAttribute("href")).toBe(
+              await expectSettled(() => open.getAttribute("href")).toBe(
                 "/channel/conv_item_started",
               );
               /*
