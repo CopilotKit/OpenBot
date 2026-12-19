@@ -210,7 +210,7 @@ jobs:
           for _ in $(seq 1 30); do
             served=$(curl --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 --fail --silent --show-error --proto '=https' "$DOWNLOADS_ORIGIN/$current" | sha256sum | cut -d' ' -f1)
             [[ "$served" == "$want" ]] && { echo "Published $HOST_TARGET $CHANNEL sequence $SEQUENCE ($sha)"; exit 0; }
-            sleep 10
+            sleep "$((5 + RANDOM % 11))"
           done
           echo "$DOWNLOADS_ORIGIN/$current still serves $served, expected $want" >&2
           exit 1
