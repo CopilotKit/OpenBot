@@ -436,22 +436,30 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
         });
         await field.waitFor();
         // Import once preparation has finished and the read that follows it is in flight.
-        for (let waited = 0; waited < 10_000; waited += 100) {
-          if (
-            await page.evaluate(
-              () =>
-                (globalThis as { __laterRead?: boolean }).__laterRead &&
-                globalThis.__workbench
-                  ?.calls()
-                  .some(
-                    ({ command, settled }) =>
-                      command === "prepare_installation" && settled,
-                  ),
-            )
-          )
-            break;
-          await page.waitForTimeout(100);
+        const laterReadInFlight = () =>
+          page.evaluate(() => {
+            const calls = globalThis.__workbench?.calls() ?? [];
+            const later = calls
+              .filter(
+                ({ command }) => command === "native_operator_license_status",
+              )
+              .at(-1);
+            return Boolean(
+              (globalThis as { __laterRead?: boolean }).__laterRead &&
+                later &&
+                !later.settled &&
+                calls.some(
+                  ({ command, settled }) =>
+                    command === "prepare_installation" && settled,
+                ),
+            );
+          });
+        let inFlight = false;
+        for (let waited = 0; waited < 10_000 && !inFlight; waited += 100) {
+          inFlight = await laterReadInFlight();
+          if (!inFlight) await page.waitForTimeout(100);
         }
+        expect(inFlight).toBe(true);
         await field.fill("isolated-browser-fixture");
         await page.getByRole("button", { name: "Import license" }).click();
         await page
@@ -459,6 +467,17 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
           .waitFor();
         // Past the late answer, and past the stale read's own 10-second wait.
         await page.waitForTimeout(late === "never answers" ? 11_000 : 4_000);
+        // The stale read really ended after the import: it answered, or it is still silent.
+        const stale = await page.evaluate(
+          () =>
+            globalThis.__workbench
+              ?.calls()
+              .filter(
+                ({ command }) => command === "native_operator_license_status",
+              )
+              .at(-1)?.settled ?? "pending",
+        );
+        expect(stale).toBe(late === "answers late" ? "resolved" : "pending");
         const after = await shown(page);
         console.log(`after the stale read (${late}): ${JSON.stringify(after)}`);
         expect(after.statusLines).toContain("Deployment license verified.");
@@ -479,6 +498,227 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
       }
     }, 45_000);
   }
+
+  // An installation prepared in an earlier session answers its license status at once, even while
+  // Install prepares it again, so the person can import before preparation finishes. The read that
+  // follows preparation then starts during the import or after it. `order` is what the fake shell
+  // saw, so each test proves its own order happened.
+  for (const { name, prepMs, importMs, read, order, waitMs } of [
+    {
+      name: "starts during the import and answers the old status after it",
+      prepMs: 1_500,
+      importMs: 2_000,
+      read: { fails: false, hangs: false, ms: 1_800 },
+      order: ["read started", "import answered", "read answered"],
+      waitMs: 4_000,
+    },
+    {
+      name: "starts during the import and fails before it answers",
+      prepMs: 1_500,
+      importMs: 2_500,
+      read: { fails: true, hangs: false, ms: 200 },
+      order: ["read started", "read answered", "import answered"],
+      waitMs: 4_000,
+    },
+    {
+      name: "starts after the import and fails",
+      prepMs: 4_000,
+      importMs: 0,
+      read: { fails: true, hangs: false, ms: 200 },
+      order: ["import answered", "read started", "read answered"],
+      waitMs: 5_000,
+    },
+    {
+      name: "starts after the import and never answers",
+      prepMs: 4_000,
+      importMs: 0,
+      read: { fails: false, hangs: true, ms: 0 },
+      order: ["import answered", "read started"],
+      waitMs: 15_000,
+    },
+  ]) {
+    test(`a verified import stays when the read after preparation ${name}`, async () => {
+      const page = await browser.newPage({
+        viewport: { width: 900, height: 750 },
+      });
+      try {
+        await open(page);
+        await page.evaluate(
+          ({ prepMs, importMs, read }) => {
+            const shell = globalThis as { __order?: string[] };
+            shell.__order = [];
+            const order = shell.__order;
+            globalThis.__workbench?.setAnswer("prepare_installation", {
+              mode: "script",
+              run: () =>
+                new Promise((resolve) =>
+                  setTimeout(() => resolve(null), prepMs),
+                ),
+            });
+            globalThis.__workbench?.setAnswer(
+              "native_operator_license_status",
+              {
+                mode: "script",
+                run: () => {
+                  const latest = globalThis.__workbench
+                    ?.calls()
+                    .filter(({ command }) => command === "prepare_installation")
+                    .at(-1);
+                  if (!latest?.settled) return { status: "missing" };
+                  order.push("read started");
+                  if (read.hangs) return new Promise(() => {});
+                  return new Promise((resolve, reject) =>
+                    setTimeout(() => {
+                      order.push("read answered");
+                      if (read.fails)
+                        reject({
+                          said: "The license store could not be read.",
+                        });
+                      else resolve({ status: "missing" });
+                    }, read.ms),
+                  );
+                },
+              },
+            );
+            globalThis.__workbench?.setAnswer(
+              "native_operator_license_import",
+              {
+                mode: "script",
+                run: () =>
+                  new Promise((resolve) =>
+                    setTimeout(() => {
+                      order.push("import answered");
+                      resolve({
+                        status: "valid",
+                        expiresAt: "2040-02-01T00:00:00Z",
+                      });
+                    }, importMs),
+                  ),
+              },
+            );
+          },
+          { prepMs, importMs, read },
+        );
+        await page
+          .getByRole("button", { name: "Install", exact: true })
+          .click();
+        const field = page.getByLabel("Operator-issued license", {
+          exact: true,
+        });
+        await field.waitFor();
+        await field.fill("isolated-browser-fixture");
+        await page.getByRole("button", { name: "Import license" }).click();
+        await page.waitForTimeout(waitMs);
+        await settled(page);
+        const after = await shown(page);
+        const seen = await page.evaluate(
+          () => (globalThis as { __order?: string[] }).__order,
+        );
+        console.log(
+          `read after preparation ${name}: ${JSON.stringify({ ...after, seen })}`,
+        );
+        expect(seen).toEqual(order);
+        expect(after.statusLines).toContain("Deployment license verified.");
+        expect(after.buttons).toContain("Continue");
+        expect(after.buttons).not.toContain("Retry");
+        for (const said of [
+          "The license store could not be read.",
+          "OpenBot did not hear back from the local installation.",
+        ])
+          expect(await page.getByText(said, { exact: true }).count()).toBe(0);
+        await page.getByRole("button", { name: "Continue" }).click();
+        await page.getByRole("heading", { name: "Connect your AI" }).waitFor();
+      } finally {
+        await page.close();
+      }
+    }, 45_000);
+  }
+
+  test("a failed import that stopped a status read offers Retry to read again", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 900, height: 750 },
+    });
+    try {
+      await open(page);
+      await page.evaluate(() => {
+        globalThis.__workbench?.setAnswer("prepare_installation", {
+          mode: "script",
+          run: () =>
+            new Promise((resolve) => setTimeout(() => resolve(null), 1_500)),
+        });
+        // Prepared earlier: "missing" at once. The first read after preparation answers late.
+        let later = 0;
+        globalThis.__workbench?.setAnswer("native_operator_license_status", {
+          mode: "script",
+          run: () => {
+            const latest = globalThis.__workbench
+              ?.calls()
+              .filter(({ command }) => command === "prepare_installation")
+              .at(-1);
+            if (!latest?.settled) return { status: "missing" };
+            later += 1;
+            return later === 1
+              ? new Promise((resolve) =>
+                  setTimeout(() => resolve({ status: "missing" }), 3_000),
+                )
+              : { status: "missing" };
+          },
+        });
+        globalThis.__workbench?.setAnswer("native_operator_license_import", {
+          mode: "fail",
+          problem: { said: "The license was refused." },
+        });
+      });
+      await page.getByRole("button", { name: "Install", exact: true }).click();
+      const field = page.getByLabel("Operator-issued license", { exact: true });
+      await field.waitFor();
+      const readInFlight = () =>
+        page.evaluate(() => {
+          const calls = globalThis.__workbench?.calls() ?? [];
+          const read = calls
+            .filter(
+              ({ command }) => command === "native_operator_license_status",
+            )
+            .at(-1);
+          return Boolean(
+            read &&
+              !read.settled &&
+              calls.some(
+                ({ command, settled }) =>
+                  command === "prepare_installation" && settled,
+              ),
+          );
+        });
+      let inFlight = false;
+      for (let waited = 0; waited < 10_000 && !inFlight; waited += 100) {
+        inFlight = await readInFlight();
+        if (!inFlight) await page.waitForTimeout(100);
+      }
+      expect(inFlight).toBe(true);
+      await field.fill("isolated-browser-fixture");
+      await page.getByRole("button", { name: "Import license" }).click();
+      const refused = page.getByText("The license was refused.", {
+        exact: true,
+      });
+      await refused.waitFor();
+      // Past the stopped read's late answer: it does not replace the import's problem.
+      await page.waitForTimeout(4_000);
+      const after = await shown(page);
+      console.log(`after the failed import: ${JSON.stringify(after)}`);
+      expect(await refused.count()).toBe(1);
+      const retry = page.getByRole("button", { name: "Retry", exact: true });
+      expect(await retry.count()).toBe(1);
+      await retry.click();
+      await refused.waitFor({ state: "hidden", timeout: 5_000 });
+      await field.waitFor();
+      expect(await retry.count()).toBe(0);
+      expect((await shown(page)).statusReads).toBe(
+        (after.statusReads ?? 0) + 1,
+      );
+    } finally {
+      await page.close();
+    }
+  }, 45_000);
 
   test("the connected path never requests an operator license", async () => {
     const page = await browser.newPage({
