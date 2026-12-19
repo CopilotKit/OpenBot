@@ -1621,7 +1621,14 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         nativeStartAskedFromStatus.current = true;
         return;
       }
-      if (startOnOffer && nativeLaunch?.at === "failed" && model) {
+      // The Status window offers Start only once the services have stopped, so a ready screen is
+      // out of date: it starts them again, as a failed one does.
+      if (
+        startOnOffer &&
+        (nativeLaunch?.at === "failed" ||
+          (nativeLaunch?.at === "ready" && !showing)) &&
+        model
+      ) {
         nativeStartAskedFromStatus.current = true;
         void startNative(model);
         return;
