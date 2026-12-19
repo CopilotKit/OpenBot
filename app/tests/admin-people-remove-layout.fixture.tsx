@@ -85,6 +85,10 @@ window.fetch = (async (input: RequestInfo | URL) => {
       people: [dana, sam, lee].map((one) => ({
         ...personBody(one),
         revoked: false,
+        // The AI sign-ins removing them ends, which the question names: all three, the longest line.
+        ...(one === sam
+          ? { organizationAiSignIns: ["anthropic", "openai", "xai"] }
+          : {}),
       })),
       nextCursor: null,
     });

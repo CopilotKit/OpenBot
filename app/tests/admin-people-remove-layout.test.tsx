@@ -243,6 +243,9 @@ describe.skipIf(!asked)(
                 "They keep their account and any other organization they're in.",
               );
               expect(seen.text).not.toContain("their own organization");
+              expect(seen.text).toContain(
+                "Their ChatGPT and Grok sign-ins for Acme Freight will end. Their Claude sign-in ends in OpenBot only. They can end it at Claude themselves.",
+              );
             }
             await page.close();
           }, 60_000);

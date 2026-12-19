@@ -471,6 +471,44 @@ function CreateWindowsComputerDialog({
   );
 }
 
+/** What a person calls the account each AI sign-in is to, by the server's provider id. */
+const AI_SIGN_IN_ACCOUNTS: Record<string, string> = {
+  openai: "ChatGPT",
+  anthropic: "Claude",
+  xai: "Grok",
+};
+
+/**
+ * The AI sign-ins removing somebody ends (the server's `organizationAiSignIns`): their own ChatGPT,
+ * Claude or Grok account, signed in for the organization. Nothing where they have none, or where the
+ * server doesn't say.
+ *
+ * ChatGPT's and Grok's end at the provider too. Claude publishes no way for another app to end one,
+ * so a Claude sign-in ends in OpenBot only, and the line says the person can end it at Claude.
+ */
+function aiSignInsEnding(providers: string[] | undefined, where: string) {
+  if (!providers || providers.length === 0) return null;
+  const atProvider = providers.filter((provider) => provider !== "anthropic");
+  const claude = providers.includes("anthropic");
+  const names = new Intl.ListFormat("en", { type: "conjunction" }).format(
+    atProvider.map((provider) => AI_SIGN_IN_ACCOUNTS[provider] ?? provider),
+  );
+  return (
+    <p
+      className="text-muted-foreground text-sm"
+      data-testid="ai-sign-ins-ending"
+    >
+      {atProvider.length > 0
+        ? `Their ${names} ${atProvider.length === 1 ? "sign-in" : "sign-ins"} for ${where} will end.`
+        : null}
+      {atProvider.length > 0 && claude ? " " : null}
+      {claude
+        ? `Their Claude sign-in${atProvider.length > 0 ? "" : ` for ${where}`} ends in OpenBot only. They can end it at Claude themselves.`
+        : null}
+    </p>
+  );
+}
+
 /**
  * Asks before removing somebody's access, naming them and saying what ends, and then removes it.
  * A refusal stays in the dialog. Where everybody has an organization of their own (`organization`
@@ -525,6 +563,10 @@ function RemovePersonDialog({
               keep their record and history, and Restore lets them sign in
               again.
             </DialogDescription>
+          )}
+          {aiSignInsEnding(
+            person.organizationAiSignIns,
+            organization ?? "OpenBot",
           )}
         </DialogHeader>
         {remove.error ? (
