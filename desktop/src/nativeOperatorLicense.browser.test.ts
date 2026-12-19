@@ -107,8 +107,8 @@ async function stage(
 }
 
 /**
- * Waits until the fake shell has seen `done`: that many events, or that event (at most 20 s).
- * Then waits for the window to rest.
+ * Waits until the fake shell has seen `done`: that many events, or that event. The wait has no
+ * clock of its own: the test's own limit ends it. Then waits for the window to rest.
  */
 async function untilOrder(page: Page, done: number | string) {
   const seen = await page.evaluate(async (wanted) => {
@@ -117,27 +117,26 @@ async function untilOrder(page: Page, done: number | string) {
       typeof wanted === "number"
         ? (shell.__order?.length ?? 0) >= wanted
         : Boolean(shell.__order?.includes(wanted));
-    const until = Date.now() + 20_000;
-    while (!reached() && Date.now() < until)
-      await new Promise((rest) => setTimeout(rest, 50));
+    while (!reached()) await new Promise((rest) => setTimeout(rest, 50));
     return [...(shell.__order ?? [])];
   }, done);
   await settled(page);
   return seen;
 }
 
-/** Waits until the latest status read has settled (at most 20 s). */
+/**
+ * Waits until the latest status read has settled, and says how. The wait has no clock of its own:
+ * the test's own limit ends it.
+ */
 async function untilLatestReadSettles(page: Page) {
   return page.evaluate(async () => {
-    const until = Date.now() + 20_000;
     const latest = () =>
       globalThis.__workbench
         ?.calls()
         .filter(({ command }) => command === "native_operator_license_status")
         .at(-1)?.settled;
-    while (!latest() && Date.now() < until)
-      await new Promise((rest) => setTimeout(rest, 50));
-    return latest() ?? "pending";
+    while (!latest()) await new Promise((rest) => setTimeout(rest, 50));
+    return latest();
   });
 }
 
