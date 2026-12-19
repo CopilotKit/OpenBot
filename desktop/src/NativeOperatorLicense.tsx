@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   type FormEvent,
   type ReactNode,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -31,11 +32,12 @@ export function NativeOperatorLicense({
   const [problem, setProblem] = useState<Problem | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const field = useRef<HTMLInputElement>(null);
-  // Bumped by Retry to read the status again.
-  const [reads, setReads] = useState(0);
+  // Stops the status read in flight, so only the latest read's answer counts.
+  const cancelRead = useRef(() => {});
 
-  // `reads` changes only to ask for another status read.
-  useEffect(() => {
+  // Read on arrival, when preparation changes, and on each Retry.
+  const readStatus = useCallback(() => {
+    cancelRead.current();
     let ignore = false;
     // A shell that never answers must not leave the window blank.
     const timer = setTimeout(() => {
@@ -65,11 +67,16 @@ export function NativeOperatorLicense({
         }
       },
     );
-    return () => {
+    cancelRead.current = () => {
       ignore = true;
       clearTimeout(timer);
     };
-  }, [preparation, reads]);
+  }, [preparation]);
+
+  useEffect(() => {
+    readStatus();
+    return () => cancelRead.current();
+  }, [readStatus]);
 
   if (license === null) return children;
   // Until the shell answers, this may be a legacy build: show nothing rather than the license screen.
@@ -156,7 +163,7 @@ export function NativeOperatorLicense({
       {problem && <InlineFailure problem={problem} />}
       {canRetryRead && (
         <div className="row">
-          <button type="button" onClick={() => setReads((n) => n + 1)}>
+          <button type="button" onClick={readStatus}>
             Retry
           </button>
         </div>
