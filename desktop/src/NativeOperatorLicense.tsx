@@ -96,6 +96,8 @@ export function NativeOperatorLicense({
     if (!input?.value || submitting) return;
     const token = input.value;
     input.value = "";
+    // The import's answer is newer than any status read still in flight: ignore that read.
+    cancelRead.current();
     setProblem(null);
     setReadProblem(false);
     setSubmitting(true);
