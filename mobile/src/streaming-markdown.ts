@@ -10,10 +10,29 @@
  *
  * It imports nothing, so it can be tested without a phone.
  */
+/** The closer for an unfinished fenced block, counting only matching delimiters. */
+function unfinishedFence(text: string): string | null {
+  let open: { indent: string; marker: string } | null = null;
+  for (const [, indent = "", marker = "", rest = ""] of text.matchAll(
+    /^([ \t]*)(`{3,}|~{3,})([^\r\n]*)/gm,
+  )) {
+    if (!open) {
+      if (marker[0] !== "`" || !rest.includes("`")) open = { indent, marker };
+    } else if (
+      marker[0] === open.marker[0] &&
+      marker.length >= open.marker.length &&
+      rest.trim() === ""
+    ) {
+      open = null;
+    }
+  }
+  return open ? open.indent + open.marker : null;
+}
+
 export function writtenSoFar(text: string): string {
   // A code block still being written is closed where it stops: nothing inside it is markdown.
-  const fences = text.match(/^[ \t]*(```|~~~)/gm)?.length ?? 0;
-  if (fences % 2 === 1) return `${text}\n\`\`\``;
+  const fence = unfinishedFence(text);
+  if (fence) return `${text}\n${fence}`;
 
   // Only the last paragraph can be half written.
   const cut = text.lastIndexOf("\n\n");
