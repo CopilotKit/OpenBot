@@ -50,6 +50,7 @@ const INTERVAL: Duration = Duration::from_millis(25);
 const POLL_SOCKET: Duration = Duration::from_millis(250);
 const VERIFY_CONNECTION: Duration = Duration::from_millis(400);
 const STOP_GRACE: Duration = Duration::from_secs(2);
+const MAX_HEALTH_RESPONSE_HEADERS: usize = 8 * 1024;
 
 /// A direct invocation prepared by the signed-resource and installation-root validator.
 pub struct Launch<'a> {
@@ -97,15 +98,18 @@ impl OwnedChild {
         verify_private_directory(handle(directory.last().unwrap()))?;
         let reservation = TcpListener::bind(address)?;
         drop(reservation);
-        let mut owned = spawn_in_job(&spec, address)?;
+        remaining(deadline)?;
+        let mut owned = spawn_in_job(&spec, address, deadline)?;
         drop(executable);
         drop(directory);
 
+        remaining(deadline)?;
         let registration = register(owned.pid, deadline)?;
         loop {
             let mut stream = owned.open_owned_connection(deadline)?;
             if health_check(&mut stream, spec.health_path, deadline).unwrap_or(false) {
                 owned.assert_running()?;
+                remaining(deadline)?;
                 return Ok((owned, registration));
             }
             pause_until(deadline)?;
@@ -302,7 +306,11 @@ impl Drop for JobAttribute {
     }
 }
 
-fn spawn_in_job(spec: &Launch<'_>, address: SocketAddrV4) -> io::Result<OwnedChild> {
+fn spawn_in_job(
+    spec: &Launch<'_>,
+    address: SocketAddrV4,
+    deadline: Instant,
+) -> io::Result<OwnedChild> {
     let mut command = command_line(spec.executable.as_os_str(), spec.args)?;
     let application = wide_z(spec.executable.as_os_str())?;
     let directory = wide_z(spec.directory.as_os_str())?;
@@ -325,6 +333,7 @@ fn spawn_in_job(spec: &Launch<'_>, address: SocketAddrV4) -> io::Result<OwnedChi
     startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
     startup.lpAttributeList = attributes.list;
     let mut process = PROCESS_INFORMATION::default();
+    remaining(deadline)?;
     // Assignment at creation prevents an unowned suspended process surviving Desktop's exit.
     unsafe {
         CreateProcessW(
@@ -364,6 +373,7 @@ fn spawn_in_job(spec: &Launch<'_>, address: SocketAddrV4) -> io::Result<OwnedChi
             "native sidecar job assignment could not be verified",
         ));
     }
+    remaining(deadline)?;
     if unsafe { ResumeThread(handle(&main_thread)) } != 1 {
         return Err(io::Error::other(
             "could not activate the native sidecar in its private job",
@@ -719,17 +729,58 @@ fn health_check(stream: &mut TcpStream, path: &str, deadline: Instant) -> io::Re
         stream,
         "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
     )?;
-    let mut prefix = [0; 13];
-    let mut count = 0;
-    while count < prefix.len() {
-        stream.set_read_timeout(Some(remaining(deadline)?.min(POLL_SOCKET)))?;
-        let read = stream.read(&mut prefix[count..])?;
+    let mut response = [0; MAX_HEALTH_RESPONSE_HEADERS];
+    let mut length = 0;
+    let mut head_start = 0;
+    let mut search_start = 0;
+    while length < response.len() {
+        stream.set_read_timeout(Some(remaining(deadline)?))?;
+        let read = stream.read(&mut response[length..])?;
         if read == 0 {
             return Ok(false);
         }
-        count += read;
+        length += read;
+
+        while let Some(offset) = response[search_start..length]
+            .windows(4)
+            .position(|bytes| bytes == b"\r\n\r\n")
+        {
+            let head_end = search_start + offset;
+            match health_response_status(&response[head_start..head_end]) {
+                Some(200) => return Ok(true),
+                Some(100 | 102..=199) => {
+                    head_start = head_end + 4;
+                    search_start = head_start;
+                }
+                _ => return Ok(false),
+            }
+        }
+        // The next read can complete a delimiter split across two reads.
+        search_start = head_start.max(length.saturating_sub(3));
     }
-    Ok(&prefix == b"HTTP/1.1 200 " || &prefix == b"HTTP/1.0 200 ")
+    Ok(false)
+}
+
+fn health_response_status(head: &[u8]) -> Option<u16> {
+    let line_end = head
+        .windows(2)
+        .position(|bytes| bytes == b"\r\n")
+        .unwrap_or(head.len());
+    let line = &head[..line_end];
+    let status = line
+        .strip_prefix(b"HTTP/1.1 ")
+        .or_else(|| line.strip_prefix(b"HTTP/1.0 "))?;
+    let [hundreds, tens, units, b' ', reason @ ..] = status else {
+        return None;
+    };
+    if ![hundreds, tens, units].into_iter().all(u8::is_ascii_digit)
+        || !reason
+            .iter()
+            .all(|&byte| matches!(byte, b'\t' | b' '..=b'~' | 0x80..=0xff))
+    {
+        return None;
+    }
+    Some(u16::from(hundreds - b'0') * 100 + u16::from(tens - b'0') * 10 + u16::from(units - b'0'))
 }
 
 fn remaining(deadline: Instant) -> io::Result<Duration> {
