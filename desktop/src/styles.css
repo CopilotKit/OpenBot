@@ -3234,6 +3234,12 @@ p.move-key-none {
   margin: -12px 0 20px;
 }
 
+/* "Waiting for 1Password…" stays in the page while nothing waits, so a screen reader hears it
+   arrive; empty, it takes no room. */
+.onepassword-waiting:empty {
+  margin: 0;
+}
+
 /*
  * The setup window as OpenBot draws itself after setup: a sidebar on the window's ground, and the
  * step as an inset page beside it (`SetupRail`). The sidebar says what is being set up and where
