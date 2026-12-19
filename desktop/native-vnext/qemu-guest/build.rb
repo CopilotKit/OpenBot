@@ -6,7 +6,11 @@ require "json"
 require "open3"
 require "tmpdir"
 
-STOCK_SHA256 = "59aa7d36a3fc02477511332569ca563d1bcfd0d3c5c1a49a103745dfcaba638c"
+# Stock Computer executable and static guest target for each Linux guest architecture.
+ARCHITECTURES = {
+    "arm64" => { stock: "59aa7d36a3fc02477511332569ca563d1bcfd0d3c5c1a49a103745dfcaba638c", target: "aarch64-linux-gnu" },
+    "amd64" => { stock: "78c88aebfe7063ca70ccb4d625d71f205aec2801d2ef6b930329cd920cbe8a0c", target: "x86_64-linux-gnu" }
+}.freeze
 LLVM_VERSION = "23.1.7"
 GUEST_ROOT = "/opt/openbot-managed-stock"
 ASSET_DIR = "/usr/lib/openbot-vnext-qemu"
@@ -77,9 +81,15 @@ def guest_policy_dropin(recorder_ports, split_data)
     lines.join("\n") + "\n"
 end
 
-abort "Usage: ruby build.rb OUTPUT_DIRECTORY [--split-data] [RECORDER_LOOPBACK_PORT ...]" if ARGV.empty?
+abort "Usage: ruby build.rb OUTPUT_DIRECTORY [--arch=arm64|amd64] [--split-data] [RECORDER_LOOPBACK_PORT ...]" if ARGV.empty?
 output = File.expand_path(ARGV.shift)
 abort "The output directory must be new." if File.exist?(output) || File.symlink?(output)
+architecture = "arm64"
+if ARGV.first&.start_with?("--arch=")
+    architecture = ARGV.shift.delete_prefix("--arch=")
+    abort "Unsupported guest architecture #{architecture.inspect}." unless ARCHITECTURES.key?(architecture)
+end
+stock_sha256 = ARCHITECTURES.fetch(architecture).fetch(:stock)
 split_data = ARGV.first == "--split-data"
 ARGV.shift if split_data
 recorder_ports = ARGV.map do |token|
@@ -110,14 +120,14 @@ Dir.mktmpdir(".openbot-guest-", File.dirname(output)) do |temporary|
 
     reporter = File.join(temporary, "guest-ready")
     reporter_flags = [
-        "--target=aarch64-linux-gnu", "--ld-path=#{lld}", "-std=c11", "-O2", "-nostdlib", "-static",
+        "--target=#{ARCHITECTURES.fetch(architecture).fetch(:target)}", "--ld-path=#{lld}", "-std=c11", "-O2", "-nostdlib", "-static",
         "-ffreestanding", "-fno-stack-protector", "-Werror", "-Wall", "-Wextra", "-Wl,-e,_start", "-Wl,--build-id=none"
     ]
     reporter_source = File.join(__dir__, "guest-ready.c")
     abort "The guest reporter failed to compile." unless system(clang, *reporter_flags, reporter_source, "-o", reporter)
     install(root, "#{ASSET_DIR}/guest-ready", File.binread(reporter), mode: 0o755)
     install(root, "#{ASSET_DIR}/guest-policy.bpf.o", File.binread(object))
-    install(root, "#{ASSET_DIR}/stock-computer.sha256", "#{STOCK_SHA256}  #{GUEST_ROOT}/app/bin/openbot-computer\n")
+    install(root, "#{ASSET_DIR}/stock-computer.sha256", "#{stock_sha256}  #{GUEST_ROOT}/app/bin/openbot-computer\n")
     install(root, "#{ASSET_DIR}/resolv.conf", "nameserver 192.0.2.1\noptions use-vc timeout:2 attempts:1\n")
     install(root, "#{ASSET_DIR}/uplink.nft", File.binread(File.join(__dir__, "uplink.nft")))
     install(root, "/etc/systemd/network/10-openbot-egress.link", File.binread(File.join(__dir__, "uplink.link")))
@@ -135,7 +145,7 @@ Dir.mktmpdir(".openbot-guest-", File.dirname(output)) do |temporary|
     install(root, "/etc/systemd/system/#{SERVICE}.d/20-vnext-guest-policy.conf", guest_policy_dropin(recorder_ports, split_data))
     assets = Dir.glob("**/*", base: root).sort.select { |path| File.file?(File.join(root, path)) }
     manifest = {
-        "stockComputerSha256" => STOCK_SHA256,
+        "stockComputerSha256" => stock_sha256,
         "llvmVersion" => LLVM_VERSION,
         "recorderLoopbackPorts" => recorder_ports,
         "files" => assets.to_h { |path| [path, Digest::SHA256.file(File.join(root, path)).hexdigest] }
