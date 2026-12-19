@@ -280,6 +280,7 @@ impl ManagedComputer {
         let qmp_port = free_port()?;
         #[cfg(windows)]
         args.extend([
+            "-no-user-config".into(),
             "-qmp".into(),
             format!("tcp:127.0.0.1:{qmp_port},server=on,wait=off").into(),
         ]);
@@ -379,6 +380,8 @@ impl ManagedComputer {
             pair("TEMP", &scratch.0),
             pair("TMP", &scratch.0),
         ];
+        // Windows QEMU finds its own files beside a plain executable path, never a `\\?\` one.
+        let qemu = plain(&qemu);
         let spec = Launch {
             executable: &qemu,
             directory: &scratch.0,
@@ -386,7 +389,7 @@ impl ManagedComputer {
             env: &environment,
             port,
             health_path: READY,
-            timeout: Duration::from_secs(120),
+            timeout: boot_limit(boot_seed),
         };
         let recorder_ports: &[u16] = if guest_recorder.is_some() {
             &[GUEST_PORT]
@@ -566,6 +569,22 @@ fn drive(options: &str, file: &Path) -> Result<OsString, Problem> {
         .to_str()
         .ok_or_else(|| problem("Invalid managed Computer file path."))?;
     Ok(format!("{options},file={}", path.replace(',', ",,")).into())
+}
+
+#[cfg(unix)]
+fn boot_limit(_seeded: bool) -> Duration {
+    Duration::from_secs(120)
+}
+
+/// Under WHPX the sealed AMD64 guest's seeded first boot reached governed readiness in 224 s
+/// (cloud-init config and final stages). Later boots keep the 120 s bound.
+#[cfg(windows)]
+fn boot_limit(seeded: bool) -> Duration {
+    if seeded {
+        openbot_desktop_lib::native_vnext_process::FIRST_BOOT_LIMIT
+    } else {
+        Duration::from_secs(120)
+    }
 }
 
 /// The spelling QEMU is given for a local path. Windows QEMU does not take `\\?\` paths.
