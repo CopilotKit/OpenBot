@@ -18,13 +18,13 @@ use crate::{
     native_qemu_egress::{self, EgressCarrier},
 };
 use crate::{
-    native_lifecycle::{create_private, private_record},
+    native_lifecycle::{create_private, make_active, part_store, parts_problem, private_record},
     native_qemu_guest_ready::GuestReadiness,
-    native_vnext::Profile,
+    native_vnext::{NativeHost, Runtime},
 };
 use openbot_desktop_lib::{
     early_downloads::Progress,
-    native_guest_delivery::{self as delivery, DeliveryError, GuestCache, GuestPolicy},
+    native_parts::{DeliveryError, PartKind, PartStore, ReadyPart, VerifyContext},
     native_vnext_process::{Launch, OwnedChild},
     problem::Problem,
 };
@@ -58,9 +58,19 @@ const READY: &str = "/health/working";
 const QMP_SOCKET: &str = "monitor.sock";
 const GUEST_POLICY_MARKER: &str = "computer-vm/guest-policy-runtime";
 const GUEST_POLICY_VERSION: &[u8] = b"stock-qemu-egress-v1\n";
-const GUEST_DELIVERY: &str = "computer-vm/guest-delivery.json";
 // Sparse: the data disk only holds what the stock workspace and browser profiles write.
 const DATA_DISK_SIZE: &str = "16G";
+/// The governed egress NIC, pinned to its own PCI slot. The guest image's cloud-init netplan
+/// renames the primary NIC (QEMU's default MAC) to `enp0s4` at boot. Left to the default slot
+/// order, the egress NIC sat in slot 4 and so was briefly `enp0s4` itself, until its own link file
+/// renamed it `openbot-egress`. When udev handled the primary NIC first, its rename failed with
+/// "File exists", the primary NIC never got its address, and the Computer's port forward never
+/// answered ("native sidecar did not become ready"). Slot 0x10 is never `enp0s4`, and the egress
+/// NIC is still found by its MAC.
+const EGRESS_NIC: &str = "virtio-net-pci,netdev=egress,mac=52:54:00:51:13:fa,romfile=,addr=0x10";
+/// The name the guest image's netplan gives the primary NIC.
+#[cfg(test)]
+const PRIMARY_NIC_NAME: &str = "enp0s4";
 
 #[cfg(unix)]
 mod host {
@@ -110,8 +120,21 @@ pub(super) struct ManagedComputer {
 }
 
 impl ManagedComputer {
+    /// Launch the Computer from `profile`, the runtime this Start launched from. A runtime without
+    /// a bundled image takes it from this build's parts store (`select_guest`).
     pub(super) fn launch(
-        profile: &Profile,
+        profile: &Runtime,
+        root: &Path,
+        token: &str,
+        recorder: Option<&RecorderEndpoint>,
+    ) -> Result<Self, Problem> {
+        Self::launch_on(None, profile, root, token, recorder)
+    }
+
+    /// As `launch`, with the parts store of `native` (tests) in place of this build's.
+    pub(super) fn launch_on(
+        native: Option<&NativeHost>,
+        profile: &Runtime,
         root: &Path,
         token: &str,
         recorder: Option<&RecorderEndpoint>,
@@ -125,20 +148,22 @@ impl ManagedComputer {
                 profile.verified_resource_with_digest("computer-vm/base.qcow2", false)?;
             (GuestSource::Bundled, source, digest)
         } else {
-            let policy = guest_policy(profile)?
-                .ok_or_else(|| problem("This native package declares no Computer image."))?;
-            let cache =
-                GuestCache::with_client(root, policy, guest_client()?).map_err(guest_problem)?;
-            let image = cache
-                .select(&image_tool, &GuestProgress::stoppable())
-                .map_err(guest_problem)?
-                .into_image();
-            let digest = image.descriptor().sha256().to_owned();
+            let built;
+            let native = match native {
+                Some(native) => native,
+                None => {
+                    built = NativeHost::from_build()?
+                        .ok_or_else(|| problem("This build has no native parts policy."))?;
+                    &built
+                }
+            };
+            let image = select_guest(native, profile, &image_tool, root)?;
             log::info!(
-                "[guest] starting the Computer image sequence {} ({digest})",
-                image.descriptor().sequence()
+                "[guest] starting the Computer image sequence {} ({})",
+                image.sequence,
+                image.identity
             );
-            (GuestSource::Delivered, image.path().to_owned(), digest)
+            (GuestSource::Delivered, image.path, image.identity)
         };
         for directory in host::RESOURCE_DIRECTORIES {
             profile.verify_resource_directory(directory)?;
@@ -362,7 +387,7 @@ impl ManagedComputer {
                 "-netdev".into(),
                 format!("stream,id=egress,server=off,{egress_address}").into(),
                 "-device".into(),
-                "virtio-net-pci,netdev=egress,mac=52:54:00:51:13:fa,romfile=".into(),
+                EGRESS_NIC.into(),
                 "-device".into(),
                 "virtio-serial-pci,id=guest-policy-bus".into(),
                 "-chardev".into(),
@@ -775,61 +800,139 @@ fn data_marker(disk: &Path) -> PathBuf {
     disk.with_extension("initialized")
 }
 
-/// The verified guest download policy, when this package delivers its Computer separately.
-pub(super) fn guest_policy(profile: &Profile) -> Result<Option<GuestPolicy>, Problem> {
-    if !profile.declares_resource(GUEST_DELIVERY)? {
-        return Ok(None);
-    }
-    let (path, digest) = profile.verified_resource_with_digest(GUEST_DELIVERY, false)?;
-    GuestPolicy::from_bundled_resource(&path, &digest)
-        .map(Some)
-        .map_err(guest_problem)
+/// Start: the Computer image for `runtime`, the backend runtime this Start launched from. The
+/// active ready image if it still verifies (with the runtime's own `qemu-img`, against what the
+/// runtime provides), else the newest ready compatible one, else a download with progress
+/// ("Downloading Agent Computer") that Stop and Quit end. The image it selects becomes active.
+fn select_guest(
+    host: &NativeHost,
+    runtime: &Runtime,
+    image_tool: &Path,
+    root: &Path,
+) -> Result<ReadyPart, Problem> {
+    let provides = runtime_provides(host, runtime)?;
+    let store = guest_store(host, root)?;
+    let image = store
+        .select(
+            &VerifyContext::Guest {
+                qemu_img: image_tool,
+                runtime: &provides,
+            },
+            &GuestProgress::stoppable(),
+        )
+        .map_err(|error| parts_problem(PartKind::Guest, error))?;
+    make_active(&store, &image)?;
+    Ok(image)
 }
 
-/// Update time: for a prepared thin installation, download a newer signed Computer image into
-/// the verified cache while any running Computer keeps its image. The next Start boots the
-/// newest ready image over the same data disk. Returns the sequence it made ready, if any.
-pub(super) fn refresh_guest(profile: &Profile, root: &Path) -> Result<Option<u64>, Problem> {
-    if profile.declares_resource("computer-vm/base.qcow2")?
-        || !crate::native_lifecycle::prepared_at(root, profile)?
+/// Before a Start (spec §5): make the newest ready Computer image that is compatible with
+/// `runtime`, at or above the floor and not marked failed, the active one. No network: an image
+/// the update check made ready is switched to here, and `select_guest` then boots it. Returns the
+/// image it made active when that changed the active record. A runtime with a bundled image has no
+/// parts-store guest.
+pub(super) fn switch_guest_to_newest(
+    host: &NativeHost,
+    runtime: &Runtime,
+    root: &Path,
+) -> Result<Option<ReadyPart>, Problem> {
+    if runtime.declares_resource("computer-vm/base.qcow2")? {
+        return Ok(None);
+    }
+    let image_tool = runtime.verified_resource(host::QEMU_IMG, true)?;
+    let provides = runtime_provides(host, runtime)?;
+    let store = guest_store(host, root)?;
+    let newest = store
+        .cached(&VerifyContext::Guest {
+            qemu_img: &image_tool,
+            runtime: &provides,
+        })
+        .map_err(|error| parts_problem(PartKind::Guest, error))?;
+    let Some(newest) = newest else {
+        return Ok(None);
+    };
+    let current = store
+        .active()
+        .map_err(|error| parts_problem(PartKind::Guest, error))?
+        .map(|record| record.current);
+    if current.as_ref() == Some(&newest.reference()) {
+        return Ok(None);
+    }
+    make_active(&store, &newest)?;
+    Ok(Some(newest))
+}
+
+/// The guest parts store of the installation `root`: an image it clears as damaged takes the files
+/// a Start derived from it (`per_image_files`) with it.
+fn guest_store(host: &NativeHost, root: &Path) -> Result<PartStore, Problem> {
+    let root = root.to_path_buf();
+    Ok(part_store(host, PartKind::Guest)?
+        .with_derived_files(move |identity| per_image_files(&root, identity)))
+}
+
+/// The files a Start derived from the Computer image `identity` in the installation `root`: its
+/// private base copy and its root overlay (spec §5 "Keep and clean up"). The data disk is never
+/// one of them.
+pub(super) fn per_image_files(root: &Path, identity: &str) -> Vec<PathBuf> {
+    let state = root.join("computer-vm");
+    vec![
+        state.join(format!("base-{identity}.qcow2")),
+        state.join(format!("root-{identity}.qcow2")),
+        state.join(format!("root-{identity}.initialized")),
+    ]
+}
+
+/// What the runtime `runtime` provides its guest (firmware, boot policy), from its own signed
+/// descriptor in the parts store: verified again, without the network or hashing the runtime.
+fn runtime_provides(
+    host: &NativeHost,
+    runtime: &Runtime,
+) -> Result<openbot_desktop_lib::native_parts::RuntimeProvides, Problem> {
+    part_store(host, PartKind::Runtime)?
+        .ready_descriptor(runtime.manifest_sha256())
+        .map_err(|error| parts_problem(PartKind::Runtime, error))?
+        .and_then(|descriptor| descriptor.runtime)
+        .map(|runtime| runtime.provides)
+        .ok_or_else(|| {
+            parts_problem(
+                PartKind::Runtime,
+                DeliveryError::Unsafe(
+                    "the running backend runtime has no signed descriptor in the parts store"
+                        .into(),
+                ),
+            )
+        })
+}
+
+/// Update time: for a prepared installation that already has a ready Computer image, download a
+/// newer signed image into the parts store while any running Computer keeps its image. Returns
+/// the sequence it made ready, if any. The active runtime is resolved here, at each check, with
+/// its manifest checked and each file hashed as it is used: this check never hashes the whole
+/// runtime.
+pub(super) fn refresh_guest(host: &NativeHost, root: &Path) -> Result<Option<u64>, Problem> {
+    let Some(runtime) = Runtime::active_manifest_only(host)? else {
+        return Ok(None);
+    };
+    if runtime.declares_resource("computer-vm/base.qcow2")?
+        || !crate::native_lifecycle::prepared_at(root, host, None)?
     {
         return Ok(None);
     }
-    let Some(policy) = guest_policy(profile)? else {
-        return Ok(None);
-    };
-    let image_tool = profile.verified_resource(host::QEMU_IMG, true)?;
-    let cache = GuestCache::with_client(root, policy, guest_client()?).map_err(guest_problem)?;
-    let image = cache
-        .refresh(&image_tool, &GuestProgress::default())
-        .map_err(guest_problem)?;
-    Ok(image.map(|image| image.descriptor().sequence()))
+    let image_tool = runtime.verified_resource(host::QEMU_IMG, true)?;
+    let provides = runtime_provides(host, &runtime)?;
+    let image = part_store(host, PartKind::Guest)?
+        .refresh(
+            &VerifyContext::Guest {
+                qemu_img: &image_tool,
+                runtime: &provides,
+            },
+            &GuestProgress::default(),
+        )
+        .map_err(|error| parts_problem(PartKind::Guest, error))?;
+    Ok(image.map(|image| image.sequence))
 }
 
-pub(super) fn guest_client() -> Result<reqwest::blocking::Client, Problem> {
-    // Test builds alone may trust their own loopback fixture authority.
-    #[cfg(test)]
-    if let Some(path) = std::env::var_os("OPENBOT_TEST_NATIVE_GUEST_CA") {
-        let pem = fs::read(path).map_err(problem)?;
-        return delivery::guest_client(Some(&pem)).map_err(guest_problem);
-    }
-    delivery::guest_client(None).map_err(guest_problem)
-}
-
-pub(super) fn guest_problem(error: DeliveryError) -> Problem {
-    match error {
-        DeliveryError::DesktopUpdateRequired(detail) => {
-            Problem::with("Update Desktop for the newer Agent Computer.", detail)
-        }
-        DeliveryError::RetryableMissing(detail) => Problem::with(
-            "OpenBot could not download its Computer. Check your connection and try again.",
-            detail,
-        ),
-        DeliveryError::Unsafe(detail) => {
-            Problem::with("OpenBot refused the downloaded Computer image.", detail)
-        }
-    }
-}
+/// The progress label of the Computer image download at Start.
+pub(super) const GUEST_LABEL: &str = "Downloading Agent Computer";
 
 static GUEST_SIZE: AtomicU64 = AtomicU64::new(0);
 static GUEST_BYTES: AtomicU64 = AtomicU64::new(0);
@@ -865,6 +968,7 @@ pub(super) fn guest_download_for(stops: u64) {
     GUEST_STOPS_AT_START.store(stops, Ordering::SeqCst);
 }
 
+/// The Computer image download's progress, logged under "Downloading Agent Computer".
 #[derive(Default)]
 struct GuestProgress {
     logged: AtomicU64,
@@ -889,7 +993,8 @@ impl Progress for GuestProgress {
 
     fn size(&self, size: u64) {
         GUEST_SIZE.store(size, Ordering::SeqCst);
-        log::info!("[guest] downloading the Computer image: {size} bytes");
+        GUEST_BYTES.store(0, Ordering::SeqCst);
+        log::info!("[native parts] {GUEST_LABEL}: {size} bytes");
     }
 
     fn bytes(&self, bytes: u64) {
@@ -898,7 +1003,7 @@ impl Progress for GuestProgress {
         let logged = self.logged.load(Ordering::SeqCst);
         if bytes >= logged.saturating_add(256 << 20) || (bytes == size && logged != size) {
             self.logged.store(bytes, Ordering::SeqCst);
-            log::info!("[guest] downloaded {bytes} of {size} Computer image bytes");
+            log::info!("[native parts] {GUEST_LABEL}: {bytes} of {size} bytes");
         }
     }
 }
@@ -1305,6 +1410,22 @@ pub(super) fn power_down_fixture_guest(monitor: &Path) {
         .unwrap();
 }
 
+/// Regression (guest timed out in 5 of 6 Starts): the egress NIC sat in the PCI slot whose
+/// predictable name is the one the guest's netplan gives the primary NIC, so the primary NIC's
+/// rename raced the egress NIC's and, when it lost, the Computer never became reachable.
+#[test]
+fn egress_nic_never_takes_the_primary_nic_name() {
+    let slot = EGRESS_NIC
+        .split(',')
+        .find_map(|option| option.strip_prefix("addr="))
+        .expect("the egress NIC is pinned to a PCI slot");
+    let slot = u8::from_str_radix(slot.trim_start_matches("0x"), 16).unwrap();
+    assert_ne!(format!("enp0s{slot}"), PRIMARY_NIC_NAME);
+    // Every auto-placed device comes before slot 0x10: primary disk, primary NIC, data disk,
+    // guest-policy serial bus and the seed bus take slots 1 to 5.
+    assert!(slot > 5);
+}
+
 #[cfg(all(test, unix))]
 #[test]
 #[ignore = "requires a built native OpenBot bundle"]
@@ -1312,7 +1433,12 @@ fn computer_broker_retains_its_port_after_the_accept_worker_exits() {
     let bundle = std::env::var_os("OPENBOT_TEST_NATIVE_BUNDLE").expect("set the real bundle path");
     let resources = PathBuf::from(bundle).join("Contents/Resources/native-vnext");
     let manifest = fs::read(resources.join("manifest.json")).unwrap();
-    let profile = Profile::verify(&resources, &format!("{:x}", Sha256::digest(manifest))).unwrap();
+    let profile = Runtime::verify(
+        &resources,
+        &format!("{:x}", Sha256::digest(manifest)),
+        "embedded-postgres",
+    )
+    .unwrap();
     let installation = Scratch::new().unwrap();
     let mut computer =
         ManagedComputer::launch(&profile, &installation.0, &random_hex(), None).unwrap();
@@ -1334,7 +1460,7 @@ fn computer_broker_retains_its_port_after_the_accept_worker_exits() {
 }
 
 #[cfg(all(test, unix))]
-pub(super) fn prove_loss(profile: &Profile, root: &Path, token: &str) {
+pub(super) fn prove_loss(profile: &Runtime, root: &Path, token: &str) {
     use std::net::TcpStream;
 
     let mut computer = ManagedComputer::launch(profile, root, token, None).unwrap();
@@ -1690,7 +1816,7 @@ mod windows_host {
 #[cfg(all(test, windows))]
 mod windows_tests {
     use super::*;
-    use openbot_desktop_lib::native_vnext_process;
+    use openbot_desktop_lib::{native_parts::PartsPolicy, native_vnext_process};
 
     fn env_path(name: &str) -> PathBuf {
         PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("set {name}")))
@@ -1702,21 +1828,27 @@ mod windows_tests {
         let started = Instant::now();
         let resources = env_path("OPENBOT_TEST_NATIVE_RESOURCES");
         let manifest = fs::read(resources.join("manifest.json")).unwrap();
-        let profile =
-            Profile::verify(&resources, &format!("{:x}", Sha256::digest(manifest))).unwrap();
+        let profile = Runtime::verify(
+            &resources,
+            &format!("{:x}", Sha256::digest(manifest)),
+            "embedded-postgres",
+        )
+        .unwrap();
         assert!(!profile.declares_resource("computer-vm/base.qcow2").unwrap());
         println!(
             "WIN_PROFILE=verified thin x86_64-pc-windows-msvc package (no bundled base.qcow2)"
         );
 
         // Prepare's guard: the signed descriptor verifies before any installation state exists.
-        let policy = guest_policy(&profile).unwrap().unwrap();
-        let descriptor = policy.check_source(&guest_client().unwrap()).unwrap();
+        let policy = PartsPolicy::compiled()
+            .unwrap()
+            .expect("a native parts policy");
+        let descriptor = policy
+            .check_source(PartKind::Guest, &policy.client().unwrap())
+            .unwrap();
         println!(
             "WIN_PREPARE_DESCRIPTOR=verified sequence={} sha256={} bytes={}",
-            descriptor.sequence(),
-            descriptor.sha256(),
-            descriptor.byte_length()
+            descriptor.sequence, descriptor.asset.sha256, descriptor.asset.byte_length
         );
 
         let root = env_path("OPENBOT_TEST_NATIVE_ROOT");
@@ -1727,11 +1859,19 @@ mod windows_tests {
         println!("WIN_GUEST_DOWNLOAD={bytes}/{size}");
         assert_eq!(
             (bytes, size),
-            (descriptor.byte_length(), descriptor.byte_length())
+            (descriptor.asset.byte_length, descriptor.asset.byte_length)
         );
-        for private in ["guest-cache", "computer-vm"] {
-            native_vnext_process::require_private_directory(&root.join(private)).unwrap();
-            println!("WIN_PRIVATE_DIR={private}=owner-only protected DACL, no reparse points");
+        let parts = NativeHost::from_build()
+            .unwrap()
+            .unwrap()
+            .parts_root()
+            .unwrap();
+        for private in [parts.join("guest"), root.join("computer-vm")] {
+            native_vnext_process::require_private_directory(&private).unwrap();
+            println!(
+                "WIN_PRIVATE_DIR={}=owner-only protected DACL, no reparse points",
+                private.display()
+            );
         }
 
         let pid = computer.child.lock().unwrap().pid();
