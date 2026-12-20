@@ -8,6 +8,33 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.3.1
+
+**OpenBot Desktop.**
+
+- **Security: the Node runtime OpenBot Desktop bundles is 26.15.1.** It carries Node's fix for CVE-2026-143945 (JSON.parse) and the November and December security releases.
+
+**Bots.**
+
+- **Security: the LangGraph (TypeScript) Bot runs on Node 22.24.0**, with Node's December security fixes.
+- **Fixed: check-ins and helpers were offered tools they weren't allowed to call, then refused when they called them.** A run that may use only some tools is now offered only those, wherever its tools are listed. This holds for every Bot, connected ones included.
+
+**Conversations.**
+
+- **Fixed: deleting a conversation clears what it was waiting on you for.** Its questions and the work its Bot handed to another Bot no longer stay under Needs you and on your Tasks list.
+
+**Fixed**
+
+- A Bot that reads a file through an app (a GitHub file, a Drive document, an email attachment) gets the file's text, and doesn't stop to ask before opening it, with Ask before at Every change too and in routines.
+- With Ask before at Every change, a command on the Bot's own computer that only reads, such as `cat` or `git status`, no longer asks.
+
+**Running OpenBot.**
+
+- **Security: the OpenBot server image carries Node 24.24.0.** It has Node's Brotli fix (CVE-2026-111497) and the November and December security releases.
+- **Fixed: artifacts couldn't be kept on Alibaba Cloud OSS: the server refused to start with artifacts on.** Artifact saves now work on S3-compatible stores that refuse underscores in metadata names or conditional writes, with nothing to set. AWS, MinIO and other stores that take conditional writes save as before, and artifacts already written read as before.
+- **Fixed: a person's approval list could make the database write hundreds of megabytes of temporary files on every read.** It now sorts before it opens each request, and the list is read a page at a time. Migration `0323_approval_requests_owner_created_index` adds one index for it, built without locking the table.
+- **Fixed: a self-hosted OpenBot whose licence doesn't include managed updates, or isn't accepted, asked CopilotKit's service to connect every hour.** It now stops, and asks again after a restart with another licence or when an admin presses Connect. While the service is out of reach, it asks again sooner at first and then less often.
+
 ## 1.3.0
 
 **Before upgrading.**
