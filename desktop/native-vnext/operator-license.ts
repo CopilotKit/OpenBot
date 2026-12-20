@@ -27,9 +27,13 @@ function check() {
   const license = result.license;
   // The canonical verifier only reports "expired" after completing signature verification.
   // A caller may keep the signed organization binding while replacing an expired license.
+  // This helper runs only in the native Self-Contained runtime, which accepts a plain
+  // self-hosted license and the 30-day local evaluation license that CopilotKit sign-in
+  // issues. The owned Intelligence API binds the latter to this installation.
+  const evaluation = license?.purpose === "local_evaluation";
   if (
     !license ||
-    license.purpose !== undefined ||
+    (license.purpose !== undefined && !evaluation) ||
     (!result.valid && result.error !== "expired")
   ) {
     return { status: "invalid" };
@@ -38,6 +42,7 @@ function check() {
     status: result.valid ? "valid" : "expired",
     orgId: license.owner.org_id,
     expiresAt: license.expires_at,
+    evaluation,
   };
 }
 

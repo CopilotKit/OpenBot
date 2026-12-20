@@ -47,8 +47,19 @@ pub enum Status {
     deny_unknown_fields
 )]
 enum Verification {
-    Valid { org_id: String, expires_at: String },
-    Expired { org_id: String, expires_at: String },
+    Valid {
+        org_id: String,
+        expires_at: String,
+        /// A 30-day local evaluation licence from CopilotKit sign-in, not an operator's.
+        #[serde(default)]
+        evaluation: bool,
+    },
+    Expired {
+        org_id: String,
+        expires_at: String,
+        #[serde(default)]
+        evaluation: bool,
+    },
     Invalid,
 }
 
@@ -56,7 +67,21 @@ enum Verification {
 pub struct VerifiedLicense {
     pub organization_id: String,
     pub expires_at: String,
+    /// The local evaluation licence: the owned API binds it to this installation's evidence.
+    pub evaluation: bool,
     token: Zeroizing<String>,
+}
+
+/// How long before its end an evaluation licence is renewed: Ops renews self-hosted licences
+/// with 15 days or fewer left, and an evaluation licence lasts 30.
+pub const EVALUATION_RENEWAL_WINDOW: time::Duration = time::Duration::days(15);
+
+/// The held evaluation licence, when it is due for renewal at `now`: expired, or within
+/// `EVALUATION_RENEWAL_WINDOW` of its end. Operator-issued licences are never renewed here.
+pub struct RenewalDue {
+    pub token: Zeroizing<String>,
+    /// Whether it still works for a Start if renewal fails.
+    pub still_valid: bool,
 }
 
 impl VerifiedLicense {
@@ -84,7 +109,10 @@ impl Verifier {
     ) -> Result<Status, Problem> {
         let _guard = IMPORT.lock().map_err(|_| verifier_failed())?;
         let token = bounded_token(&token)?;
-        let Verification::Valid { org_id, expires_at } = self.verify(token)? else {
+        let Verification::Valid {
+            org_id, expires_at, ..
+        } = self.verify(token)?
+        else {
             return Err(credential_refused());
         };
         require_bound_org(root, expected_org, &org_id)?;
@@ -117,16 +145,67 @@ impl Verifier {
             return Ok(Status::Missing);
         };
         match self.verify(bounded_token(&token)?)? {
-            Verification::Valid { org_id, expires_at } => {
+            Verification::Valid {
+                org_id, expires_at, ..
+            } => {
                 require_bound_org(root, expected_org, &org_id)?;
                 Ok(Status::Valid { expires_at })
             }
-            Verification::Expired { org_id, expires_at } => {
+            Verification::Expired {
+                org_id, expires_at, ..
+            } => {
                 require_bound_org(root, expected_org, &org_id)?;
                 Ok(Status::Expired { expires_at })
             }
             Verification::Invalid => Err(credential_refused()),
         }
+    }
+
+    /// The held licence, when it is an evaluation licence due for renewal at `now`.
+    pub fn evaluation_renewal_due(
+        &self,
+        root: &Path,
+        expected_org: Option<&str>,
+        now: time::OffsetDateTime,
+    ) -> Result<Option<RenewalDue>, Problem> {
+        let Some((due, ends)) = self.held_evaluation(root, expected_org)? else {
+            return Ok(None);
+        };
+        if due.still_valid && ends - now > EVALUATION_RENEWAL_WINDOW {
+            return Ok(None);
+        }
+        Ok(Some(due))
+    }
+
+    /// The held licence, valid or expired, when it is an evaluation licence, with its end.
+    pub fn held_evaluation(
+        &self,
+        root: &Path,
+        expected_org: Option<&str>,
+    ) -> Result<Option<(RenewalDue, time::OffsetDateTime)>, Problem> {
+        let Some(token) = vault::recall(root, VAULT_NAME)?.map(Zeroizing::new) else {
+            return Ok(None);
+        };
+        let (org_id, expires_at, still_valid) = match self.verify(bounded_token(&token)?)? {
+            Verification::Valid {
+                org_id,
+                expires_at,
+                evaluation: true,
+            } => (org_id, expires_at, true),
+            Verification::Expired {
+                org_id,
+                expires_at,
+                evaluation: true,
+            } => (org_id, expires_at, false),
+            _ => return Ok(None),
+        };
+        require_bound_org(root, expected_org, &org_id)?;
+        let ends = time::OffsetDateTime::parse(
+            &expires_at,
+            &time::format_description::well_known::Rfc3339,
+        )
+        .map_err(|_| verifier_failed())?;
+        Ok(Some((RenewalDue { token, still_valid }, ends)))
     }
 
     pub fn verify_for_launch(
@@ -137,7 +216,11 @@ impl Verifier {
         let token = vault::recall(root, VAULT_NAME)?
             .map(Zeroizing::new)
             .ok_or_else(credential_refused)?;
-        let Verification::Valid { org_id, expires_at } = self.verify(bounded_token(&token)?)?
+        let Verification::Valid {
+            org_id,
+            expires_at,
+            evaluation,
+        } = self.verify(bounded_token(&token)?)?
         else {
             return Err(credential_refused());
         };
@@ -145,6 +228,7 @@ impl Verifier {
         Ok(VerifiedLicense {
             organization_id: org_id,
             expires_at,
+            evaluation,
             token,
         })
     }
