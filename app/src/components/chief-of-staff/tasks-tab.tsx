@@ -36,6 +36,7 @@ import {
 } from "@/components/suggestions/item-feedback";
 import { OriginBots } from "@/components/suggestions/origin-bots";
 import { PausedRunAnswer } from "@/components/tasks-list/paused-run-answer";
+import { PlaceLink } from "@/components/tasks-list/place-link";
 import { UnavailableBots } from "@/components/tasks-list/unavailable-bots";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -528,8 +529,9 @@ function compactMeta(entry: TaskListEntry): ReactNode[] {
 }
 
 /**
- * Open, to the conversation where the entry is answered or worked on (`entryPlace`). Nothing when it
- * has none: an item's source is its "Open gmail.com" beside it, and a paused run opens on its row.
+ * Open, to the conversation where the entry is answered or worked on (`entryPlace`), through the one
+ * link every surface draws it with (`PlaceLink`), so Review lands on the approval's card. Nothing when
+ * it has none: an item's source is its "Open gmail.com" beside it, and a paused run opens on its row.
  */
 function OpenButton({ entry, label }: { entry: TaskListEntry; label: string }) {
   const place = entryPlace(entry);
@@ -537,12 +539,7 @@ function OpenButton({ entry, label }: { entry: TaskListEntry; label: string }) {
   return (
     <Button
       aria-label={`${label}: ${entry.title}`}
-      render={
-        <Link
-          params={{ channelId: place.channelId }}
-          to="/channel/$channelId"
-        />
-      }
+      render={<PlaceLink place={place} />}
       size="sm"
       variant="outline"
     >
