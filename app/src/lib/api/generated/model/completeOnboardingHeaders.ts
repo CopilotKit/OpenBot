@@ -10,9 +10,7 @@ export type CompleteOnboardingHeaders = {
    * @maxLength 128
    */
   "Idempotency-Key": IdempotencyKeyParameter;
-  /**
-   * Optional telemetry correlation for this completion.
-   */
+  /** Optional telemetry correlation for this completion. */
   "OpenBot-Onboarding-Attempt-Id"?: string;
   /**
    * Optional version of the onboarding flow that was completed.

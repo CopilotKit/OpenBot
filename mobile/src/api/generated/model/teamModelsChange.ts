@@ -6,7 +6,7 @@ import type { TeamModelId } from "./teamModelId";
 /**
  * The models to put on a team's list and to take off it. Every model not named keeps its place, so a change never writes back a list read before another admin's save.
  */
-export interface TeamModelsChange {
+export type TeamModelsChange = {
   /**
    * Models to put on the list, after the ones on it, as provider/model. Each one the organization's model catalogue offers.
    * @maxItems 200
@@ -17,4 +17,4 @@ export interface TeamModelsChange {
    * @maxItems 200
    */
   removeModels?: TeamModelId[];
-}
+} & ({ addModels: TeamModelId[] } | { removeModels: TeamModelId[] });

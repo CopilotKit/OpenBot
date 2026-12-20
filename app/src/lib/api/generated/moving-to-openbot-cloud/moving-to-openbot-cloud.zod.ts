@@ -7,11 +7,12 @@ import * as zod from "zod";
  * Count what an export would hold, without making one: the caller's Bots, their skills, conversations and messages, memories, routines, goals and check-ins, files and settings, and, when the caller is an administrator, the organization's own skills. Also says roughly how big the bundle will be, how much space this OpenBot holds for it on disk (what the move frees once the local OpenBot is removed), which apps the person will need to connect again on OpenBot Cloud, and whether a model key could come along. Served only by an OpenBot that runs on the person's own computer; elsewhere it answers 404 with the code MOVE_UNAVAILABLE.
  * @summary Read what moving to OpenBot Cloud would take
  */
+export const getExportEstimatePathOrganizationIdMin = 1;
 
 export const GetExportEstimateParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getExportEstimatePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -24,6 +25,20 @@ export const getExportEstimateResponseCountsItemBytesMin = 0;
 export const getExportEstimateResponseEstimatedBytesMin = 0;
 
 export const getExportEstimateResponseStoredBytesMin = 0;
+
+export const getExportEstimateResponseReconnectItemAppIdMin = 1;
+
+export const getExportEstimateResponseReconnectItemAppNameMin = 1;
+
+export const getExportEstimateResponseReconnectItemAccountLabelMin = 1;
+
+export const getExportEstimateResponseReconnectItemReasonMin = 1;
+
+export const getExportEstimateResponseReconnectItemImportedFromMin = 1;
+
+export const getExportEstimateResponseCarriedItemAppIdMin = 1;
+
+export const getExportEstimateResponseCarriedItemAppNameMin = 1;
 
 export const GetExportEstimateResponse = zod.object({
   counts: zod.array(
@@ -57,17 +72,17 @@ export const GetExportEstimateResponse = zod.object({
         .object({
           appId: zod
             .string()
-            .min(1)
+            .min(getExportEstimateResponseReconnectItemAppIdMin)
             .describe(
               "The app's id in the app directory, such as gmail or slack.",
             ),
           appName: zod
             .string()
-            .min(1)
+            .min(getExportEstimateResponseReconnectItemAppNameMin)
             .describe("The app's name as a person reads it."),
           accountLabel: zod
             .string()
-            .min(1)
+            .min(getExportEstimateResponseReconnectItemAccountLabelMin)
             .optional()
             .describe(
               "Which account it was connected as, such as an email address or a workspace name, when known.",
@@ -84,14 +99,14 @@ export const GetExportEstimateResponse = zod.object({
             ),
           reason: zod
             .string()
-            .min(1)
+            .min(getExportEstimateResponseReconnectItemReasonMin)
             .optional()
             .describe(
               "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
             ),
           importedFrom: zod
             .string()
-            .min(1)
+            .min(getExportEstimateResponseReconnectItemImportedFromMin)
             .optional()
             .describe(
               'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
@@ -116,13 +131,13 @@ export const GetExportEstimateResponse = zod.object({
         .object({
           appId: zod
             .string()
-            .min(1)
+            .min(getExportEstimateResponseCarriedItemAppIdMin)
             .describe(
               "The app's id in the app directory, or the id it had on the person's computer.",
             ),
           appName: zod
             .string()
-            .min(1)
+            .min(getExportEstimateResponseCarriedItemAppNameMin)
             .describe("The app's name as a person reads it."),
           iconUrl: zod
             .url()
@@ -154,22 +169,24 @@ export const GetExportEstimateResponse = zod.object({
  * The bundle is written in the background; read getExport until status is ready. It is cut into parts of at most 32 MiB, each with its size and SHA-256, so a dropped download resumes where it stopped. One export is kept for each person: starting another removes the one before. An export is removed 7 days after it was made, or with deleteExport. Served only by an OpenBot that runs on the person's own computer; elsewhere it answers 404 with the code MOVE_UNAVAILABLE.
  * @summary Start exporting what the caller has here
  */
+export const createExportPathOrganizationIdMin = 1;
 
 export const CreateExportParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(createExportPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const createExportHeaderIdempotencyKeyMin = 1;
 export const createExportHeaderIdempotencyKeyMax = 128;
 
 export const CreateExportHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(createExportHeaderIdempotencyKeyMin)
     .max(createExportHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -177,10 +194,13 @@ export const CreateExportHeader = zod.object({
 });
 
 export const createExportBodyIncludeModelKeysDefault = false;
+export const createExportBodyRecipientKeyNMin = 1;
 export const createExportBodyRecipientKeyNMax = 1024;
 
+export const createExportBodyRecipientKeyEMin = 1;
 export const createExportBodyRecipientKeyEMax = 16;
 
+export const createExportBodyRecipientKeyKidMin = 1;
 export const createExportBodyRecipientKeyKidMax = 128;
 
 export const CreateExportBody = zod.object({
@@ -193,10 +213,19 @@ export const CreateExportBody = zod.object({
   recipientKey: zod
     .object({
       kty: zod.literal("RSA"),
-      n: zod.string().min(1).max(createExportBodyRecipientKeyNMax),
-      e: zod.string().min(1).max(createExportBodyRecipientKeyEMax),
+      n: zod
+        .string()
+        .min(createExportBodyRecipientKeyNMin)
+        .max(createExportBodyRecipientKeyNMax),
+      e: zod
+        .string()
+        .min(createExportBodyRecipientKeyEMin)
+        .max(createExportBodyRecipientKeyEMax),
       alg: zod.literal("RSA-OAEP-256"),
-      kid: zod.string().min(1).max(createExportBodyRecipientKeyKidMax),
+      kid: zod
+        .string()
+        .min(createExportBodyRecipientKeyKidMin)
+        .max(createExportBodyRecipientKeyKidMax),
     })
     .optional()
     .describe(
@@ -204,7 +233,15 @@ export const CreateExportBody = zod.object({
     ),
 });
 
+export const createExportResponseIdMin = 1;
+
+export const createExportResponseFormatVersionMin = 1;
+
 export const createExportResponseTotalBytesMin = 0;
+
+export const createExportResponsePartsItemNumberMin = 1;
+
+export const createExportResponsePartsItemBytesMin = 1;
 
 export const createExportResponsePartsItemSha256RegExp = new RegExp(
   "^[0-9a-f]{64}$",
@@ -213,11 +250,27 @@ export const createExportResponseCountsItemCountMin = 0;
 
 export const createExportResponseCountsItemBytesMin = 0;
 
+export const createExportResponseReconnectItemAppIdMin = 1;
+
+export const createExportResponseReconnectItemAppNameMin = 1;
+
+export const createExportResponseReconnectItemAccountLabelMin = 1;
+
+export const createExportResponseReconnectItemReasonMin = 1;
+
+export const createExportResponseReconnectItemImportedFromMin = 1;
+
+export const createExportResponseCarriedItemAppIdMin = 1;
+
+export const createExportResponseCarriedItemAppNameMin = 1;
+
 export const createExportResponseProgressMin = 0;
 export const createExportResponseProgressMax = 1;
 
+export const createExportResponseErrorMin = 1;
+
 export const CreateExportResponse = zod.object({
-  id: zod.string().min(1),
+  id: zod.string().min(createExportResponseIdMin),
   status: zod
     .string()
     .describe(
@@ -225,7 +278,7 @@ export const CreateExportResponse = zod.object({
     ),
   formatVersion: zod
     .int()
-    .min(1)
+    .min(createExportResponseFormatVersionMin)
     .optional()
     .describe("The bundle's format, once ready. This OpenBot writes 1."),
   createdAt: zod.iso.datetime({ offset: true }),
@@ -240,8 +293,8 @@ export const CreateExportResponse = zod.object({
   parts: zod
     .array(
       zod.object({
-        number: zod.int().min(1),
-        bytes: zod.int().min(1),
+        number: zod.int().min(createExportResponsePartsItemNumberMin),
+        bytes: zod.int().min(createExportResponsePartsItemBytesMin),
         sha256: zod.string().regex(createExportResponsePartsItemSha256RegExp),
       }),
     )
@@ -271,17 +324,17 @@ export const CreateExportResponse = zod.object({
         .object({
           appId: zod
             .string()
-            .min(1)
+            .min(createExportResponseReconnectItemAppIdMin)
             .describe(
               "The app's id in the app directory, such as gmail or slack.",
             ),
           appName: zod
             .string()
-            .min(1)
+            .min(createExportResponseReconnectItemAppNameMin)
             .describe("The app's name as a person reads it."),
           accountLabel: zod
             .string()
-            .min(1)
+            .min(createExportResponseReconnectItemAccountLabelMin)
             .optional()
             .describe(
               "Which account it was connected as, such as an email address or a workspace name, when known.",
@@ -298,14 +351,14 @@ export const CreateExportResponse = zod.object({
             ),
           reason: zod
             .string()
-            .min(1)
+            .min(createExportResponseReconnectItemReasonMin)
             .optional()
             .describe(
               "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
             ),
           importedFrom: zod
             .string()
-            .min(1)
+            .min(createExportResponseReconnectItemImportedFromMin)
             .optional()
             .describe(
               'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
@@ -329,13 +382,13 @@ export const CreateExportResponse = zod.object({
         .object({
           appId: zod
             .string()
-            .min(1)
+            .min(createExportResponseCarriedItemAppIdMin)
             .describe(
               "The app's id in the app directory, or the id it had on the person's computer.",
             ),
           appName: zod
             .string()
-            .min(1)
+            .min(createExportResponseCarriedItemAppNameMin)
             .describe("The app's name as a person reads it."),
           iconUrl: zod
             .url()
@@ -363,7 +416,7 @@ export const CreateExportResponse = zod.object({
     .describe("How far writing the bundle has got, while preparing."),
   error: zod
     .string()
-    .min(1)
+    .min(createExportResponseErrorMin)
     .optional()
     .describe("What went wrong, when failed, in a sentence a person reads."),
 });
@@ -372,7 +425,9 @@ export const CreateExportResponse = zod.object({
  * Return where the caller's export stands. Once ready it lists the bundle's parts with their sizes and SHA-256, its total size, and the count of everything in it by kind, which are the counts getImportVerification is compared with. Only the person who made it reads it; anybody else is answered 404.
  * @summary Read an export
  */
+export const getExportPathOrganizationIdMin = 1;
 
+export const getExportPathExportIdMin = 1;
 export const getExportPathExportIdMax = 64;
 
 export const getExportPathExportIdRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -380,19 +435,27 @@ export const getExportPathExportIdRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const GetExportParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getExportPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   exportId: zod
     .string()
-    .min(1)
+    .min(getExportPathExportIdMin)
     .max(getExportPathExportIdMax)
     .regex(getExportPathExportIdRegExp)
     .describe("The export's id."),
 });
 
+export const getExportResponseIdMin = 1;
+
+export const getExportResponseFormatVersionMin = 1;
+
 export const getExportResponseTotalBytesMin = 0;
+
+export const getExportResponsePartsItemNumberMin = 1;
+
+export const getExportResponsePartsItemBytesMin = 1;
 
 export const getExportResponsePartsItemSha256RegExp = new RegExp(
   "^[0-9a-f]{64}$",
@@ -401,11 +464,27 @@ export const getExportResponseCountsItemCountMin = 0;
 
 export const getExportResponseCountsItemBytesMin = 0;
 
+export const getExportResponseReconnectItemAppIdMin = 1;
+
+export const getExportResponseReconnectItemAppNameMin = 1;
+
+export const getExportResponseReconnectItemAccountLabelMin = 1;
+
+export const getExportResponseReconnectItemReasonMin = 1;
+
+export const getExportResponseReconnectItemImportedFromMin = 1;
+
+export const getExportResponseCarriedItemAppIdMin = 1;
+
+export const getExportResponseCarriedItemAppNameMin = 1;
+
 export const getExportResponseProgressMin = 0;
 export const getExportResponseProgressMax = 1;
 
+export const getExportResponseErrorMin = 1;
+
 export const GetExportResponse = zod.object({
-  id: zod.string().min(1),
+  id: zod.string().min(getExportResponseIdMin),
   status: zod
     .string()
     .describe(
@@ -413,7 +492,7 @@ export const GetExportResponse = zod.object({
     ),
   formatVersion: zod
     .int()
-    .min(1)
+    .min(getExportResponseFormatVersionMin)
     .optional()
     .describe("The bundle's format, once ready. This OpenBot writes 1."),
   createdAt: zod.iso.datetime({ offset: true }),
@@ -428,8 +507,8 @@ export const GetExportResponse = zod.object({
   parts: zod
     .array(
       zod.object({
-        number: zod.int().min(1),
-        bytes: zod.int().min(1),
+        number: zod.int().min(getExportResponsePartsItemNumberMin),
+        bytes: zod.int().min(getExportResponsePartsItemBytesMin),
         sha256: zod.string().regex(getExportResponsePartsItemSha256RegExp),
       }),
     )
@@ -459,17 +538,17 @@ export const GetExportResponse = zod.object({
         .object({
           appId: zod
             .string()
-            .min(1)
+            .min(getExportResponseReconnectItemAppIdMin)
             .describe(
               "The app's id in the app directory, such as gmail or slack.",
             ),
           appName: zod
             .string()
-            .min(1)
+            .min(getExportResponseReconnectItemAppNameMin)
             .describe("The app's name as a person reads it."),
           accountLabel: zod
             .string()
-            .min(1)
+            .min(getExportResponseReconnectItemAccountLabelMin)
             .optional()
             .describe(
               "Which account it was connected as, such as an email address or a workspace name, when known.",
@@ -486,14 +565,14 @@ export const GetExportResponse = zod.object({
             ),
           reason: zod
             .string()
-            .min(1)
+            .min(getExportResponseReconnectItemReasonMin)
             .optional()
             .describe(
               "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
             ),
           importedFrom: zod
             .string()
-            .min(1)
+            .min(getExportResponseReconnectItemImportedFromMin)
             .optional()
             .describe(
               'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
@@ -517,13 +596,13 @@ export const GetExportResponse = zod.object({
         .object({
           appId: zod
             .string()
-            .min(1)
+            .min(getExportResponseCarriedItemAppIdMin)
             .describe(
               "The app's id in the app directory, or the id it had on the person's computer.",
             ),
           appName: zod
             .string()
-            .min(1)
+            .min(getExportResponseCarriedItemAppNameMin)
             .describe("The app's name as a person reads it."),
           iconUrl: zod
             .url()
@@ -551,7 +630,7 @@ export const GetExportResponse = zod.object({
     .describe("How far writing the bundle has got, while preparing."),
   error: zod
     .string()
-    .min(1)
+    .min(getExportResponseErrorMin)
     .optional()
     .describe("What went wrong, when failed, in a sentence a person reads."),
 });
@@ -560,7 +639,9 @@ export const GetExportResponse = zod.object({
  * Remove the caller's export and its bundle from disk. Nothing it was made from changes. One already gone answers 204 too.
  * @summary Remove an export
  */
+export const deleteExportPathOrganizationIdMin = 1;
 
+export const deleteExportPathExportIdMin = 1;
 export const deleteExportPathExportIdMax = 64;
 
 export const deleteExportPathExportIdRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -568,24 +649,25 @@ export const deleteExportPathExportIdRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const DeleteExportParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(deleteExportPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   exportId: zod
     .string()
-    .min(1)
+    .min(deleteExportPathExportIdMin)
     .max(deleteExportPathExportIdMax)
     .regex(deleteExportPathExportIdRegExp)
     .describe("The export's id."),
 });
 
+export const deleteExportHeaderIdempotencyKeyMin = 1;
 export const deleteExportHeaderIdempotencyKeyMax = 128;
 
 export const DeleteExportHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(deleteExportHeaderIdempotencyKeyMin)
     .max(deleteExportHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -598,30 +680,33 @@ export const DeleteExportResponse = zod.void();
  * Return one part of a ready export's bundle, as bytes to hand to uploadImportPart unchanged. A Range header of one byte range (bytes=N- or bytes=N-M) answers 206 with that range, so a dropped download resumes where it stopped. The SHA-256 of the whole part is in the export's parts and in the ETag. Only the person who made the export downloads it.
  * @summary Download one part of an export's bundle
  */
+export const downloadExportPartPathOrganizationIdMin = 1;
 
+export const downloadExportPartPathExportIdMin = 1;
 export const downloadExportPartPathExportIdMax = 64;
 
 export const downloadExportPartPathExportIdRegExp = new RegExp(
   "^[A-Za-z0-9_-]+$",
 );
+export const downloadExportPartPathPartNumberMin = 1;
 export const downloadExportPartPathPartNumberMax = 10000;
 
 export const DownloadExportPartParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(downloadExportPartPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   exportId: zod
     .string()
-    .min(1)
+    .min(downloadExportPartPathExportIdMin)
     .max(downloadExportPartPathExportIdMax)
     .regex(downloadExportPartPathExportIdRegExp)
     .describe("The export's id."),
   partNumber: zod
     .int()
-    .min(1)
+    .min(downloadExportPartPathPartNumberMin)
     .max(downloadExportPartPathPartNumberMax)
     .describe("Which part of the bundle, counted from 1."),
 });
@@ -653,30 +738,34 @@ export const DownloadExportPartResponse = zod.unknown();
  * Moving in follows this organization's own rules: a caller it doesn't let use Bots is answered 403 with the code MOVE_NOT_ALLOWED before anything moves. The caller's list of organizations says this ahead of time (Organization.canMoveIn).
  * @summary Start importing a bundle into this organization
  */
+export const createImportPathOrganizationIdMin = 1;
 
 export const CreateImportParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(createImportPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const createImportHeaderIdempotencyKeyMin = 1;
 export const createImportHeaderIdempotencyKeyMax = 128;
 
 export const CreateImportHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(createImportHeaderIdempotencyKeyMin)
     .max(createImportHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const createImportBodySourceNameMin = 1;
 export const createImportBodySourceNameMax = 200;
 
+export const createImportBodyFromOrganizationIdMin = 1;
 export const createImportBodyFromOrganizationIdMax = 128;
 
 export const createImportBodyFromOrganizationIdRegExp = new RegExp(
@@ -686,7 +775,7 @@ export const createImportBodyFromOrganizationIdRegExp = new RegExp(
 export const CreateImportBody = zod.object({
   sourceName: zod
     .string()
-    .min(1)
+    .min(createImportBodySourceNameMin)
     .max(createImportBodySourceNameMax)
     .optional()
     .describe(
@@ -694,7 +783,7 @@ export const CreateImportBody = zod.object({
     ),
   fromOrganizationId: zod
     .string()
-    .min(1)
+    .min(createImportBodyFromOrganizationIdMin)
     .max(createImportBodyFromOrganizationIdMax)
     .regex(createImportBodyFromOrganizationIdRegExp)
     .optional()
@@ -703,15 +792,29 @@ export const CreateImportBody = zod.object({
     ),
 });
 
+export const createImportResponseIdMin = 1;
+
+export const createImportResponseRecipientKeyNMin = 1;
 export const createImportResponseRecipientKeyNMax = 1024;
 
+export const createImportResponseRecipientKeyEMin = 1;
 export const createImportResponseRecipientKeyEMax = 16;
 
+export const createImportResponseRecipientKeyKidMin = 1;
 export const createImportResponseRecipientKeyKidMax = 128;
+
+export const createImportResponseMaxBundleBytesMin = 1;
+
+export const createImportResponseMaxPartBytesMin = 1;
+
+export const createImportResponseExpectedPartsItemNumberMin = 1;
+
+export const createImportResponseExpectedPartsItemBytesMin = 1;
 
 export const createImportResponseExpectedPartsItemSha256RegExp = new RegExp(
   "^[0-9a-f]{64}$",
 );
+export const createImportResponseReceivedPartsItemMin = 1;
 
 export const createImportResponseExpectedItemCountMin = 0;
 
@@ -721,8 +824,28 @@ export const createImportResponseImportedItemCountMin = 0;
 
 export const createImportResponseImportedItemBytesMin = 0;
 
+export const createImportResponseNotesItemCountMin = 1;
+
+export const createImportResponseNotesItemMessageMin = 1;
+
+export const createImportResponseReconnectItemAppIdMin = 1;
+
+export const createImportResponseReconnectItemAppNameMin = 1;
+
+export const createImportResponseReconnectItemAccountLabelMin = 1;
+
+export const createImportResponseReconnectItemReasonMin = 1;
+
+export const createImportResponseReconnectItemImportedFromMin = 1;
+
+export const createImportResponseCarriedItemAppIdMin = 1;
+
+export const createImportResponseCarriedItemAppNameMin = 1;
+
+export const createImportResponseErrorMin = 1;
+
 export const CreateImportResponse = zod.object({
-  id: zod.string().min(1),
+  id: zod.string().min(createImportResponseIdMin),
   status: zod
     .string()
     .describe(
@@ -740,21 +863,30 @@ export const CreateImportResponse = zod.object({
   recipientKey: zod
     .object({
       kty: zod.literal("RSA"),
-      n: zod.string().min(1).max(createImportResponseRecipientKeyNMax),
-      e: zod.string().min(1).max(createImportResponseRecipientKeyEMax),
+      n: zod
+        .string()
+        .min(createImportResponseRecipientKeyNMin)
+        .max(createImportResponseRecipientKeyNMax),
+      e: zod
+        .string()
+        .min(createImportResponseRecipientKeyEMin)
+        .max(createImportResponseRecipientKeyEMax),
       alg: zod.literal("RSA-OAEP-256"),
-      kid: zod.string().min(1).max(createImportResponseRecipientKeyKidMax),
+      kid: zod
+        .string()
+        .min(createImportResponseRecipientKeyKidMin)
+        .max(createImportResponseRecipientKeyKidMax),
     })
     .describe(
       "A public key as a JSON Web Key (RFC 7517): RSA, 4096 bits, for RSA-OAEP-256. A model key is sealed to it as a JWE (RFC 7516, RSA-OAEP-256 with A256GCM), so only the import that made it reads it.",
     ),
-  maxBundleBytes: zod.int().min(1),
-  maxPartBytes: zod.int().min(1),
+  maxBundleBytes: zod.int().min(createImportResponseMaxBundleBytesMin),
+  maxPartBytes: zod.int().min(createImportResponseMaxPartBytesMin),
   expectedParts: zod
     .array(
       zod.object({
-        number: zod.int().min(1),
-        bytes: zod.int().min(1),
+        number: zod.int().min(createImportResponseExpectedPartsItemNumberMin),
+        bytes: zod.int().min(createImportResponseExpectedPartsItemBytesMin),
         sha256: zod
           .string()
           .regex(createImportResponseExpectedPartsItemSha256RegExp),
@@ -763,7 +895,7 @@ export const CreateImportResponse = zod.object({
     .optional()
     .describe("The bundle's parts, from its manifest, once part 1 arrived."),
   receivedParts: zod
-    .array(zod.int().min(1))
+    .array(zod.int().min(createImportResponseReceivedPartsItemMin))
     .describe("The numbers of the parts that arrived."),
   expected: zod
     .array(
@@ -822,10 +954,10 @@ export const CreateImportResponse = zod.object({
             ),
           count: zod
             .int()
-            .min(1)
+            .min(createImportResponseNotesItemCountMin)
             .optional()
             .describe("How many items the note is about."),
-          message: zod.string().min(1),
+          message: zod.string().min(createImportResponseNotesItemMessageMin),
           items: zod
             .array(zod.string())
             .optional()
@@ -859,17 +991,17 @@ export const CreateImportResponse = zod.object({
         .object({
           appId: zod
             .string()
-            .min(1)
+            .min(createImportResponseReconnectItemAppIdMin)
             .describe(
               "The app's id in the app directory, such as gmail or slack.",
             ),
           appName: zod
             .string()
-            .min(1)
+            .min(createImportResponseReconnectItemAppNameMin)
             .describe("The app's name as a person reads it."),
           accountLabel: zod
             .string()
-            .min(1)
+            .min(createImportResponseReconnectItemAccountLabelMin)
             .optional()
             .describe(
               "Which account it was connected as, such as an email address or a workspace name, when known.",
@@ -886,14 +1018,14 @@ export const CreateImportResponse = zod.object({
             ),
           reason: zod
             .string()
-            .min(1)
+            .min(createImportResponseReconnectItemReasonMin)
             .optional()
             .describe(
               "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
             ),
           importedFrom: zod
             .string()
-            .min(1)
+            .min(createImportResponseReconnectItemImportedFromMin)
             .optional()
             .describe(
               'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
@@ -919,13 +1051,13 @@ export const CreateImportResponse = zod.object({
         .object({
           appId: zod
             .string()
-            .min(1)
+            .min(createImportResponseCarriedItemAppIdMin)
             .describe(
               "The app's id in the app directory, or the id it had on the person's computer.",
             ),
           appName: zod
             .string()
-            .min(1)
+            .min(createImportResponseCarriedItemAppNameMin)
             .describe("The app's name as a person reads it."),
           iconUrl: zod
             .url()
@@ -946,7 +1078,7 @@ export const CreateImportResponse = zod.object({
     ),
   error: zod
     .string()
-    .min(1)
+    .min(createImportResponseErrorMin)
     .optional()
     .describe("What went wrong, when failed, in a sentence a person reads."),
 });
@@ -955,19 +1087,22 @@ export const CreateImportResponse = zod.object({
  * List the imports the caller started in this organization, newest first, so an app that lost track of one after a drop finds it again. Only the caller's own. Served only by OpenBot Cloud.
  * @summary List the caller's imports into this organization
  */
+export const listImportsPathOrganizationIdMin = 1;
 
 export const ListImportsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listImportsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
 export const listImportsQueryLimitDefault = 50;
+export const listImportsQueryLimitMin = 1;
 export const listImportsQueryLimitMax = 100;
 
+export const listImportsQueryCursorMin = 1;
 export const listImportsQueryCursorMax = 4096;
 
 export const listImportsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -975,13 +1110,13 @@ export const listImportsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const ListImportsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listImportsQueryLimitMin)
     .max(listImportsQueryLimitMax)
     .default(listImportsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listImportsQueryCursorMin)
     .max(listImportsQueryCursorMax)
     .regex(listImportsQueryCursorRegExp)
     .optional()
@@ -990,14 +1125,28 @@ export const ListImportsQueryParams = zod.object({
     ),
 });
 
+export const listImportsResponseItemsItemIdMin = 1;
+
+export const listImportsResponseItemsItemRecipientKeyNMin = 1;
 export const listImportsResponseItemsItemRecipientKeyNMax = 1024;
 
+export const listImportsResponseItemsItemRecipientKeyEMin = 1;
 export const listImportsResponseItemsItemRecipientKeyEMax = 16;
 
+export const listImportsResponseItemsItemRecipientKeyKidMin = 1;
 export const listImportsResponseItemsItemRecipientKeyKidMax = 128;
+
+export const listImportsResponseItemsItemMaxBundleBytesMin = 1;
+
+export const listImportsResponseItemsItemMaxPartBytesMin = 1;
+
+export const listImportsResponseItemsItemExpectedPartsItemNumberMin = 1;
+
+export const listImportsResponseItemsItemExpectedPartsItemBytesMin = 1;
 
 export const listImportsResponseItemsItemExpectedPartsItemSha256RegExp =
   new RegExp("^[0-9a-f]{64}$");
+export const listImportsResponseItemsItemReceivedPartsItemMin = 1;
 
 export const listImportsResponseItemsItemExpectedItemCountMin = 0;
 
@@ -1007,10 +1156,30 @@ export const listImportsResponseItemsItemImportedItemCountMin = 0;
 
 export const listImportsResponseItemsItemImportedItemBytesMin = 0;
 
+export const listImportsResponseItemsItemNotesItemCountMin = 1;
+
+export const listImportsResponseItemsItemNotesItemMessageMin = 1;
+
+export const listImportsResponseItemsItemReconnectItemAppIdMin = 1;
+
+export const listImportsResponseItemsItemReconnectItemAppNameMin = 1;
+
+export const listImportsResponseItemsItemReconnectItemAccountLabelMin = 1;
+
+export const listImportsResponseItemsItemReconnectItemReasonMin = 1;
+
+export const listImportsResponseItemsItemReconnectItemImportedFromMin = 1;
+
+export const listImportsResponseItemsItemCarriedItemAppIdMin = 1;
+
+export const listImportsResponseItemsItemCarriedItemAppNameMin = 1;
+
+export const listImportsResponseItemsItemErrorMin = 1;
+
 export const ListImportsResponse = zod.object({
   items: zod.array(
     zod.object({
-      id: zod.string().min(1),
+      id: zod.string().min(listImportsResponseItemsItemIdMin),
       status: zod
         .string()
         .describe(
@@ -1030,28 +1199,34 @@ export const ListImportsResponse = zod.object({
           kty: zod.literal("RSA"),
           n: zod
             .string()
-            .min(1)
+            .min(listImportsResponseItemsItemRecipientKeyNMin)
             .max(listImportsResponseItemsItemRecipientKeyNMax),
           e: zod
             .string()
-            .min(1)
+            .min(listImportsResponseItemsItemRecipientKeyEMin)
             .max(listImportsResponseItemsItemRecipientKeyEMax),
           alg: zod.literal("RSA-OAEP-256"),
           kid: zod
             .string()
-            .min(1)
+            .min(listImportsResponseItemsItemRecipientKeyKidMin)
             .max(listImportsResponseItemsItemRecipientKeyKidMax),
         })
         .describe(
           "A public key as a JSON Web Key (RFC 7517): RSA, 4096 bits, for RSA-OAEP-256. A model key is sealed to it as a JWE (RFC 7516, RSA-OAEP-256 with A256GCM), so only the import that made it reads it.",
         ),
-      maxBundleBytes: zod.int().min(1),
-      maxPartBytes: zod.int().min(1),
+      maxBundleBytes: zod
+        .int()
+        .min(listImportsResponseItemsItemMaxBundleBytesMin),
+      maxPartBytes: zod.int().min(listImportsResponseItemsItemMaxPartBytesMin),
       expectedParts: zod
         .array(
           zod.object({
-            number: zod.int().min(1),
-            bytes: zod.int().min(1),
+            number: zod
+              .int()
+              .min(listImportsResponseItemsItemExpectedPartsItemNumberMin),
+            bytes: zod
+              .int()
+              .min(listImportsResponseItemsItemExpectedPartsItemBytesMin),
             sha256: zod
               .string()
               .regex(listImportsResponseItemsItemExpectedPartsItemSha256RegExp),
@@ -1062,7 +1237,7 @@ export const ListImportsResponse = zod.object({
           "The bundle's parts, from its manifest, once part 1 arrived.",
         ),
       receivedParts: zod
-        .array(zod.int().min(1))
+        .array(zod.int().min(listImportsResponseItemsItemReceivedPartsItemMin))
         .describe("The numbers of the parts that arrived."),
       expected: zod
         .array(
@@ -1125,10 +1300,12 @@ export const ListImportsResponse = zod.object({
                 ),
               count: zod
                 .int()
-                .min(1)
+                .min(listImportsResponseItemsItemNotesItemCountMin)
                 .optional()
                 .describe("How many items the note is about."),
-              message: zod.string().min(1),
+              message: zod
+                .string()
+                .min(listImportsResponseItemsItemNotesItemMessageMin),
               items: zod
                 .array(zod.string())
                 .optional()
@@ -1162,17 +1339,17 @@ export const ListImportsResponse = zod.object({
             .object({
               appId: zod
                 .string()
-                .min(1)
+                .min(listImportsResponseItemsItemReconnectItemAppIdMin)
                 .describe(
                   "The app's id in the app directory, such as gmail or slack.",
                 ),
               appName: zod
                 .string()
-                .min(1)
+                .min(listImportsResponseItemsItemReconnectItemAppNameMin)
                 .describe("The app's name as a person reads it."),
               accountLabel: zod
                 .string()
-                .min(1)
+                .min(listImportsResponseItemsItemReconnectItemAccountLabelMin)
                 .optional()
                 .describe(
                   "Which account it was connected as, such as an email address or a workspace name, when known.",
@@ -1189,14 +1366,14 @@ export const ListImportsResponse = zod.object({
                 ),
               reason: zod
                 .string()
-                .min(1)
+                .min(listImportsResponseItemsItemReconnectItemReasonMin)
                 .optional()
                 .describe(
                   "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
                 ),
               importedFrom: zod
                 .string()
-                .min(1)
+                .min(listImportsResponseItemsItemReconnectItemImportedFromMin)
                 .optional()
                 .describe(
                   'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
@@ -1222,13 +1399,13 @@ export const ListImportsResponse = zod.object({
             .object({
               appId: zod
                 .string()
-                .min(1)
+                .min(listImportsResponseItemsItemCarriedItemAppIdMin)
                 .describe(
                   "The app's id in the app directory, or the id it had on the person's computer.",
                 ),
               appName: zod
                 .string()
-                .min(1)
+                .min(listImportsResponseItemsItemCarriedItemAppNameMin)
                 .describe("The app's name as a person reads it."),
               iconUrl: zod
                 .url()
@@ -1249,7 +1426,7 @@ export const ListImportsResponse = zod.object({
         ),
       error: zod
         .string()
-        .min(1)
+        .min(listImportsResponseItemsItemErrorMin)
         .optional()
         .describe(
           "What went wrong, when failed, in a sentence a person reads.",
@@ -1263,7 +1440,9 @@ export const ListImportsResponse = zod.object({
  * Return where the caller's import stands: which parts have arrived, how far applying them has got by kind, and once imported, the summary: what was imported, what was imported differently or left out on OpenBot Cloud and why (notes), and which apps to connect again (reconnect). Only the person who started it reads it.
  * @summary Read an import
  */
+export const getImportPathOrganizationIdMin = 1;
 
+export const getImportPathImportIdMin = 1;
 export const getImportPathImportIdMax = 64;
 
 export const getImportPathImportIdRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -1271,27 +1450,41 @@ export const getImportPathImportIdRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const GetImportParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getImportPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   importId: zod
     .string()
-    .min(1)
+    .min(getImportPathImportIdMin)
     .max(getImportPathImportIdMax)
     .regex(getImportPathImportIdRegExp)
     .describe("The import's id."),
 });
 
+export const getImportResponseIdMin = 1;
+
+export const getImportResponseRecipientKeyNMin = 1;
 export const getImportResponseRecipientKeyNMax = 1024;
 
+export const getImportResponseRecipientKeyEMin = 1;
 export const getImportResponseRecipientKeyEMax = 16;
 
+export const getImportResponseRecipientKeyKidMin = 1;
 export const getImportResponseRecipientKeyKidMax = 128;
+
+export const getImportResponseMaxBundleBytesMin = 1;
+
+export const getImportResponseMaxPartBytesMin = 1;
+
+export const getImportResponseExpectedPartsItemNumberMin = 1;
+
+export const getImportResponseExpectedPartsItemBytesMin = 1;
 
 export const getImportResponseExpectedPartsItemSha256RegExp = new RegExp(
   "^[0-9a-f]{64}$",
 );
+export const getImportResponseReceivedPartsItemMin = 1;
 
 export const getImportResponseExpectedItemCountMin = 0;
 
@@ -1301,8 +1494,28 @@ export const getImportResponseImportedItemCountMin = 0;
 
 export const getImportResponseImportedItemBytesMin = 0;
 
+export const getImportResponseNotesItemCountMin = 1;
+
+export const getImportResponseNotesItemMessageMin = 1;
+
+export const getImportResponseReconnectItemAppIdMin = 1;
+
+export const getImportResponseReconnectItemAppNameMin = 1;
+
+export const getImportResponseReconnectItemAccountLabelMin = 1;
+
+export const getImportResponseReconnectItemReasonMin = 1;
+
+export const getImportResponseReconnectItemImportedFromMin = 1;
+
+export const getImportResponseCarriedItemAppIdMin = 1;
+
+export const getImportResponseCarriedItemAppNameMin = 1;
+
+export const getImportResponseErrorMin = 1;
+
 export const GetImportResponse = zod.object({
-  id: zod.string().min(1),
+  id: zod.string().min(getImportResponseIdMin),
   status: zod
     .string()
     .describe(
@@ -1320,21 +1533,30 @@ export const GetImportResponse = zod.object({
   recipientKey: zod
     .object({
       kty: zod.literal("RSA"),
-      n: zod.string().min(1).max(getImportResponseRecipientKeyNMax),
-      e: zod.string().min(1).max(getImportResponseRecipientKeyEMax),
+      n: zod
+        .string()
+        .min(getImportResponseRecipientKeyNMin)
+        .max(getImportResponseRecipientKeyNMax),
+      e: zod
+        .string()
+        .min(getImportResponseRecipientKeyEMin)
+        .max(getImportResponseRecipientKeyEMax),
       alg: zod.literal("RSA-OAEP-256"),
-      kid: zod.string().min(1).max(getImportResponseRecipientKeyKidMax),
+      kid: zod
+        .string()
+        .min(getImportResponseRecipientKeyKidMin)
+        .max(getImportResponseRecipientKeyKidMax),
     })
     .describe(
       "A public key as a JSON Web Key (RFC 7517): RSA, 4096 bits, for RSA-OAEP-256. A model key is sealed to it as a JWE (RFC 7516, RSA-OAEP-256 with A256GCM), so only the import that made it reads it.",
     ),
-  maxBundleBytes: zod.int().min(1),
-  maxPartBytes: zod.int().min(1),
+  maxBundleBytes: zod.int().min(getImportResponseMaxBundleBytesMin),
+  maxPartBytes: zod.int().min(getImportResponseMaxPartBytesMin),
   expectedParts: zod
     .array(
       zod.object({
-        number: zod.int().min(1),
-        bytes: zod.int().min(1),
+        number: zod.int().min(getImportResponseExpectedPartsItemNumberMin),
+        bytes: zod.int().min(getImportResponseExpectedPartsItemBytesMin),
         sha256: zod
           .string()
           .regex(getImportResponseExpectedPartsItemSha256RegExp),
@@ -1343,7 +1565,7 @@ export const GetImportResponse = zod.object({
     .optional()
     .describe("The bundle's parts, from its manifest, once part 1 arrived."),
   receivedParts: zod
-    .array(zod.int().min(1))
+    .array(zod.int().min(getImportResponseReceivedPartsItemMin))
     .describe("The numbers of the parts that arrived."),
   expected: zod
     .array(
@@ -1402,10 +1624,10 @@ export const GetImportResponse = zod.object({
             ),
           count: zod
             .int()
-            .min(1)
+            .min(getImportResponseNotesItemCountMin)
             .optional()
             .describe("How many items the note is about."),
-          message: zod.string().min(1),
+          message: zod.string().min(getImportResponseNotesItemMessageMin),
           items: zod
             .array(zod.string())
             .optional()
@@ -1439,17 +1661,17 @@ export const GetImportResponse = zod.object({
         .object({
           appId: zod
             .string()
-            .min(1)
+            .min(getImportResponseReconnectItemAppIdMin)
             .describe(
               "The app's id in the app directory, such as gmail or slack.",
             ),
           appName: zod
             .string()
-            .min(1)
+            .min(getImportResponseReconnectItemAppNameMin)
             .describe("The app's name as a person reads it."),
           accountLabel: zod
             .string()
-            .min(1)
+            .min(getImportResponseReconnectItemAccountLabelMin)
             .optional()
             .describe(
               "Which account it was connected as, such as an email address or a workspace name, when known.",
@@ -1466,14 +1688,14 @@ export const GetImportResponse = zod.object({
             ),
           reason: zod
             .string()
-            .min(1)
+            .min(getImportResponseReconnectItemReasonMin)
             .optional()
             .describe(
               "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
             ),
           importedFrom: zod
             .string()
-            .min(1)
+            .min(getImportResponseReconnectItemImportedFromMin)
             .optional()
             .describe(
               'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
@@ -1499,13 +1721,13 @@ export const GetImportResponse = zod.object({
         .object({
           appId: zod
             .string()
-            .min(1)
+            .min(getImportResponseCarriedItemAppIdMin)
             .describe(
               "The app's id in the app directory, or the id it had on the person's computer.",
             ),
           appName: zod
             .string()
-            .min(1)
+            .min(getImportResponseCarriedItemAppNameMin)
             .describe("The app's name as a person reads it."),
           iconUrl: zod
             .url()
@@ -1526,7 +1748,7 @@ export const GetImportResponse = zod.object({
     ),
   error: zod
     .string()
-    .min(1)
+    .min(getImportResponseErrorMin)
     .optional()
     .describe("What went wrong, when failed, in a sentence a person reads."),
 });
@@ -1535,55 +1757,73 @@ export const GetImportResponse = zod.object({
  * Upload one part of the export's bundle, exactly as downloadExportPart gave it. Part 1 carries the bundle's manifest, so it is uploaded first; after it the parts go in any order, and the import's expectedParts says how many there are and the SHA-256 of each. A part whose bytes don't match the manifest is refused (IMPORT_PART_MISMATCH) and can be uploaded again. Uploading a part that already arrived changes nothing and answers 200 again, so after a drop an app sends whatever receivedParts doesn't list. A part is at most 32 MiB, and a bundle at most maxBundleBytes. At most 120 parts a minute for each person.
  * @summary Upload one part of the bundle
  */
+export const uploadImportPartPathOrganizationIdMin = 1;
 
+export const uploadImportPartPathImportIdMin = 1;
 export const uploadImportPartPathImportIdMax = 64;
 
 export const uploadImportPartPathImportIdRegExp = new RegExp(
   "^[A-Za-z0-9_-]+$",
 );
+export const uploadImportPartPathPartNumberMin = 1;
 export const uploadImportPartPathPartNumberMax = 10000;
 
 export const UploadImportPartParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(uploadImportPartPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   importId: zod
     .string()
-    .min(1)
+    .min(uploadImportPartPathImportIdMin)
     .max(uploadImportPartPathImportIdMax)
     .regex(uploadImportPartPathImportIdRegExp)
     .describe("The import's id."),
   partNumber: zod
     .int()
-    .min(1)
+    .min(uploadImportPartPathPartNumberMin)
     .max(uploadImportPartPathPartNumberMax)
     .describe("Which part of the bundle, counted from 1."),
 });
 
+export const uploadImportPartHeaderIdempotencyKeyMin = 1;
 export const uploadImportPartHeaderIdempotencyKeyMax = 128;
 
 export const UploadImportPartHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(uploadImportPartHeaderIdempotencyKeyMin)
     .max(uploadImportPartHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const uploadImportPartResponseIdMin = 1;
+
+export const uploadImportPartResponseRecipientKeyNMin = 1;
 export const uploadImportPartResponseRecipientKeyNMax = 1024;
 
+export const uploadImportPartResponseRecipientKeyEMin = 1;
 export const uploadImportPartResponseRecipientKeyEMax = 16;
 
+export const uploadImportPartResponseRecipientKeyKidMin = 1;
 export const uploadImportPartResponseRecipientKeyKidMax = 128;
+
+export const uploadImportPartResponseMaxBundleBytesMin = 1;
+
+export const uploadImportPartResponseMaxPartBytesMin = 1;
+
+export const uploadImportPartResponseExpectedPartsItemNumberMin = 1;
+
+export const uploadImportPartResponseExpectedPartsItemBytesMin = 1;
 
 export const uploadImportPartResponseExpectedPartsItemSha256RegExp = new RegExp(
   "^[0-9a-f]{64}$",
 );
+export const uploadImportPartResponseReceivedPartsItemMin = 1;
 
 export const uploadImportPartResponseExpectedItemCountMin = 0;
 
@@ -1593,8 +1833,28 @@ export const uploadImportPartResponseImportedItemCountMin = 0;
 
 export const uploadImportPartResponseImportedItemBytesMin = 0;
 
+export const uploadImportPartResponseNotesItemCountMin = 1;
+
+export const uploadImportPartResponseNotesItemMessageMin = 1;
+
+export const uploadImportPartResponseReconnectItemAppIdMin = 1;
+
+export const uploadImportPartResponseReconnectItemAppNameMin = 1;
+
+export const uploadImportPartResponseReconnectItemAccountLabelMin = 1;
+
+export const uploadImportPartResponseReconnectItemReasonMin = 1;
+
+export const uploadImportPartResponseReconnectItemImportedFromMin = 1;
+
+export const uploadImportPartResponseCarriedItemAppIdMin = 1;
+
+export const uploadImportPartResponseCarriedItemAppNameMin = 1;
+
+export const uploadImportPartResponseErrorMin = 1;
+
 export const UploadImportPartResponse = zod.object({
-  id: zod.string().min(1),
+  id: zod.string().min(uploadImportPartResponseIdMin),
   status: zod
     .string()
     .describe(
@@ -1612,21 +1872,32 @@ export const UploadImportPartResponse = zod.object({
   recipientKey: zod
     .object({
       kty: zod.literal("RSA"),
-      n: zod.string().min(1).max(uploadImportPartResponseRecipientKeyNMax),
-      e: zod.string().min(1).max(uploadImportPartResponseRecipientKeyEMax),
+      n: zod
+        .string()
+        .min(uploadImportPartResponseRecipientKeyNMin)
+        .max(uploadImportPartResponseRecipientKeyNMax),
+      e: zod
+        .string()
+        .min(uploadImportPartResponseRecipientKeyEMin)
+        .max(uploadImportPartResponseRecipientKeyEMax),
       alg: zod.literal("RSA-OAEP-256"),
-      kid: zod.string().min(1).max(uploadImportPartResponseRecipientKeyKidMax),
+      kid: zod
+        .string()
+        .min(uploadImportPartResponseRecipientKeyKidMin)
+        .max(uploadImportPartResponseRecipientKeyKidMax),
     })
     .describe(
       "A public key as a JSON Web Key (RFC 7517): RSA, 4096 bits, for RSA-OAEP-256. A model key is sealed to it as a JWE (RFC 7516, RSA-OAEP-256 with A256GCM), so only the import that made it reads it.",
     ),
-  maxBundleBytes: zod.int().min(1),
-  maxPartBytes: zod.int().min(1),
+  maxBundleBytes: zod.int().min(uploadImportPartResponseMaxBundleBytesMin),
+  maxPartBytes: zod.int().min(uploadImportPartResponseMaxPartBytesMin),
   expectedParts: zod
     .array(
       zod.object({
-        number: zod.int().min(1),
-        bytes: zod.int().min(1),
+        number: zod
+          .int()
+          .min(uploadImportPartResponseExpectedPartsItemNumberMin),
+        bytes: zod.int().min(uploadImportPartResponseExpectedPartsItemBytesMin),
         sha256: zod
           .string()
           .regex(uploadImportPartResponseExpectedPartsItemSha256RegExp),
@@ -1635,7 +1906,7 @@ export const UploadImportPartResponse = zod.object({
     .optional()
     .describe("The bundle's parts, from its manifest, once part 1 arrived."),
   receivedParts: zod
-    .array(zod.int().min(1))
+    .array(zod.int().min(uploadImportPartResponseReceivedPartsItemMin))
     .describe("The numbers of the parts that arrived."),
   expected: zod
     .array(
@@ -1694,10 +1965,12 @@ export const UploadImportPartResponse = zod.object({
             ),
           count: zod
             .int()
-            .min(1)
+            .min(uploadImportPartResponseNotesItemCountMin)
             .optional()
             .describe("How many items the note is about."),
-          message: zod.string().min(1),
+          message: zod
+            .string()
+            .min(uploadImportPartResponseNotesItemMessageMin),
           items: zod
             .array(zod.string())
             .optional()
@@ -1731,17 +2004,17 @@ export const UploadImportPartResponse = zod.object({
         .object({
           appId: zod
             .string()
-            .min(1)
+            .min(uploadImportPartResponseReconnectItemAppIdMin)
             .describe(
               "The app's id in the app directory, such as gmail or slack.",
             ),
           appName: zod
             .string()
-            .min(1)
+            .min(uploadImportPartResponseReconnectItemAppNameMin)
             .describe("The app's name as a person reads it."),
           accountLabel: zod
             .string()
-            .min(1)
+            .min(uploadImportPartResponseReconnectItemAccountLabelMin)
             .optional()
             .describe(
               "Which account it was connected as, such as an email address or a workspace name, when known.",
@@ -1758,14 +2031,14 @@ export const UploadImportPartResponse = zod.object({
             ),
           reason: zod
             .string()
-            .min(1)
+            .min(uploadImportPartResponseReconnectItemReasonMin)
             .optional()
             .describe(
               "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
             ),
           importedFrom: zod
             .string()
-            .min(1)
+            .min(uploadImportPartResponseReconnectItemImportedFromMin)
             .optional()
             .describe(
               'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
@@ -1791,13 +2064,13 @@ export const UploadImportPartResponse = zod.object({
         .object({
           appId: zod
             .string()
-            .min(1)
+            .min(uploadImportPartResponseCarriedItemAppIdMin)
             .describe(
               "The app's id in the app directory, or the id it had on the person's computer.",
             ),
           appName: zod
             .string()
-            .min(1)
+            .min(uploadImportPartResponseCarriedItemAppNameMin)
             .describe("The app's name as a person reads it."),
           iconUrl: zod
             .url()
@@ -1818,7 +2091,7 @@ export const UploadImportPartResponse = zod.object({
     ),
   error: zod
     .string()
-    .min(1)
+    .min(uploadImportPartResponseErrorMin)
     .optional()
     .describe("What went wrong, when failed, in a sentence a person reads."),
 });
@@ -1831,7 +2104,9 @@ export const UploadImportPartResponse = zod.object({
  * For a move from another organization (fromOrganizationId), applying packs up what the caller has there, imports it here and checks it here as getImportVerification does. Only once that check says everything arrived is it removed from the other organization, and only then is the import imported. A check that doesn't match leaves the other organization as it was, and the import failed: applying again goes on from there and adds nothing twice.
  * @summary Import the uploaded bundle
  */
+export const applyImportPathOrganizationIdMin = 1;
 
+export const applyImportPathImportIdMin = 1;
 export const applyImportPathImportIdMax = 64;
 
 export const applyImportPathImportIdRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -1839,39 +2114,54 @@ export const applyImportPathImportIdRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const ApplyImportParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(applyImportPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   importId: zod
     .string()
-    .min(1)
+    .min(applyImportPathImportIdMin)
     .max(applyImportPathImportIdMax)
     .regex(applyImportPathImportIdRegExp)
     .describe("The import's id."),
 });
 
+export const applyImportHeaderIdempotencyKeyMin = 1;
 export const applyImportHeaderIdempotencyKeyMax = 128;
 
 export const ApplyImportHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(applyImportHeaderIdempotencyKeyMin)
     .max(applyImportHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const applyImportResponseIdMin = 1;
+
+export const applyImportResponseRecipientKeyNMin = 1;
 export const applyImportResponseRecipientKeyNMax = 1024;
 
+export const applyImportResponseRecipientKeyEMin = 1;
 export const applyImportResponseRecipientKeyEMax = 16;
 
+export const applyImportResponseRecipientKeyKidMin = 1;
 export const applyImportResponseRecipientKeyKidMax = 128;
+
+export const applyImportResponseMaxBundleBytesMin = 1;
+
+export const applyImportResponseMaxPartBytesMin = 1;
+
+export const applyImportResponseExpectedPartsItemNumberMin = 1;
+
+export const applyImportResponseExpectedPartsItemBytesMin = 1;
 
 export const applyImportResponseExpectedPartsItemSha256RegExp = new RegExp(
   "^[0-9a-f]{64}$",
 );
+export const applyImportResponseReceivedPartsItemMin = 1;
 
 export const applyImportResponseExpectedItemCountMin = 0;
 
@@ -1881,8 +2171,28 @@ export const applyImportResponseImportedItemCountMin = 0;
 
 export const applyImportResponseImportedItemBytesMin = 0;
 
+export const applyImportResponseNotesItemCountMin = 1;
+
+export const applyImportResponseNotesItemMessageMin = 1;
+
+export const applyImportResponseReconnectItemAppIdMin = 1;
+
+export const applyImportResponseReconnectItemAppNameMin = 1;
+
+export const applyImportResponseReconnectItemAccountLabelMin = 1;
+
+export const applyImportResponseReconnectItemReasonMin = 1;
+
+export const applyImportResponseReconnectItemImportedFromMin = 1;
+
+export const applyImportResponseCarriedItemAppIdMin = 1;
+
+export const applyImportResponseCarriedItemAppNameMin = 1;
+
+export const applyImportResponseErrorMin = 1;
+
 export const ApplyImportResponse = zod.object({
-  id: zod.string().min(1),
+  id: zod.string().min(applyImportResponseIdMin),
   status: zod
     .string()
     .describe(
@@ -1900,21 +2210,30 @@ export const ApplyImportResponse = zod.object({
   recipientKey: zod
     .object({
       kty: zod.literal("RSA"),
-      n: zod.string().min(1).max(applyImportResponseRecipientKeyNMax),
-      e: zod.string().min(1).max(applyImportResponseRecipientKeyEMax),
+      n: zod
+        .string()
+        .min(applyImportResponseRecipientKeyNMin)
+        .max(applyImportResponseRecipientKeyNMax),
+      e: zod
+        .string()
+        .min(applyImportResponseRecipientKeyEMin)
+        .max(applyImportResponseRecipientKeyEMax),
       alg: zod.literal("RSA-OAEP-256"),
-      kid: zod.string().min(1).max(applyImportResponseRecipientKeyKidMax),
+      kid: zod
+        .string()
+        .min(applyImportResponseRecipientKeyKidMin)
+        .max(applyImportResponseRecipientKeyKidMax),
     })
     .describe(
       "A public key as a JSON Web Key (RFC 7517): RSA, 4096 bits, for RSA-OAEP-256. A model key is sealed to it as a JWE (RFC 7516, RSA-OAEP-256 with A256GCM), so only the import that made it reads it.",
     ),
-  maxBundleBytes: zod.int().min(1),
-  maxPartBytes: zod.int().min(1),
+  maxBundleBytes: zod.int().min(applyImportResponseMaxBundleBytesMin),
+  maxPartBytes: zod.int().min(applyImportResponseMaxPartBytesMin),
   expectedParts: zod
     .array(
       zod.object({
-        number: zod.int().min(1),
-        bytes: zod.int().min(1),
+        number: zod.int().min(applyImportResponseExpectedPartsItemNumberMin),
+        bytes: zod.int().min(applyImportResponseExpectedPartsItemBytesMin),
         sha256: zod
           .string()
           .regex(applyImportResponseExpectedPartsItemSha256RegExp),
@@ -1923,7 +2242,7 @@ export const ApplyImportResponse = zod.object({
     .optional()
     .describe("The bundle's parts, from its manifest, once part 1 arrived."),
   receivedParts: zod
-    .array(zod.int().min(1))
+    .array(zod.int().min(applyImportResponseReceivedPartsItemMin))
     .describe("The numbers of the parts that arrived."),
   expected: zod
     .array(
@@ -1982,10 +2301,10 @@ export const ApplyImportResponse = zod.object({
             ),
           count: zod
             .int()
-            .min(1)
+            .min(applyImportResponseNotesItemCountMin)
             .optional()
             .describe("How many items the note is about."),
-          message: zod.string().min(1),
+          message: zod.string().min(applyImportResponseNotesItemMessageMin),
           items: zod
             .array(zod.string())
             .optional()
@@ -2019,17 +2338,17 @@ export const ApplyImportResponse = zod.object({
         .object({
           appId: zod
             .string()
-            .min(1)
+            .min(applyImportResponseReconnectItemAppIdMin)
             .describe(
               "The app's id in the app directory, such as gmail or slack.",
             ),
           appName: zod
             .string()
-            .min(1)
+            .min(applyImportResponseReconnectItemAppNameMin)
             .describe("The app's name as a person reads it."),
           accountLabel: zod
             .string()
-            .min(1)
+            .min(applyImportResponseReconnectItemAccountLabelMin)
             .optional()
             .describe(
               "Which account it was connected as, such as an email address or a workspace name, when known.",
@@ -2046,14 +2365,14 @@ export const ApplyImportResponse = zod.object({
             ),
           reason: zod
             .string()
-            .min(1)
+            .min(applyImportResponseReconnectItemReasonMin)
             .optional()
             .describe(
               "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
             ),
           importedFrom: zod
             .string()
-            .min(1)
+            .min(applyImportResponseReconnectItemImportedFromMin)
             .optional()
             .describe(
               'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
@@ -2079,13 +2398,13 @@ export const ApplyImportResponse = zod.object({
         .object({
           appId: zod
             .string()
-            .min(1)
+            .min(applyImportResponseCarriedItemAppIdMin)
             .describe(
               "The app's id in the app directory, or the id it had on the person's computer.",
             ),
           appName: zod
             .string()
-            .min(1)
+            .min(applyImportResponseCarriedItemAppNameMin)
             .describe("The app's name as a person reads it."),
           iconUrl: zod
             .url()
@@ -2106,7 +2425,7 @@ export const ApplyImportResponse = zod.object({
     ),
   error: zod
     .string()
-    .min(1)
+    .min(applyImportResponseErrorMin)
     .optional()
     .describe("What went wrong, when failed, in a sentence a person reads."),
 });
@@ -2115,7 +2434,9 @@ export const ApplyImportResponse = zod.object({
  * Count, by kind, what from this import's OpenBot is in this organization now, read from what is stored here rather than from the import's own tally, beside what the bundle held. matches is true only when every kind is all here, apart from what the notes say OpenBot Cloud left out on purpose. OpenBot Desktop removes nothing on the person's computer until it does. Also lists the apps to connect again.
  * @summary Check that everything arrived
  */
+export const getImportVerificationPathOrganizationIdMin = 1;
 
+export const getImportVerificationPathImportIdMin = 1;
 export const getImportVerificationPathImportIdMax = 64;
 
 export const getImportVerificationPathImportIdRegExp = new RegExp(
@@ -2125,17 +2446,19 @@ export const getImportVerificationPathImportIdRegExp = new RegExp(
 export const GetImportVerificationParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getImportVerificationPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   importId: zod
     .string()
-    .min(1)
+    .min(getImportVerificationPathImportIdMin)
     .max(getImportVerificationPathImportIdMax)
     .regex(getImportVerificationPathImportIdRegExp)
     .describe("The import's id."),
 });
+
+export const getImportVerificationResponseImportIdMin = 1;
 
 export const getImportVerificationResponseKindsItemExpectedMin = 0;
 
@@ -2147,8 +2470,26 @@ export const getImportVerificationResponseKindsItemExpectedBytesMin = 0;
 
 export const getImportVerificationResponseKindsItemFoundBytesMin = 0;
 
+export const getImportVerificationResponseNotesItemCountMin = 1;
+
+export const getImportVerificationResponseNotesItemMessageMin = 1;
+
+export const getImportVerificationResponseReconnectItemAppIdMin = 1;
+
+export const getImportVerificationResponseReconnectItemAppNameMin = 1;
+
+export const getImportVerificationResponseReconnectItemAccountLabelMin = 1;
+
+export const getImportVerificationResponseReconnectItemReasonMin = 1;
+
+export const getImportVerificationResponseReconnectItemImportedFromMin = 1;
+
+export const getImportVerificationResponseCarriedItemAppIdMin = 1;
+
+export const getImportVerificationResponseCarriedItemAppNameMin = 1;
+
 export const GetImportVerificationResponse = zod.object({
-  importId: zod.string().min(1),
+  importId: zod.string().min(getImportVerificationResponseImportIdMin),
   matches: zod
     .boolean()
     .describe(
@@ -2205,10 +2546,12 @@ export const GetImportVerificationResponse = zod.object({
           ),
         count: zod
           .int()
-          .min(1)
+          .min(getImportVerificationResponseNotesItemCountMin)
           .optional()
           .describe("How many items the note is about."),
-        message: zod.string().min(1),
+        message: zod
+          .string()
+          .min(getImportVerificationResponseNotesItemMessageMin),
         items: zod
           .array(zod.string())
           .optional()
@@ -2240,17 +2583,17 @@ export const GetImportVerificationResponse = zod.object({
       .object({
         appId: zod
           .string()
-          .min(1)
+          .min(getImportVerificationResponseReconnectItemAppIdMin)
           .describe(
             "The app's id in the app directory, such as gmail or slack.",
           ),
         appName: zod
           .string()
-          .min(1)
+          .min(getImportVerificationResponseReconnectItemAppNameMin)
           .describe("The app's name as a person reads it."),
         accountLabel: zod
           .string()
-          .min(1)
+          .min(getImportVerificationResponseReconnectItemAccountLabelMin)
           .optional()
           .describe(
             "Which account it was connected as, such as an email address or a workspace name, when known.",
@@ -2267,14 +2610,14 @@ export const GetImportVerificationResponse = zod.object({
           ),
         reason: zod
           .string()
-          .min(1)
+          .min(getImportVerificationResponseReconnectItemReasonMin)
           .optional()
           .describe(
             "Why an app that was meant to come across connected (carried) still needs connecting here, in a sentence a person reads: for example, the organization doesn't allow it. Absent for an app the person signs in to again.",
           ),
         importedFrom: zod
           .string()
-          .min(1)
+          .min(getImportVerificationResponseReconnectItemImportedFromMin)
           .optional()
           .describe(
             'Where an app an import from another assistant listed was connected, as a person reads it, such as ChatGPT, Claude or Grok Bot, so the list can say "From ChatGPT". Absent for an app a move listed.',
@@ -2296,13 +2639,13 @@ export const GetImportVerificationResponse = zod.object({
         .object({
           appId: zod
             .string()
-            .min(1)
+            .min(getImportVerificationResponseCarriedItemAppIdMin)
             .describe(
               "The app's id in the app directory, or the id it had on the person's computer.",
             ),
           appName: zod
             .string()
-            .min(1)
+            .min(getImportVerificationResponseCarriedItemAppNameMin)
             .describe("The app's name as a person reads it."),
           iconUrl: zod
             .url()

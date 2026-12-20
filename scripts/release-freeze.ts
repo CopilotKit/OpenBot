@@ -1,18 +1,17 @@
 #!/usr/bin/env bun
 /**
- * THE RELEASE FREEZE. From the moment a stable release is cut until it is marked Latest, nothing
- * merges to main in this repository, or in the repositories released with it, except that
- * release's own pull requests.
+ * THE RELEASE FREEZE, RETIRED. Main is never frozen: every release is published from its own
+ * release/X.Y branch, and main keeps taking pull requests from the cut to Latest and after
+ * (docs/releasing.md). Nothing here, or anywhere, switches a freeze on
+ * (scripts/release-never-main.test.ts).
  *
- * The freeze is a marker: the branch `release-freeze/<version>` in this repository, which Create
- * release PR makes at main's tip and the release's becoming Latest deletes. Its being there is the
- * one answer to "is a release in progress", for every repository released with this one (this
- * repository is public, so they read it with no token of their own).
+ * The freeze was a marker: the branch `release-freeze/<version>` in this repository, which the
+ * repositories released with this one read with no token of their own. None is made any more. One
+ * left from before release branches is cleared by `sync` once its version is Latest, or by `off`.
  *
- * Every pull request into main gets the check "release freeze" (.github/workflows/
- * release-freeze-check.yml): it passes while there is no marker, and while there is one only for
- * the release's own pull requests. A ruleset on main that requires that check, with nobody on its
- * bypass list, is what holds an admin merge too.
+ * Every pull request into main or a release branch gets the check "release freeze"
+ * (.github/workflows/release-freeze-check.yml). With no marker it passes; the release PR's run of it
+ * also waits for the images it publishes (below).
  *
  * A release's own pull request is one from a branch of the same repository named release/...,
  * merge-back/... or main-images/... (what Create release PR and Publish release open), or one a
@@ -26,7 +25,6 @@
  *
  * Usage (GH_TOKEN; GITHUB_REPOSITORY names the repository the command acts on):
  *   bun scripts/release-freeze.ts check <number>  the check, for one pull request: exits 1 when held
- *   bun scripts/release-freeze.ts on <version>    make the marker at main's tip, then sweep
  *   bun scripts/release-freeze.ts off             delete every marker, then sweep
  *   bun scripts/release-freeze.ts sync            off once the marker's version, or a newer one,
  *                                                 is Latest; then sweep
@@ -40,7 +38,6 @@
  *                                     run uses another, so it never freezes main)
  */
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { rateLimitWait } from "./fetch-retry";
 import { GH, RATE_LIMITED } from "./gh";
 import { NotPublished, published } from "./release-images";
@@ -384,32 +381,23 @@ function markerRefs(): { ref: string }[] {
     []) as { ref: string }[];
 }
 
-/**
- * The pull request, from the event that started this run when it is that pull request's (its
- * number, head, base and labels, as GitHub sent them: no REST call). A label change starts a run
- * of its own, so its labels are the ones that run sees, and the sweep starts again the latest run
- * for a head. Only without that payload (run by hand) does it read through the API.
- */
-function readPull(number: string): Pull | undefined {
-  const path = process.env.GITHUB_EVENT_PATH;
-  const event = path
-    ? (JSON.parse(readFileSync(path, "utf8")) as { pull_request?: Pull })
-    : {};
-  if (event.pull_request?.number === Number(number)) return event.pull_request;
-  return api(`repos/${repository}/pulls/${number}`) as Pull | undefined;
-}
-
 function frozenFor(): string | undefined {
   return markerVersion(markerRefs(), prefix);
 }
 
+/** Whether the check runs on pull requests into this branch: main, or a release branch. */
+export const checkedBase = (base: string) =>
+  base === "main" ||
+  (base.startsWith("release/") && !base.startsWith("release/publish/"));
+
+/** The open pull requests into main and the release branches, where the release PR now goes. */
 function openPulls(): Pull[] {
   const pulls: Pull[] = [];
   for (let page = 1; ; page++) {
     const batch = (api(
-      `repos/${repository}/pulls?state=open&base=main&per_page=100&page=${page}`,
+      `repos/${repository}/pulls?state=open&per_page=100&page=${page}`,
     ) ?? []) as Pull[];
-    pulls.push(...batch);
+    pulls.push(...batch.filter((pull) => checkedBase(pull.base.ref)));
     if (batch.length < 100) return pulls;
   }
 }
@@ -500,28 +488,9 @@ async function sweep(version: string | undefined) {
   );
 }
 
-function setMarker(version: string) {
-  if (markerRepository !== repository)
-    fail(`The marker lives in ${markerRepository}; switch it there.`);
-  const main = api(`repos/${repository}/git/ref/heads/main`) as
-    | { object: { sha: string } }
-    | undefined;
-  if (!main) fail(`${repository} has no main.`);
-  const ref = `refs/heads/${prefix}${version}`;
-  const existing = markerRefs().map((marker) => marker.ref);
-  if (existing.includes(ref)) console.log(`${ref} is already there.`);
-  // At main's tip, so its workflows are main's and the workflow's token may create it.
-  else
-    write(`repos/${repository}/git/refs`, "POST", {
-      ref,
-      sha: main.object.sha,
-    });
-  console.log(`${dryRun ? "Would freeze" : "Froze"} main for ${version}.`);
-}
-
 function clearMarkers() {
   if (markerRepository !== repository)
-    fail(`The marker lives in ${markerRepository}; switch it there.`);
+    fail(`The marker lives in ${markerRepository}; clear it there.`);
   for (const marker of markerRefs()) {
     write(`repos/${repository}/git/${marker.ref}`, "DELETE");
     console.log(`${dryRun ? "Would delete" : "Deleted"} ${marker.ref}.`);
@@ -536,74 +505,51 @@ if (import.meta.main) {
     await main(command, rest);
   } catch (error) {
     if (!(error instanceof RateLimited)) throw error;
-    // GitHub's quota, not the freeze: never a held pull request. The check fails only when it has
-    // neither the API nor the event's copy (it says why, and a rerun decides it). Switching the
-    // freeze on or off fails loudly, so nobody takes it as done. The sweep and sync run again
-    // within 15 minutes.
-    if (command === "check")
-      fail(
-        `${error.message} The freeze is on, and this could not read the pull request to decide; run the check again.`,
-      );
-    if (command === "on" || command === "off")
-      fail(`${error.message} The freeze was not switched; run it again.`);
+    // GitHub's quota: never a held pull request. Clearing a marker fails loudly, so nobody takes it
+    // as done. The sweep and sync run again within 15 minutes.
+    if (command === "off")
+      fail(`${error.message} The marker was not cleared; run it again.`);
     console.log(`::warning::${error.message} The next sweep tries again.`);
   }
 }
 
 async function main(command: string | undefined, rest: string[]) {
   if (command === "check" && rest.length === 1) {
-    // The marker first, over git: with no freeze the check passes with no REST call at all.
-    const version = frozenFor();
-    if (!version) {
-      console.log(verdict({} as Pull, repository, undefined).message);
-      return;
-    }
-    // From the event on a pull request's own run: no REST call there either.
-    const pull = readPull(rest[0] as string);
-    if (!pull) fail(`${repository}#${rest[0]} does not exist.`);
-    const result = verdict(pull, repository, version);
-    if (!result.pass) fail(result.message);
-    console.log(result.message);
-  } else if (command === "on" && rest.length === 1) {
-    const version = rest[0] as string;
-    if (!VERSION.test(version))
-      fail(`${version} is not a stable version such as v1.2.17.`);
-    setMarker(version);
-    await sweep(dryRun ? version : frozenFor());
+    // Main is never frozen, and a marker branch somebody made by hand freezes nothing: the check
+    // reads none, and makes no call at all.
+    console.log(verdict({} as Pull, repository, undefined).message);
   } else if (command === "off" && rest.length === 0) {
     clearMarkers();
-    await sweep(dryRun ? undefined : frozenFor());
+    await sweep(undefined);
   } else if (command === "sync" && rest.length === 0) {
+    // A marker left from before release branches goes once its version, or a newer one, is Latest.
     const version = frozenFor();
-    const latest = (
-      api(`repos/${markerRepository}/releases/latest`) as
-        | { tag_name: string }
-        | undefined
-    )?.tag_name;
+    const latest = version
+      ? (
+          api(`repos/${markerRepository}/releases/latest`) as
+            | { tag_name: string }
+            | undefined
+        )?.tag_name
+      : undefined;
     if (version && lifts(version, latest) && markerRepository === repository) {
-      console.log(`${latest} is Latest, so ${version}'s freeze is over.`);
+      console.log(`${latest} is Latest, so the marker for ${version} goes.`);
       clearMarkers();
-      await sweep(dryRun ? undefined : frozenFor());
-    } else {
+    } else if (version) {
       console.log(
-        version
-          ? `Frozen for ${version}; ${latest ?? "no release"} is Latest.`
-          : "No release is in progress.",
+        `A marker for ${version} is left; it holds nothing, and goes once ${version} is Latest.`,
       );
-      await sweep(version);
     }
+    await sweep(undefined);
   } else if (command === "sweep" && rest.length === 0) {
-    await sweep(frozenFor());
+    await sweep(undefined);
   } else if (command === "status" && rest.length === 0) {
     const version = frozenFor();
     console.log(
-      version
-        ? `Main is frozen for ${version} (${markerRepository}).`
-        : `No release is in progress (${markerRepository}).`,
+      `Main is never frozen (${markerRepository}).${version ? ` A marker for ${version} is left from before release branches; it holds nothing.` : ""}`,
     );
   } else {
     fail(
-      "Usage: release-freeze.ts check <number> | on <version> | off | sync | sweep | status [--dry-run]",
+      "Usage: release-freeze.ts check <number> | off | sync | sweep | status [--dry-run]",
     );
   }
 }

@@ -40,11 +40,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -108,10 +142,21 @@ export const getListBotConnectorsQueryKey = (
   botId: string,
   params?: ListBotConnectorsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/connectors`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listBotConnectors>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotConnectorsForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListBotConnectorsQueryOptions = <
@@ -166,7 +211,13 @@ export const getListBotConnectorsQueryOptions = <
     Awaited<ReturnType<typeof listBotConnectors>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotConnectors>>,
+      TError
+    >;
+  };
 };
 
 export type ListBotConnectorsQueryResult = NonNullable<
@@ -181,6 +232,10 @@ export type ListBotConnectorsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the apps a Bot uses, each with how many of its actions are on and ask first. An app is listed once the Bot holds at least one of its actions, or a level was set on one. Anybody who can use the Bot may list them. Apps come in order of their title. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+ * @summary List a Bot's connectors
+ */
 export function useListBotConnectors<
   TData = Awaited<ReturnType<typeof listBotConnectors>>,
   TError =
@@ -215,8 +270,16 @@ export function useListBotConnectors<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotConnectors>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the apps a Bot uses, each with how many of its actions are on and ask first. An app is listed once the Bot holds at least one of its actions, or a level was set on one. Anybody who can use the Bot may list them. Apps come in order of their title. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+ * @summary List a Bot's connectors
+ */
 export function useListBotConnectors<
   TData = Awaited<ReturnType<typeof listBotConnectors>>,
   TError =
@@ -251,40 +314,16 @@ export function useListBotConnectors<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListBotConnectors<
-  TData = Awaited<ReturnType<typeof listBotConnectors>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotConnectorsForbiddenResponse
-    | BotNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  params?: ListBotConnectorsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listBotConnectors>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotConnectors>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the apps a Bot uses, each with how many of its actions are on and ask first. An app is listed once the Bot holds at least one of its actions, or a level was set on one. Anybody who can use the Bot may list them. Apps come in order of their title. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
  * @summary List a Bot's connectors
  */
-
 export function useListBotConnectors<
   TData = Awaited<ReturnType<typeof listBotConnectors>>,
   TError =
@@ -311,7 +350,47 @@ export function useListBotConnectors<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotConnectors>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the apps a Bot uses, each with how many of its actions are on and ask first. An app is listed once the Bot holds at least one of its actions, or a level was set on one. Anybody who can use the Bot may list them. Apps come in order of their title. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+ * @summary List a Bot's connectors
+ */
+export function useListBotConnectors<
+  TData = Awaited<ReturnType<typeof listBotConnectors>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotConnectorsForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotConnectorsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotConnectors>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotConnectors>>,
+    TError
+  >;
 } {
   const queryOptions = getListBotConnectorsQueryOptions(
     organizationId,
@@ -323,7 +402,13 @@ export function useListBotConnectors<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotConnectors>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -346,37 +431,16 @@ export const addBotConnector = async (
   headers: AddBotConnectorHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotConnector> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotConnector>(
     getAddBotConnectorUrl(organizationId, botId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botConnectorInput),
     },
   );
@@ -457,6 +521,7 @@ export type AddBotConnectorMutationVariables = {
 };
 
 /**
+ * Add an app the organization turned on to a Bot, with every action at its default level: reads and ordinary changes Allowed, sending, sharing, posting, paying and changing sign-in or security settings Ask first, and deleting Off. Levels already set on the app's actions are kept. Only the Bot's owner, a Bot admin or an organization admin may add one. Adding an app the Bot already has changes nothing and answers it as it stands. Recorded on the audit trail.
  * @summary Add a connector to a Bot
  */
 export const useAddBotConnector = <
@@ -521,9 +586,20 @@ export const getGetBotConnectorQueryKey = (
   botId: string,
   appId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/connectors/${appId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotConnector>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotConnectorsForbiddenResponse
+    | BotConnectorNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotConnectorQueryOptions = <
@@ -580,7 +656,13 @@ export const getGetBotConnectorQueryOptions = <
     Awaited<ReturnType<typeof getBotConnector>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotConnector>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotConnectorQueryResult = NonNullable<
@@ -595,6 +677,10 @@ export type GetBotConnectorQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one app as a Bot uses it, with every action the app offers now, grouped Read and Write, each with its level on this Bot, its default, and the organization's own level where an admin set one for every Bot. The organization's level wins where it is stricter. Anybody who can use the Bot may read it. An app the organization hasn't added is not found. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+ * @summary Read one of a Bot's connectors
+ */
 export function useGetBotConnector<
   TData = Awaited<ReturnType<typeof getBotConnector>>,
   TError =
@@ -629,8 +715,16 @@ export function useGetBotConnector<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotConnector>>,
+    TError
+  >;
 };
+/**
+ * Return one app as a Bot uses it, with every action the app offers now, grouped Read and Write, each with its level on this Bot, its default, and the organization's own level where an admin set one for every Bot. The organization's level wins where it is stricter. Anybody who can use the Bot may read it. An app the organization hasn't added is not found. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+ * @summary Read one of a Bot's connectors
+ */
 export function useGetBotConnector<
   TData = Awaited<ReturnType<typeof getBotConnector>>,
   TError =
@@ -665,40 +759,16 @@ export function useGetBotConnector<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotConnector<
-  TData = Awaited<ReturnType<typeof getBotConnector>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotConnectorsForbiddenResponse
-    | BotConnectorNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  appId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getBotConnector>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotConnector>>,
+    TError
+  >;
 };
 /**
+ * Return one app as a Bot uses it, with every action the app offers now, grouped Read and Write, each with its level on this Bot, its default, and the organization's own level where an admin set one for every Bot. The organization's level wins where it is stricter. Anybody who can use the Bot may read it. An app the organization hasn't added is not found. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
  * @summary Read one of a Bot's connectors
  */
-
 export function useGetBotConnector<
   TData = Awaited<ReturnType<typeof getBotConnector>>,
   TError =
@@ -725,7 +795,47 @@ export function useGetBotConnector<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotConnector>>,
+    TError
+  >;
+};
+/**
+ * Return one app as a Bot uses it, with every action the app offers now, grouped Read and Write, each with its level on this Bot, its default, and the organization's own level where an admin set one for every Bot. The organization's level wins where it is stricter. Anybody who can use the Bot may read it. An app the organization hasn't added is not found. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+ * @summary Read one of a Bot's connectors
+ */
+export function useGetBotConnector<
+  TData = Awaited<ReturnType<typeof getBotConnector>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotConnectorsForbiddenResponse
+    | BotConnectorNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  appId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotConnector>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotConnector>>,
+    TError
+  >;
 } {
   const queryOptions = getGetBotConnectorQueryOptions(
     organizationId,
@@ -737,7 +847,13 @@ export function useGetBotConnector<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotConnector>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -762,37 +878,16 @@ export const updateBotConnectorLevels = async (
   headers: UpdateBotConnectorLevelsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotConnector> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotConnector>(
     getUpdateBotConnectorLevelsUrl(organizationId, botId, appId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botConnectorLevelsInput),
     },
   );
@@ -876,6 +971,7 @@ export type UpdateBotConnectorLevelsMutationVariables = {
 };
 
 /**
+ * Set one or more of an app's actions on a Bot to Allowed, Ask first or Off, or back to its default. The change holds from the Bot's very next call, in conversations already open too. It never changes the tools a conversation was started with: an action turned Off stays listed and its call is refused, and one turned on that the Bot didn't hold is given to it, as giving an action does. Actions not named keep their level. The organization's own level still wins where it is stricter. Only the Bot's owner, a Bot admin or an organization admin may change them. Recorded on the audit trail, with each action's level before and after.
  * @summary Set the levels of a connector's actions on a Bot
  */
 export const useUpdateBotConnectorLevels = <

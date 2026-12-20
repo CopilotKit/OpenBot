@@ -39,11 +39,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -86,9 +120,20 @@ export const getGetBotAccessQueryKey = (
   organizationId: string,
   botId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/access`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotAccess>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotAccessQueryOptions = <
@@ -133,7 +178,13 @@ export const getGetBotAccessQueryOptions = <
     Awaited<ReturnType<typeof getBotAccess>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotAccess>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotAccessQueryResult = NonNullable<
@@ -148,6 +199,10 @@ export type GetBotAccessQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return a Bot's owner, every person and team it is shared with and their role (User or Bot admin), whether its conversations and its learning are shared, and each person's own conversation level and learning choices where they differ from the Bot's defaults. Its owner, its Bot admins and the organization's admins can read it; anybody else who can use the Bot is refused (BOT_ACCESS_FORBIDDEN), and a Bot the caller can't see answers 404, exactly as one that doesn't exist. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
+ * @summary Read who has access to a Bot
+ */
 export function useGetBotAccess<
   TData = Awaited<ReturnType<typeof getBotAccess>>,
   TError =
@@ -177,8 +232,12 @@ export function useGetBotAccess<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotAccess>>, TError>;
 };
+/**
+ * Return a Bot's owner, every person and team it is shared with and their role (User or Bot admin), whether its conversations and its learning are shared, and each person's own conversation level and learning choices where they differ from the Bot's defaults. Its owner, its Bot admins and the organization's admins can read it; anybody else who can use the Bot is refused (BOT_ACCESS_FORBIDDEN), and a Bot the caller can't see answers 404, exactly as one that doesn't exist. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
+ * @summary Read who has access to a Bot
+ */
 export function useGetBotAccess<
   TData = Awaited<ReturnType<typeof getBotAccess>>,
   TError =
@@ -208,35 +267,12 @@ export function useGetBotAccess<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotAccess<
-  TData = Awaited<ReturnType<typeof getBotAccess>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotAdminRefusedResponse
-    | BotNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getBotAccess>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotAccess>>, TError>;
 };
 /**
+ * Return a Bot's owner, every person and team it is shared with and their role (User or Bot admin), whether its conversations and its learning are shared, and each person's own conversation level and learning choices where they differ from the Bot's defaults. Its owner, its Bot admins and the organization's admins can read it; anybody else who can use the Bot is refused (BOT_ACCESS_FORBIDDEN), and a Bot the caller can't see answers 404, exactly as one that doesn't exist. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
  * @summary Read who has access to a Bot
  */
-
 export function useGetBotAccess<
   TData = Awaited<ReturnType<typeof getBotAccess>>,
   TError =
@@ -258,7 +294,34 @@ export function useGetBotAccess<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotAccess>>, TError>;
+};
+/**
+ * Return a Bot's owner, every person and team it is shared with and their role (User or Bot admin), whether its conversations and its learning are shared, and each person's own conversation level and learning choices where they differ from the Bot's defaults. Its owner, its Bot admins and the organization's admins can read it; anybody else who can use the Bot is refused (BOT_ACCESS_FORBIDDEN), and a Bot the caller can't see answers 404, exactly as one that doesn't exist. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
+ * @summary Read who has access to a Bot
+ */
+export function useGetBotAccess<
+  TData = Awaited<ReturnType<typeof getBotAccess>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotAccess>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBotAccess>>, TError>;
 } {
   const queryOptions = getGetBotAccessQueryOptions(
     organizationId,
@@ -269,7 +332,13 @@ export function useGetBotAccess<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotAccess>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -296,37 +365,16 @@ export const putBotAccessGrant = async (
   headers: PutBotAccessGrantHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotAccess> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotAccess>(
     getPutBotAccessGrantUrl(organizationId, botId, principalType, principalId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botAccessGrantRequest),
     },
   );
@@ -413,6 +461,7 @@ export type PutBotAccessGrantMutationVariables = {
 };
 
 /**
+ * Give a member of the organization, or a team of it, a role on a Bot: user (chat with it) or bot_admin (also change what it does and who it's shared with). Giving a role somebody already has changes nothing. A person's role is the highest of every grant that reaches them, so taking a team's grant down never lowers what a person was given directly. Its owner, its Bot admins and the organization's admins can. The owner keeps full access and can't be given a role (409 BOT_OWNER_LOCKED). A person who isn't a member of the organization, or a team of another organization, is not found (BOT_ACCESS_PRINCIPAL_NOT_FOUND), so a Bot is never shared outside it. Recorded on the audit trail. Returns the Bot's access as it now is.
  * @summary Share a Bot with a person or a team, or change their role
  */
 export const usePutBotAccessGrant = <
@@ -466,27 +515,6 @@ export const deleteBotAccessGrant = async (
   headers: DeleteBotAccessGrantHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotAccess> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotAccess>(
     getDeleteBotAccessGrantUrl(
       organizationId,
@@ -497,7 +525,7 @@ export const deleteBotAccessGrant = async (
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -581,6 +609,7 @@ export type DeleteBotAccessGrantMutationVariables = {
 };
 
 /**
+ * Take away the role a person or a team was given on a Bot. It ends at once for everybody who had it only through this grant; a person keeps whatever reaches them from elsewhere (their own grant, another team). Its owner, its Bot admins and the organization's admins can. The owner can't be taken off (409 BOT_OWNER_LOCKED). Taking away a grant nobody gave changes nothing. Recorded on the audit trail. Returns the Bot's access as it now is.
  * @summary Stop sharing a Bot with a person or a team
  */
 export const useDeleteBotAccessGrant = <
@@ -660,10 +689,21 @@ export const getCheckBotAccessQueryKey = (
   botId: string,
   params?: CheckBotAccessParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/access/check`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof checkBotAccess>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotAccessNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getCheckBotAccessQueryOptions = <
@@ -714,7 +754,13 @@ export const getCheckBotAccessQueryOptions = <
     Awaited<ReturnType<typeof checkBotAccess>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof checkBotAccess>>,
+      TError
+    >;
+  };
 };
 
 export type CheckBotAccessQueryResult = NonNullable<
@@ -729,6 +775,10 @@ export type CheckBotAccessQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Say what one member of the organization may do with a Bot, and where it comes from: their role (the highest of every grant that reaches them, or null when the Bot isn't shared with them), each source (owner, a team they are in, shared with them directly, or everyone in the organization for a Bot open to all), their conversation level and their learning choices. Its owner, its Bot admins and the organization's admins can ask (BOT_ACCESS_FORBIDDEN otherwise). Somebody who isn't a member of the organization is not found.
+ * @summary Check someone's access to a Bot
+ */
 export function useCheckBotAccess<
   TData = Awaited<ReturnType<typeof checkBotAccess>>,
   TError =
@@ -759,8 +809,16 @@ export function useCheckBotAccess<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof checkBotAccess>>,
+    TError
+  >;
 };
+/**
+ * Say what one member of the organization may do with a Bot, and where it comes from: their role (the highest of every grant that reaches them, or null when the Bot isn't shared with them), each source (owner, a team they are in, shared with them directly, or everyone in the organization for a Bot open to all), their conversation level and their learning choices. Its owner, its Bot admins and the organization's admins can ask (BOT_ACCESS_FORBIDDEN otherwise). Somebody who isn't a member of the organization is not found.
+ * @summary Check someone's access to a Bot
+ */
 export function useCheckBotAccess<
   TData = Awaited<ReturnType<typeof checkBotAccess>>,
   TError =
@@ -791,36 +849,16 @@ export function useCheckBotAccess<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useCheckBotAccess<
-  TData = Awaited<ReturnType<typeof checkBotAccess>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotAdminRefusedResponse
-    | BotAccessNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  params: CheckBotAccessParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof checkBotAccess>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof checkBotAccess>>,
+    TError
+  >;
 };
 /**
+ * Say what one member of the organization may do with a Bot, and where it comes from: their role (the highest of every grant that reaches them, or null when the Bot isn't shared with them), each source (owner, a team they are in, shared with them directly, or everyone in the organization for a Bot open to all), their conversation level and their learning choices. Its owner, its Bot admins and the organization's admins can ask (BOT_ACCESS_FORBIDDEN otherwise). Somebody who isn't a member of the organization is not found.
  * @summary Check someone's access to a Bot
  */
-
 export function useCheckBotAccess<
   TData = Awaited<ReturnType<typeof checkBotAccess>>,
   TError =
@@ -843,7 +881,43 @@ export function useCheckBotAccess<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof checkBotAccess>>,
+    TError
+  >;
+};
+/**
+ * Say what one member of the organization may do with a Bot, and where it comes from: their role (the highest of every grant that reaches them, or null when the Bot isn't shared with them), each source (owner, a team they are in, shared with them directly, or everyone in the organization for a Bot open to all), their conversation level and their learning choices. Its owner, its Bot admins and the organization's admins can ask (BOT_ACCESS_FORBIDDEN otherwise). Somebody who isn't a member of the organization is not found.
+ * @summary Check someone's access to a Bot
+ */
+export function useCheckBotAccess<
+  TData = Awaited<ReturnType<typeof checkBotAccess>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminRefusedResponse
+    | BotAccessNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params: CheckBotAccessParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof checkBotAccess>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof checkBotAccess>>,
+    TError
+  >;
 } {
   const queryOptions = getCheckBotAccessQueryOptions(
     organizationId,
@@ -855,7 +929,13 @@ export function useCheckBotAccess<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof checkBotAccess>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -878,37 +958,16 @@ export const transferBotOwnership = async (
   headers: TransferBotOwnershipHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotAccess> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotAccess>(
     getTransferBotOwnershipUrl(organizationId, botId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(transferBotOwnershipRequest),
     },
   );
@@ -990,6 +1049,7 @@ export type TransferBotOwnershipMutationVariables = {
 };
 
 /**
+ * Make another person in the organization the Bot's owner. Its owner or an organization admin may; a Bot admin may not. The old owner stays on as a Bot admin, and the new owner's own grant, if they had one, goes, since the owner is never also a grant. A team can't own a Bot, and nobody outside the organization can be named. Giving a Bot to its owner changes nothing. A Bot that comes with OpenBot has no owner and can't be given away. Written to the audit trail as `bot.owner_transferred`. Answers who reaches the Bot now, as getBotAccess does.
  * @summary Give a Bot a new owner
  */
 export const useTransferBotOwnership = <

@@ -289,6 +289,10 @@ looks waits in your Chief of Staff's conversation, above the message box, with *
 **Deny**.
 An item with nowhere to open is plain text.
 
+**Deleting a conversation clears what it was waiting on you for.** Its questions, approvals and the
+work its Bot handed to another Bot stop waiting on you, and leave **Needs you** and this list. Every
+way a conversation is deleted does this: by you, by a Bot you ask, or when a Bot is reset.
+
 **Needs you** at the top of Conversations is the only count in the sidebar. Its panel lists what
 needs you from every Bot, with **All tasks** for what is being handled and done. On the Bots page,
 the Chief of Staff's row opens its conversation.

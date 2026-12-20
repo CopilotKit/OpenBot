@@ -19,6 +19,7 @@ import {
   updateApprovalPreferences,
   updatePersonApprovalRule,
 } from "../src/api/generated/approvals/approvals";
+import type { UpdateApprovalPreferencesRequest } from "../src/api/generated/model";
 import { ruleTitle } from "../src/approval-words";
 import { authClient } from "../src/auth";
 import {
@@ -90,7 +91,11 @@ export default function RulesScreen() {
 
   const setPreference = (change: { enabled?: boolean; autoReview?: boolean }) =>
     action.run("preferences", async () => {
-      await updateApprovalPreferences(ORGANIZATION_ID, ME, change);
+      await updateApprovalPreferences(
+        ORGANIZATION_ID,
+        ME,
+        change as UpdateApprovalPreferencesRequest,
+      );
       await settings.refresh();
     });
   /** A rule's behaviour is edited in place, so it keeps its id and its audit history. */

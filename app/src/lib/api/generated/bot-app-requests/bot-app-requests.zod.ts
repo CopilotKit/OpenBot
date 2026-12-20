@@ -7,30 +7,53 @@ import * as zod from "zod";
  * Return the requests waiting for apps this Bot doesn't have, one group per app with everybody who asked, oldest first, and the groups approved or declined in the last 30 days, newest first, at most 20. Only the Bot's owner, a Bot admin or an organization admin may read them. Each group says whether the caller may approve or decline it. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
  * @summary Read the app requests for a Bot
  */
+export const getBotAppRequestsPathOrganizationIdMin = 1;
+
+export const getBotAppRequestsPathBotIdMin = 1;
 
 export const getBotAppRequestsPathBotIdRegExp = new RegExp("\\S");
 
 export const GetBotAppRequestsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getBotAppRequestsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(getBotAppRequestsPathBotIdMin)
     .regex(getBotAppRequestsPathBotIdRegExp)
     .describe("The Bot's id."),
 });
 
+export const getBotAppRequestsResponseWaitingItemBotIdMin = 1;
+
+export const getBotAppRequestsResponseWaitingItemAppIdMin = 1;
+
+export const getBotAppRequestsResponseWaitingItemRequestersItemRequestIdMin = 1;
+
+export const getBotAppRequestsResponseWaitingItemRequestersItemPersonIdMin = 1;
+
 export const getBotAppRequestsResponseWaitingItemRequestersItemNoteMax = 500;
+
+export const getBotAppRequestsResponseWaitingItemDecidedByOneIdMin = 1;
 
 export const getBotAppRequestsResponseWaitingItemDecisionNoteMax = 500;
 
 export const getBotAppRequestsResponseWaitingTotalMin = 0;
 
+export const getBotAppRequestsResponseHandledItemBotIdMin = 1;
+
+export const getBotAppRequestsResponseHandledItemAppIdMin = 1;
+
+export const getBotAppRequestsResponseHandledItemRequestersItemRequestIdMin = 1;
+
+export const getBotAppRequestsResponseHandledItemRequestersItemPersonIdMin = 1;
+
 export const getBotAppRequestsResponseHandledItemRequestersItemNoteMax = 500;
+
+export const getBotAppRequestsResponseHandledItemDecidedByOneIdMin = 1;
 
 export const getBotAppRequestsResponseHandledItemDecisionNoteMax = 500;
 
@@ -40,10 +63,10 @@ export const GetBotAppRequestsResponse = zod.object({
       zod
         .object({
           bot: zod.object({
-            id: zod.string().min(1),
+            id: zod.string().min(getBotAppRequestsResponseWaitingItemBotIdMin),
             name: zod.string(),
           }),
-          appId: zod.string().min(1),
+          appId: zod.string().min(getBotAppRequestsResponseWaitingItemAppIdMin),
           appTitle: zod
             .string()
             .describe("The app's own name, such as Salesforce."),
@@ -69,10 +92,16 @@ export const GetBotAppRequestsResponse = zod.object({
                 .object({
                   requestId: zod
                     .string()
-                    .min(1)
+                    .min(
+                      getBotAppRequestsResponseWaitingItemRequestersItemRequestIdMin,
+                    )
                     .describe("Their app access request."),
                   person: zod.object({
-                    id: zod.string().min(1),
+                    id: zod
+                      .string()
+                      .min(
+                        getBotAppRequestsResponseWaitingItemRequestersItemPersonIdMin,
+                      ),
                     name: zod
                       .string()
                       .nullable()
@@ -105,7 +134,9 @@ export const GetBotAppRequestsResponse = zod.object({
           decidedBy: zod
             .union([
               zod.object({
-                id: zod.string().min(1),
+                id: zod
+                  .string()
+                  .min(getBotAppRequestsResponseWaitingItemDecidedByOneIdMin),
                 name: zod
                   .string()
                   .nullable()
@@ -157,10 +188,10 @@ export const GetBotAppRequestsResponse = zod.object({
       zod
         .object({
           bot: zod.object({
-            id: zod.string().min(1),
+            id: zod.string().min(getBotAppRequestsResponseHandledItemBotIdMin),
             name: zod.string(),
           }),
-          appId: zod.string().min(1),
+          appId: zod.string().min(getBotAppRequestsResponseHandledItemAppIdMin),
           appTitle: zod
             .string()
             .describe("The app's own name, such as Salesforce."),
@@ -186,10 +217,16 @@ export const GetBotAppRequestsResponse = zod.object({
                 .object({
                   requestId: zod
                     .string()
-                    .min(1)
+                    .min(
+                      getBotAppRequestsResponseHandledItemRequestersItemRequestIdMin,
+                    )
                     .describe("Their app access request."),
                   person: zod.object({
-                    id: zod.string().min(1),
+                    id: zod
+                      .string()
+                      .min(
+                        getBotAppRequestsResponseHandledItemRequestersItemPersonIdMin,
+                      ),
                     name: zod
                       .string()
                       .nullable()
@@ -222,7 +259,9 @@ export const GetBotAppRequestsResponse = zod.object({
           decidedBy: zod
             .union([
               zod.object({
-                id: zod.string().min(1),
+                id: zod
+                  .string()
+                  .min(getBotAppRequestsResponseHandledItemDecidedByOneIdMin),
                 name: zod
                   .string()
                   .nullable()
@@ -271,35 +310,40 @@ export const GetBotAppRequestsResponse = zod.object({
  * Approve everybody waiting for one app on this Bot, as one decision: the app is turned on for the organization where it isn't yet, added to the Bot, and every action that changes something is set to Ask first on this Bot. Each person signs in to the app with their own account. Only an organization admin may approve, because it reaches the whole organization. Everybody who asked is told it was approved. Recorded on the audit trail. A change the app can't take yet (a set-up only an admin can finish) is refused, and the requests keep waiting.
  * @summary Approve an app request for a Bot
  */
+export const approveBotAppRequestPathOrganizationIdMin = 1;
+
+export const approveBotAppRequestPathBotIdMin = 1;
 
 export const approveBotAppRequestPathBotIdRegExp = new RegExp("\\S");
 
 export const ApproveBotAppRequestParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(approveBotAppRequestPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(approveBotAppRequestPathBotIdMin)
     .regex(approveBotAppRequestPathBotIdRegExp)
     .describe("The Bot's id."),
 });
 
+export const approveBotAppRequestHeaderIdempotencyKeyMin = 1;
 export const approveBotAppRequestHeaderIdempotencyKeyMax = 128;
 
 export const ApproveBotAppRequestHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(approveBotAppRequestHeaderIdempotencyKeyMin)
     .max(approveBotAppRequestHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const approveBotAppRequestBodyAppIdMin = 1;
 export const approveBotAppRequestBodyAppIdMax = 200;
 
 export const approveBotAppRequestBodyAppIdRegExp = new RegExp("\\S");
@@ -307,7 +351,7 @@ export const approveBotAppRequestBodyAppIdRegExp = new RegExp("\\S");
 export const ApproveBotAppRequestBody = zod.object({
   appId: zod
     .string()
-    .min(1)
+    .min(approveBotAppRequestBodyAppIdMin)
     .max(approveBotAppRequestBodyAppIdMax)
     .regex(approveBotAppRequestBodyAppIdRegExp)
     .describe("The app the group asks for, as the group names it."),
@@ -319,7 +363,17 @@ export const ApproveBotAppRequestBody = zod.object({
     ),
 });
 
+export const approveBotAppRequestResponseGroupBotIdMin = 1;
+
+export const approveBotAppRequestResponseGroupAppIdMin = 1;
+
+export const approveBotAppRequestResponseGroupRequestersItemRequestIdMin = 1;
+
+export const approveBotAppRequestResponseGroupRequestersItemPersonIdMin = 1;
+
 export const approveBotAppRequestResponseGroupRequestersItemNoteMax = 500;
+
+export const approveBotAppRequestResponseGroupDecidedByOneIdMin = 1;
 
 export const approveBotAppRequestResponseGroupDecisionNoteMax = 500;
 
@@ -327,10 +381,10 @@ export const ApproveBotAppRequestResponse = zod.object({
   group: zod
     .object({
       bot: zod.object({
-        id: zod.string().min(1),
+        id: zod.string().min(approveBotAppRequestResponseGroupBotIdMin),
         name: zod.string(),
       }),
-      appId: zod.string().min(1),
+      appId: zod.string().min(approveBotAppRequestResponseGroupAppIdMin),
       appTitle: zod
         .string()
         .describe("The app's own name, such as Salesforce."),
@@ -356,10 +410,16 @@ export const ApproveBotAppRequestResponse = zod.object({
             .object({
               requestId: zod
                 .string()
-                .min(1)
+                .min(
+                  approveBotAppRequestResponseGroupRequestersItemRequestIdMin,
+                )
                 .describe("Their app access request."),
               person: zod.object({
-                id: zod.string().min(1),
+                id: zod
+                  .string()
+                  .min(
+                    approveBotAppRequestResponseGroupRequestersItemPersonIdMin,
+                  ),
                 name: zod
                   .string()
                   .nullable()
@@ -386,7 +446,9 @@ export const ApproveBotAppRequestResponse = zod.object({
       decidedBy: zod
         .union([
           zod.object({
-            id: zod.string().min(1),
+            id: zod
+              .string()
+              .min(approveBotAppRequestResponseGroupDecidedByOneIdMin),
             name: zod
               .string()
               .nullable()
@@ -439,35 +501,40 @@ export const ApproveBotAppRequestResponse = zod.object({
  * Decline everybody waiting for one app on this Bot, as one decision, with an optional note that everybody who asked is told. Nothing about the app or the Bot changes, and anybody may ask again later. The Bot's owner, a Bot admin or an organization admin may decline. Recorded on the audit trail.
  * @summary Decline an app request for a Bot
  */
+export const declineBotAppRequestPathOrganizationIdMin = 1;
+
+export const declineBotAppRequestPathBotIdMin = 1;
 
 export const declineBotAppRequestPathBotIdRegExp = new RegExp("\\S");
 
 export const DeclineBotAppRequestParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(declineBotAppRequestPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(declineBotAppRequestPathBotIdMin)
     .regex(declineBotAppRequestPathBotIdRegExp)
     .describe("The Bot's id."),
 });
 
+export const declineBotAppRequestHeaderIdempotencyKeyMin = 1;
 export const declineBotAppRequestHeaderIdempotencyKeyMax = 128;
 
 export const DeclineBotAppRequestHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(declineBotAppRequestHeaderIdempotencyKeyMin)
     .max(declineBotAppRequestHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const declineBotAppRequestBodyAppIdMin = 1;
 export const declineBotAppRequestBodyAppIdMax = 200;
 
 export const declineBotAppRequestBodyAppIdRegExp = new RegExp("\\S");
@@ -476,7 +543,7 @@ export const declineBotAppRequestBodyNoteMax = 500;
 export const DeclineBotAppRequestBody = zod.object({
   appId: zod
     .string()
-    .min(1)
+    .min(declineBotAppRequestBodyAppIdMin)
     .max(declineBotAppRequestBodyAppIdMax)
     .regex(declineBotAppRequestBodyAppIdRegExp)
     .describe("The app the group asks for, as the group names it."),
@@ -495,7 +562,17 @@ export const DeclineBotAppRequestBody = zod.object({
     ),
 });
 
+export const declineBotAppRequestResponseGroupBotIdMin = 1;
+
+export const declineBotAppRequestResponseGroupAppIdMin = 1;
+
+export const declineBotAppRequestResponseGroupRequestersItemRequestIdMin = 1;
+
+export const declineBotAppRequestResponseGroupRequestersItemPersonIdMin = 1;
+
 export const declineBotAppRequestResponseGroupRequestersItemNoteMax = 500;
+
+export const declineBotAppRequestResponseGroupDecidedByOneIdMin = 1;
 
 export const declineBotAppRequestResponseGroupDecisionNoteMax = 500;
 
@@ -503,10 +580,10 @@ export const DeclineBotAppRequestResponse = zod.object({
   group: zod
     .object({
       bot: zod.object({
-        id: zod.string().min(1),
+        id: zod.string().min(declineBotAppRequestResponseGroupBotIdMin),
         name: zod.string(),
       }),
-      appId: zod.string().min(1),
+      appId: zod.string().min(declineBotAppRequestResponseGroupAppIdMin),
       appTitle: zod
         .string()
         .describe("The app's own name, such as Salesforce."),
@@ -532,10 +609,16 @@ export const DeclineBotAppRequestResponse = zod.object({
             .object({
               requestId: zod
                 .string()
-                .min(1)
+                .min(
+                  declineBotAppRequestResponseGroupRequestersItemRequestIdMin,
+                )
                 .describe("Their app access request."),
               person: zod.object({
-                id: zod.string().min(1),
+                id: zod
+                  .string()
+                  .min(
+                    declineBotAppRequestResponseGroupRequestersItemPersonIdMin,
+                  ),
                 name: zod
                   .string()
                   .nullable()
@@ -562,7 +645,9 @@ export const DeclineBotAppRequestResponse = zod.object({
       decidedBy: zod
         .union([
           zod.object({
-            id: zod.string().min(1),
+            id: zod
+              .string()
+              .min(declineBotAppRequestResponseGroupDecidedByOneIdMin),
             name: zod
               .string()
               .nullable()
@@ -615,23 +700,44 @@ export const DeclineBotAppRequestResponse = zod.object({
  * Return the app requests waiting on every Bot the caller manages, for Bot admin home: all of the organization's Bots for an organization admin, and otherwise the Bots the caller owns or is a Bot admin of. One group per Bot and app, oldest first, at most 100, with how many groups wait in all; and the groups decided in the last 30 days, newest first, at most 20. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
  * @summary Read the app requests for every Bot you manage
  */
+export const getBotAdminAppRequestsPathOrganizationIdMin = 1;
 
 export const GetBotAdminAppRequestsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getBotAdminAppRequestsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const getBotAdminAppRequestsResponseWaitingItemBotIdMin = 1;
+
+export const getBotAdminAppRequestsResponseWaitingItemAppIdMin = 1;
+
+export const getBotAdminAppRequestsResponseWaitingItemRequestersItemRequestIdMin = 1;
+
+export const getBotAdminAppRequestsResponseWaitingItemRequestersItemPersonIdMin = 1;
+
 export const getBotAdminAppRequestsResponseWaitingItemRequestersItemNoteMax = 500;
+
+export const getBotAdminAppRequestsResponseWaitingItemDecidedByOneIdMin = 1;
 
 export const getBotAdminAppRequestsResponseWaitingItemDecisionNoteMax = 500;
 
 export const getBotAdminAppRequestsResponseWaitingTotalMin = 0;
 
+export const getBotAdminAppRequestsResponseHandledItemBotIdMin = 1;
+
+export const getBotAdminAppRequestsResponseHandledItemAppIdMin = 1;
+
+export const getBotAdminAppRequestsResponseHandledItemRequestersItemRequestIdMin = 1;
+
+export const getBotAdminAppRequestsResponseHandledItemRequestersItemPersonIdMin = 1;
+
 export const getBotAdminAppRequestsResponseHandledItemRequestersItemNoteMax = 500;
+
+export const getBotAdminAppRequestsResponseHandledItemDecidedByOneIdMin = 1;
 
 export const getBotAdminAppRequestsResponseHandledItemDecisionNoteMax = 500;
 
@@ -641,10 +747,14 @@ export const GetBotAdminAppRequestsResponse = zod.object({
       zod
         .object({
           bot: zod.object({
-            id: zod.string().min(1),
+            id: zod
+              .string()
+              .min(getBotAdminAppRequestsResponseWaitingItemBotIdMin),
             name: zod.string(),
           }),
-          appId: zod.string().min(1),
+          appId: zod
+            .string()
+            .min(getBotAdminAppRequestsResponseWaitingItemAppIdMin),
           appTitle: zod
             .string()
             .describe("The app's own name, such as Salesforce."),
@@ -670,10 +780,16 @@ export const GetBotAdminAppRequestsResponse = zod.object({
                 .object({
                   requestId: zod
                     .string()
-                    .min(1)
+                    .min(
+                      getBotAdminAppRequestsResponseWaitingItemRequestersItemRequestIdMin,
+                    )
                     .describe("Their app access request."),
                   person: zod.object({
-                    id: zod.string().min(1),
+                    id: zod
+                      .string()
+                      .min(
+                        getBotAdminAppRequestsResponseWaitingItemRequestersItemPersonIdMin,
+                      ),
                     name: zod
                       .string()
                       .nullable()
@@ -706,7 +822,11 @@ export const GetBotAdminAppRequestsResponse = zod.object({
           decidedBy: zod
             .union([
               zod.object({
-                id: zod.string().min(1),
+                id: zod
+                  .string()
+                  .min(
+                    getBotAdminAppRequestsResponseWaitingItemDecidedByOneIdMin,
+                  ),
                 name: zod
                   .string()
                   .nullable()
@@ -758,10 +878,14 @@ export const GetBotAdminAppRequestsResponse = zod.object({
       zod
         .object({
           bot: zod.object({
-            id: zod.string().min(1),
+            id: zod
+              .string()
+              .min(getBotAdminAppRequestsResponseHandledItemBotIdMin),
             name: zod.string(),
           }),
-          appId: zod.string().min(1),
+          appId: zod
+            .string()
+            .min(getBotAdminAppRequestsResponseHandledItemAppIdMin),
           appTitle: zod
             .string()
             .describe("The app's own name, such as Salesforce."),
@@ -787,10 +911,16 @@ export const GetBotAdminAppRequestsResponse = zod.object({
                 .object({
                   requestId: zod
                     .string()
-                    .min(1)
+                    .min(
+                      getBotAdminAppRequestsResponseHandledItemRequestersItemRequestIdMin,
+                    )
                     .describe("Their app access request."),
                   person: zod.object({
-                    id: zod.string().min(1),
+                    id: zod
+                      .string()
+                      .min(
+                        getBotAdminAppRequestsResponseHandledItemRequestersItemPersonIdMin,
+                      ),
                     name: zod
                       .string()
                       .nullable()
@@ -823,7 +953,11 @@ export const GetBotAdminAppRequestsResponse = zod.object({
           decidedBy: zod
             .union([
               zod.object({
-                id: zod.string().min(1),
+                id: zod
+                  .string()
+                  .min(
+                    getBotAdminAppRequestsResponseHandledItemDecidedByOneIdMin,
+                  ),
                 name: zod
                   .string()
                   .nullable()
