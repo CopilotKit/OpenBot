@@ -414,7 +414,7 @@ describe("the built page's link preview", () => {
     expect(meta.get("twitter:card")).toBe("summary_large_image");
     expect(meta.get("og:url")).toBe("/");
     expect(meta.get("og:image:alt")).toBe(
-      "OpenBot: AI coworkers. On your terms.",
+      "OpenBot: Open Source & Enterprise-Ready Agent Workspace",
     );
   });
 
