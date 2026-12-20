@@ -47,6 +47,9 @@ zeroize = { version = "1", features = ["serde"] }
 # already proposes. See `onepassword/site.rs`.
 psl = "2"
 tar = "0.4"
+# Unpacking the native backend runtime, a `tar.zst` archive (zstd's reference library, the
+# facebook/zstd C code). See `native_parts.rs`.
+zstd = "0.13"
 # Reading Cursor's chats out of its own SQLite database, read-only, by key: Cursor keeps them in
 # `state.vscdb` and documents no other way. `bundled`: the SQLite compiled in, the same on every
 # platform. See `agent_sync/cursor.rs`.

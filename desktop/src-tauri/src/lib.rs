@@ -39,13 +39,13 @@ pub mod machine_size;
 pub mod move_to_cloud;
 #[cfg(target_os = "macos")]
 pub mod native_alert;
-pub mod native_guest_delivery;
 pub mod native_operator_license;
 #[cfg(any(
     target_os = "macos",
     all(target_os = "windows", target_arch = "x86_64")
 ))]
 pub mod native_owned_front;
+pub mod native_parts;
 #[cfg(target_os = "macos")]
 pub mod native_vnext_process;
 #[cfg(all(target_os = "windows", target_arch = "x86_64"))]

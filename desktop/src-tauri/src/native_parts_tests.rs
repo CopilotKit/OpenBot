@@ -1,0 +1,1699 @@
+use super::*;
+use ring::signature::{Ed25519KeyPair, KeyPair as _};
+use serde_json::{json, Value};
+use sha2::{Digest as _, Sha256};
+
+fn private_temp(name: &str) -> PathBuf {
+    let directory = std::env::temp_dir().canonicalize().unwrap().join(format!(
+        "openbot-native-parts-{name}-{}",
+        std::process::id()
+    ));
+    let _ = remove_tree(&directory);
+    create_private_directory(&directory).unwrap();
+    directory
+}
+
+fn digest(byte: char) -> String {
+    std::iter::repeat_n(byte, 64).collect()
+}
+
+fn sha(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+#[test]
+fn a_build_without_a_parts_policy_is_not_native() {
+    // This test binary is built by the real build.rs with no policy configured.
+    assert!(COMPILED_POLICY.is_empty());
+    assert!(COMPILED_POLICY_SHA256.is_empty());
+    assert!(PartsPolicy::compiled().unwrap().is_none());
+}
+
+#[test]
+fn a_policy_that_does_not_match_its_recorded_digest_is_refused() {
+    let bytes = include_bytes!("../testdata/native-parts/policy.example.json");
+    assert!(matches!(
+        PartsPolicy::from_compiled(bytes, &digest('0')),
+        Err(DeliveryError::Unsafe(_))
+    ));
+    assert!(matches!(
+        PartsPolicy::from_compiled(b"", &digest('0')),
+        Err(DeliveryError::Unsafe(_))
+    ));
+}
+
+const EXAMPLE_POLICY: &[u8] = include_bytes!("../testdata/native-parts/policy.example.json");
+const MAC: &str = "aarch64-apple-darwin";
+const ORIGIN: &str = "https://downloads.example.com";
+
+fn example_with(change: impl FnOnce(&mut serde_json::Value)) -> Vec<u8> {
+    let mut policy: serde_json::Value = serde_json::from_slice(EXAMPLE_POLICY).unwrap();
+    change(&mut policy);
+    serde_json::to_vec(&policy).unwrap()
+}
+
+#[test]
+fn the_example_policy_parses_with_every_field() {
+    let policy = PartsPolicy::parse(EXAMPLE_POLICY, MAC).unwrap();
+    assert_eq!(policy.provider(), "embedded-postgres");
+    assert_eq!(policy.host_target(), MAC);
+    assert_eq!(policy.channel(), "stable");
+    assert_eq!(
+        policy.capabilities(),
+        &Capabilities {
+            launcher: 1,
+            database_layout: "pg18-v1".into(),
+            guest_data_layout: "split-data-v1".into(),
+        }
+    );
+    assert_eq!(policy.minimum_runtime_sequence(), 1);
+    assert_eq!(policy.minimum_guest_sequence(), 1);
+    assert_eq!(policy.proof_root_ca(), None);
+    assert_eq!(
+        policy.descriptor_url(PartKind::Runtime).as_str(),
+        "https://downloads.example.com/native/runtime/aarch64-apple-darwin/stable/descriptor.json"
+    );
+    assert_eq!(
+        policy.descriptor_url(PartKind::Guest).as_str(),
+        "https://downloads.example.com/native/guest/aarch64-apple-darwin/stable/descriptor.json"
+    );
+    assert_eq!(policy.keys.len(), 1);
+    assert_eq!(
+        policy.origins,
+        vec![Url::parse("https://downloads.example.com").unwrap()]
+    );
+    assert!(!policy.ci_no_keys);
+    // The compiled-policy path takes the same bytes once their recorded digest matches.
+    let digest = crate::early_downloads::sha256_reader(EXAMPLE_POLICY).unwrap();
+    if build_host_target() == Some(MAC) {
+        assert!(PartsPolicy::from_compiled(EXAMPLE_POLICY, &digest)
+            .unwrap()
+            .is_some());
+    }
+}
+
+#[test]
+fn a_policy_with_an_unknown_field_is_refused() {
+    let changes: [fn(&mut serde_json::Value); 3] = [
+        |policy: &mut serde_json::Value| policy["extra"] = 1.into(),
+        |policy: &mut serde_json::Value| policy["capabilities"]["extra"] = 1.into(),
+        |policy: &mut serde_json::Value| policy["descriptors"]["extra"] = "x".into(),
+    ];
+    for change in changes {
+        assert!(matches!(
+            PartsPolicy::parse(&example_with(change), MAC),
+            Err(DeliveryError::Unsafe(_))
+        ));
+    }
+}
+
+#[test]
+fn a_policy_outside_its_rules_is_refused() {
+    let refused = |bytes: &[u8], target: &'static str| {
+        matches!(
+            PartsPolicy::parse(bytes, target),
+            Err(DeliveryError::Unsafe(_))
+        )
+    };
+    let key = "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=";
+    assert!(refused(EXAMPLE_POLICY, "x86_64-pc-windows-msvc"));
+    assert!(refused(
+        &example_with(|p| p["kind"] = "openbot-native-guest-policy".into()),
+        MAC
+    ));
+    assert!(refused(&example_with(|p| p["version"] = 2.into()), MAC));
+    assert!(refused(
+        &example_with(|p| p["keys"] = serde_json::json!([])),
+        MAC
+    ));
+    assert!(refused(
+        &example_with(|p| p["keys"] = serde_json::json!(["AAAA"])),
+        MAC
+    ));
+    // Key edge cases: listed twice, or not exactly as written.
+    assert!(refused(
+        &example_with(|p| p["keys"] = serde_json::json!([key, key])),
+        MAC
+    ));
+    assert!(refused(
+        &example_with(|p| p["keys"] = serde_json::json!([format!(" {key}\n")])),
+        MAC
+    ));
+    assert!(refused(
+        &example_with(|p| p["origins"] = serde_json::json!(["http://downloads.example.com"])),
+        MAC
+    ));
+    assert!(refused(
+        &example_with(|p| p["origins"] = serde_json::json!(["https://downloads.example.com/"])),
+        MAC
+    ));
+    assert!(refused(
+        &example_with(|p| p["origins"] = serde_json::json!([
+            "https://downloads.example.com",
+            "https://downloads.example.com"
+        ])),
+        MAC
+    ));
+    assert!(refused(
+        &example_with(
+            |p| p["descriptors"]["guest"] = "https://elsewhere.example.com/descriptor.json".into()
+        ),
+        MAC
+    ));
+    assert!(refused(
+        &example_with(|p| p["capabilities"]["launcher"] = 0.into()),
+        MAC
+    ));
+    assert!(refused(
+        &example_with(|p| p["capabilities"] = serde_json::json!([1, "a", "b"])),
+        MAC
+    ));
+    assert!(refused(
+        &example_with(|p| p["provider"] = "sqlite".into()),
+        MAC
+    ));
+    assert!(refused(
+        &example_with(|p| p["proof_root_ca"] = "not a certificate".into()),
+        MAC
+    ));
+    // CI's build that signs nothing may say so explicitly.
+    let no_keys = example_with(|p| {
+        p["keys"] = serde_json::json!([]);
+        p["ci_no_keys"] = true.into();
+    });
+    assert!(PartsPolicy::parse(&no_keys, MAC).unwrap().keys.is_empty());
+}
+
+#[test]
+fn the_active_record_round_trips_and_stays_with_its_part() {
+    let root = private_temp("active").join("parts");
+    assert_eq!(read_active(&root, PartKind::Runtime).unwrap(), None);
+    let record = ActiveRecord {
+        current: ReadyPartRef {
+            sequence: 4,
+            identity: digest('a'),
+        },
+        previous: Some(ReadyPartRef {
+            sequence: 3,
+            identity: digest('b'),
+        }),
+        failed: BTreeSet::from([5]),
+    };
+    write_active(&root, PartKind::Runtime, &record).unwrap();
+    assert_eq!(
+        read_active(&root, PartKind::Runtime).unwrap(),
+        Some(record.clone())
+    );
+    // A second write replaces the first, and leaves no staged file behind.
+    let next = ActiveRecord {
+        current: ReadyPartRef {
+            sequence: 6,
+            identity: digest('c'),
+        },
+        previous: Some(record.current.clone()),
+        failed: BTreeSet::new(),
+    };
+    write_active(&root, PartKind::Runtime, &next).unwrap();
+    assert_eq!(read_active(&root, PartKind::Runtime).unwrap(), Some(next));
+    assert!(!root.join("runtime/active.json.pending").exists());
+    // The guest has its own record; the runtime's is never read as the guest's.
+    assert_eq!(read_active(&root, PartKind::Guest).unwrap(), None);
+    fs::create_dir(root.join("guest")).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(root.join("guest"), fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    fs::copy(
+        root.join("runtime/active.json"),
+        root.join("guest/active.json"),
+    )
+    .unwrap();
+    assert!(matches!(
+        read_active(&root, PartKind::Guest),
+        Err(DeliveryError::Unsafe(_))
+    ));
+    fs::remove_dir_all(root.parent().unwrap()).unwrap();
+}
+
+#[test]
+fn an_active_record_with_an_unsafe_identity_or_unknown_field_is_refused() {
+    let root = private_temp("active-unsafe").join("parts");
+    let traversal = ActiveRecord {
+        current: ReadyPartRef {
+            sequence: 1,
+            identity: "../../escape".into(),
+        },
+        previous: None,
+        failed: BTreeSet::new(),
+    };
+    assert!(write_active(&root, PartKind::Runtime, &traversal).is_err());
+    let good = ActiveRecord {
+        current: ReadyPartRef {
+            sequence: 1,
+            identity: digest('d'),
+        },
+        previous: None,
+        failed: BTreeSet::new(),
+    };
+    write_active(&root, PartKind::Runtime, &good).unwrap();
+    let path = root.join("runtime/active.json");
+    let text = fs::read_to_string(&path).unwrap();
+    let tampered = text.replacen(&digest('d'), "../../escape", 1);
+    fs::write(&path, tampered).unwrap();
+    assert!(read_active(&root, PartKind::Runtime).is_err());
+    let extra = text.replacen('{', "{\"extra\":1,", 1);
+    fs::write(&path, extra).unwrap();
+    assert!(read_active(&root, PartKind::Runtime).is_err());
+    // Every field is required, and `previous` is an object or null, never an array.
+    let mut document: Value = serde_json::from_str(&text).unwrap();
+    document.as_object_mut().unwrap().remove("previous");
+    fs::write(&path, serde_json::to_vec(&document).unwrap()).unwrap();
+    assert!(read_active(&root, PartKind::Runtime).is_err());
+    document["previous"] = json!([1, digest('e')]);
+    fs::write(&path, serde_json::to_vec(&document).unwrap()).unwrap();
+    assert!(read_active(&root, PartKind::Runtime).is_err());
+    document["previous"] = json!({"sequence": 1, "identity": digest('e')});
+    fs::write(&path, serde_json::to_vec(&document).unwrap()).unwrap();
+    assert_eq!(
+        read_active(&root, PartKind::Runtime)
+            .unwrap()
+            .unwrap()
+            .previous
+            .unwrap()
+            .identity,
+        digest('e')
+    );
+    fs::remove_dir_all(root.parent().unwrap()).unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+fn a_linked_part_directory_is_not_read_as_the_store() {
+    let base = private_temp("active-link");
+    let elsewhere = base.join("elsewhere");
+    write_active(
+        &elsewhere,
+        PartKind::Runtime,
+        &ActiveRecord {
+            current: ReadyPartRef {
+                sequence: 1,
+                identity: digest('a'),
+            },
+            previous: None,
+            failed: BTreeSet::new(),
+        },
+    )
+    .unwrap();
+    let root = base.join("parts");
+    create_private_directory(&root).unwrap();
+    std::os::unix::fs::symlink(elsewhere.join("runtime"), root.join("runtime")).unwrap();
+    assert!(matches!(
+        read_active(&root, PartKind::Runtime),
+        Err(DeliveryError::Unsafe(_))
+    ));
+    fs::remove_dir_all(&base).unwrap();
+}
+
+#[test]
+fn part_kinds_and_formats_use_their_wire_names() {
+    assert_eq!(
+        serde_json::to_string(&PartKind::Runtime).unwrap(),
+        "\"runtime\""
+    );
+    assert_eq!(
+        serde_json::to_string(&PartKind::Guest).unwrap(),
+        "\"guest\""
+    );
+    assert_eq!(
+        serde_json::to_string(&AssetFormat::TarZst).unwrap(),
+        "\"tar.zst\""
+    );
+    assert_eq!(
+        serde_json::to_string(&AssetFormat::Qcow2).unwrap(),
+        "\"qcow2\""
+    );
+    assert_eq!(PartKind::Runtime.asset_format(), AssetFormat::TarZst);
+    assert_eq!(PartKind::Guest.asset_format(), AssetFormat::Qcow2);
+    assert_eq!(
+        runtime_directory(&parts_root(Path::new("/h/OpenBot-native")), "ab"),
+        Path::new("/h/OpenBot-native/parts/runtime/ab")
+    );
+}
+
+// ---------- descriptors ----------
+
+/// Gate 3: the publisher's committed golden descriptors verify with Desktop's own code, under
+/// the golden key, as the part each names, and never as the other part.
+#[test]
+fn the_golden_descriptors_verify_with_desktops_own_code() {
+    let golden_key = include_str!("../testdata/native-parts/golden-key.pub").trim();
+    let policy =
+        PartsPolicy::parse(&example_with(|p| p["keys"] = json!([golden_key])), MAC).unwrap();
+    let runtime = policy
+        .verify(
+            PartKind::Runtime,
+            include_bytes!("../testdata/native-parts/golden-runtime.json"),
+        )
+        .unwrap();
+    assert_eq!(runtime.part, PartKind::Runtime);
+    assert_eq!(runtime.sequence, 1);
+    assert_eq!(runtime.asset.format, AssetFormat::TarZst);
+    // The PostgreSQL 18 runtime (`pg18-1`), published with database layout `pg18-v1`.
+    assert_eq!(runtime.asset.byte_length, 230_377_127);
+    let facts = runtime.runtime.as_ref().unwrap();
+    assert_eq!(
+        facts.manifest_sha256,
+        "2aafc276f083785cafb4a8ea25ad362a6e902d7c7442a307a4543ca7b918db4a"
+    );
+    assert_eq!(facts.database_layout, "pg18-v1");
+    assert_eq!(runtime.part_identity(), facts.manifest_sha256);
+    assert_eq!(facts.provides.boot_policy, "stock-qemu-egress-v1");
+    assert!(runtime.guest.is_none());
+
+    let guest = policy
+        .verify(
+            PartKind::Guest,
+            include_bytes!("../testdata/native-parts/golden-guest.json"),
+        )
+        .unwrap();
+    assert_eq!(guest.part, PartKind::Guest);
+    assert_eq!(guest.asset.format, AssetFormat::Qcow2);
+    assert_eq!(guest.part_identity(), guest.asset.sha256);
+    let guest_facts = guest.guest.as_ref().unwrap();
+    assert_eq!(guest_facts.guest_target, "aarch64-unknown-linux-gnu");
+    // The golden guest was published against the golden runtime's provides.
+    assert_eq!(guest_facts.firmware, facts.provides.firmware);
+    assert_eq!(guest_facts.boot_policy, facts.provides.boot_policy);
+    assert!(guest.runtime.is_none());
+
+    // A guest descriptor never verifies as a runtime one, and the reverse.
+    let crossed = policy
+        .verify(
+            PartKind::Runtime,
+            include_bytes!("../testdata/native-parts/golden-guest.json"),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(&crossed, DeliveryError::Unsafe(detail) if detail.contains("for the guest, not the runtime")),
+        "{crossed}"
+    );
+    assert!(policy
+        .verify(
+            PartKind::Guest,
+            include_bytes!("../testdata/native-parts/golden-runtime.json"),
+        )
+        .is_err());
+    // Under the example policy's own key (not the golden one), neither verifies.
+    let other = PartsPolicy::parse(EXAMPLE_POLICY, MAC).unwrap();
+    let unsigned = other
+        .verify(
+            PartKind::Runtime,
+            include_bytes!("../testdata/native-parts/golden-runtime.json"),
+        )
+        .unwrap_err();
+    assert!(unsigned
+        .to_string()
+        .contains("not signed by a parts policy key"));
+}
+
+fn key() -> Ed25519KeyPair {
+    let key = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new()).unwrap();
+    Ed25519KeyPair::from_pkcs8(key.as_ref()).unwrap()
+}
+
+fn policy_for(key: &Ed25519KeyPair) -> PartsPolicy {
+    let public = base64::engine::general_purpose::STANDARD.encode(key.public_key());
+    PartsPolicy::parse(&example_with(|p| p["keys"] = json!([public])), MAC).unwrap()
+}
+
+fn signed(key: &Ed25519KeyPair, value: &Value) -> Vec<u8> {
+    let payload = serde_json::to_vec(value).unwrap();
+    let signature = key.sign(&payload);
+    let codec = base64::engine::general_purpose::STANDARD;
+    serde_json::to_vec(
+        &json!({"payload": codec.encode(&payload), "signature": codec.encode(signature)}),
+    )
+    .unwrap()
+}
+
+fn runtime_payload(sequence: u64, manifest: &str, asset: &str, bytes: u64) -> Value {
+    json!({
+        "kind": "openbot-native-part", "version": 1, "part": "runtime",
+        "sequence": sequence, "minimum_eligible_sequence": 1, "channel": "stable", "host_target": MAC,
+        "compatibility": {"minimum_launcher": 1, "database_layout": "pg18-v1"},
+        "asset": {"byte_length": bytes, "sha256": asset,
+                  "uri": format!("{ORIGIN}/native/runtime/{MAC}/objects/{asset}.tar.zst"), "format": "tar.zst"},
+        "manifest_sha256": manifest,
+        "provides": {"firmware": "edk2-test", "boot_policy": "boot-v1"}
+    })
+}
+
+#[test]
+fn a_signed_runtime_descriptor_is_held_to_the_policy() {
+    let trusted = key();
+    let policy = policy_for(&trusted);
+    let good = runtime_payload(3, &digest('2'), &digest('1'), 10);
+    let descriptor = policy
+        .verify(PartKind::Runtime, &signed(&trusted, &good))
+        .unwrap();
+    assert_eq!(descriptor.sequence, 3);
+    assert_eq!(descriptor.part_identity(), digest('2'));
+
+    let refusal = |value: &Value| {
+        policy
+            .verify(PartKind::Runtime, &signed(&trusted, value))
+            .unwrap_err()
+    };
+    let edited = |edit: fn(&mut Value)| {
+        let mut value = good.clone();
+        edit(&mut value);
+        value
+    };
+    // Another key's signature.
+    assert!(policy
+        .verify(PartKind::Runtime, &signed(&key(), &good))
+        .unwrap_err()
+        .to_string()
+        .contains("not signed by a parts policy key"));
+    // Outside the policy: unknown field, other channel or host, wrong format, outside origin,
+    // missing runtime fields.
+    for value in [
+        edited(|v| v["extra"] = 1.into()),
+        edited(|v| v["channel"] = "beta".into()),
+        edited(|v| v["host_target"] = "x86_64-pc-windows-msvc".into()),
+        edited(|v| v["asset"]["format"] = "qcow2".into()),
+        edited(|v| v["asset"]["uri"] = "https://elsewhere.example.com/a.tar.zst".into()),
+        edited(|v| v["asset"]["byte_length"] = 0.into()),
+        edited(|v| {
+            v.as_object_mut().unwrap().remove("provides");
+        }),
+        edited(|v| v["manifest_sha256"] = "../../x".into()),
+        edited(|v| v["minimum_eligible_sequence"] = 4.into()),
+        edited(|v| v["sequence"] = 0.into()),
+    ] {
+        assert!(
+            matches!(refusal(&value), DeliveryError::Unsafe(_)),
+            "{value}"
+        );
+    }
+    // A runtime this Desktop cannot run: a newer launcher or another database layout.
+    for value in [
+        edited(|v| v["compatibility"]["minimum_launcher"] = 2.into()),
+        edited(|v| v["compatibility"]["database_layout"] = "pg17-v1".into()),
+    ] {
+        assert!(matches!(
+            refusal(&value),
+            DeliveryError::DesktopUpdateRequired(_)
+        ));
+    }
+    // Below the policy's minimum sequence.
+    let public = base64::engine::general_purpose::STANDARD.encode(trusted.public_key());
+    let strict = PartsPolicy::parse(
+        &example_with(|p| {
+            p["keys"] = json!([public]);
+            p["minimum_runtime_sequence"] = 4.into();
+        }),
+        MAC,
+    )
+    .unwrap();
+    assert!(strict
+        .verify(PartKind::Runtime, &signed(&trusted, &good))
+        .unwrap_err()
+        .to_string()
+        .contains("below the lowest sequence"));
+}
+
+// ---------- runtime archives and the store ----------
+
+/// A small runtime tree as the builder makes one: `manifest.json` (version 1, files with SHA-256
+/// and executable flag) and the files, as a `tar.zst`. Returns (archive bytes, manifest SHA-256).
+fn runtime_archive(files: &[(&str, &[u8], bool)]) -> (Vec<u8>, String) {
+    let listed: serde_json::Map<String, Value> = files
+        .iter()
+        .map(|(name, bytes, executable)| {
+            (
+                (*name).to_owned(),
+                json!({"sha256": sha(bytes), "executable": executable}),
+            )
+        })
+        .collect();
+    let manifest = serde_json::to_vec_pretty(&json!({"version": 1, "files": listed})).unwrap();
+    let mut builder = tar::Builder::new(Vec::new());
+    let mut directories = BTreeSet::new();
+    for (name, _, _) in files {
+        let mut parent = Path::new(name).parent();
+        while let Some(directory) = parent.filter(|d| !d.as_os_str().is_empty()) {
+            directories.insert(directory.to_path_buf());
+            parent = directory.parent();
+        }
+    }
+    for directory in directories {
+        let mut header = tar::Header::new_ustar();
+        header.set_entry_type(tar::EntryType::Directory);
+        header.set_mode(0o755);
+        header.set_size(0);
+        builder
+            .append_data(&mut header, &directory, io::empty())
+            .unwrap();
+    }
+    let mut add = |name: &str, bytes: &[u8], mode: u32| {
+        let mut header = tar::Header::new_ustar();
+        header.set_mode(mode);
+        header.set_size(bytes.len() as u64);
+        builder.append_data(&mut header, name, bytes).unwrap();
+    };
+    add(MANIFEST, &manifest, 0o644);
+    for (name, bytes, executable) in files {
+        add(name, bytes, if *executable { 0o755 } else { 0o644 });
+    }
+    let tar = builder.into_inner().unwrap();
+    (zstd::encode_all(tar.as_slice(), 3).unwrap(), sha(&manifest))
+}
+
+/// The lib-side stand-in for `native_vnext::verify_runtime_tree`: the manifest's digest and every
+/// listed file's SHA-256, with read errors typed as the real check types them.
+fn hash_tree(directory: &Path, manifest_sha256: &str, _provider: &str) -> Result<(), TreeError> {
+    let bytes =
+        fs::read(directory.join(MANIFEST)).map_err(|error| TreeError::read(MANIFEST, &error))?;
+    if sha(&bytes) != manifest_sha256 {
+        return Err(TreeError::Mismatch("the manifest does not match".into()));
+    }
+    let manifest: Value =
+        serde_json::from_slice(&bytes).map_err(|error| TreeError::Mismatch(error.to_string()))?;
+    for (name, file) in manifest["files"].as_object().unwrap() {
+        let bytes =
+            fs::read(directory.join(name)).map_err(|error| TreeError::read(name, &error))?;
+        if sha(&bytes) != file["sha256"] {
+            return Err(TreeError::Mismatch(format!("{name} does not match")));
+        }
+    }
+    Ok(())
+}
+
+const VERIFY: VerifyContext = VerifyContext::Runtime {
+    verify_tree: &hash_tree,
+};
+
+#[cfg(unix)]
+struct Fixture {
+    base: PathBuf,
+    key: Ed25519KeyPair,
+    policy: PartsPolicy,
+    store: PartStore,
+}
+
+/// A closed local port: any descriptor or part request fails at once, as with no network.
+const OFFLINE: &str = "https://127.0.0.1:1";
+
+/// `policy_for`, with its descriptors served from `OFFLINE`.
+fn offline_policy_for(key: &Ed25519KeyPair) -> PartsPolicy {
+    let public = base64::engine::general_purpose::STANDARD.encode(key.public_key());
+    PartsPolicy::parse(
+        &example_with(|p| {
+            p["keys"] = json!([public]);
+            p["origins"] = json!([ORIGIN, OFFLINE]);
+            p["descriptors"] = json!({
+                "runtime": format!("{OFFLINE}/native/runtime/{MAC}/stable/descriptor.json"),
+                "guest": format!("{OFFLINE}/native/guest/{MAC}/stable/descriptor.json"),
+            });
+        }),
+        MAC,
+    )
+    .unwrap()
+}
+
+#[cfg(unix)]
+impl Fixture {
+    fn new(name: &str) -> Self {
+        let key = key();
+        let policy = policy_for(&key);
+        Self::with(name, PartKind::Runtime, key, policy)
+    }
+
+    /// A store whose descriptor source cannot be reached.
+    fn offline(name: &str, kind: PartKind) -> Self {
+        let key = key();
+        let policy = offline_policy_for(&key);
+        Self::with(name, kind, key, policy)
+    }
+
+    fn with(name: &str, kind: PartKind, key: Ed25519KeyPair, policy: PartsPolicy) -> Self {
+        let base = private_temp(name);
+        let store =
+            PartStore::open(&base.join("parts"), kind, &policy, policy.client().unwrap()).unwrap();
+        Self {
+            base,
+            key,
+            policy,
+            store,
+        }
+    }
+
+    /// Make `sequence` ready from `archive` as a download would, without the network: the
+    /// verified bytes land as the `.partial` the downloader leaves, then the store's own install
+    /// and commit run.
+    fn install(
+        &self,
+        sequence: u64,
+        archive: &[u8],
+        manifest: &str,
+    ) -> Result<ReadyPart, DeliveryError> {
+        self.install_above(sequence, 1, archive, manifest)
+    }
+
+    /// `install`, with the descriptor's minimum eligible sequence `minimum`.
+    fn install_above(
+        &self,
+        sequence: u64,
+        minimum: u64,
+        archive: &[u8],
+        manifest: &str,
+    ) -> Result<ReadyPart, DeliveryError> {
+        let asset = sha(archive);
+        let mut payload = runtime_payload(sequence, manifest, &asset, archive.len() as u64);
+        payload["minimum_eligible_sequence"] = minimum.into();
+        let descriptor = self
+            .policy
+            .verify(PartKind::Runtime, &signed(&self.key, &payload))?;
+        let partial = self.store.directory.join(format!("{asset}.partial"));
+        let mut file = open_private(&partial, true).unwrap();
+        file.write_all(archive).unwrap();
+        drop(file);
+        self.store.check_download(&partial, &descriptor)?;
+        let path = self.store.ready_path(descriptor.part_identity());
+        let _state = self
+            .store
+            .install_runtime(&descriptor, &partial, &path, &hash_tree)?;
+        self.store.commit(&descriptor)?;
+        Ok(ReadyPart {
+            kind: PartKind::Runtime,
+            sequence,
+            identity: descriptor.part_identity().to_owned(),
+            path,
+            descriptor,
+        })
+    }
+
+    fn version(&self, label: &str) -> (Vec<u8>, String) {
+        runtime_archive(&[
+            ("bin/server", format!("#!server {label}").as_bytes(), true),
+            ("share/label.txt", label.as_bytes(), false),
+        ])
+    }
+
+    fn listing(&self) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(&self.store.directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = remove_tree(&self.base);
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn a_runtime_unpacks_read_only_into_its_manifest_directory() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new("unpack");
+    let (archive, manifest) = fixture.version("one");
+    let ready = fixture.install(1, &archive, &manifest).unwrap();
+    assert_eq!(ready.path, fixture.store.directory.join(&manifest));
+    let mode = |path: &Path| fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&ready.path), 0o500);
+    assert_eq!(mode(&ready.path.join("bin")), 0o500);
+    assert_eq!(mode(&ready.path.join("bin/server")), 0o500);
+    assert_eq!(mode(&ready.path.join("share/label.txt")), 0o400);
+    assert_eq!(mode(&ready.path.join(MANIFEST)), 0o400);
+    // The archive and staging are gone; only the tree, its descriptor and the store's records stay.
+    let listing = fixture.listing();
+    assert!(listing
+        .iter()
+        .all(|name| !name.ends_with(".partial") && !name.starts_with(".staging-")));
+    assert!(listing.contains(&"descriptor-1.json".to_owned()));
+    // With no network: the ready runtime is found again, fully checked.
+    let cached = fixture.store.cached(&VERIFY).unwrap().unwrap();
+    assert_eq!((cached.sequence, cached.identity), (1, manifest));
+}
+
+#[test]
+#[cfg(unix)]
+fn switch_keeps_one_previous_and_clean_deletes_the_rest() {
+    let fixture = Fixture::new("switch-clean");
+    let mut ready = Vec::new();
+    for (sequence, label) in [(1, "a"), (2, "b"), (3, "c")] {
+        let (archive, manifest) = fixture.version(label);
+        let part = fixture.install(sequence, &archive, &manifest).unwrap();
+        fixture.store.switch(&part).unwrap();
+        ready.push(part);
+    }
+    let active = fixture.store.active().unwrap().unwrap();
+    assert_eq!(active.current, ready[2].reference());
+    assert_eq!(active.previous, Some(ready[1].reference()));
+    let deleted = fixture.store.clean(&|_| Vec::new()).unwrap();
+    assert!(deleted.contains(&ready[0].path), "{deleted:?}");
+    assert!(deleted.contains(&fixture.store.directory.join("descriptor-1.json")));
+    assert!(!ready[0].path.exists());
+    assert!(ready[1].path.exists() && ready[2].path.exists());
+    let state = fixture.store.state().unwrap();
+    assert_eq!(
+        state.versions.keys().copied().collect::<Vec<_>>(),
+        vec![2, 3]
+    );
+    // Cleaning again deletes nothing.
+    assert!(fixture.store.clean(&|_| Vec::new()).unwrap().is_empty());
+}
+
+#[test]
+#[cfg(unix)]
+fn clean_keeps_a_ready_part_newer_than_the_active_one() {
+    let fixture = Fixture::new("clean-newer");
+    let mut ready = Vec::new();
+    for (sequence, label) in [(1, "a"), (2, "b")] {
+        let (archive, manifest) = fixture.version(label);
+        let part = fixture.install(sequence, &archive, &manifest).unwrap();
+        fixture.store.switch(&part).unwrap();
+        ready.push(part);
+    }
+    // What `refresh` leaves: a newer part ready beside the active one, not yet switched to.
+    let (archive, manifest) = fixture.version("c");
+    let newer = fixture.install(3, &archive, &manifest).unwrap();
+    let deleted = fixture.store.clean(&|_| Vec::new()).unwrap();
+    assert!(deleted.is_empty(), "{deleted:?}");
+    assert!(newer.path.exists());
+    assert!(fixture.listing().contains(&"descriptor-3.json".to_owned()));
+    assert_eq!(
+        fixture
+            .store
+            .state()
+            .unwrap()
+            .versions
+            .keys()
+            .copied()
+            .collect::<Vec<_>>(),
+        vec![1, 2, 3]
+    );
+    // It is still a candidate, and becomes current; the next clean drops the oldest only.
+    assert_eq!(fixture.store.cached(&VERIFY).unwrap().unwrap().sequence, 3);
+    fixture.store.switch(&newer).unwrap();
+    let deleted = fixture.store.clean(&|_| Vec::new()).unwrap();
+    assert!(deleted.contains(&ready[0].path), "{deleted:?}");
+    assert!(ready[1].path.exists() && newer.path.exists());
+}
+
+#[test]
+#[cfg(unix)]
+fn clean_never_deletes_a_part_between_its_install_and_its_record() {
+    let fixture = Fixture::new("clean-install-window");
+    let (archive, manifest) = fixture.version("a");
+    let first = fixture.install(1, &archive, &manifest).unwrap();
+    fixture.store.switch(&first).unwrap();
+    // An update `refresh` downloads: its verified archive is the complete `.partial` the
+    // downloader leaves, so `acquire_verified` runs its real path with no network.
+    let (archive, manifest) = fixture.version("b");
+    let asset = sha(&archive);
+    let descriptor = fixture
+        .policy
+        .verify(
+            PartKind::Runtime,
+            &signed(
+                &fixture.key,
+                &runtime_payload(2, &manifest, &asset, archive.len() as u64),
+            ),
+        )
+        .unwrap();
+    open_private(
+        &fixture.store.directory.join(format!("{asset}.partial")),
+        true,
+    )
+    .unwrap()
+    .write_all(&archive)
+    .unwrap();
+    // Start's `clean` runs on its own handle while the new part is in place but not recorded.
+    let (done, finished) = std::sync::mpsc::channel();
+    let parts = fixture.base.join("parts");
+    let policy = fixture.policy.clone();
+    let cleaner: std::sync::Arc<std::sync::Mutex<Option<std::thread::JoinHandle<_>>>> =
+        Default::default();
+    let started = cleaner.clone();
+    AFTER_INSTALL.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move || {
+            let thread = std::thread::spawn(move || {
+                let store =
+                    PartStore::open(&parts, PartKind::Runtime, &policy, policy.client().unwrap())
+                        .unwrap();
+                let deleted = store.clean(&|_| Vec::new());
+                // Nobody listens once the hook gave up waiting (the clean was held back).
+                let _ = done.send(());
+                deleted
+            });
+            // Give it the window: it either finishes now or waits for the store's lock.
+            let _ = finished.recv_timeout(Duration::from_secs(2));
+            *started.lock().unwrap() = Some(thread);
+        }));
+    });
+    let ready = fixture
+        .store
+        .acquire_verified(descriptor, &VERIFY, &(), &[])
+        .unwrap();
+    let deleted = cleaner
+        .lock()
+        .unwrap()
+        .take()
+        .expect("the hook ran")
+        .join()
+        .unwrap()
+        .unwrap();
+    assert!(!deleted.contains(&ready.path), "clean deleted {deleted:?}");
+    assert!(ready.path.exists(), "the new part's tree is gone");
+    assert!(fixture.store.state().unwrap().versions.contains_key(&2));
+    assert_eq!(fixture.store.cached(&VERIFY).unwrap().unwrap().sequence, 2);
+}
+
+#[test]
+#[cfg(unix)]
+fn clean_never_splits_a_download_lock() {
+    let fixture = Fixture::new("clean-lock");
+    let (archive, manifest) = fixture.version("a");
+    let part = fixture.install(1, &archive, &manifest).unwrap();
+    fixture.store.switch(&part).unwrap();
+    // A stale download of another asset, and a download that has opened its lock file but has
+    // not taken the lock yet (`lock` opens, then polls `try_lock`).
+    let asset = digest('e');
+    let partial = fixture.store.directory.join(format!("{asset}.partial"));
+    drop(open_private(&partial, true).unwrap());
+    let waiting =
+        open_private(&fixture.store.directory.join(format!("{asset}.lock")), true).unwrap();
+    let deleted = fixture.store.clean(&|_| Vec::new()).unwrap();
+    assert!(deleted.contains(&partial), "{deleted:?}");
+    // The waiting download now takes its lock. Nobody else may take the same lock.
+    waiting.try_lock().unwrap();
+    assert!(
+        fixture
+            .store
+            .try_lock(&format!("{asset}.lock"))
+            .unwrap()
+            .is_none(),
+        "a second holder got the download lock: clean unlinked the lock file"
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn a_rolled_back_sequence_is_marked_failed_and_not_selected() {
+    let fixture = Fixture::new("roll-back");
+    let (one, one_manifest) = fixture.version("one");
+    let first = fixture.install(1, &one, &one_manifest).unwrap();
+    fixture.store.switch(&first).unwrap();
+    let before = fixture.store.active().unwrap().unwrap();
+    let (two, two_manifest) = fixture.version("two");
+    let second = fixture.install(2, &two, &two_manifest).unwrap();
+    assert_eq!(fixture.store.switch(&second).unwrap(), Some(before.clone()));
+    fixture.store.roll_back(&before, 2).unwrap();
+    let after = fixture.store.active().unwrap().unwrap();
+    assert_eq!(after.current, first.reference());
+    assert_eq!(after.failed, BTreeSet::from([2]));
+    // Newest ready is 2, but it failed: no network selection keeps 1.
+    assert_eq!(fixture.store.cached(&VERIFY).unwrap().unwrap().sequence, 1);
+    let selected = fixture.store.select(&VERIFY, &()).unwrap();
+    assert_eq!(selected.sequence, 1);
+}
+
+#[test]
+#[cfg(unix)]
+fn a_damaged_ready_runtime_is_cleared_and_not_used() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new("damaged");
+    let (one, one_manifest) = fixture.version("one");
+    fixture.install(1, &one, &one_manifest).unwrap();
+    let (two, two_manifest) = fixture.version("two");
+    let second = fixture.install(2, &two, &two_manifest).unwrap();
+    fs::set_permissions(second.path.join("share"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::remove_file(second.path.join("share/label.txt")).unwrap();
+    // No network: the damaged newest is cleared and the next ready one is used.
+    let cached = fixture.store.cached(&VERIFY).unwrap().unwrap();
+    assert_eq!(cached.sequence, 1);
+    assert!(!second.path.exists());
+    assert!(!fixture.store.state().unwrap().versions.contains_key(&2));
+    assert!(!fixture.store.directory.join("descriptor-2.json").exists());
+    // An unlisted extra file in a ready tree is damage too.
+    fs::set_permissions(&cached.path, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(cached.path.join("extra"), b"x").unwrap();
+    assert!(fixture.store.cached(&VERIFY).unwrap().is_none());
+    assert!(!cached.path.exists());
+}
+
+#[test]
+#[cfg(unix)]
+fn a_ready_runtime_that_cannot_be_read_now_is_kept_not_cleared() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::offline("unreadable", PartKind::Runtime);
+    let (one, one_manifest) = fixture.version("one");
+    let first = fixture.install(1, &one, &one_manifest).unwrap();
+    fixture.store.switch(&first).unwrap();
+    let label = first.path.join("share/label.txt");
+    fs::set_permissions(&label, fs::Permissions::from_mode(0o000)).unwrap();
+    // A read error is not damage: the check fails, and nothing is deleted.
+    let cached = fixture.store.cached(&VERIFY);
+    let selected = fixture.store.select(&VERIFY, &());
+    let _ = fs::set_permissions(&label, fs::Permissions::from_mode(0o400));
+    let seen = format!(
+        "cached: {:?}; select: {:?}; tree kept: {}; record kept: {}; descriptor kept: {}",
+        cached
+            .as_ref()
+            .map(|part| part.as_ref().map(|p| p.sequence)),
+        selected.as_ref().map(|part| part.sequence),
+        first.path.exists(),
+        fixture.store.state().unwrap().versions.contains_key(&1),
+        fixture.store.directory.join("descriptor-1.json").exists(),
+    );
+    println!("{seen}");
+    assert!(cached.is_err() && selected.is_err(), "{seen}");
+    assert!(first.path.exists(), "{seen}");
+    assert!(
+        fixture.store.state().unwrap().versions.contains_key(&1),
+        "{seen}"
+    );
+    assert!(
+        fixture.store.directory.join("descriptor-1.json").exists(),
+        "{seen}"
+    );
+    // Once it can be read again, the same part is used.
+    let again = fixture.store.cached(&VERIFY).unwrap().unwrap();
+    assert_eq!((again.sequence, &again.path), (1, &first.path));
+    assert_eq!(fixture.store.select(&VERIFY, &()).unwrap().sequence, 1);
+    // A real content mismatch is still damage: cleared.
+    fs::set_permissions(first.path.join("share"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(&label, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(&label, b"changed").unwrap();
+    assert!(fixture.store.cached(&VERIFY).unwrap().is_none());
+    assert!(!first.path.exists());
+    assert!(!fixture.store.state().unwrap().versions.contains_key(&1));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_disk_error_reading_a_ready_parts_descriptor_or_directory_is_not_damage() {
+    let fixture = Fixture::offline("io-fault", PartKind::Runtime);
+    let (one, one_manifest) = fixture.version("one");
+    let first = fixture.install(1, &one, &one_manifest).unwrap();
+    fixture.store.switch(&first).unwrap();
+    let sidecar = fixture.store.directory.join("descriptor-1.json");
+    for (site, kind) in [
+        (SIDECAR_READ, io::ErrorKind::Other),
+        (RUNTIME_STAT, io::ErrorKind::PermissionDenied),
+    ] {
+        // The file opened (or the directory exists), but the disk fails this one read.
+        IO_FAULT.with(|fault| *fault.borrow_mut() = Some((site, kind)));
+        let cached = fixture.store.cached(&VERIFY);
+        let seen = format!(
+            "{site}: cached: {:?}; tree kept: {}; record kept: {}; descriptor kept: {}",
+            cached
+                .as_ref()
+                .map(|part| part.as_ref().map(|p| p.sequence)),
+            first.path.exists(),
+            fixture.store.state().unwrap().versions.contains_key(&1),
+            sidecar.exists(),
+        );
+        println!("{seen}");
+        assert!(
+            IO_FAULT.with(|fault| fault.borrow().is_none()),
+            "{site} was not reached"
+        );
+        assert!(cached.is_err(), "{seen}");
+        assert!(first.path.exists(), "{seen}");
+        assert!(
+            fixture.store.state().unwrap().versions.contains_key(&1),
+            "{seen}"
+        );
+        assert!(sidecar.exists(), "{seen}");
+        // Once the disk reads again, the same part is used.
+        let again = fixture.store.cached(&VERIFY).unwrap().unwrap();
+        assert_eq!((again.sequence, &again.path), (1, &first.path), "{site}");
+    }
+    // Bytes that were read and fail their check are still damage: cleared.
+    fs::remove_file(&sidecar).unwrap();
+    open_private(&sidecar, true)
+        .unwrap()
+        .write_all(b"{\"not\":\"signed\"}")
+        .unwrap();
+    assert!(fixture.store.cached(&VERIFY).unwrap().is_none());
+    assert!(!first.path.exists());
+    assert!(!fixture.store.state().unwrap().versions.contains_key(&1));
+}
+
+/// A raw tar entry with exactly the name and type given, as a hostile archive would carry.
+fn raw_entry(
+    builder: &mut tar::Builder<Vec<u8>>,
+    name: &[u8],
+    kind: tar::EntryType,
+    link: &[u8],
+    data: &[u8],
+) {
+    let mut header = tar::Header::new_old();
+    header.as_old_mut().name[..name.len()].copy_from_slice(name);
+    header.as_old_mut().linkname[..link.len()].copy_from_slice(link);
+    header.set_entry_type(kind);
+    header.set_mode(0o644);
+    header.set_size(data.len() as u64);
+    header.set_cksum();
+    builder.append(&header, data).unwrap();
+}
+
+#[test]
+#[cfg(unix)]
+fn an_unsafe_runtime_archive_is_refused_and_leaves_no_staging() {
+    let fixture = Fixture::new("hostile");
+    let hostile: [(&str, &[u8], tar::EntryType, &[u8]); 6] = [
+        ("parent", b"../escape", tar::EntryType::Regular, b""),
+        (
+            "absolute",
+            b"/tmp/openbot-escape",
+            tar::EntryType::Regular,
+            b"",
+        ),
+        (
+            "symlink",
+            b"bin/link",
+            tar::EntryType::Symlink,
+            b"/etc/passwd",
+        ),
+        (
+            "hard link",
+            b"bin/hard",
+            tar::EntryType::Link,
+            b"manifest.json",
+        ),
+        ("device", b"bin/dev", tar::EntryType::Char, b""),
+        ("fifo", b"bin/fifo", tar::EntryType::Fifo, b""),
+    ];
+    for (label, name, kind, link) in hostile {
+        let mut builder = tar::Builder::new(Vec::new());
+        raw_entry(&mut builder, name, kind, link, b"");
+        let archive = zstd::encode_all(builder.into_inner().unwrap().as_slice(), 3).unwrap();
+        let error = fixture.install(1, &archive, &digest('9')).unwrap_err();
+        assert!(
+            matches!(&error, DeliveryError::Unsafe(detail) if detail.contains("runtime archive")),
+            "{label}: {error}"
+        );
+        assert!(
+            fixture
+                .listing()
+                .iter()
+                .all(|name| !name.starts_with(".staging-")),
+            "{label}: staging left behind"
+        );
+    }
+    assert!(!Path::new("/tmp/openbot-escape").exists());
+    // A tree that verifies but carries an unlisted file is refused too.
+    let (_, manifest) = fixture.version("x");
+    let mut builder = tar::Builder::new(Vec::new());
+    let files = [
+        ("bin/server", b"#!server x".as_slice()),
+        ("share/label.txt", b"x".as_slice()),
+    ];
+    let listed: serde_json::Map<String, Value> = files
+        .iter()
+        .map(|(name, bytes)| {
+            (
+                (*name).to_owned(),
+                json!({"sha256": sha(bytes), "executable": *name == "bin/server"}),
+            )
+        })
+        .collect();
+    let manifest_bytes =
+        serde_json::to_vec_pretty(&json!({"version": 1, "files": listed})).unwrap();
+    assert_eq!(sha(&manifest_bytes), manifest);
+    for (name, bytes) in files.iter().chain(
+        [
+            (MANIFEST, manifest_bytes.as_slice()),
+            ("unlisted", b"!".as_slice()),
+        ]
+        .iter(),
+    ) {
+        let mut header = tar::Header::new_ustar();
+        header.set_mode(0o755);
+        header.set_size(bytes.len() as u64);
+        builder.append_data(&mut header, name, *bytes).unwrap();
+    }
+    let archive = zstd::encode_all(builder.into_inner().unwrap().as_slice(), 3).unwrap();
+    let error = fixture.install(1, &archive, &manifest).unwrap_err();
+    assert!(error.to_string().contains("unlisted"), "{error}");
+    assert!(fixture
+        .listing()
+        .iter()
+        .all(|name| !name.starts_with(".staging-") && name != &manifest));
+}
+
+#[test]
+#[cfg(unix)]
+fn a_store_refuses_another_parts_verify_step() {
+    let fixture = Fixture::new("context");
+    let provides = RuntimeProvides {
+        firmware: "edk2-test".into(),
+        boot_policy: "boot-v1".into(),
+    };
+    let guest = VerifyContext::Guest {
+        qemu_img: Path::new("/nonexistent/qemu-img"),
+        runtime: &provides,
+    };
+    assert!(matches!(
+        fixture.store.cached(&guest),
+        Err(DeliveryError::Unsafe(_))
+    ));
+}
+
+#[test]
+#[cfg(unix)]
+fn an_offline_start_passes_over_a_damaged_part_to_a_good_one() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::offline("offline-damaged", PartKind::Runtime);
+    let (one, one_manifest) = fixture.version("one");
+    fixture.install(1, &one, &one_manifest).unwrap();
+    let (two, two_manifest) = fixture.version("two");
+    let second = fixture.install(2, &two, &two_manifest).unwrap();
+    fixture.store.switch(&second).unwrap();
+    fs::set_permissions(second.path.join("share"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::remove_file(second.path.join("share/label.txt")).unwrap();
+    // The active part is damaged and the source cannot be reached: the good older one is used.
+    let selected = fixture.store.select(&VERIFY, &()).unwrap();
+    assert_eq!(selected.sequence, 1);
+    assert!(!second.path.exists());
+    assert!(!fixture.store.state().unwrap().versions.contains_key(&2));
+    // With no good part left, the download error is what Start reports.
+    fs::set_permissions(&selected.path, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(selected.path.join("extra"), b"x").unwrap();
+    assert!(matches!(
+        fixture.store.select(&VERIFY, &()),
+        Err(DeliveryError::RetryableMissing(_))
+    ));
+}
+
+/// Raw HTTP responses a loopback parts source sends, by request path. Any other path: 404.
+#[cfg(unix)]
+type Served = std::sync::Arc<std::sync::Mutex<BTreeMap<String, Vec<u8>>>>;
+
+/// A loopback HTTPS parts source, trusted only through its own root (a policy's `proof_root_ca`,
+/// as a proof build's). Returns (origin, root PEM, what it serves).
+#[cfg(unix)]
+fn https_parts_source(tls: &Path) -> (String, String, Served) {
+    fs::write(
+        tls.join("openssl.cnf"),
+        "[req]\ndistinguished_name = dn\n[dn]\n\
+         [ca]\nbasicConstraints = critical,CA:TRUE\nkeyUsage = critical,keyCertSign,cRLSign\n\
+         subjectKeyIdentifier = hash\n\
+         [leaf]\nbasicConstraints = critical,CA:FALSE\n\
+         keyUsage = critical,digitalSignature,keyEncipherment\nextendedKeyUsage = serverAuth\n\
+         subjectAltName = IP:127.0.0.1\nauthorityKeyIdentifier = keyid\n",
+    )
+    .unwrap();
+    let openssl = |args: &[&str]| {
+        let output = std::process::Command::new("/usr/bin/openssl")
+            .current_dir(tls)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "openssl {args:?}: {output:?}");
+    };
+    openssl(&[
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-keyout",
+        "ca.key",
+        "-out",
+        "ca.pem",
+        "-days",
+        "2",
+        "-subj",
+        "/CN=OpenBot parts fixture CA",
+        "-config",
+        "openssl.cnf",
+        "-extensions",
+        "ca",
+    ]);
+    openssl(&[
+        "req",
+        "-new",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-keyout",
+        "leaf.key",
+        "-out",
+        "leaf.csr",
+        "-subj",
+        "/CN=127.0.0.1",
+        "-config",
+        "openssl.cnf",
+    ]);
+    openssl(&[
+        "x509",
+        "-req",
+        "-in",
+        "leaf.csr",
+        "-CA",
+        "ca.pem",
+        "-CAkey",
+        "ca.key",
+        "-CAcreateserial",
+        "-days",
+        "2",
+        "-outform",
+        "DER",
+        "-out",
+        "leaf.der",
+        "-extfile",
+        "openssl.cnf",
+        "-extensions",
+        "leaf",
+    ]);
+    openssl(&[
+        "pkcs8", "-topk8", "-nocrypt", "-in", "leaf.key", "-outform", "DER", "-out", "leaf.p8",
+    ]);
+    let config = std::sync::Arc::new(
+        rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![rustls::pki_types::CertificateDer::from(
+                fs::read(tls.join("leaf.der")).unwrap(),
+            )],
+            rustls::pki_types::PrivateKeyDer::Pkcs8(fs::read(tls.join("leaf.p8")).unwrap().into()),
+        )
+        .unwrap(),
+    );
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!(
+        "https://127.0.0.1:{}",
+        listener.local_addr().unwrap().port()
+    );
+    let served = Served::default();
+    let responses = served.clone();
+    std::thread::spawn(move || {
+        for tcp in listener.incoming() {
+            let Ok(tcp) = tcp else { return };
+            let (config, responses) = (config.clone(), responses.clone());
+            std::thread::spawn(move || {
+                let connection = rustls::ServerConnection::new(config).unwrap();
+                let mut stream = rustls::StreamOwned::new(connection, tcp);
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    if stream.read(&mut byte).unwrap_or(0) == 0 {
+                        return;
+                    }
+                    head.push(byte[0]);
+                }
+                let path = String::from_utf8_lossy(&head)
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or_default()
+                    .to_owned();
+                let response = responses.lock().unwrap().get(&path).cloned();
+                let response = response.unwrap_or_else(|| {
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                        .to_vec()
+                });
+                let _ = stream.write_all(&response);
+                let _ = stream.flush();
+                stream.conn.send_close_notify();
+                let _ = stream.flush();
+            });
+        }
+    });
+    let root = fs::read_to_string(tls.join("ca.pem")).unwrap();
+    (origin, root, served)
+}
+
+#[cfg(unix)]
+fn http_ok(body: &[u8]) -> Vec<u8> {
+    let mut response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nETag: \"parts-fixture\"\r\nConnection: close\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    response.extend_from_slice(body);
+    response
+}
+
+/// A runtime store served by `https_parts_source` (and its own TLS directory), with seq 1 good
+/// and the active seq 2 damaged: the A8 offline fixture, with its source reachable.
+#[cfg(unix)]
+fn served_store_with_a_damaged_active(name: &str) -> (Fixture, PathBuf, String, Served) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let key = key();
+    let public = base64::engine::general_purpose::STANDARD.encode(key.public_key());
+    let tls = private_temp(&format!("{name}-tls"));
+    let (origin, root, served) = https_parts_source(&tls);
+    let policy = PartsPolicy::parse(
+        &example_with(|p| {
+            p["keys"] = json!([public]);
+            p["origins"] = json!([ORIGIN, origin]);
+            p["descriptors"] = json!({
+                "runtime": format!("{origin}/runtime/descriptor.json"),
+                "guest": format!("{origin}/guest/descriptor.json"),
+            });
+            p["proof_root_ca"] = root.into();
+        }),
+        MAC,
+    )
+    .unwrap();
+    let fixture = Fixture::with(name, PartKind::Runtime, key, policy);
+    let (one, one_manifest) = fixture.version("one");
+    fixture.install(1, &one, &one_manifest).unwrap();
+    let (two, two_manifest) = fixture.version("two");
+    let second = fixture.install(2, &two, &two_manifest).unwrap();
+    fixture.store.switch(&second).unwrap();
+    fs::set_permissions(second.path.join("share"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::remove_file(second.path.join("share/label.txt")).unwrap();
+    (fixture, tls, origin, served)
+}
+
+/// Stops the download once its first bytes are on disk, as Stop pressed during a Start does.
+#[cfg(unix)]
+#[derive(Default)]
+struct StopOnFirstBytes(std::sync::atomic::AtomicBool);
+
+#[cfg(unix)]
+impl Progress for StopOnFirstBytes {
+    fn bytes(&self, bytes: u64) {
+        if bytes > 0 {
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    fn stopped(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// Stop during a Start's download ends the Start: `select` does not go on with an older ready
+/// part after the person pressed Stop.
+#[test]
+#[cfg(unix)]
+fn a_stopped_download_is_not_replaced_by_an_older_part() {
+    let (fixture, tls, origin, served) = served_store_with_a_damaged_active("stopped-download");
+    let (three, three_manifest) = fixture.version("three");
+    let asset = sha(&three);
+    let mut payload = runtime_payload(3, &three_manifest, &asset, three.len() as u64);
+    payload["asset"]["uri"] = format!("{origin}/objects/{asset}.tar.zst").into();
+    {
+        let mut served = served.lock().unwrap();
+        served.insert(
+            "/runtime/descriptor.json".into(),
+            http_ok(&signed(&fixture.key, &payload)),
+        );
+        served.insert(format!("/objects/{asset}.tar.zst"), http_ok(&three));
+    }
+    let progress = StopOnFirstBytes::default();
+    let selected = fixture.store.select(&VERIFY, &progress);
+    println!(
+        "select after Stop: {:?}",
+        selected.as_ref().map(|part| part.sequence)
+    );
+    // The download really began and was stopped: its partial file is kept for a resume.
+    assert!(progress.stopped());
+    assert!(fixture.listing().contains(&format!("{asset}.partial")));
+    assert!(
+        matches!(&selected, Err(DeliveryError::RetryableMissing(detail)) if detail.contains("stopped")),
+        "a Stop must end the Start, not fall back to an older part: {:?}",
+        selected.map(|part| part.sequence)
+    );
+    let _ = remove_tree(&tls);
+}
+
+/// When the source is reachable but its descriptor cannot be used (it needs a newer Desktop, or
+/// it answers with a redirect), a good older ready part is still used, as when it is offline.
+#[test]
+#[cfg(unix)]
+fn a_good_older_part_is_used_when_the_served_part_cannot_be() {
+    /// The raw response to the descriptor request, given the store and the source's origin.
+    type Respond = fn(&Fixture, &str) -> Vec<u8>;
+    let cases: [(&str, Respond); 2] = [
+        ("newer-desktop", |fixture, origin| {
+            let mut payload = runtime_payload(3, &digest('3'), &digest('4'), 10);
+            payload["asset"]["uri"] = format!("{origin}/objects/x.tar.zst").into();
+            payload["compatibility"]["minimum_launcher"] = 2.into();
+            http_ok(&signed(&fixture.key, &payload))
+        }),
+        ("redirect", |_, origin| {
+            format!(
+                "HTTP/1.1 302 Found\r\nLocation: {origin}/elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .into_bytes()
+        }),
+    ];
+    let mut wrong = Vec::new();
+    for (case, response) in cases {
+        let (fixture, tls, origin, served) =
+            served_store_with_a_damaged_active(&format!("served-unusable-{case}"));
+        served.lock().unwrap().insert(
+            "/runtime/descriptor.json".into(),
+            response(&fixture, &origin),
+        );
+        let selected = fixture.store.select(&VERIFY, &());
+        let shown = selected
+            .as_ref()
+            .map(|part| part.sequence)
+            .map_err(|error| format!("{error:?}"));
+        println!("{case}: select: {shown:?}");
+        if shown != Ok(1) {
+            wrong.push((case, shown));
+        }
+        let _ = remove_tree(&tls);
+    }
+    assert!(
+        wrong.is_empty(),
+        "the good older part was not used: {wrong:?}"
+    );
+}
+
+/// The `qemu-img` on `PATH`, if this machine has one.
+#[cfg(unix)]
+fn qemu_img_on_path() -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|directory| directory.join("qemu-img"))
+        .find(|path| path.is_file())
+}
+
+#[test]
+#[cfg(unix)]
+fn a_ready_guest_the_image_inspector_refuses_is_passed_over() {
+    let Some(qemu_img) = qemu_img_on_path() else {
+        eprintln!("skipped: no qemu-img on PATH");
+        return;
+    };
+    let fixture = Fixture::offline("inspector-refuses", PartKind::Guest);
+    let made = fixture.base.join("made.qcow2");
+    let created = std::process::Command::new(&qemu_img)
+        .args(["create", "-q", "-f", "qcow2"])
+        .arg(&made)
+        .arg("1M")
+        .status()
+        .unwrap();
+    assert!(created.success());
+    let good = fs::read(&made).unwrap();
+    // Signed and of the signed length and SHA-256, but not an image qemu-img accepts.
+    let refused = b"not a qcow2 image".to_vec();
+    let install = |sequence: u64, bytes: &[u8]| {
+        let asset = sha(bytes);
+        let payload = json!({
+            "kind": "openbot-native-part", "version": 1, "part": "guest",
+            "sequence": sequence, "minimum_eligible_sequence": 1, "channel": "stable",
+            "host_target": MAC, "guest_target": "aarch64-unknown-linux-gnu",
+            "compatibility": {"minimum_launcher": 1, "firmware": "edk2-test",
+                              "boot_policy": "boot-v1", "data_layout": "split-data-v1"},
+            "asset": {"byte_length": bytes.len(), "sha256": asset,
+                      "uri": format!("{ORIGIN}/native/guest/{MAC}/objects/{asset}.qcow2"),
+                      "format": "qcow2"}
+        });
+        let descriptor = fixture
+            .policy
+            .verify(PartKind::Guest, &signed(&fixture.key, &payload))
+            .unwrap();
+        let path = fixture.store.ready_path(descriptor.part_identity());
+        let mut file = open_private(&path, true).unwrap();
+        file.write_all(bytes).unwrap();
+        drop(file);
+        fixture.store.commit(&descriptor).unwrap();
+        path
+    };
+    install(1, &good);
+    let second = install(2, &refused);
+    let provides = RuntimeProvides {
+        firmware: "edk2-test".into(),
+        boot_policy: "boot-v1".into(),
+    };
+    let ctx = VerifyContext::Guest {
+        qemu_img: &qemu_img,
+        runtime: &provides,
+    };
+    assert_eq!(fixture.store.cached(&ctx).unwrap().unwrap().sequence, 1);
+    assert!(!second.exists());
+    install(2, &refused);
+    assert_eq!(fixture.store.select(&ctx, &()).unwrap().sequence, 1);
+    assert!(!second.exists());
+}
+
+#[test]
+#[cfg(unix)]
+fn a_damaged_guest_is_cleared_with_the_files_derived_from_it() {
+    let fixture = Fixture::offline("damaged-guest-derived", PartKind::Guest);
+    let state = fixture.base.join("computer-vm");
+    create_private_directory(&state).unwrap();
+    // As `native_computer_vm::per_image_files`: the base copy and root overlay of each image.
+    let derived = {
+        let state = state.clone();
+        move |identity: &str| {
+            vec![
+                state.join(format!("base-{identity}.qcow2")),
+                state.join(format!("root-{identity}.qcow2")),
+                state.join(format!("root-{identity}.initialized")),
+            ]
+        }
+    };
+    let install = |sequence: u64, firmware: &str, bytes: &[u8]| {
+        let asset = sha(bytes);
+        let payload = json!({
+            "kind": "openbot-native-part", "version": 1, "part": "guest",
+            "sequence": sequence, "minimum_eligible_sequence": 1, "channel": "stable",
+            "host_target": MAC, "guest_target": "aarch64-unknown-linux-gnu",
+            "compatibility": {"minimum_launcher": 1, "firmware": firmware,
+                              "boot_policy": "boot-v1", "data_layout": "split-data-v1"},
+            "asset": {"byte_length": bytes.len(), "sha256": asset,
+                      "uri": format!("{ORIGIN}/native/guest/{MAC}/objects/{asset}.qcow2"),
+                      "format": "qcow2"}
+        });
+        let descriptor = fixture
+            .policy
+            .verify(PartKind::Guest, &signed(&fixture.key, &payload))
+            .unwrap();
+        let path = fixture.store.ready_path(descriptor.part_identity());
+        let mut file = open_private(&path, true).unwrap();
+        file.write_all(bytes).unwrap();
+        drop(file);
+        fixture.store.commit(&descriptor).unwrap();
+        // A Start booted it once: its base copy and root overlay exist.
+        for extra in derived(descriptor.part_identity()) {
+            fs::write(extra, b"derived").unwrap();
+        }
+        ReadyPart {
+            kind: PartKind::Guest,
+            sequence,
+            identity: descriptor.part_identity().to_owned(),
+            path,
+            descriptor,
+        }
+    };
+    // 1 is the running image, ready but for a firmware the runtime below does not provide, so it
+    // is kept and never checked. 2 is newer and its bytes are damaged on disk.
+    let running = install(1, "edk2-other", b"image one");
+    fixture.store.switch(&running).unwrap();
+    let damaged = install(2, "edk2-test", b"image two");
+    fs::write(&damaged.path, b"image TWO").unwrap();
+
+    // Start's guest store, as `native_computer_vm::guest_store` opens it.
+    let store = PartStore::open(
+        &fixture.base.join("parts"),
+        PartKind::Guest,
+        &fixture.policy,
+        fixture.policy.client().unwrap(),
+    )
+    .unwrap()
+    .with_derived_files(derived.clone());
+    let provides = RuntimeProvides {
+        firmware: "edk2-test".into(),
+        boot_policy: "boot-v1".into(),
+    };
+    // Never run: 2 fails its SHA-256 and 1 its firmware before any image is inspected.
+    let ctx = VerifyContext::Guest {
+        qemu_img: Path::new("/nonexistent/qemu-img"),
+        runtime: &provides,
+    };
+    let cached = store.cached(&ctx);
+    // Start's clean after a successful update.
+    let cleaned = store.clean(&derived);
+    let left = |part: &ReadyPart| {
+        derived(&part.identity)
+            .into_iter()
+            .filter(|path| path.exists())
+            .count()
+    };
+    println!(
+        "cached: {:?}; clean: {:?}; image 2 kept: {}; derived files of 2 left: {} of 3; \
+         image 1 kept: {}; derived files of 1 left: {} of 3",
+        cached
+            .as_ref()
+            .map(|part| part.as_ref().map(|part| part.sequence)),
+        cleaned,
+        damaged.path.exists(),
+        left(&damaged),
+        running.path.exists(),
+        left(&running),
+    );
+    assert!(cached.unwrap().is_none());
+    assert!(!damaged.path.exists());
+    assert_eq!(
+        left(&damaged),
+        0,
+        "the damaged image's derived files leaked"
+    );
+    assert!(running.path.exists());
+    assert_eq!(
+        left(&running),
+        3,
+        "the running image's derived files were deleted"
+    );
+
+    // One image named by two ready sequences: 3 (kept, not checked: its firmware is not provided)
+    // and 4 (damaged). Clearing 4 keeps the image 3 still names, and the files derived from it.
+    let shared = install(3, "edk2-other", b"image three");
+    install(4, "edk2-test", b"image three");
+    fs::write(&shared.path, b"image THREE").unwrap();
+    let cached = store.cached(&ctx);
+    println!(
+        "shared image: cached: {:?}; image kept: {}; derived files left: {} of 3",
+        cached
+            .as_ref()
+            .map(|part| part.as_ref().map(|part| part.sequence)),
+        shared.path.exists(),
+        left(&shared),
+    );
+    assert!(cached.unwrap().is_none());
+    assert!(shared.path.exists());
+    assert_eq!(
+        left(&shared),
+        3,
+        "files derived from a still-ready image were deleted"
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn a_floor_raise_keeps_the_running_parts_record() {
+    let fixture = Fixture::new("floor-raise");
+    let (one, one_manifest) = fixture.version("one");
+    let first = fixture.install(1, &one, &one_manifest).unwrap();
+    fixture.store.switch(&first).unwrap();
+    // An update check makes 2 ready beside the running 1, and 2 retires everything below it.
+    let (two, two_manifest) = fixture.version("two");
+    fixture.install_above(2, 2, &two, &two_manifest).unwrap();
+    // The running part's signed descriptor is still found (Start reads its provides this way).
+    let running = fixture.store.ready_descriptor(&one_manifest).unwrap();
+    assert_eq!(running.map(|descriptor| descriptor.sequence), Some(1));
+    // It is no longer selected.
+    assert_eq!(fixture.store.cached(&VERIFY).unwrap().unwrap().sequence, 2);
+}
