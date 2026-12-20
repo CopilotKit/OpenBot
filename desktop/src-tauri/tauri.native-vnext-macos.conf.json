@@ -1,7 +1,7 @@
 {
   "bundle": {
     "macOS": {
-      "minimumSystemVersion": "26.0"
+      "minimumSystemVersion": "13.5"
     }
   }
 }
