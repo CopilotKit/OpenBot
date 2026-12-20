@@ -2,9 +2,6 @@
   "bundle": {
     "macOS": {
       "minimumSystemVersion": "27.2"
-    },
-    "resources": {
-      "native-vnext/": "native-vnext/"
     }
   }
 }

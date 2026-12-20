@@ -1,0 +1,315 @@
+//! Proof builds only: the first setup without a window (spec §4, plan S4a).
+//!
+//! `openbot-desktop --self-contained-native-setup <license-file>` runs Prepare, the license import
+//! and Start on the default native installation, then checks that the backend is ready and stops
+//! it. It calls the same functions the window's commands call (`prepare_native`,
+//! `license_verifier`, `start_native`), with no WebView and no single-instance plugin, so a
+//! Windows runner without WebView2 can prove the real download path. `main` runs it before
+//! anything else of the app.
+//!
+//! Each phase prints one JSON line to stdout: `{"phase", "ok", "time_local", "seconds", ...}`,
+//! with the problem's sentence and detail when it fails. The log goes to stderr, in local time.
+//! Exit 0 once the backend reported ready with a valid license and stopped; 1 on any failure; 2
+//! on a usage error.
+//!
+//! The model Start hands OpenBot: `OPENBOT_NATIVE_SETUP_MODEL`, the same JSON the window sends
+//! (`{"provider","login","baseUrl","model","apiKey"}`). Without it, an OpenAI-compatible endpoint
+//! on `127.0.0.1:4010` (a local aimock).
+
+use crate::{
+    native_lifecycle, native_operator_license_commands::license_verifier, native_start_locked,
+    native_vnext, prepare_native, start_native, stop_native_intelligence, ChosenModel, Shell,
+};
+use openbot_desktop_lib::{
+    local_eval::{Licence, Readiness},
+    native_operator_license::Status,
+    problem::Problem,
+};
+use std::{io::Write as _, path::Path, sync::OnceLock, time::Instant};
+use time::{OffsetDateTime, UtcOffset};
+use zeroize::Zeroizing;
+
+pub(super) const FLAG: &str = "--self-contained-native-setup";
+/// `openbot-desktop --self-contained-native-update`: on a set-up installation, Start (the parts
+/// it has), check for newer parts while it runs (the update check's refresh, runtime then guest),
+/// then Restart (Stop, then Start: switch to the newest ready parts, snapshot, migrate) and wait
+/// for ready, or for the rollback onto the previous parts. Prints a `state` line after each
+/// Start (active records, last update sentence). Exit 0 when the backend is ready and stopped
+/// again, whichever parts it ended on; 1 on any failure; 2 on a usage error.
+pub(super) const UPDATE_FLAG: &str = "--self-contained-native-update";
+
+const DEFAULT_MODEL: &str = r#"{"provider":"openai-compatible","login":"endpoint","baseUrl":"http://127.0.0.1:4010/v1","model":"gpt-5.6-terra","apiKey":"synthetic-aimock-fixture"}"#;
+
+static OFFSET: OnceLock<UtcOffset> = OnceLock::new();
+
+/// Run the headless setup with `args` (after the flag) and return the process's exit code.
+/// Call it while this is the only thread: the local time's offset is read first.
+pub(super) fn setup(args: &[std::ffi::OsString]) -> i32 {
+    init();
+    let [license] = args else {
+        eprintln!("usage: openbot-desktop {FLAG} <license-file>");
+        return 2;
+    };
+    openbot_desktop_lib::client_version::set_app_version(env!("CARGO_PKG_VERSION").to_owned());
+    log::info!("[headless] proof build: native setup without a window");
+    match run(Path::new(license)) {
+        Ok(()) => 0,
+        Err(()) => 1,
+    }
+}
+
+/// While this is the only thread: on macOS and Linux the time crate refuses the local offset
+/// later. Then the log, on stderr.
+fn init() {
+    let _ = OFFSET.set(UtcOffset::current_local_offset().unwrap_or(UtcOffset::UTC));
+    let _ = log::set_boxed_logger(Box::new(StderrLog)).map(|()| {
+        log::set_max_level(log::LevelFilter::Info);
+    });
+}
+
+/// Run the headless update (`UPDATE_FLAG`) and return the process's exit code.
+pub(super) fn update(args: &[std::ffi::OsString]) -> i32 {
+    init();
+    if !args.is_empty() {
+        eprintln!("usage: openbot-desktop {UPDATE_FLAG}");
+        return 2;
+    }
+    openbot_desktop_lib::client_version::set_app_version(env!("CARGO_PKG_VERSION").to_owned());
+    log::info!("[headless] proof build: native update without a window");
+    match run_update() {
+        Ok(()) => 0,
+        Err(()) => 1,
+    }
+}
+
+fn run_update() -> Result<(), ()> {
+    let shell = Shell::default();
+    let host = phase("host", || {
+        native_vnext::NativeHost::from_build()?
+            .ok_or_else(|| Problem::refusal("This build has no native parts policy."))
+    })?;
+    let root = phase("root", || host.root(None))?;
+    let model = phase("model", chosen_model)?;
+
+    // The running installation the update check finds.
+    let running = phase("start", || {
+        native_start_locked(&shell, || start_native(&shell, &host, &root, model.clone()))
+    })
+    .and_then(|()| phase("ready", || ready(&shell)));
+    state(&host);
+    // The update check while it runs (spec §5 steps 1–2): one descriptor request per part when
+    // nothing is new, else a download beside the running parts.
+    let refreshed = running.and_then(|()| {
+        phase("refresh", || {
+            let (runtime, guest) = native_lifecycle::refresh_parts(&host, &root);
+            let (runtime, guest) = (runtime?, guest?);
+            log::info!(
+                "[headless] update check: runtime {}, Computer image {}",
+                runtime.map_or("nothing newer".into(), |sequence| format!(
+                    "{sequence} ready"
+                )),
+                guest.map_or("nothing newer".into(), |sequence| format!(
+                    "{sequence} ready"
+                ))
+            );
+            Ok(())
+        })
+    });
+    // Restart = Stop, then Start (spec §5 steps 3–6).
+    let stopped = phase("restart-stop", || stop(&shell));
+    let restarted = refreshed.and(stopped).and_then(|()| {
+        phase("restart-start", || {
+            native_start_locked(&shell, || start_native(&shell, &host, &root, model))
+        })
+    });
+    let ready_again = restarted.and_then(|()| phase("restart-ready", || ready(&shell)));
+    state(&host);
+    let stopped = phase("stop", || stop(&shell));
+    ready_again.and(stopped)
+}
+
+fn chosen_model() -> Result<ChosenModel, Problem> {
+    let given =
+        std::env::var("OPENBOT_NATIVE_SETUP_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.to_owned());
+    serde_json::from_str::<ChosenModel>(&given).map_err(|error| {
+        Problem::with(
+            "OPENBOT_NATIVE_SETUP_MODEL is not a model choice.",
+            error.to_string(),
+        )
+    })
+}
+
+/// The backend this process started reports ready with a valid license.
+fn ready(shell: &Shell) -> Result<(), Problem> {
+    let mut owned = shell.native_intelligence.lock().unwrap();
+    let report = owned
+        .as_mut()
+        .ok_or_else(|| Problem::refusal("Start left no backend running."))?
+        .report()?;
+    if report.readiness != Readiness::Ready || report.licence != Licence::Valid {
+        return Err(Problem::with(
+            "The native backend is not ready.",
+            format!(
+                "readiness {:?}, licence {:?}",
+                report.readiness, report.licence
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn stop(shell: &Shell) -> Result<(), Problem> {
+    match stop_native_intelligence(shell).intelligence {
+        None => Ok(()),
+        Some(failed) => Err(Problem::refusal(failed)),
+    }
+}
+
+/// One `state` line: each part's active record and the last update's sentence.
+fn state(host: &native_vnext::NativeHost) {
+    use openbot_desktop_lib::native_parts::PartKind;
+    let record = |kind: PartKind| {
+        host.parts_root()
+            .ok()
+            .and_then(|parts| openbot_desktop_lib::native_parts::read_active(&parts, kind).ok())
+            .flatten()
+            .map(|record| {
+                serde_json::json!({
+                    "current": record.current.sequence,
+                    "current_identity": record.current.identity,
+                    "previous": record.previous.map(|previous| previous.sequence),
+                    "failed": record.failed,
+                })
+            })
+    };
+    let line = serde_json::json!({
+        "phase": "state",
+        "time_local": local_now(),
+        "runtime": record(PartKind::Runtime),
+        "guest": record(PartKind::Guest),
+        "last_update": native_lifecycle::last_update(),
+    });
+    let mut stdout = std::io::stdout().lock();
+    let _ = writeln!(stdout, "{line}");
+    let _ = stdout.flush();
+}
+
+fn run(license: &Path) -> Result<(), ()> {
+    let shell = Shell::default();
+    let host = phase("host", || {
+        native_vnext::NativeHost::from_build()?
+            .ok_or_else(|| Problem::refusal("This build has no native parts policy."))
+    })?;
+    let root = phase("root", || host.root(None))?;
+
+    phase("prepare", || prepare_native(&shell, &host, &root))?;
+
+    phase("license", || {
+        let (root, verifier) = license_verifier(&host, Some(&root))?
+            .ok_or_else(|| Problem::refusal("Prepare left no prepared installation."))?;
+        if let Status::Valid { .. } = verifier.status(&root, None)? {
+            log::info!("[headless] the installation already has a valid license");
+            return Ok(());
+        }
+        let token = Zeroizing::new(std::fs::read_to_string(license).map_err(|error| {
+            Problem::with("Could not read the license file.", error.to_string())
+        })?);
+        match verifier.import(&root, Zeroizing::new(token.trim().to_owned()), None)? {
+            Status::Valid { .. } => Ok(()),
+            other => Err(Problem::with(
+                "The deployment license did not import as valid.",
+                serde_json::to_string(&other).unwrap_or_default(),
+            )),
+        }
+    })?;
+
+    let model = phase("model", chosen_model)?;
+
+    let started = phase("start", || {
+        native_start_locked(&shell, || start_native(&shell, &host, &root, model))
+    });
+    let ready = started.and_then(|()| phase("ready", || ready(&shell)));
+    // Whatever Start did, stop what it started before this process exits.
+    let stopped = phase("stop", || stop(&shell));
+    ready.and(stopped)
+}
+
+/// Run one phase, print its JSON line, and keep the problem's sentence when it fails.
+fn phase<T>(name: &str, work: impl FnOnce() -> Result<T, Problem>) -> Result<T, ()> {
+    let began = Instant::now();
+    let result = work();
+    let seconds = began.elapsed().as_secs_f64();
+    let line = match &result {
+        Ok(_) => serde_json::json!({
+            "phase": name,
+            "ok": true,
+            "time_local": local_now(),
+            "seconds": round(seconds),
+            "runtime_download": progress(native_lifecycle::runtime_download_progress()),
+            "guest_download": progress(crate::native_computer_vm::guest_download_progress()),
+        }),
+        Err(problem) => serde_json::json!({
+            "phase": name,
+            "ok": false,
+            "time_local": local_now(),
+            "seconds": round(seconds),
+            "problem": problem.said,
+            "detail": problem.detail,
+        }),
+    };
+    let mut stdout = std::io::stdout().lock();
+    let _ = writeln!(stdout, "{line}");
+    let _ = stdout.flush();
+    result.map_err(|_| ())
+}
+
+fn progress((bytes, size): (u64, u64)) -> serde_json::Value {
+    serde_json::json!({ "bytes": bytes, "size": size })
+}
+
+fn round(seconds: f64) -> f64 {
+    (seconds * 10.0).round() / 10.0
+}
+
+/// Now, in the computer's local time, with its offset from UTC.
+fn local_now() -> String {
+    let offset = *OFFSET.get().unwrap_or(&UtcOffset::UTC);
+    let now = OffsetDateTime::now_utc().to_offset(offset);
+    let (hours, minutes, _) = offset.as_hms();
+    let hour12 = match now.hour() % 12 {
+        0 => 12,
+        hour => hour,
+    };
+    format!(
+        "{}-{:02}-{:02} {}:{:02}:{:02} {} (UTC{}{:02}:{:02})",
+        now.year(),
+        u8::from(now.month()),
+        now.day(),
+        hour12,
+        now.minute(),
+        now.second(),
+        if now.hour() < 12 { "AM" } else { "PM" },
+        if offset.is_negative() { '-' } else { '+' },
+        hours.unsigned_abs(),
+        minutes.unsigned_abs()
+    )
+}
+
+/// The app's log, on the inherited stderr, in local time.
+struct StderrLog;
+
+impl log::Log for StderrLog {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.level() <= log::Level::Info
+    }
+
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata()) {
+            eprintln!("[{}] {} {}", local_now(), record.level(), record.args());
+        }
+    }
+
+    fn flush(&self) {
+        let _ = std::io::stderr().flush();
+    }
+}
