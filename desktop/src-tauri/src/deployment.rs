@@ -124,8 +124,8 @@ pub const IMAGE_VARIABLES: [(&str, &str); 3] = [
 
 /// Images pinned when the manifest names them, and left out when it does not.
 ///
-/// The ChatGPT plan's model service (`crate::plan::CHATGPT_PLAN_SERVICE`), which only a ChatGPT-plan
-/// installation starts. Pinned whenever the release publishes it, because unpinned its Compose
+/// The LangGraph Python image (`agent-langgraph-agui`), a service of the Compose file that Desktop
+/// never names on `up`. Pinned whenever the release publishes it, because unpinned its Compose
 /// default is a name built on this machine, and a start that raised it would have nothing to run.
 /// Not required: a release laid out by an older app, or a test manifest, need not name it, and an
 /// installation that never starts the service never reads the variable.
@@ -822,7 +822,10 @@ fn get_waiting(url: &str, stall: std::time::Duration) -> Result<Vec<u8>, Failed>
             Failed::ForNow(if timed_out(&error) && !error.is_connect() {
                 format!("{url} sent nothing for {}", said(stall))
             } else {
-                format!("could not reach {url}: {error}")
+                format!(
+                    "could not reach {url}: {}",
+                    crate::setup_cause::with_causes(&error)
+                )
             })
         })?;
     let status = response.status();
@@ -845,7 +848,10 @@ fn get_waiting(url: &str, stall: std::time::Duration) -> Result<Vec<u8>, Failed>
                 body.len()
             )
         } else {
-            format!("the download did not finish: {error}")
+            format!(
+                "the download did not finish: {}",
+                crate::setup_cause::with_causes(&error)
+            )
         })
     })?;
     Ok(body)

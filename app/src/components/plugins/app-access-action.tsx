@@ -1,3 +1,4 @@
+import { notAvailableText } from "@openbot/shared/feature-gates";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
@@ -434,10 +435,8 @@ function disabledSentence(
       : `${name} isn't fully set up yet. Set it up to finish.`;
   switch (access.unavailable) {
     case "directory_unavailable":
-      return withAdmins(
-        `${name} isn't set up yet. An admin has to turn it on.`,
-        admins,
-      );
+      // Not set up where OpenBot runs, which no admin's switch turns on (shared/feature-gates.ts).
+      return notAvailableText("appDirectory", `Connecting ${name}`);
     case "scheme_unreadable":
     case "oauth_client_missing":
     case "token_missing":

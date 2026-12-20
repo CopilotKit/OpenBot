@@ -57,26 +57,27 @@ import { randomBytes } from "node:crypto";
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  BROWSER_JOBS as BROWSER_JOB_IDS,
+  type BrowserJob,
+  browserJobOf,
+  discoveryLine,
+} from "./browser-files";
+import {
   buildTestGraph,
   entryModules,
   type TestGraph,
   testHarness,
 } from "./ci-affected";
-import {
-  type BrowserJob,
-  BROWSER_JOBS as BROWSER_JOB_IDS,
-  browserJobOf,
-  discoveryLine,
-} from "./browser-files";
-import { changedFiles } from "./release-candidate-check";
+import { mainBatch, mainRuns } from "./ci-settle";
 import { GH } from "./gh";
 import {
   FIX_LABEL,
-  RED,
   type Run as MainRun,
+  RED,
   verdicts,
   WATCHED,
 } from "./main-is-green";
+import { changedFiles } from "./release-candidate-check";
 import { type CiRun, releaseFileViolations } from "./release-ci-gate";
 
 /** How far back along the first parents a commit where a job passed is looked for. */
@@ -249,7 +250,6 @@ export const PUBLISHED_IMAGES = JSON.parse(
 export const PYTHON_HARNESSES = [
   "agent-crewai",
   "agent-claude-sdk",
-  "agent-openai-agents",
   "agent-langgraph-agui",
   "agent-llamaindex",
   "agent-agno",
@@ -1268,6 +1268,30 @@ function decideSuite(
   // files remain candidates even when those jobs run. Each browser rule has its own passing tree.
   const candidates = new Set<string>();
   const webkit = new Set<string>();
+  /*
+   * THE PULL REQUEST'S OWN CHANGES, AND NOTHING MAIN TOOK ON, CHOOSE THE TESTS IT RUNS ON ITS OWN.
+   *
+   * What changed since a job last passed reaches back to that passing commit. When the pull request
+   * has merged main in since, that is everything main took on in between, not this pull request's
+   * work: OpenBot #4096 merged a busy main in and got 230 browser tests in `tests (changed files)`,
+   * past its 25-minute limit, and a rerun did the same. Main's own push runs every job on each
+   * commit it takes (narrowPullRequest says why). So a test is owed here only for a file this pull
+   * request itself changed: its diff against where it left main (the event's base to the merge CI
+   * checks out, which is GitHub's own "Files changed", three dots from the merge base). Without that
+   * diff (fullDecision's callers always have it), the changes stand as they are.
+   */
+  let current: Change[] | undefined;
+  const ownChanges = () =>
+    (current ??= currentChanges?.().filter(
+      (change) => !isIgnored(change.path),
+    ));
+  let ownPaths: Set<string> | undefined;
+  const ownOnly = (changes: Change[]) => {
+    if (!currentChanges) return changes;
+    ownPaths ??= new Set((ownChanges() ?? []).map((change) => change.path));
+    const paths = ownPaths;
+    return changes.filter((change) => paths.has(change.path));
+  };
   const add = (
     changes: Change[] | undefined,
     browser: boolean,
@@ -1276,7 +1300,7 @@ function decideSuite(
     covered?: { has: (file: string) => boolean },
   ) => {
     if (!changes) return;
-    for (const file of testsNamedBy(changes, deps, fullJob)) {
+    for (const file of testsNamedBy(ownOnly(changes), deps, fullJob)) {
       if (isBrowserTest(file, deps) === browser && !covered?.has(file)) {
         candidates.add(file);
         if (forceWebKit && !file.startsWith("desktop/")) webkit.add(file);
@@ -1284,7 +1308,6 @@ function decideSuite(
     }
   };
   if (!run.suite) add(suiteChanges, false);
-  let current: Change[] | undefined;
   // A job that runs its full list covers the changed files in that list, whichever rule's changes
   // name them: running them again in `tests (changed files)` repeats work (the desktop setup
   // window's file alone is 12 minutes).
@@ -1310,12 +1333,7 @@ function decideSuite(
     let changes = changesFor(
       CI_RULES.find((rule) => rule.output === output) as Rule,
     );
-    if (!changes) {
-      current ??= currentChanges?.().filter(
-        (change) => !isIgnored(change.path),
-      );
-      changes = current;
-    }
+    if (!changes) changes = ownChanges();
     add(
       changes,
       true,
@@ -1326,8 +1344,7 @@ function decideSuite(
   }
   // Passing fixed lists prove nothing about files outside them, even when an older passing tree
   // is restored exactly. Keep those files owed by this PR's own diff until they join a list.
-  current ??= currentChanges?.().filter((change) => !isIgnored(change.path));
-  add(current, true, true, true, inEveryEngine(fullBrowserFiles(deps)));
+  add(ownChanges(), true, true, true, inEveryEngine(fullBrowserFiles(deps)));
 
   // A changed file in the cross-browser list runs there, in each engine it asks for, when that job
   // runs; running it again in `tests (changed files)` repeats work. When the list runs in Chromium
@@ -1421,10 +1438,15 @@ function fullBrowserFiles(
         job?.name ===
           `app (real browser, ${engineExpression}) (shard ${shardExpression} of ${WEBKIT_SHARDS})` &&
         // A draft skips the job and runs it once marked ready (scripts/runner-class.test.ts); a
-        // skipped job never passed, so it proves nothing either way.
+        // skipped job never passed, so it proves nothing either way. Main's push may wait for its
+        // batch in `settle` first (scripts/ci-settle.ts), which changes when the job starts, never
+        // what runs. It also waits for `format, lint, types` and is skipped when that fails, as the
+        // whole run is then red: that too changes when it starts, never what a passing run ran.
         [
           "needs.changes.outputs.app_browser_webkit == 'true'",
           "needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'",
+          "needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped')",
+          "needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped') && (needs.static.result == 'success' || needs.static.result == 'skipped')",
         ].includes(String(job.if)) &&
         JSON.stringify(Object.keys(matrix ?? {}).sort()) ===
           '["engine","shard"]' &&
@@ -1653,6 +1675,28 @@ function describe(changes: Change[]): string {
 // ---------------------------------------------------------------------------------------------
 // Running it in Actions.
 
+/**
+ * Where the pull request's own diff starts: main as it stood in the merge CI checks out, the merge's
+ * first parent, so the diff to the merge is exactly what the pull request adds to it. That is
+ * GitHub's own "Files changed", the three-dot diff from the merge base
+ * (docs.github.com, "About comparing branches in pull requests"). The event's `base.sha` is not: it
+ * can be a main commit older than the one GitHub merged with, and the diff from it to the merge then
+ * holds everything main took on in between as if this pull request had changed it. Anything but a
+ * merge of the pull request's head keeps the event's base.
+ */
+export function ownBase(
+  eventBase: string,
+  checkout: string | undefined,
+  head: string,
+  parentsOf: (sha: string) => string[],
+): string {
+  if (!checkout || checkout === head) return eventBase;
+  const parents = parentsOf(checkout);
+  return parents.length === 2 && parents[1] === head && parents[0]
+    ? parents[0]
+    : eventBase;
+}
+
 function exec(
   cmd: string[],
   allowedExitCode?: number,
@@ -1850,6 +1894,7 @@ function liveDeps(
           if (!present()) {
             historyCommand([
               "git",
+              // not a download: an optional read inside the history's time budget; a miss skips this tree
               "fetch",
               "--no-tags",
               "--filter=blob:none",
@@ -2140,6 +2185,22 @@ if (import.meta.main) {
       checkout: workflow === "ci" ? process.env.GITHUB_SHA : undefined,
       base: pull.base.sha,
     };
+    if (pr) {
+      // A merge Git cannot read keeps the event's base, as before, and says so.
+      pr.base = ownBase(pr.base, pr.checkout, pr.head, (sha) => {
+        try {
+          return exec(["git", "rev-list", "--parents", "--max-count=1", sha])
+            .trim()
+            .split(" ")
+            .slice(1);
+        } catch (error) {
+          console.log(
+            `::warning::Could not read the parents of ${sha}, so changes are taken from the event's base: ${error instanceof Error ? error.message : String(error)}`,
+          );
+          return [];
+        }
+      });
+    }
     if (workflow === "ci" && pr) {
       fallbackChanges = { base: pr.base, head: pr.checkout ?? pr.head };
     }
@@ -2202,6 +2263,30 @@ if (import.meta.main) {
     writeOutput(output, String(value));
   }
   writeOutput("draft", String(liveDraft(eventName, event, repository)));
+  let settleUntil = "";
+  if (
+    // Main's own run of a push, not the release's call of these checks (scripts/ci-settle.ts,
+    // mainBatch). One request, more only in a burst (mainRuns); unreadable, nothing waits.
+    workflow === "ci" &&
+    eventName === "push" &&
+    process.env.GITHUB_REF === "refs/heads/main" &&
+    process.env.WORKFLOW_NAME === "CI"
+  ) {
+    const self = Number(process.env.GITHUB_RUN_ID ?? 0);
+    const listed = mainRuns(
+      repository,
+      "ci.yml",
+      (cmd, timeoutMs) => exec(cmd, undefined, timeoutMs),
+      self,
+    );
+    if (listed) {
+      const wait = mainBatch(listed.runs, self, listed.page);
+      decision.reasons.push(`settle: ${wait.why}`);
+      if (wait.untilMs > 0)
+        settleUntil = String(Math.ceil(wait.untilMs / 1000));
+    }
+  }
+  writeOutput("settle_until", settleUntil);
   writeOutput("changed_base", decision.changedBase ?? "");
   writeOutput("tests", JSON.stringify(decision.tests));
   writeOutput("browser_tests", JSON.stringify(decision.browserTests));

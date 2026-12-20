@@ -1,5 +1,8 @@
-import { APPROVAL_CHOICES } from "@openbot/shared/approval-choices";
-import { offersStandingRule } from "@openbot/shared/standing-rule";
+import {
+  APPROVAL_CHOICES,
+  choiceWords,
+} from "@openbot/shared/approval-choices";
+import { offeredChoices, standingOf } from "@openbot/shared/standing-rule";
 import {
   approvalDetails,
   approvalItemOf,
@@ -28,6 +31,7 @@ import {
   SettingsChangeRows,
   settingsChangeOf,
 } from "@/components/settings-tools/settings-change-card";
+import { MetaLine } from "@/components/meta-line";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -62,6 +66,7 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { useBotNames } from "@/lib/agents/bot-names";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { useAppTitleOf } from "@/lib/apps/app-titles";
 import {
   type ApprovalDecision,
   type ApprovalQueueData,
@@ -254,9 +259,14 @@ function RequestRow({
   const answerWith = answerProps(decision.isPending, (choice) =>
     decision.mutate({ id: request.id, choice }),
   );
-  const words = approvalWords(request.action);
+  const titleOf = useAppTitleOf((lookup) =>
+    approvalPhrase(request.action, undefined, lookup),
+  );
+  const words = approvalWords(request.action, titleOf);
   // A share says who it goes to in its title, as its card does: "wants to hand this to Ledger Bot".
   const share = shareOf(request.action) !== null;
+  // Exactly the answers the server takes on it (`offeredChoices`).
+  const offered = offeredChoices(request);
   return (
     <Item size="sm">
       <ItemMedia variant="icon">
@@ -265,7 +275,9 @@ function RequestRow({
       <ItemContent className="min-w-0">
         <ItemTitle className="line-clamp-none">
           {botName} wants to{" "}
-          {share ? approvalPhrase(request.action) : words.action}
+          {share
+            ? approvalPhrase(request.action, undefined, titleOf)
+            : words.action}
         </ItemTitle>
         {share ? null : (
           <ItemDescription className="line-clamp-none break-all">
@@ -293,27 +305,21 @@ function RequestRow({
         </ItemFooter>
       ) : (
         <ItemFooter className="flex-wrap justify-start pl-11">
-          <Button {...answerWith("allow_once")} size="sm">
-            {APPROVAL_CHOICES.allow_once.label}
-          </Button>
-          {offersStandingRule(request.action) ? (
-            <>
-              <Button
-                {...answerWith("allow_conversation")}
-                size="sm"
-                variant="outline"
-              >
-                {APPROVAL_CHOICES.allow_conversation.label}
-              </Button>
-              <Button
-                {...answerWith("allow_always")}
-                size="sm"
-                variant="outline"
-              >
-                {APPROVAL_CHOICES.allow_always.label}
-              </Button>
-            </>
+          {offered.includes("allow_once") ? (
+            <Button {...answerWith("allow_once")} size="sm">
+              {APPROVAL_CHOICES.allow_once.label}
+            </Button>
           ) : null}
+          {standingOf(offered).map((choice) => (
+            <Button
+              key={choice}
+              {...answerWith(choice)}
+              size="sm"
+              variant="outline"
+            >
+              {choiceWords(choice, request.action.policy?.site).label}
+            </Button>
+          ))}
           <Button {...answerWith("deny")} size="sm" variant="outline">
             Deny
           </Button>
@@ -444,7 +450,7 @@ const MAC =
  * heading with the Bot's reason under it, and one box to answer in with Send in its corner. ⌘↵ or
  * Ctrl↵ sends; Escape or the close button puts it away with nothing sent.
  */
-function AnswerDialog({
+export function AnswerDialog({
   question,
   open,
   onOpenChange,
@@ -473,9 +479,10 @@ function AnswerDialog({
         <DialogHeader className="gap-3">
           <div className="flex items-center gap-2 text-muted-foreground text-xs">
             <BotOrb name={name} seed={bot?.avatarSeed || asker} size={20} />
-            <span className="font-medium text-foreground">{name}</span>
-            <span aria-hidden>·</span>
-            <span>asked {relativeTime(question.createdAt)}</span>
+            <MetaLine className="flex-1">
+              <span className="font-medium text-foreground">{name}</span>
+              <span>asked {relativeTime(question.createdAt)}</span>
+            </MetaLine>
           </div>
           <DialogTitle className="whitespace-pre-wrap text-pretty font-medium text-base leading-normal [overflow-wrap:anywhere]">
             {question.question}
@@ -554,11 +561,17 @@ function RequestAnswers({
   more?: ReactNode;
 }) {
   const decision = useMutation(decideApprovalMutationOptions(queryClient));
-  const words = approvalWords(request.action);
+  const words = approvalWords(
+    request.action,
+    useAppTitleOf((lookup) => approvalWords(request.action, lookup)),
+  );
   const handOff = request.action.policy?.behaviour === "hand_off";
   const answerWith = answerProps(decision.isPending, (choice) =>
     decision.mutate({ id: request.id, choice }),
   );
+  // Exactly the answers the server takes on it (`offeredChoices`): the menu holds its standing ones.
+  const offered = offeredChoices(request);
+  const standing = standingOf(offered);
   return (
     <>
       {decision.error ? (
@@ -580,10 +593,12 @@ function RequestAnswers({
           <Button {...answerWith("deny")} size="sm" variant="outline">
             Deny
           </Button>
-          <Button {...answerWith("allow_once")} size="sm">
-            Allow
-          </Button>
-          {offersStandingRule(request.action) ? (
+          {offered.includes("allow_once") ? (
+            <Button {...answerWith("allow_once")} size="sm">
+              Allow
+            </Button>
+          ) : null}
+          {standing.length > 0 ? (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -597,12 +612,11 @@ function RequestAnswers({
                 <IconDots />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className={ROW_MENU_WIDTH}>
-                <DropdownMenuItem {...answerWith("allow_conversation")}>
-                  {APPROVAL_CHOICES.allow_conversation.label}
-                </DropdownMenuItem>
-                <DropdownMenuItem {...answerWith("allow_always")}>
-                  {APPROVAL_CHOICES.allow_always.label}
-                </DropdownMenuItem>
+                {standing.map((choice) => (
+                  <DropdownMenuItem key={choice} {...answerWith(choice)}>
+                    {choiceWords(choice, request.action.policy?.site).label}
+                  </DropdownMenuItem>
+                ))}
                 {more ? (
                   <>
                     <DropdownMenuSeparator />
@@ -641,13 +655,18 @@ function requestReason(request: WaitingRequest): ReactNode {
  * allows something they were not shown.
  */
 function RequestBoardRow({ request }: { request: WaitingRequest }) {
-  const words = approvalWords(request.action);
+  const titleOf = useAppTitleOf((lookup) =>
+    approvalPhrase(request.action, undefined, lookup),
+  );
+  const words = approvalWords(request.action, titleOf);
   /*
    * A share is titled as its card is, who it goes to included: "Hand this to Ledger Bot". Split as
    * an action and its place, it read "Hand this to" over "Ledger Bot".
    */
   const share = shareOf(request.action) !== null;
-  const said = share ? approvalPhrase(request.action) : words.action;
+  const said = share
+    ? approvalPhrase(request.action, undefined, titleOf)
+    : words.action;
   const action = said.charAt(0).toUpperCase() + said.slice(1);
   return (
     <BoardRow

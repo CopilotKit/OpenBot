@@ -12,13 +12,14 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A run whose end never reached this browser is shown as it ended on the server, in a real browser.
  *
  * Found on OpenBot Cloud, in a phone's web view, at the highest reasoning level: a long answer
  * finished, its last events never reached the phone, and the turn ended "The Bot stopped before it
- * finished" with Carry on, under the whole answer. The server keeps how each run ended
+ * finished" with Continue, under the whole answer. The server keeps how each run ended
  * (getConversationRun), and the conversation asks it once the server says no run is going.
  *
  * The real conversation is drawn in the app's frame, bundled from the fixture beside this file, with
@@ -455,7 +456,7 @@ async function answer(request: Request): Promise<Response | undefined> {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "run-ended-unheard.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -679,7 +680,9 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               page.getByText(RUN_ENDED_UNHEARD).count(),
             ).toBe(0);
             await expectSettled(() =>
-              page.getByRole("button", { name: "Carry on" }).count(),
+              page
+                .getByRole("button", { name: "Continue", exact: true })
+                .count(),
             ).toBe(0);
             expect(
               await page.evaluate(
@@ -707,7 +710,20 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
             expect(scene.steps).toBe(1);
             expect(scene.runs).toBe(3);
             await openTo(page, "Ran a command");
-            const step = page
+            /*
+             * The turn's line counts the one command that ran, "Ran a command": the one the phone
+             * never ran is not counted (`countedSteps`). So the line is opened first, and the step
+             * is its row in the list it opens to.
+             */
+            await page
+              .locator("details:not([open]) > summary", {
+                hasText: /^Ran a command/,
+              })
+              .first()
+              .click();
+            const steps = page.getByRole("list", { name: "Tool steps" });
+            await steps.first().waitFor();
+            const step = steps
               .locator("details")
               .filter({
                 has: page.locator(":scope > summary", {
@@ -728,7 +744,9 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               page.getByText(RUN_ENDED_UNHEARD).count(),
             ).toBe(0);
             await expectSettled(() =>
-              page.getByRole("button", { name: "Carry on" }).count(),
+              page
+                .getByRole("button", { name: "Continue", exact: true })
+                .count(),
             ).toBe(0);
             // The command the phone never ran reads as not run, never as blocked: as one row of a run
             // of steps it is named by what was tried, "Run a command", never "Ran", with "Didn't
@@ -789,7 +807,9 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               page.getByText(RUN_ENDED_UNHEARD).count(),
             ).toBe(0);
             await expectSettled(() =>
-              page.getByRole("button", { name: "Carry on" }).count(),
+              page
+                .getByRole("button", { name: "Continue", exact: true })
+                .count(),
             ).toBe(0);
             // Nothing ran here, and the Bot was not asked again.
             expect(scene.steps ?? 0).toBe(0);
@@ -804,7 +824,7 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
           }
         }, 120_000);
 
-        test(`that failed still says it stopped, with Carry on, in ${engine}, ${theme}, ${window.width}px`, async () => {
+        test(`that failed still says it stopped, with Continue, in ${engine}, ${theme}, ${window.width}px`, async () => {
           scene = { ends: "fails", stored: [], endings: new Map() };
           const page = await sent(engine, theme, window);
           try {
@@ -818,7 +838,9 @@ describe.skipIf(!asked)("a run whose end never reached this browser", () => {
               stopped.getByRole("alert").textContent(),
             ).toBe(RUN_ENDED_UNHEARD);
             await expectSettled(() =>
-              stopped.getByRole("button", { name: "Carry on" }).count(),
+              stopped
+                .getByRole("button", { name: "Continue", exact: true })
+                .count(),
             ).toBe(1);
             const drawn = await stopped.evaluate((row) => {
               const rect = row.getBoundingClientRect();

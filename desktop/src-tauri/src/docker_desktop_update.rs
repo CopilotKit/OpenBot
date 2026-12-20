@@ -508,7 +508,12 @@ fn stream_to_file(
         .map_err(|error| error.to_string())?
         .get(url)
         .send()
-        .map_err(|error| format!("could not reach {url}: {error}"))?;
+        .map_err(|error| {
+            format!(
+                "could not reach {url}: {}",
+                crate::setup_cause::with_causes(&error)
+            )
+        })?;
     if !response.status().is_success() {
         return Err(format!("{url} answered {}", response.status()));
     }
@@ -519,7 +524,10 @@ fn stream_to_file(
     let mut received = 0u64;
     loop {
         let read = response.read(&mut buffer).map_err(|error| {
-            format!("the download did not finish after {received} bytes: {error}")
+            format!(
+                "the download did not finish after {received} bytes: {}",
+                crate::setup_cause::with_causes(&error)
+            )
         })?;
         if read == 0 {
             break;

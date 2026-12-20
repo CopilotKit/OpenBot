@@ -12,9 +12,10 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
- * A turn that ended in an error says so, with Carry on, however the person comes back to it: in a
+ * A turn that ended in an error says so, with Continue, however the person comes back to it: in a
  * real browser, with the real conversation, against a real HTTP server on this machine that answers
  * at the API's and the runtime's addresses.
  *
@@ -23,7 +24,7 @@ import { test } from "./renderer-crash";
  * both days so the drafts are clear.", took five more, and then its model's stream broke: the run
  * ended with a RUN_ERROR two minutes in. He had gone to start another conversation meanwhile, on
  * his phone. When he came back the conversation ended on the Bot's promise, with no notice, no
- * Carry on and nothing working: "bot says it will do additional work, but actually, it stopped
+ * Continue and nothing working: "bot says it will do additional work, but actually, it stopped
  * doing work. It just got stuck there." He typed "Still running?" to find out.
  *
  * The RUN_ERROR is not in the thread's stored messages, only in the run's events. The agent kept for
@@ -354,7 +355,7 @@ async function answer(request: Request): Promise<Response | undefined> {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "stopped-turn-return.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -517,7 +518,7 @@ async function settled(page: Page) {
   await sleep(4_000);
 }
 
-/** The notice under the turn, and its Carry on. */
+/** The notice under the turn, and its Continue. */
 async function notice(page: Page) {
   const stopped = page.getByTestId("transcript-stopped");
   return {
@@ -528,12 +529,14 @@ async function notice(page: Page) {
         : null,
     carryOn:
       (await stopped.count()) > 0
-        ? await stopped.getByRole("button", { name: "Carry on" }).count()
+        ? await stopped
+            .getByRole("button", { name: "Continue", exact: true })
+            .count()
         : 0,
   };
 }
 
-/** The notice under a turn that was stopped: its kind, its roles, and whether it offers Carry on. */
+/** The notice under a turn that was stopped: its kind, its roles, and whether it offers Continue. */
 async function quietStop(page: Page) {
   const stopped = page.getByTestId("transcript-stopped");
   const ending = page.getByRole("group", { name: "How the turn ended" });
@@ -546,7 +549,7 @@ async function quietStop(page: Page) {
     statuses: await stopped.getByRole("status").count(),
     alerts: await stopped.getByRole("alert").count(),
     carryOn: await stopped
-      .getByRole("button", { name: "Carry on", exact: true })
+      .getByRole("button", { name: "Continue", exact: true })
       .count(),
   };
 }
@@ -558,7 +561,7 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
         { width: 390, height: 844 },
         { width: 1280, height: 800 },
       ])
-        test(`says so with Carry on when the person comes back after it failed, the join slow, and after a reload, in ${engine}, ${theme}, ${window.width}px`, async () => {
+        test(`says so with Continue when the person comes back after it failed, the join slow, and after a reload, in ${engine}, ${theme}, ${window.width}px`, async () => {
           // The model's stream breaks three seconds into the run, while the person is elsewhere.
           scene = fresh({ breaksAfterMs: 3_000 });
           const browser = browsers.get(engine);
@@ -634,7 +637,7 @@ describe.skipIf(!asked)("a turn that ended in an error", () => {
 
   /*
    * A run stopped on the server ends the turn stopped, and says so once, quietly: a status, never an
-   * alert, and no Carry on. It said nothing before, which left a turn that ended part way with no
+   * alert, and no Continue. It said nothing before, which left a turn that ended part way with no
    * word of why (one notice for every way a turn ends).
    */
   for (const engine of engines)

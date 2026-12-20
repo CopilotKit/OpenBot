@@ -36,9 +36,15 @@ permissions:
 
 concurrency:
   group: desktop-upgrade-${{ github.ref }}
-  # Marking a draft ready changes no code: that run waits for the one in progress on the same head
-  # instead of cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event.action != 'ready_for_review' }}
+  # Only a newer push ends a pull request's run in progress. Marking ready, a reopen or a re-run on
+  # the same commit waits for it, and skips what it passed (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
+
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
 
 jobs:
   # The window of releases, for the nightly and on-demand runs. A pull request has a single leg, the
@@ -54,9 +60,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - id: legs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -92,9 +96,7 @@ jobs:
       - uses: $/.github/actions/stop-on-failure
         with:
           at: start
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - id: draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -140,9 +142,7 @@ jobs:
         with:
           at: start
       # Every leg: finding the previous release, and reading the images it upgrades to.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       # On a pull request, the newest published release at or below this tree's version; none when
       # nothing has been published below it, and then there is nothing to upgrade from.
       - id: from
@@ -210,6 +210,14 @@ jobs:
           set -euo pipefail
           export OPENBOT_UPGRADE_TO_IMAGES="$RUNNER_TEMP/container-images.json"
           cargo test --locked --lib upgrade::real_release -- --ignored --test-threads=1 --nocapture
+      # The database's health check as this tree's docker-compose.yml gives it, while the database
+      # stalls past the check's timeout: it must leave nothing behind that Postgres takes for a
+      # crashed server process (desktop/src-tauri/src/health_check_tests.rs). It reads this tree's
+      # file, not a release's, so one leg runs it: the pull request's, or the window's first.
+      - name: The database's health check while the database stalls
+        if: steps.from.outputs.release != '' && (github.event_name == 'pull_request' || strategy.job-index == 0)
+        working-directory: desktop/src-tauri
+        run: cargo test --locked --lib stack::real_health_check -- --ignored --nocapture
       # On a failure of its own, stops the pull request's checks at once
       # (.github/actions/stop-on-failure). It runs after `legs` did not succeed too (off a pull
       # request), and failure() counts that: no failure of this head's.

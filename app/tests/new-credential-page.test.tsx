@@ -141,6 +141,33 @@ test("a model key needs only its provider and the secret, and is saved under the
   expect(await view.findByText("The Vault")).toBeTruthy();
 });
 
+/*
+ * FOUND IN DOGFOODING (16 Dec 2026): a person was told to put an events app's API key in the Vault.
+ * The form offered a Connector key under any provider typed in ("GitHub"), and nothing reads one:
+ * an app's key goes with the app, on its own tile or in Add custom MCP. So the form saves a model
+ * key only, as the same form already does for the provider the Bots run on.
+ */
+test("there is no type to choose: no connector key can be chosen or saved", async () => {
+  serve({ provider: "openai", keyId: "openai-api-key" });
+  const view = draw();
+
+  await view.findByRole("combobox", { name: "Provider" });
+  // The only choice is the AI provider.
+  expect(
+    view.getAllByRole("combobox").map((box) => box.getAttribute("id")),
+  ).toEqual(["provider"]);
+  expect(view.queryByRole("combobox", { name: "Type" })).toBeNull();
+  expect(view.queryByRole("option", { name: "Connector" })).toBeNull();
+  expect(view.queryByRole("textbox", { name: "Key ID" })).toBeNull();
+
+  const user = userEvent.setup({ document });
+  await user.type(view.getByLabelText("Secret"), "sk-only-a-model-key");
+  await user.click(view.getByRole("button", { name: "Save credential" }));
+
+  await waitFor(() => expect(posted).toHaveLength(1));
+  expect((posted[0] as { kind: string }).kind).toBe("model");
+});
+
 test("a model key starts on Anthropic when that is what the Bots run on", async () => {
   serve({ provider: "anthropic", keyId: "openai-api-key" });
   const view = draw();

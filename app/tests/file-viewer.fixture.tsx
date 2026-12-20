@@ -5,7 +5,7 @@ import { SentFileCard } from "@/components/channels/sent-file-card";
 import { Toaster } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setCurrentOrganization } from "@/lib/organizations/current";
-import { SaveOnPhone } from "@/lib/save-on-phone";
+import { Downloads } from "@/lib/downloads";
 import { WatchedQueryClient } from "./watched-query-client";
 
 /**
@@ -40,7 +40,7 @@ if (root) {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <Toaster>
-          <SaveOnPhone />
+          <Downloads />
           <main className="mx-auto flex min-h-svh max-w-2xl flex-col gap-1 bg-background p-4 text-foreground">
             {FILES.map(([attachmentId, name, mimeType, sizeBytes]) => (
               <SentFileCard

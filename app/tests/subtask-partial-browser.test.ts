@@ -7,6 +7,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * EVERY WAY A SUBTASK CAN END, IN A REAL BROWSER, CLOSED AND OPENED, IN LIGHT AND DARK.
@@ -104,7 +105,7 @@ const SIZES = [
 ] as const;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "subtask-partial.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

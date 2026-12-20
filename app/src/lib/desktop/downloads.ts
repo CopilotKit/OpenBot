@@ -1,6 +1,10 @@
 import { useEffect } from "react";
 import { toast } from "@/components/ui/toast";
-import { desktopRefusalSaid, invokeDesktop } from "./queries";
+import {
+  desktopLacksCommand,
+  desktopRefusalSaid,
+  invokeDesktop,
+} from "./queries";
 
 /**
  * A FILE DOWNLOADED INSIDE OPENBOT DESKTOP, AND WHERE IT WENT.
@@ -10,6 +14,10 @@ import { desktopRefusalSaid, invokeDesktop } from "./queries";
  * picture, a table) was saved in Downloads and nobody was told. Seen on 2026-12-02 in OpenBot
  * Desktop 1.2.8: "click download, spinner spins, nothing happens… oh wait, they DID download to my
  * downloads folder… but it was silent".
+ *
+ * Since 2026-12-15 the page reads each of its own files itself and hands it to the desktop to save
+ * (`saveInDesktop`, from `lib/downloads.ts`), which answers with the same word; the event below is
+ * for a download the web view still makes itself (a desktop app from before, another site's file).
  *
  * Once a download ends, OpenBot Desktop dispatches `openbot:download` on the window
  * (desktop/src-tauri/src/downloads.rs). The page says where the file went, with Show in Finder (or
@@ -81,6 +89,64 @@ export function tellDownload(download: DesktopDownload) {
       onClick: () => void show(download),
     },
   });
+}
+
+/** Says a download didn't happen, and why: the server's words, or the desktop's. */
+function couldNotDownload(name: string, why: string) {
+  toast.add({
+    title: `Couldn't download ${name}`,
+    description: why || "Try again in a moment.",
+    type: "error",
+  });
+}
+
+/** The file's bytes as base64, which the desktop's command takes in its JSON. */
+function base64Of(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const url = String(reader.result ?? "");
+      resolve(url.slice(url.indexOf(",") + 1));
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * A file the page reads itself, saved by OpenBot Desktop into Downloads (`save_download`), then said
+ * with Show in Finder, as a download the desktop made itself is (`tellDownload`). A file that
+ * couldn't be read (the server refused it: gone, not yours, signed out) is said with the server's
+ * words and never saved. A desktop app from before `save_download`, or a page it doesn't let ask
+ * (the artifacts host's), hands the file to the web view's own download as before (`fallback`).
+ */
+export async function saveInDesktop(
+  reading: Promise<File>,
+  name: string,
+  fallback: (file: File) => void,
+): Promise<void> {
+  let file: File;
+  try {
+    file = await reading;
+  } catch (error) {
+    couldNotDownload(name, desktopRefusalSaid(error));
+    return;
+  }
+  let told: DesktopDownload;
+  try {
+    told = await invokeDesktop<DesktopDownload>("save_download", {
+      name: file.name,
+      data: await base64Of(file),
+    });
+  } catch (refusal) {
+    if (desktopLacksCommand(refusal)) {
+      fallback(file);
+      return;
+    }
+    couldNotDownload(file.name, desktopRefusalSaid(refusal));
+    return;
+  }
+  tellDownload(told);
 }
 
 /**

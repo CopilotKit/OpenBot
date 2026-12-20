@@ -1074,6 +1074,7 @@ def run_loopback_proof(proof_case, output):
         "caller-tool": ("openai", "gpt-4o", "openai/gpt-4o", "gpt-4o"),
         "caller-schemas": ("openai", "gpt-4o", "openai/gpt-4o", "gpt-4o"),
         "system-in-place": ("openai", "gpt-4o", "openai/gpt-4o", "gpt-4o"),
+        "app-note": ("openai", "gpt-4o", "openai/gpt-4o", "gpt-4o"),
         "namespaced-model": (
             "openai",
             "qwen/qwen3-8b",
@@ -1113,6 +1114,8 @@ def run_loopback_proof(proof_case, output):
                         if proof_case == "strict-projection"
                         else mid_thread_system_messages()
                         if proof_case == "system-in-place"
+                        else app_note_messages()
+                        if proof_case == "app-note"
                         else basic_messages()
                     ),
                     "tools": [show_note_agui_tool()]
@@ -1268,6 +1271,16 @@ def run_loopback_proof(proof_case, output):
             # The newest, as CrewAI makes it the turn's request.
             ("user", "\nCurrent Task: And after that?\n\nProvide your complete response:"),
         ], result
+    elif proof_case == "app-note":
+        # A note OpenBot added after the person's request (shared/app_note.py) is never the turn's
+        # task: the person's request is, and the note follows it, marked as OpenBot's, unframed.
+        assert [(m["role"], m.get("content")) for m in records[0]["messages"][1:]] == [
+            ("system", "You are Ada, a Bot-specific finance analyst."),
+            ("user", "\nCurrent Task: What should I review first?\n\nProvide your complete response:"),
+            ("assistant", "The ledger."),
+            ("user", "\nCurrent Task: And after that?\n\nProvide your complete response:"),
+            ("user", "<system-reminder>\nSay a line about where you are.\n</system-reminder>"),
+        ], result
     elif proof_case == "strict-projection":
         assert_provider_messages_are_projected(records[0]["messages"])
         # The picture reaches the model, just before the question CrewAI makes the request.
@@ -1362,6 +1375,21 @@ def mid_thread_system_messages():
     ]
 
 
+def app_note_messages():
+    """A thread that ends on a note OpenBot added after the person's request, marked by its id as
+    the server marks a progress reminder."""
+    return [
+        *basic_messages(),
+        {"id": "assistant-1", "role": "assistant", "content": "The ledger."},
+        {"id": "user-2", "role": "user", "content": "And after that?"},
+        {
+            "id": "openbot-send-back:progress:t1",
+            "role": "user",
+            "content": "Say a line about where you are.",
+        },
+    ]
+
+
 def strict_projection_messages():
     return [
         basic_messages()[0],
@@ -1442,6 +1470,7 @@ def assert_provider_messages_are_projected(messages):
         "gateway-model",
         "caller-schemas",
         "system-in-place",
+        "app-note",
     ],
 )
 def test_crewai_endpoint_uses_normalized_model_with_real_provider_loopback(
@@ -1499,6 +1528,7 @@ if __name__ == "__main__":
             "caller-tool",
             "caller-schemas",
             "system-in-place",
+            "app-note",
             "namespaced-model",
             "gateway-model",
         ],

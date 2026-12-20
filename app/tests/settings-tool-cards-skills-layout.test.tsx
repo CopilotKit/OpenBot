@@ -29,6 +29,7 @@ import { screenLinkLooks } from "./screen-link-style";
 import { CALLS, waitingRequests } from "./settings-tool-cards-skills.calls";
 import { SKILLS_PATH, skillBody } from "./skills-api";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The skills, learning and memory settings tools' cards hold their layout in a conversation, and
@@ -273,7 +274,7 @@ function answer(path: string): unknown {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "settings-tool-cards-skills.fixture.tsx"),
     ],

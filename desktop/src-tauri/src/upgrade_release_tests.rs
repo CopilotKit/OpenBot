@@ -25,6 +25,12 @@ cargo test --locked --lib upgrade::real_release -- --ignored --test-threads=1
 
 It runs on Docker, on the default ports a fresh installation takes (`env::Ports::default`), in its
 own Compose project, and removes its containers and volumes when it ends.
+
+BEFORE A CHANGE TO THIS FILE MERGES, run `Desktop upgrade` on its branch by hand, over every release
+in the window: `gh workflow run desktop-upgrade.yml --ref <branch>`. A pull request upgrades from
+the previous release alone, and each release has its own API and its own Compose file. On 14
+December 2026 a change here passed on its pull request's one leg and then went red the next night
+on every release from before 1.1.0, which serve preferences at another address.
 */
 
 use std::collections::BTreeMap;
@@ -91,6 +97,31 @@ fn stand_in_intelligence() -> u16 {
         }
     });
     port
+}
+
+/// Where a release keeps what the person set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Preferences {
+    /// The one API, since 1.1.0. This tree's release serves it.
+    People,
+    /// The address the app used before it, which answers `{ preferences }`.
+    Settings,
+}
+
+impl Preferences {
+    fn path(self) -> &'static str {
+        match self {
+            Self::People => "/api/v2/organizations/default/people/me/preferences",
+            Self::Settings => "/api/settings/preferences",
+        }
+    }
+
+    fn skin(self, answered: &serde_json::Value) -> serde_json::Value {
+        match self {
+            Self::People => answered["skin"].clone(),
+            Self::Settings => answered["preferences"]["skin"].clone(),
+        }
+    }
 }
 
 /// Which release a `lay_out` puts down: a published one by its tag, or this tree by its pin.
@@ -280,72 +311,149 @@ impl Installation {
         stack::service_log(&self.address, &self.root, "server", 80)
     }
 
-    /// Something the person set, written by the release through the API it has: the one API since
-    /// 1.1.0, or the address the app used before it (`/api/settings/preferences`, which answers
-    /// `{ preferences }`). Returns where it reads back, once it read back.
-    fn write_a_preference(&self, from: &str) -> &'static str {
-        let preferences = "/api/v2/organizations/default/people/me/preferences";
+    /// Something the person set, written by the release through the API it has, and read back from
+    /// it. Returns the API it was written through, which is the one to read it back from while that
+    /// release runs: a release from before 1.1.0 has only the older one, and the newer one answers
+    /// it 404 (the nightly of 15 December 2026, run 49480701601, from every release before 1.1.0;
+    /// a pull request upgrades from the previous release alone, which has both).
+    fn write_a_preference(&self, from: &str) -> Preferences {
         let skin = serde_json::json!({ "skin": "opendots" });
-        let (status, _, said) = self.send(reqwest::Method::PATCH, preferences, Some(skin.clone()));
-        let kept = if status == reqwest::StatusCode::NOT_FOUND {
-            let legacy = "/api/settings/preferences";
-            self.api(reqwest::Method::PATCH, legacy, Some(skin));
-            self.api(reqwest::Method::GET, legacy, None)["preferences"]["skin"].clone()
+        let (status, _, said) = self.send(
+            reqwest::Method::PATCH,
+            Preferences::People.path(),
+            Some(skin.clone()),
+        );
+        let written = if status == reqwest::StatusCode::NOT_FOUND {
+            self.api(
+                reqwest::Method::PATCH,
+                Preferences::Settings.path(),
+                Some(skin),
+            );
+            Preferences::Settings
         } else {
             assert!(
                 status.is_success(),
-                "{preferences} answered {status}: {said}"
+                "{} answered {status}: {said}",
+                Preferences::People.path()
             );
-            self.api(reqwest::Method::GET, preferences, None)["skin"].clone()
+            Preferences::People
         };
-        assert_eq!(kept, "opendots", "{from} kept the preference it was given");
-        preferences
+        assert_eq!(
+            self.preference(written),
+            "opendots",
+            "{from} kept the preference it was given"
+        );
+        written
+    }
+
+    /// The preference [`Self::write_a_preference`] wrote, read through `api`.
+    fn preference(&self, api: Preferences) -> serde_json::Value {
+        api.skin(&self.api(reqwest::Method::GET, api.path(), None))
+    }
+
+    /// Postgres's whole log since its container started, as Compose gives it.
+    fn postgres_log(&self) -> String {
+        let output = self
+            .address
+            .command()
+            .current_dir(&self.root)
+            .args(["compose", "-p", &self.project])
+            .args(["logs", "--no-color", "--timestamps", "postgres"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "compose logs postgres: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        // Postgres writes its log to standard error; Compose passes both on.
+        let mut log = String::from_utf8_lossy(&output.stdout).into_owned();
+        log.push_str(&String::from_utf8_lossy(&output.stderr));
+        log
     }
 
     /**
-    Make the installation's Postgres crash, for real: a client backend killed with SIGKILL, as the
-    kernel's out-of-memory killer kills one in a container engine's VM. Postgres then cuts every
-    connection, logs the crash and reinitialises; this waits until it answers again.
+    Make the installation's Postgres crash, for real, once: a client backend killed with SIGKILL, as
+    the kernel's out-of-memory killer kills one in a container engine's VM. Postgres then cuts every
+    connection, logs the crash and reinitialises.
+
+    THE CLIENT IS WAITED FOR. Postgres is the container's PID 1, so a process the `exec` leaves behind
+    is handed to the postmaster when its shell exits, and the postmaster takes any child that exits
+    with 2 or more for a crashed server process: it logs "server process (PID n) exited with exit
+    code 2" and restarts every process (PostgreSQL hackers, "PG in container w/ pid namespace is
+    init, process exits cause restart", May 2021). The `psql` whose backend is killed exits with 2.
+    Left behind, it made a crash of its own, or, reaped before the backend, took the crash's place
+    and hid its signal 9: the nightly of 15 December 2026 (runs 49480701601 and 49610997903) read
+    `Crashed` with no signal from v1.1.0, v1.1.1 and v1.2.12.
+
+    Then this waits on Postgres's own word, never a pause: its log shows the killed backend's signal 9
+    as the cause of exactly one more crash restart, and that it accepts connections again after it.
     */
     fn kill_a_backend(&self) {
+        use crate::database_health::crashes_in;
+        let before = crashes_in(&self.postgres_log(), 0).len();
         let script = r#"psql -U openbot -d openbot -c 'select pg_sleep(600)' >/dev/null 2>&1 &
+client=$!
 pid=
 for i in $(seq 1 80); do
   pid=$(psql -U openbot -d openbot -tAc "select pid from pg_stat_activity where backend_type = 'client backend' and query = 'select pg_sleep(600)' limit 1")
   [ -n "$pid" ] && break
   sleep 0.25
 done
-[ -n "$pid" ] || { echo 'no backend to kill' >&2; exit 1; }
-kill -9 "$pid""#;
-        self.compose(&["exec", "-T", "postgres", "sh", "-c", script]);
+[ -n "$pid" ] || { echo 'no backend to kill' >&2; kill "$client"; wait "$client"; exit 1; }
+kill -9 "$pid"
+wait "$client" || true
+echo "$pid""#;
+        let killed = self.compose(&["exec", "-T", "postgres", "sh", "-c", script]);
+        let cause = format!("server process (PID {killed}) was terminated by signal 9");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         loop {
-            std::thread::sleep(std::time::Duration::from_millis(500));
-            let ready = self
-                .address
-                .command()
-                .current_dir(&self.root)
-                .args(["compose", "-p", &self.project])
-                .args([
-                    "exec",
-                    "-T",
-                    "postgres",
-                    "pg_isready",
-                    "-U",
-                    "openbot",
-                    "-d",
-                    "openbot",
-                ])
-                .output()
-                .is_ok_and(|output| output.status.success());
-            if ready {
+            let log = self.postgres_log();
+            let crashes = crashes_in(&log, 0);
+            let recovered = log
+                .rfind("all server processes terminated; reinitializing")
+                .is_some_and(|at| {
+                    log[at..].contains("database system is ready to accept connections")
+                });
+            if crashes.len() > before && recovered && self.accepts_connections() {
+                assert_eq!(
+                    crashes.len(),
+                    before + 1,
+                    "one kill, one crash restart:\n{log}"
+                );
+                assert!(log.contains(&cause), "{cause}:\n{log}");
+                assert_eq!(
+                    crashes.last().and_then(|crash| crash.signal),
+                    Some(9),
+                    "the crash is the kill's own:\n{log}"
+                );
                 return;
             }
             assert!(
                 std::time::Instant::now() < deadline,
-                "Postgres did not come back after its backend was killed"
+                "Postgres did not crash and come back after backend {killed} was killed:\n{log}"
             );
+            std::thread::sleep(std::time::Duration::from_millis(250));
         }
+    }
+
+    fn accepts_connections(&self) -> bool {
+        self.address
+            .command()
+            .current_dir(&self.root)
+            .args(["compose", "-p", &self.project])
+            .args([
+                "exec",
+                "-T",
+                "postgres",
+                "pg_isready",
+                "-U",
+                "openbot",
+                "-d",
+                "openbot",
+            ])
+            .output()
+            .is_ok_and(|output| output.status.success())
     }
 
     fn health(&self) -> crate::database_health::Health {
@@ -490,25 +598,7 @@ fn an_installation_on_a_release_upgrades_to_this_tree_with_its_data_and_each_mig
     installation.target = Target::Release(from.clone());
     installation.lay_out().expect("the release lays out");
 
-    /*
-     * The plans' engines this tree's release runs. A tree's own are published only with its
-     * release, so the release before's stand in for them: published, named by the new release's
-     * list, and not downloaded by an installation that is not on a plan, as after an update to
-     * 1.2.20, where Connect then stopped at "No such image".
-     */
-    let mut listed: serde_json::Value = serde_json::from_str(&images).expect("a JSON image list");
-    let mut plan_engines = Vec::new();
-    for plan in crate::ai_connection::Plan::ALL {
-        match deployment::reference(&installation.root, plan.published_image()) {
-            Ok(reference) => {
-                listed["images"][plan.published_image()] =
-                    serde_json::json!({ "reference": reference });
-                plan_engines.push((plan, reference));
-            }
-            Err(said) => println!("{from} publishes no {plan:?} plan engine: {said}"),
-        }
-    }
-    let images: &'static str = Box::leak(listed.to_string().into_boxed_str());
+    let images: &'static str = Box::leak(images.into_boxed_str());
     let pin = deployment::pin_from(images, &commit).expect("a readable image list");
     installation.install().expect("the release's images pull");
     if let Err(problem) = installation.start() {
@@ -524,7 +614,7 @@ fn an_installation_on_a_release_upgrades_to_this_tree_with_its_data_and_each_mig
     );
 
     // Something the person set, written by the old release through the API it has.
-    let preferences = installation.write_a_preference(&from);
+    installation.write_a_preference(&from);
     let applied_before: u64 = installation
         .sql("select count(*) from drizzle.__drizzle_migrations")
         .parse()
@@ -552,9 +642,9 @@ fn an_installation_on_a_release_upgrades_to_this_tree_with_its_data_and_each_mig
     );
     assert!(!interrupted(&installation.root));
 
-    // What the old release wrote, read back from the new one.
+    // What the old release wrote, read back from the new one, through the one API it serves.
     assert_eq!(
-        installation.api(reqwest::Method::GET, preferences, None)["skin"],
+        installation.preference(Preferences::People),
         "opendots",
         "the preference {from} wrote survived the upgrade"
     );
@@ -569,67 +659,9 @@ fn an_installation_on_a_release_upgrades_to_this_tree_with_its_data_and_each_mig
         applied >= applied_before,
         "{applied} migrations recorded after the upgrade, {applied_before} before"
     );
-    /*
-     * Each plan's engine, started alone on the upgraded installation as Connect starts it the moment
-     * somebody signs in to the plan in the app (`ai_connection::prepare`): its image is not on the
-     * computer, and it is downloaded, started and healthy, while the server keeps running.
-     */
-    let mut settings = installation
-        .settings()
-        .expect("the upgraded installation's settings");
-    // A plan token, as a sign-in to a Claude plan leaves one; the engine answers its health check
-    // whatever the token is worth.
-    settings.insert(
-        "CLAUDE_CODE_OAUTH_TOKEN".into(),
-        "ci-stand-in-plan-token".into(),
-    );
-    openbot_env::write(
-        &installation.root.join(".env"),
-        &crate::ai_connection::start_settings(&installation.root),
-        &BTreeMap::new(),
-    )
-    .unwrap();
-    // The ChatGPT plan's sign-in folder, which its engine mounts.
-    std::fs::create_dir_all(installation.root.join(".langchain")).unwrap();
-    for (plan, reference) in &plan_engines {
-        assert!(
-            !crate::preparation::image_present(&installation.address, reference).unwrap(),
-            "{reference} was already on the engine: the upgrade proves nothing about Connect"
-        );
-        if let Err(problem) = stack::start_alone(
-            &installation.address,
-            &installation.root,
-            plan.alone(),
-            &settings,
-        ) {
-            panic!(
-                "the {plan:?} plan's engine did not start after the upgrade from {from}: {}\n{}",
-                problem.said,
-                detail(&problem)
-            );
-        }
-        assert!(crate::preparation::image_present(&installation.address, reference).unwrap());
-        let service = plan.alone().service;
-        let health = installation.compose(&[
-            "--profile",
-            plan.alone().profile,
-            "ps",
-            "--format",
-            "{{.Health}}",
-            service,
-        ]);
-        assert_eq!(health, "healthy", "{service}");
-    }
-    assert_eq!(
-        installation.api(reqwest::Method::GET, preferences, None)["skin"],
-        "opendots",
-        "the server kept running while the plans' engines started"
-    );
-
     println!(
-        "{from} -> {} ({commit}): moved; {applied_before} migrations before, {applied} after, each once; plan engines started: {:?}",
+        "{from} -> {} ({commit}): moved; {applied_before} migrations before, {applied} after, each once",
         pin.version,
-        plan_engines.iter().map(|(plan, _)| plan).collect::<Vec<_>>()
     );
 }
 
@@ -663,7 +695,8 @@ fn a_database_that_keeps_crashing_holds_the_update_back_until_repair_rebuilds_it
             detail(&problem)
         );
     }
-    let preferences = installation.write_a_preference(&from);
+    // Read back through the API the release has, while it runs (`write_a_preference`).
+    let written = installation.write_a_preference(&from);
     let healthy = installation.health();
     assert_eq!(healthy.cause, Cause::Healthy, "a fresh start: {healthy:?}");
 
@@ -688,10 +721,17 @@ fn a_database_that_keeps_crashing_holds_the_update_back_until_repair_rebuilds_it
         );
     }
     let crashing = installation.health();
-    println!(
-        "--- postgres log ---\n{}",
-        stack::service_log(&installation.address, &installation.root, "postgres", 40)
-    );
+    // Each crash restart and its cause, from the whole log, not its last lines.
+    let restarts: Vec<_> = installation
+        .postgres_log()
+        .lines()
+        .filter(|line| {
+            line.contains("server process (PID")
+                || line.contains("all server processes terminated; reinitializing")
+        })
+        .map(str::to_owned)
+        .collect();
+    println!("--- postgres crash restarts ---\n{}", restarts.join("\n"));
     assert!(crashing.crash_looping(), "{crashing:?}");
     assert_eq!(crashing.cause, Cause::Killed, "{crashing:?}");
     assert_eq!(crashing.signal, Some(9));
@@ -717,7 +757,7 @@ fn a_database_that_keeps_crashing_holds_the_update_back_until_repair_rebuilds_it
         from
     );
     assert_eq!(
-        installation.api(reqwest::Method::GET, preferences, None)["skin"],
+        installation.preference(written),
         "opendots",
         "the release still runs, untouched"
     );
@@ -741,7 +781,7 @@ fn a_database_that_keeps_crashing_holds_the_update_back_until_repair_rebuilds_it
         "the backup is kept on disk"
     );
     assert_eq!(
-        installation.api(reqwest::Method::GET, preferences, None)["skin"],
+        installation.preference(written),
         "opendots",
         "what {from} wrote reads back after Repair"
     );
@@ -765,7 +805,7 @@ fn a_database_that_keeps_crashing_holds_the_update_back_until_repair_rebuilds_it
         pin.version
     );
     assert_eq!(
-        installation.api(reqwest::Method::GET, preferences, None)["skin"],
+        installation.preference(Preferences::People),
         "opendots",
         "what {from} wrote survived Repair and the upgrade"
     );

@@ -129,8 +129,15 @@ permissions:
 concurrency:
   group: desktop-macos-signing-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   # A pull request's newer push replaces its dry run, freeing a macOS runner. Signing runs (tags,
-  # main, dispatch) never cancel, and every commit on main keeps its own run.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # main, dispatch) never cancel, and every commit on main keeps its own run. A reopen or a re-run
+  # on the same commit waits for the run in progress (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
+
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
 
 jobs:
   # A test is not run again on code that already passed it (the rule publishing keeps,
@@ -151,7 +158,9 @@ jobs:
       passed: ${{ steps.tree.outputs.passed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &reuse-checkout
           ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: |
@@ -159,10 +168,26 @@ jobs:
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *reuse-checkout
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       - id: tree
         name: Did the regressions pass on this tree
         env:
@@ -196,10 +221,9 @@ jobs:
       - uses: $/.github/actions/stop-on-failure
         with:
           at: start
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       - run: bun install --frozen-lockfile
         working-directory: desktop
       - run: bun run typecheck
@@ -434,10 +458,9 @@ jobs:
           umask 077
           printf '%s' "$APPLE_API_KEY_P8" > "$key"
           echo "APPLE_API_KEY_PATH=$key" >> "$GITHUB_ENV"
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       # No caches in this job, Rust or Bun: it runs on release tags, and a signed, notarized build
       # must come from the tree and the lockfiles, not from anything an earlier run left behind.
       # The standard library for the architecture this job builds, which on the Apple silicon
@@ -619,10 +642,11 @@ jobs:
   # signing lists in the same file (scripts/release-update-feed.sh).
   #
   # This job, or Desktop Windows signing's, is also where a stable release becomes Latest:
-  # publish-release.yml publishes it not Latest, so `releases/latest` keeps serving the previous
-  # signed installers until both signing runs have attached theirs, and whichever finishes second
-  # marks it (scripts/release-make-latest.sh). A candidate or beta attaches its pinned .dmg files
-  # and nothing else. The details are in desktop/scripts/publish-signed-mac.sh.
+  # publish-release.yml creates it as a draft, not Latest, so `releases/latest` keeps serving the
+  # previous signed installers until both signing runs have attached theirs, and whichever finishes
+  # second publishes it and marks it Latest in one edit (scripts/release-make-latest.sh). A
+  # candidate or beta attaches its pinned .dmg files and nothing else. The details are in
+  # desktop/scripts/publish-signed-mac.sh.
   publish:
     name: Publish latest.json
     # The signed builds, once the regressions passed, here or on this exact tree before (`reuse`).

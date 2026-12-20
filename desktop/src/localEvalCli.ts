@@ -65,6 +65,12 @@ export type LocalReason =
   // `docker container prune` removed its stopped node, and OpenBot's own database is still there
   // (`local_eval::Reason::BackendGone`). Set up again makes the backend again.
   | "backend-gone"
+  // `local renew` only, OpenBot's reading of the licence service's refusal to renew the licence
+  // that ended (`local_eval::Reason::LicenceUnverified`): Retry gets the same answer.
+  | "licence-unverified"
+  // `local renew` only, OpenBot's own check before it asks: the licence belongs to another
+  // organization than the one the CLI is signed in to (`local_eval::Reason::OtherOrganization`).
+  | "other-organization"
   | "unrecognized";
 
 /** `local_eval::Readiness`: the CLI's own end-to-end check. Running pods are not this. */
@@ -117,11 +123,12 @@ export type Shortfall = {
   freeOnDrive?: boolean;
   /** That drive is this Mac's own disk, under Docker Desktop's or Podman's machine disk. */
   mac?: boolean;
-  /**
-   * What is short is room for an update (`local_eval::update_room`): `neededGb` is what the
-   * update needs free where `diskGb` was measured.
-   */
+  /** What is short is room for an update (`local_eval::update_room`), not a first setup. */
   updating?: boolean;
+  /**
+   * With disk short: what is needed free where `diskGb` was measured, in GB, as the check that
+   * found it short judged it (an update's room, setup's, or the CLI's own figure).
+   */
   neededGb?: string;
 };
 
@@ -168,6 +175,16 @@ export type LocalReport = {
   licence: LocalLicence;
   /** A strict ISO-8601 instant, or null. */
   licenceExpiresAt: string | null;
+  /**
+   * The name of the organization the licence was issued to, when the CLI could read it. Plain,
+   * bounded text from outside: shown as text only. Absent from an older build's answer.
+   */
+  licenceOrganization?: string;
+  /**
+   * On a renewal stopped as `other-organization` or `licence-unverified`: the organization the
+   * CLI is signed in to now, by name, when it said.
+   */
+  signedInOrganization?: string;
   /**
    * On `status`: the release this app's CLI installs, when the stack runs an older one
    * (`local_eval::update_due`). Absent or null when there is nothing to update.
@@ -368,20 +385,36 @@ export function heldForRoom(report: LocalReport): Shortfall | null {
  * the approval page in the browser; this settles once the person approved it there (true) or it
  * did not finish (false).
  */
-export function signInToCopilotKit(): {
+export function signInToCopilotKit({
+  switchAccount = false,
+}: {
+  /**
+   * The CLI signs out first, so the sign-in opens the browser. Without it, a CLI signed in to
+   * another organization answers at once, still in that organization (`already_authenticated`).
+   */
+  switchAccount?: boolean;
+} = {}): {
   attempt: string;
   signedIn: Promise<boolean>;
+  /** Signed in already, with no browser: the CLI kept the sign-in it had. */
+  alreadySignedIn: Promise<boolean>;
 } {
   const attempt = crypto.randomUUID();
-  const signedIn = invoke<{ signedIn: boolean }>("sign_in_to_copilotkit", {
-    attempt,
-  }).then(
-    (answer) => answer.signedIn,
+  const answer = invoke<{ signedIn: boolean; alreadySignedIn?: boolean }>(
+    "sign_in_to_copilotkit",
+    { attempt, ...(switchAccount ? { switchAccount: true } : {}) },
+  ).then(
+    (answered) => answered,
     (rejection: unknown) => {
       throw failure(rejection);
     },
   );
-  return { attempt, signedIn };
+  const signedIn = answer.then((answered) => answered.signedIn);
+  const alreadySignedIn = answer.then(
+    (answered) => answered.signedIn && answered.alreadySignedIn === true,
+    () => false,
+  );
+  return { attempt, signedIn, alreadySignedIn };
 }
 
 /** The approval page a CopilotKit sign-in is waiting on, and the code that page shows. */

@@ -53,7 +53,20 @@ export type Turn =
        * including the first frame that carries a call's arguments, or half its frames where there
        * is no call, and then the socket is reset. Nothing after it, not even the stream's end.
        */
-      cut?: true;
+      cut?: Cut;
+      /**
+       * Where the stream is cut, the provider's own error in its place, as its wire sends one part
+       * way through an answer that began with a 200 (`streamedError` says how), and the stream ends
+       * cleanly after it: an overload or a 5xx mid-answer rather than a reset. This is the frame's
+       * payload as the provider sends it.
+       */
+      cutWith?: unknown;
+      /**
+       * Responses API: each call's arguments sent only on its `.done` events, with no deltas, and
+       * `response.completed` with an empty `output`, as the ChatGPT plan's Codex backend answers with
+       * several calls (TauricResearch/TradingAgents#1672, pydantic/pydantic-ai#9996).
+       */
+      argumentsOnlyOnDone?: boolean;
       /**
        * Anthropic: tool searches run on Anthropic's side before the step's words and calls, each a
        * `server_tool_use` block and its `tool_search_tool_result`, as Anthropic streams them.
@@ -75,7 +88,18 @@ export type Turn =
    * A 200 whose stream begins, says `text` if there is any, and then carries the provider's error
    * as its own wire sends one part way (`streamedError`).
    */
-  | { streamError: unknown; text?: string };
+  | {
+      streamError: unknown;
+      text?: string;
+      /**
+       * Responses API: the event the failure is sent as. `error` by default; `response.failed` as
+       * OpenAI sends a response that failed part way (a context too long, on OpenBot Cloud
+       * 2026-12-15), its error under `response.error`.
+       */
+      streamEvent?: "error" | "response.failed";
+    }
+  /** No answer at all: not a header, not a byte, until the caller gives up and closes. */
+  | { silent: true };
 export type Recorded = {
   path: string;
   headers: IncomingMessage["headers"];
@@ -93,15 +117,47 @@ export type FakeProvider = {
   close: () => Promise<void>;
 };
 
+/** How a stream is cut part way (see `sse`). */
+export type Cut = true | "after-first-call";
+
 /** Where a cut stream stops: after the first frame with a call's arguments in it. */
 const ARGUMENTS_FRAME =
   /function_call_arguments\.delta|input_json_delta|"arguments":"(?!")/;
 
-function sse(response: ServerResponse, frames: string[], cut?: true) {
+/**
+ * `cut`: `true` resets the socket after the first frame with a call's arguments in it;
+ * `"after-first-call"` after the frames that finish the first call and begin the next one
+ * (`afterFirstCall`, the last frame to send, as each wire's writer counts it).
+ */
+function sse(
+  response: ServerResponse,
+  frames: string[],
+  cut?: Cut,
+  afterFirstCall?: number,
+  /** Sent where the stream is cut, and the stream ended cleanly, in place of a reset. */
+  failure?: string,
+) {
   response.writeHead(200, {
     "content-type": "text/event-stream",
     "cache-control": "no-cache",
   });
+  const end = () => {
+    if (failure !== undefined) {
+      response.write(failure);
+      response.end();
+      return;
+    }
+    // Let what was sent reach the reader before the reset, which would throw away anything unsent.
+    setTimeout(() => response.socket?.resetAndDestroy(), 50);
+  };
+  if (cut === "after-first-call") {
+    if (afterFirstCall === undefined)
+      throw new Error("This wire has no first call to cut after.");
+    for (const frame of frames.slice(0, afterFirstCall + 1))
+      response.write(frame);
+    end();
+    return;
+  }
   if (cut) {
     const at = frames.findIndex((frame) => ARGUMENTS_FRAME.test(frame));
     const sent = frames.slice(
@@ -109,8 +165,7 @@ function sse(response: ServerResponse, frames: string[], cut?: true) {
       at >= 0 ? at + 1 : Math.ceil(frames.length / 2),
     );
     for (const frame of sent) response.write(frame);
-    // Let what was sent reach the reader before the reset, which would throw away anything unsent.
-    setTimeout(() => response.socket?.resetAndDestroy(), 50);
+    end();
     return;
   }
   for (const frame of frames) response.write(frame);
@@ -124,7 +179,7 @@ const named = (name: string, value: unknown) =>
 function chatCompletions(
   response: ServerResponse,
   body: Record<string, unknown>,
-  turn: { text?: string; calls?: Call[]; cut?: true },
+  turn: { text?: string; calls?: Call[]; cut?: Cut; cutWith?: unknown },
 ) {
   const model = String(body.model ?? "model");
   const base = {
@@ -240,17 +295,31 @@ function chatCompletions(
     }),
   );
   frames.push("data: [DONE]\n\n");
-  sse(response, frames, turn.cut);
+  sse(
+    response,
+    frames,
+    turn.cut,
+    undefined,
+    turn.cutWith === undefined ? undefined : data(turn.cutWith),
+  );
 }
 
 function responses(
   response: ServerResponse,
   body: Record<string, unknown>,
-  turn: { text?: string; calls?: Call[]; reasoning?: Reasoning[]; cut?: true },
+  turn: {
+    text?: string;
+    calls?: Call[];
+    reasoning?: Reasoning[];
+    cut?: Cut;
+    cutWith?: unknown;
+    argumentsOnlyOnDone?: boolean;
+  },
 ) {
   const model = String(body.model ?? "model");
   const output: Record<string, unknown>[] = [];
   const events: Record<string, unknown>[] = [];
+  let afterFirstCall: number | undefined;
   const shell = {
     id: "resp_fake",
     object: "response",
@@ -349,12 +418,15 @@ function responses(
       output_index: index,
       item: { ...item, status: "in_progress", arguments: "" },
     });
-    events.push({
-      type: "response.function_call_arguments.delta",
-      output_index: index,
-      item_id: id,
-      delta: args,
-    });
+    // In pieces, as OpenAI streams a call's arguments: a cut after the first is a call half written.
+    if (!turn.argumentsOnlyOnDone)
+      for (const piece of args.match(/.{1,12}/gs) ?? [""])
+        events.push({
+          type: "response.function_call_arguments.delta",
+          output_index: index,
+          item_id: id,
+          delta: piece,
+        });
     events.push({
       type: "response.function_call_arguments.done",
       output_index: index,
@@ -367,13 +439,16 @@ function responses(
       item,
     });
     output.push(item);
+    // Cut after the first call is done and the next one is added, before any of its arguments.
+    if (afterFirstCall === undefined) afterFirstCall = events.length;
   }
   events.push({
     type: "response.completed",
     response: {
       ...shell,
       status: "completed",
-      output,
+      // The Codex backend's `response.completed` lists nothing: each item came on its own events.
+      output: turn.argumentsOnlyOnDone ? [] : output,
       usage: { input_tokens: 3, output_tokens: 2, total_tokens: 5 },
     },
   });
@@ -383,6 +458,9 @@ function responses(
       named(String(event.type), { ...event, sequence_number: index }),
     ),
     turn.cut,
+    afterFirstCall,
+    // The Responses API's own `event: error` part way through an answer.
+    turn.cutWith === undefined ? undefined : named("error", turn.cutWith),
   );
 }
 
@@ -394,7 +472,8 @@ function anthropic(
     calls?: Call[];
     stop?: string;
     thinking?: Thinking[];
-    cut?: true;
+    cut?: Cut;
+    cutWith?: unknown;
     serverSearches?: number;
     usage?: {
       start?: Record<string, unknown>;
@@ -515,6 +594,7 @@ function anthropic(
     );
     index += 1;
   }
+  let afterFirstCall: number | undefined;
   for (const call of turn.calls ?? []) {
     frames.push(
       named("content_block_start", {
@@ -540,6 +620,8 @@ function anthropic(
       named("content_block_stop", { type: "content_block_stop", index }),
     );
     index += 1;
+    // Cut after the first call's block stops and the next one starts with its first piece.
+    if (afterFirstCall === undefined) afterFirstCall = frames.length + 1;
   }
   const stop = turn.stop ?? (turn.calls?.length ? "tool_use" : "end_turn");
   frames.push(
@@ -550,12 +632,19 @@ function anthropic(
     }),
   );
   frames.push(named("message_stop", { type: "message_stop" }));
-  sse(response, frames, turn.cut);
+  sse(
+    response,
+    frames,
+    turn.cut,
+    afterFirstCall,
+    // Anthropic's own `event: error` part way through a message (an `overloaded_error`).
+    turn.cutWith === undefined ? undefined : named("error", turn.cutWith),
+  );
 }
 
 function gemini(
   response: ServerResponse,
-  turn: { text?: string; calls?: Call[]; stop?: string; cut?: true },
+  turn: { text?: string; calls?: Call[]; stop?: string; cut?: Cut },
 ) {
   const frames: string[] = [];
   if (turn.text) {
@@ -623,7 +712,11 @@ function streamedError(
   response: ServerResponse,
   path: string,
   body: Record<string, unknown>,
-  turn: { streamError: unknown; text?: string },
+  turn: {
+    streamError: unknown;
+    text?: string;
+    streamEvent?: "error" | "response.failed";
+  },
 ) {
   const model = String(body.model ?? "model");
   const frames: string[] = [];
@@ -683,7 +776,7 @@ function streamedError(
           output: [],
         },
       }),
-      named("error", turn.streamError),
+      named(turn.streamEvent ?? "error", turn.streamError),
     );
   } else {
     /*
@@ -969,12 +1062,17 @@ export async function fakeProvider(
       return;
     }
     const turn = respond(recorded, requests.length - 1);
+    if ("silent" in turn) return;
     if ("status" in turn) {
       response.writeHead(turn.status, {
         "content-type": "application/json",
         ...(turn.headers ?? {}),
       });
-      response.end(JSON.stringify(turn.body));
+      // A proxy's own page (Cloudflare's 530) is HTML, sent as it is; a provider's error is JSON.
+      const page =
+        typeof turn.body === "string" &&
+        /text\/html/.test(turn.headers?.["content-type"] ?? "");
+      response.end(page ? (turn.body as string) : JSON.stringify(turn.body));
       return;
     }
     if ("streamError" in turn)
@@ -1000,7 +1098,12 @@ export async function fakeProvider(
   return {
     base: `http://127.0.0.1:${port}`,
     requests,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        // A request left unanswered on purpose (`silent`) holds its connection open.
+        server.closeAllConnections();
+      }),
   };
 }
 

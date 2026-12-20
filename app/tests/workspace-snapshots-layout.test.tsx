@@ -7,6 +7,7 @@ import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A Bot's saved copies hold their layout, drawn by a real Chromium with the app's stylesheet: the
@@ -30,7 +31,7 @@ const PHONE = { width: 390, height: 844 };
 const THEMES = ["light", "dark"] as const;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "workspace-snapshots-layout.fixture.tsx"),
     ],

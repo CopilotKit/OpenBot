@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use openbot_desktop_lib::{engine, local_eval, quiet, telemetry, usage_data};
+use openbot_desktop_lib::setup_cause::SetupCause;
+use openbot_desktop_lib::{engine, local_eval, local_update, quiet, telemetry, usage_data};
 use tauri::Manager;
 
 pub struct DesktopTelemetry {
@@ -82,6 +83,21 @@ impl DesktopTelemetry {
         self.emitter
             .snapshot()
             .map(|state| state.queue.into_iter().map(|event| event.data).collect())
+            .unwrap_or_default()
+    }
+
+    /// The engine each queued event says, in order.
+    #[cfg(test)]
+    pub(crate) fn queued_engines(&self) -> Vec<telemetry::Engine> {
+        self.emitter
+            .snapshot()
+            .map(|state| {
+                state
+                    .queue
+                    .into_iter()
+                    .map(|event| event.context.engine)
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -186,6 +202,7 @@ fn open_then_launch<R: tauri::Runtime>(
         log::warn!("[telemetry] local setup telemetry could not initialize");
         return;
     }
+    follow_the_engine(app);
     // The same reading of the choice that opened the state: one decision for the launch.
     first_screen(app, setup_ended);
 }
@@ -616,6 +633,12 @@ pub fn record<R: tauri::Runtime>(app: &tauri::AppHandle<R>, event: telemetry::Ev
     saved_then_sent(app, |emitter| emitter.record(event));
 }
 
+/// OpenBot started on this computer: `activated` as ever, then, the one time it is kept,
+/// `setup_finished` `this_computer` (`Telemetry::record_activated`).
+pub fn activated<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    saved_then_sent(app, |emitter| emitter.record_activated());
+}
+
 /// Setup ended with a connection the app now keeps (`desktop_connected::keep`): the open setup
 /// session closes without a `setup_abandoned` (`Telemetry::end_setup_session`).
 pub fn setup_ended<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
@@ -662,8 +685,12 @@ fn saved_then_sent<R: tauri::Runtime>(
     }
 }
 
-pub fn observe_engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>, status: &engine::EngineStatus) {
-    let engine = status.address.as_ref().map(|address| address.engine);
+/**
+The engine every event says from here on, and the one OpenBot's server is told it runs on: the
+engine an engine check found (`observe_engine`), the engine the app settled on wherever it did
+(`follow_the_engine`), or at launch the engine the installation was set up on (`installed_engine`).
+*/
+pub fn engine_in_use<R: tauri::Runtime>(app: &tauri::AppHandle<R>, engine: Option<engine::Engine>) {
     let kind = match engine {
         Some(engine::Engine::Docker) => telemetry::Engine::Docker,
         Some(engine::Engine::Podman) => telemetry::Engine::Podman,
@@ -678,6 +705,46 @@ pub fn observe_engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>, status: &eng
             );
         }
     }
+}
+
+/**
+The engine the app settles on, wherever it does, is the engine every event says (`engine_in_use`).
+
+Before, only setup's engine check said it (`observe_engine`). A relaunch that found OpenBot's Podman
+machine stopped started it and ran Start without that check, so every event of that launch said no
+engine, as if there were none, and the failure that followed could not be told apart from a
+computer with no engine at all.
+*/
+pub fn follow_the_engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let app = app.clone();
+    openbot_desktop_lib::local_eval::when_engine_used(move |engine| {
+        engine_in_use(&app, Some(engine));
+    });
+}
+
+/// At launch, before anything asks the engine: the one the installation in `root` was set up on
+/// (`preparation::saved_engine`), so a launch's first events say it. Nothing for one never set up.
+pub fn installed_engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>, root: &std::path::Path) {
+    if let Some(engine) = openbot_desktop_lib::preparation::saved_engine(root) {
+        engine_in_use(app, Some(engine));
+    }
+}
+
+/// An engine check's answer: the event that says it, and the engine every later event says. An
+/// engine that is there and not answering (OpenBot's Podman machine stopped) is that engine, not
+/// answering, never "none", which is for a computer with no engine.
+pub fn observe_engine<R: tauri::Runtime>(app: &tauri::AppHandle<R>, status: &engine::EngineStatus) {
+    let engine = status
+        .address
+        .as_ref()
+        .map(|address| address.engine)
+        .or(status.engine);
+    let kind = match engine {
+        Some(engine::Engine::Docker) => telemetry::Engine::Docker,
+        Some(engine::Engine::Podman) => telemetry::Engine::Podman,
+        None => telemetry::Engine::None,
+    };
+    engine_in_use(app, engine);
     record(
         app,
         telemetry::EventData::EngineDetected {
@@ -704,6 +771,13 @@ pub struct SetupFailure {
     /// The installation's most telling container, read when the failure is at a step that runs
     /// them (`reads_containers`).
     pub container: Option<telemetry::ContainerReport>,
+    /// What the real error named, the cause that also chose what the person read.
+    pub cause: Option<SetupCause>,
+    /// For a failed CLI call: the step its `cli.log` says failed, and how it ended.
+    pub cli_step: Option<telemetry::CliStep>,
+    pub cli_step_reason: Option<telemetry::CliStepReason>,
+    /// For a Start whose server never got ready: what its wait last got (`stack::ServerWait`).
+    pub server_wait: Option<openbot_desktop_lib::stack::ServerWait>,
 }
 
 impl SetupFailure {
@@ -718,7 +792,68 @@ impl SetupFailure {
             cli_failure: None,
             resources: None,
             container: None,
+            cause: None,
+            cli_step: None,
+            cli_step_reason: None,
+            server_wait: None,
         }
+    }
+
+    /// With what a Start's wait for its server last got.
+    pub fn with_server_wait(mut self, wait: openbot_desktop_lib::stack::ServerWait) -> Self {
+        self.server_wait = Some(wait);
+        self
+    }
+
+    /**
+    A failure at `step` whose real error is `error`, the words the engine, the system or OpenBot's
+    own check said (a `Problem`'s detail, a row's logged text), with OpenBot's own sentence `said`
+    only where there are no such words. Its cause and class come from the error, never from a
+    sentence that replaced it.
+    */
+    pub fn of_error(step: telemetry::FailingStep, error: Option<&str>, said: &str) -> Self {
+        let cause = error
+            .and_then(SetupCause::of)
+            .or_else(|| SetupCause::of(said));
+        Self::caused(step, cause)
+    }
+
+    /// A failure at `step` with the cause already read (`StepOutcome::cause`).
+    pub fn caused(step: telemetry::FailingStep, cause: Option<SetupCause>) -> Self {
+        Self {
+            cause,
+            ..Self::new(step, class_for(step, cause))
+        }
+    }
+
+    /// A failure the backend's CLI reported or failed on, with the step its `cli.log` says failed
+    /// during the call (`local_eval::take_failed_step`): its name and how it ended, and the cause
+    /// the CLI's own error names. Neither the error nor the step's own name, if it is not one the
+    /// list knows, leaves this computer. A class the CLI's answer didn't give is taken from the
+    /// cause, else from what the step is about.
+    pub fn with_cli_step(mut self, failed: Option<local_update::FailedStep>) -> Self {
+        let Some(failed) = failed else {
+            return self;
+        };
+        let step = telemetry::CliStep::named(&failed.step);
+        self.cli_step = Some(step);
+        self.cli_step_reason = Some(telemetry::CliStepReason::of(
+            failed.reason.as_deref(),
+            failed.exit_code,
+        ));
+        if self.cause.is_none() {
+            self.cause = failed.message.as_deref().and_then(SetupCause::of);
+        }
+        if self.error_class == telemetry::SetupErrorClass::Unknown {
+            if let Some(class) = self
+                .cause
+                .and_then(SetupCause::class)
+                .or_else(|| class_of_cli_step(step))
+            {
+                self.error_class = class;
+            }
+        }
+        self
     }
 
     fn event(&self, step: telemetry::Step) -> telemetry::EventData {
@@ -732,6 +867,10 @@ impl SetupFailure {
             service: self.container.map(|container| container.service),
             service_state: self.container.map(|container| container.state),
             exit_code: self.container.and_then(|container| container.exit_code),
+            cause: self.cause,
+            cli_step: self.cli_step,
+            cli_step_reason: self.cli_step_reason,
+            server_wait: self.server_wait,
         }
     }
 }
@@ -834,19 +973,25 @@ pub fn unreported_failure<R: tauri::Runtime>(
     if cancelled || failures_recorded(app) != before {
         return;
     }
-    let text = format!(
-        "{}\n{}",
-        problem.said,
-        problem.detail.as_deref().unwrap_or("")
-    );
     setup_failed(
         app,
-        SetupFailure::new(failing_step, class_of_row(failing_step, &text)),
+        SetupFailure::of_error(failing_step, problem.detail.as_deref(), &problem.said),
     );
 }
 
-/// The class of a failure at `step`: what the step is about, else what its words say.
+/// The class of a failure at `step` whose words are `text`: what the step is about, else what the
+/// cause the words name says.
+#[cfg(test)]
 pub fn class_of_row(step: telemetry::FailingStep, text: &str) -> telemetry::SetupErrorClass {
+    class_for(step, SetupCause::of(text))
+}
+
+/// The class of a failure at `step` with `cause`: what the step is about, unless the cause says
+/// more. A permission or a full disk says more under any step.
+pub fn class_for(
+    step: telemetry::FailingStep,
+    cause: Option<SetupCause>,
+) -> telemetry::SetupErrorClass {
     use telemetry::{FailingStep as S, SetupErrorClass as C};
     let by_step = match step {
         S::InstallEngine => C::EngineInstallFailed,
@@ -855,90 +1000,41 @@ pub fn class_of_row(step: telemetry::FailingStep, text: &str) -> telemetry::Setu
         S::Images => C::ImagePullFailed,
         _ => C::Unknown,
     };
-    match (by_step, class_of_text(text)) {
-        // The words say more than the step does: a permission or a full disk under any step.
+    match (by_step, cause.and_then(SetupCause::class)) {
         (_, Some(said @ (C::PermissionDenied | C::InsufficientResources))) => said,
         (C::Unknown, Some(said)) => said,
         (by_step, _) => by_step,
     }
 }
 
-/**
-A failure's class from its words, as engines, registries and the operating system say them. Only the
-class leaves this function; the words are never recorded.
-*/
+/// A failure's class from its words (`SetupCause::of`). Only the class leaves this function; the
+/// words are never recorded.
+#[cfg(test)]
 pub fn class_of_text(text: &str) -> Option<telemetry::SetupErrorClass> {
+    SetupCause::of(text).and_then(SetupCause::class)
+}
+
+/// What a CLI step is about, for a failure whose error names no cause.
+fn class_of_cli_step(step: telemetry::CliStep) -> Option<telemetry::SetupErrorClass> {
     use telemetry::SetupErrorClass as C;
-    let text = text.to_ascii_lowercase();
-    let any = |needles: &[&str]| needles.iter().any(|needle| text.contains(needle));
-    if any(&[
-        "no space left on device",
-        "disk is full",
-        "not enough space",
-        "insufficient disk",
-        "out of memory",
-        "cannot allocate memory",
-        "insufficient memory",
-    ]) {
-        return Some(C::InsufficientResources);
-    }
-    if any(&[
-        "pull access denied",
-        "manifest unknown",
-        "manifest for",
-        "error pulling",
-        "failed to pull",
-        "toomanyrequests",
-        "error response from daemon: pull",
-        "no matching manifest",
-        "unauthorized: authentication required",
-        "could not download",
-    ]) {
-        return Some(C::ImagePullFailed);
-    }
-    if any(&[
-        "no such host",
-        "could not resolve",
-        "temporary failure in name resolution",
-        "name resolution",
-        "network is unreachable",
-        "tls handshake timeout",
-        "i/o timeout",
-        "dial tcp",
-        "connection reset",
-        "econnreset",
-        "enotfound",
-        "eai_again",
-        "certificate verify failed",
-        "x509:",
-        "proxyconnect",
-        "offline",
-    ]) {
-        return Some(C::NetworkUnavailable);
-    }
-    if any(&[
-        "permission denied",
-        "access is denied",
-        "access denied",
-        "operation not permitted",
-        "eacces",
-        "eperm",
-        "requires administrator",
-        "not an administrator",
-    ]) {
-        return Some(C::PermissionDenied);
-    }
-    if any(&[
-        "cannot connect to the docker daemon",
-        "is the docker daemon running",
-        "docker daemon is not running",
-        "engine is not answering",
-        "cannot connect to podman",
-        "podman machine is not running",
-    ]) {
-        return Some(C::EngineUnavailable);
-    }
-    None
+    Some(match step.as_str() {
+        "engine_check"
+        | "docker_check"
+        | "host_loopback_check"
+        | "cluster_discovery"
+        | "cluster_create"
+        | "cluster_resume"
+        | "kubeconfig"
+        | "runtime_inspect"
+        // A resource check that failed is one the engine could not run (the storage check's
+        // container exited 125), never a shortage: the CLI says a shortage as
+        // `LOCAL_DOCKER_RESOURCES_SHORT`, which is classed from its reason.
+        | "resource_check"
+        | "engine_storage_check" => C::EngineUnavailable,
+        "release_download" | "chart_download" | "candidate_chart_download" => C::NetworkUnavailable,
+        "image_download" | "system_image_download" | "system_image_tag" => C::ImagePullFailed,
+        _ => return None,
+    })
 }
 
 pub fn cli_failure(failure: local_eval::Failure) -> telemetry::CliFailure {
@@ -993,6 +1089,55 @@ pub fn cli_reason(reason: local_eval::Reason) -> telemetry::CliReason {
         // OpenBot's own reading of a failure the CLI reported as this.
         R::StackLost => T::LocalCommandFailed,
         R::BackendGone => T::LocalCommandFailed,
+        R::LicenceUnverified => T::LocalCommandFailed,
+        // OpenBot's own check before a renewal; no CLI call answered it, and it never stops setup.
+        R::OtherOrganization => T::Unrecognized,
+    }
+}
+
+/**
+One renewal OpenBot asked for (`crate::renew_licence`), and how it ended, as a `licence_renewal`:
+`by` OpenBot on its own, or with the agreement the person accepted; the outcome, by the one step it
+leaves the person; and the CLI's closed reason or the desktop's closed failure category. Names only:
+never the CLI's words, an organization, an id or an email.
+
+Before this, a renewal that failed sent nothing at all (it is not a setup step, so never a
+`setup_failed`), and 32 installs on 4.36.0-pre.c18d337 could not renew for a week with nothing
+said about why.
+*/
+pub fn licence_renewal(
+    accepted: bool,
+    report: &Result<local_eval::Report, local_eval::Failure>,
+) -> telemetry::EventData {
+    use telemetry::RenewalOutcome as O;
+    let by = if accepted {
+        telemetry::RenewalBy::Accepted
+    } else {
+        telemetry::RenewalBy::Own
+    };
+    let (outcome, cli_reason, cli_failure) = match report {
+        Ok(report) if report.outcome == local_eval::Outcome::Completed => (O::Renewed, None, None),
+        // OpenBot's own check: nothing was asked of the CLI, so it has no reason to give.
+        Ok(report) if report.reason == Some(local_eval::Reason::OtherOrganization) => {
+            (O::OtherOrganization, None, None)
+        }
+        Ok(report) => (
+            match report.reason {
+                Some(local_eval::Reason::AuthenticationRequired) => O::AsksSignIn,
+                Some(local_eval::Reason::EulaAcceptanceRequired) => O::AsksAgreement,
+                Some(local_eval::Reason::LicenceUnverified) => O::LicenceUnverified,
+                _ => O::Failed,
+            },
+            report.reason.map(cli_reason),
+            None,
+        ),
+        Err(failure) => (O::Failed, None, Some(cli_failure(*failure))),
+    };
+    telemetry::EventData::LicenceRenewal {
+        outcome,
+        by,
+        cli_reason,
+        cli_failure,
     }
 }
 
@@ -1048,7 +1193,7 @@ fn needed(cpu_short: bool, memory_short: bool, disk_short: bool) -> telemetry::R
         cpu_available_millis: None,
         memory_needed_mib: local_eval::MIN_ENGINE_MEMORY_BYTES / MIB,
         memory_available_mib: None,
-        disk_needed_mib: local_eval::MIN_ENGINE_FREE_DISK_BYTES / MIB,
+        disk_needed_mib: local_eval::STACK_DISK_BYTES / MIB,
         disk_available_mib: None,
     }
 }
@@ -1062,12 +1207,15 @@ pub fn resources_of_shortfall(shortfall: &local_eval::Shortfall) -> telemetry::R
             .filter(|value| value.is_finite() && *value >= 0.0)
             .map(|value| (value * scale).floor() as u64)
     };
+    let needed = needed(shortfall.cpu, shortfall.memory, shortfall.disk);
     telemetry::Resources {
         disk_nearly_full: shortfall.nearly_full,
         cpu_available_millis: number(&shortfall.cpus, 1000.0),
         memory_available_mib: number(&shortfall.memory_gb, 1024.0),
         disk_available_mib: number(&shortfall.disk_gb, 1024.0),
-        ..needed(shortfall.cpu, shortfall.memory, shortfall.disk)
+        // What the check that found it short asked for, else setup's own figure.
+        disk_needed_mib: number(&shortfall.needed_gb, 1024.0).unwrap_or(needed.disk_needed_mib),
+        ..needed
     }
 }
 
@@ -1082,6 +1230,9 @@ pub fn resources_of_measure(
         cpu_available_millis: Some(measured.cpus.saturating_mul(1000)),
         memory_available_mib: Some(measured.memory_bytes / MIB),
         disk_available_mib: measured.free_disk_bytes.map(|free| free / MIB),
+        disk_needed_mib: measured
+            .needed_disk_bytes
+            .map_or(local_eval::STACK_DISK_BYTES / MIB, |needed| needed / MIB),
         ..needed(cpu, memory, disk)
     }
 }
@@ -1130,12 +1281,29 @@ pub fn report_failure(
     result: &Result<local_eval::Report, local_eval::Failure>,
 ) -> Option<SetupFailure> {
     match result {
+        // With the cause the CLI's own error names, ahead of its log's (`with_cli_step`).
         Ok(report) => reported_failure(
             failing_step,
             report.outcome,
             report.reason,
             report.shortfall.as_ref(),
-        ),
+        )
+        .map(|failure| match report.cause {
+            Some(cause) if failure.resources.is_none() => {
+                let class = match failure.error_class {
+                    telemetry::SetupErrorClass::Unknown => {
+                        cause.class().unwrap_or(failure.error_class)
+                    }
+                    class => class,
+                };
+                SetupFailure {
+                    cause: Some(cause),
+                    error_class: class,
+                    ..failure
+                }
+            }
+            _ => failure,
+        }),
         Err(failure) => call_failure(failing_step, *failure),
     }
 }
@@ -1217,25 +1385,58 @@ fn engine_measured_event(
         return None;
     }
     *last = Some(size);
-    let short = local_eval::engine_shortfall(
-        measured.cpus,
-        measured.memory_bytes,
-        measured.free_disk_bytes,
-    );
+    let short = local_eval::engine_shortfall(measured.cpus, measured.memory_bytes);
+    let disk_short = measured
+        .free_disk_bytes
+        .zip(measured.needed_disk_bytes)
+        .is_some_and(|(free, needed)| free < needed);
     Some(telemetry::EventData::EngineMeasured {
-        resources: resources_of_measure(short.cpu, short.memory, short.disk, measured),
+        resources: resources_of_measure(short.cpu, short.memory, disk_short, measured),
     })
 }
 
-/// A connection from the first screen worked (`desktop_connected::connect_to_openbot`): counted
-/// here, since the window has moved on to OpenBot by the time the command answers it.
-pub fn connected<R: tauri::Runtime>(
+/**
+A connection from the first screen is confirmed (`desktop_connected::connect_to_openbot` when it
+settles at once, `trade_done` once OpenBot's page traded the window's code): `openbot_connect`
+`completed`, then `setup_finished` with OpenBot Cloud or a company's OpenBot by the address it went
+to, which is never sent. Counted here, since the window has moved on to OpenBot by then.
+*/
+pub fn connection_finished<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
-    screen: telemetry::ConnectScreen,
-    waited_ms: Option<u64>,
-    took: std::time::Duration,
+    counted: &crate::desktop_connected::ConnectCount,
 ) {
-    record(app, connected_event(screen, waited_ms, took));
+    let how = openbot_desktop_lib::setup_finished::SetupHow::of_connection(
+        counted.screen,
+        &counted.address,
+    );
+    saved_then_sent(app, |emitter| {
+        emitter.record(connected_event(
+            counted.screen,
+            counted.waited_ms,
+            counted.asked.elapsed(),
+        ))?;
+        emitter.record_setup_finished(how)
+    });
+}
+
+/// A connection from the first screen through the window's own sign-in whose code OpenBot's page
+/// could not trade (`desktop_connected::window_sign_in_failed_now`): counted here, with why from the
+/// closed list, since the window that pressed Connect has gone to that page.
+pub fn connect_failed<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    counted: &crate::desktop_connected::ConnectCount,
+    kind: openbot_desktop_lib::connected::Kind,
+) {
+    let mut event = connect_ended(
+        counted.screen,
+        telemetry::ConnectOutcome::Failed,
+        counted.waited_ms,
+        counted.asked.elapsed(),
+    );
+    if let telemetry::EventData::OpenbotConnect { reason, .. } = &mut event {
+        *reason = Some(openbot_desktop_lib::setup_finished::ConnectFailure::of_kind(Some(kind)));
+    }
+    record(app, event);
 }
 
 /// `completed`, with the time from the person's press: what the window had waited, and the sign-in.
@@ -1244,11 +1445,27 @@ fn connected_event(
     waited_ms: Option<u64>,
     took: std::time::Duration,
 ) -> telemetry::EventData {
+    connect_ended(
+        screen,
+        telemetry::ConnectOutcome::Completed,
+        waited_ms,
+        took,
+    )
+}
+
+/// How a connection from the first screen ended, with the time from the person's press.
+fn connect_ended(
+    screen: telemetry::ConnectScreen,
+    outcome: telemetry::ConnectOutcome,
+    waited_ms: Option<u64>,
+    took: std::time::Duration,
+) -> telemetry::EventData {
     let took = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
     telemetry::EventData::OpenbotConnect {
         screen,
-        outcome: telemetry::ConnectOutcome::Completed,
+        outcome,
         duration_ms: Some(waited_ms.unwrap_or(0).saturating_add(took)),
+        reason: None,
     }
 }
 
@@ -1635,11 +1852,37 @@ fn main() {
     calls.push_str(&args.join(" "));
     calls.push('\n');
     std::fs::write(dir.join("calls"), calls).unwrap();
+    // The CLI's own sign-in, once `signed_in` asked for it: `login --json` keeps a sign-in that
+    // still works and opens no browser (`runLoginJson`'s `already_authenticated`), and `logout`
+    // forgets it. Without one, `login` signs in through the browser.
+    if dir.join("session-model").exists() {
+        let session = dir.join("session");
+        if args.first().map(String::as_str) == Some("logout") {
+            let _ = std::fs::remove_file(&session);
+            return;
+        }
+        if args.first().map(String::as_str) == Some("login") && args.iter().any(|arg| arg == "--json") {
+            let already = session.exists();
+            std::fs::write(&session, "").unwrap();
+            println!("{{\"already_authenticated\":{already},\"type\":\"completed\"}}");
+            return;
+        }
+    }
     if dir.join("slow").exists() {
         std::thread::sleep(std::time::Duration::from_secs(30));
     }
     // An answer for this command (`local update` reads `answer-update`), else for every call.
     let command = args.get(1).cloned().unwrap_or_default();
+    // Lines this command adds to `~/.copilotkit/cli.log`, as the CLI logs each step it ends.
+    if let Ok(lines) = std::fs::read_to_string(dir.join(format!("log-{command}"))) {
+        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap();
+        let folder = std::path::Path::new(&home).join(".copilotkit");
+        std::fs::create_dir_all(&folder).unwrap();
+        let log = folder.join("cli.log");
+        let mut logged = std::fs::read_to_string(&log).unwrap_or_default();
+        logged.push_str(&lines);
+        std::fs::write(&log, logged).unwrap();
+    }
     for (answer, exit) in [
         (format!("answer-{command}"), format!("exit-{command}")),
         ("answer".to_owned(), "exit".to_owned()),
@@ -1694,6 +1937,18 @@ fn main() {
         pub(crate) fn answer_to(&self, command: &str, stdout: &str, exit: i32) {
             std::fs::write(self.dir.join(format!("answer-{command}")), stdout).unwrap();
             std::fs::write(self.dir.join(format!("exit-{command}")), exit.to_string()).unwrap();
+        }
+
+        /// Later `local <command>` calls add `lines` to the CLI's log, as the CLI does.
+        pub(crate) fn log_to(&self, command: &str, lines: &str) {
+            std::fs::write(self.dir.join(format!("log-{command}")), lines).unwrap();
+        }
+
+        /// The CLI is signed in, and keeps its sign-in as the real one does: `login --json` answers
+        /// `already_authenticated` without a browser until `logout`.
+        pub(crate) fn signed_in(&self) {
+            std::fs::write(self.dir.join("session-model"), "").unwrap();
+            std::fs::write(self.dir.join("session"), "").unwrap();
         }
 
         /// Every call so far, one line each, arguments space-separated.
@@ -1828,7 +2083,7 @@ mod tests {
 
         // Every hook that links: none reaches the CLI.
         link_account_background(&handle);
-        let _ = finish_sign_in(&handle, Ok(local_eval::AccountSignIn { signed_in: true }));
+        let _ = finish_sign_in(&handle, Ok(local_eval::AccountSignIn::signed_in(true)));
         let _ = finish_account_check(&handle, Ok(local_eval::Terms::NotRequired));
         let _ = finish_account_setup(&handle, Ok(()));
         link_account_after_start(&handle);
@@ -2016,9 +2271,8 @@ mod tests {
         let (finished, completed) = mpsc::channel();
         let account = "a".repeat(64);
         let expected = account.clone();
-        let signed = finish_sign_in_with(
-            Ok(local_eval::AccountSignIn { signed_in: true }),
-            move || {
+        let signed =
+            finish_sign_in_with(Ok(local_eval::AccountSignIn::signed_in(true)), move || {
                 entered.send(()).unwrap();
                 if proceed.recv_timeout(Duration::from_secs(5)).is_err() {
                     return;
@@ -2035,9 +2289,8 @@ mod tests {
                     })
                 });
                 finished.send(result).unwrap();
-            },
-        );
-        assert_eq!(signed, Ok(local_eval::AccountSignIn { signed_in: true }));
+            });
+        assert_eq!(signed, Ok(local_eval::AccountSignIn::signed_in(true)));
         let started = waiting.recv_timeout(Duration::from_secs(2));
         release.send(()).ok();
         assert!(
@@ -2054,7 +2307,7 @@ mod tests {
     #[test]
     fn unsuccessful_sign_in_preserves_its_result_without_linking() {
         for result in [
-            Ok(local_eval::AccountSignIn { signed_in: false }),
+            Ok(local_eval::AccountSignIn::signed_in(false)),
             Err(local_eval::Failure::UnexpectedExit),
         ] {
             let expected = result;
@@ -2403,6 +2656,38 @@ mod tests {
         assert_eq!(class_of_row(S::Images, "something"), C::ImagePullFailed);
     }
 
+    /// A signed Mac's `local start` on 1.2.23, as the CLI answered it: sent with the cause its own
+    /// error names, never as a resource the engine was short of.
+    #[test]
+    fn a_cli_failure_is_sent_with_the_cause_its_own_error_names() {
+        let answered = serde_json::json!({
+            "version": 1,
+            "command": "local start",
+            "status": "failed",
+            "error": {
+                "code": "LOCAL_COMMAND_FAILED",
+                "message": "CLI sign-in service startup timed out."
+            },
+            "nextAction": {
+                "reason": "local_command_failed",
+                "summary": "The local command did not finish.",
+                "instructions": [], "resumeCommand": null, "url": null, "linkLabel": null,
+                "linkFile": null, "caveats": [], "requiredEnvVars": [], "artifacts": []
+            },
+            "diagnostics": []
+        })
+        .to_string();
+        let report =
+            local_eval::normalize(local_eval::Action::Start, 1, answered.as_bytes()).unwrap();
+        let failed = report_failure(telemetry::FailingStep::LocalStart, &Ok(report)).unwrap();
+        assert_eq!(failed.cause, Some(SetupCause::SignInTimedOut));
+        assert_eq!(failed.resources, None);
+        assert_ne!(
+            failed.error_class,
+            telemetry::SetupErrorClass::InsufficientResources
+        );
+    }
+
     /// What the CLI answers maps to a failure only when it stops setup: the agreement, a sign-in
     /// and a cancel are the person's next step or choice. A resource the CLI found short carries
     /// what it measured against what setup needs.
@@ -2417,9 +2702,12 @@ mod tests {
                 readiness: local_eval::Readiness::Unknown,
                 licence: local_eval::Licence::Unknown,
                 licence_expires_at: None,
+                licence_organization: None,
+                signed_in_organization: None,
                 update_to: None,
                 checks_passed: false,
                 shortfall,
+                cause: None,
             })
         };
         for normal in [
@@ -2457,6 +2745,8 @@ mod tests {
             cpus: Some("9.8".into()),
             memory_gb: Some("18.9".into()),
             disk_gb: Some("0".into()),
+            // The CLI's "(requires 18.2)": 15 GiB and 5% of a 64 GiB disk.
+            needed_gb: Some("18.2".into()),
             ..local_eval::Shortfall::default()
         };
         let failed = report_failure(
@@ -2484,7 +2774,8 @@ mod tests {
                 cpu_available_millis: Some(9800),
                 memory_needed_mib: 4096,
                 memory_available_mib: Some(19353),
-                disk_needed_mib: 40960,
+                // What the CLI asked for, never a fixed figure of OpenBot's.
+                disk_needed_mib: 18636,
                 disk_available_mib: Some(0),
             })
         );
@@ -2542,10 +2833,13 @@ mod tests {
                 disk_gb: None,
                 free_on_drive: false,
                 mac: false,
+                needed_gb: None,
                 measured: local_eval::EngineMeasure {
                     cpus: 4,
                     memory_bytes: 2 * 1024 * 1024 * 1024,
                     free_disk_bytes: Some(100 * 1024 * 1024 * 1024),
+                    // A 100 GiB engine disk: the CLI's 15 GiB and 5 GiB.
+                    needed_disk_bytes: Some(20 * 1024 * 1024 * 1024),
                 },
             })
         };
@@ -2582,12 +2876,16 @@ mod tests {
                         cpu_available_millis: Some(4000),
                         memory_needed_mib: 4096,
                         memory_available_mib: Some(2048),
-                        disk_needed_mib: 40960,
+                        disk_needed_mib: 20480,
                         disk_available_mib: Some(102400),
                     }),
                     service: None,
                     service_state: None,
                     exit_code: None,
+                    cause: None,
+                    cli_step: None,
+                    cli_step_reason: None,
+                    server_wait: None,
                 },
                 telemetry::EventData::SignIn {
                     outcome: telemetry::SignInOutcome::Restored,
@@ -2606,7 +2904,7 @@ mod tests {
             .unwrap();
         let _ = finish_sign_in(
             fresh.handle(),
-            Ok(local_eval::AccountSignIn { signed_in: true }),
+            Ok(local_eval::AccountSignIn::signed_in(true)),
         );
         let _ = finish_account_check(fresh.handle(), required());
         assert_eq!(fresh.state::<DesktopTelemetry>().queued(), vec![]);
@@ -2860,16 +3158,19 @@ mod tests {
                     screen: telemetry::ConnectScreen::Cloud,
                     outcome: telemetry::ConnectOutcome::Started,
                     duration_ms: None,
+                    reason: None,
                 },
                 telemetry::EventData::OpenbotConnect {
                     screen: telemetry::ConnectScreen::ConnectOpenbot,
                     outcome: telemetry::ConnectOutcome::Failed,
                     duration_ms: Some(9000),
+                    reason: None,
                 },
                 telemetry::EventData::OpenbotConnect {
                     screen: telemetry::ConnectScreen::Cloud,
                     outcome: telemetry::ConnectOutcome::Cancelled,
                     duration_ms: Some(3000),
+                    reason: None,
                 },
             ]
         );
@@ -2889,6 +3190,7 @@ mod tests {
                 screen: telemetry::ConnectScreen::Cloud,
                 outcome: telemetry::ConnectOutcome::Completed,
                 duration_ms: Some(18_400),
+                reason: None,
             }
         );
         assert_eq!(
@@ -2901,6 +3203,7 @@ mod tests {
                 screen: telemetry::ConnectScreen::ConnectOpenbot,
                 outcome: telemetry::ConnectOutcome::Completed,
                 duration_ms: Some(5),
+                reason: None,
             }
         );
         assert_eq!(
@@ -2913,6 +3216,7 @@ mod tests {
                 screen: telemetry::ConnectScreen::Cloud,
                 outcome: telemetry::ConnectOutcome::Completed,
                 duration_ms: Some(u64::MAX),
+                reason: None,
             }
         );
     }
@@ -2921,6 +3225,76 @@ mod tests {
     /// new CPU count or memory (a Podman machine made bigger) or a new installation again, and
     /// free disk alone never.
     #[test]
+    fn licence_renewal_names_the_step_each_renewal_leaves() {
+        use telemetry::{CliFailure, CliReason, EventData, RenewalBy, RenewalOutcome as O};
+        let answered = |outcome, reason| {
+            Ok(local_eval::Report {
+                outcome,
+                reason,
+                ..local_eval::Report::engine_not_answering()
+            })
+        };
+        let sent = |accepted, report| match licence_renewal(accepted, &report) {
+            EventData::LicenceRenewal {
+                outcome,
+                by,
+                cli_reason,
+                cli_failure,
+            } => (outcome, by, cli_reason, cli_failure),
+            other => panic!("{other:?}"),
+        };
+        use local_eval::{Outcome::*, Reason as R};
+        assert_eq!(
+            sent(true, answered(Completed, None)),
+            (O::Renewed, RenewalBy::Accepted, None, None)
+        );
+        assert_eq!(
+            sent(false, answered(Blocked, Some(R::AuthenticationRequired))),
+            (
+                O::AsksSignIn,
+                RenewalBy::Own,
+                Some(CliReason::AuthenticationRequired),
+                None
+            )
+        );
+        assert_eq!(
+            sent(false, answered(Blocked, Some(R::EulaAcceptanceRequired))).0,
+            O::AsksAgreement
+        );
+        // The installs locked out for a week: refused by the licence service, after Accept.
+        assert_eq!(
+            sent(true, answered(Failed, Some(R::LicenceUnverified))),
+            (
+                O::LicenceUnverified,
+                RenewalBy::Accepted,
+                Some(CliReason::LocalCommandFailed),
+                None
+            )
+        );
+        // Not sent: OpenBot's own check found another organization's sign-in.
+        assert_eq!(
+            sent(
+                false,
+                Ok(local_eval::organization_check(Some("Globex"), Some("Acme")).unwrap())
+            ),
+            (O::OtherOrganization, RenewalBy::Own, None, None)
+        );
+        assert_eq!(
+            sent(false, answered(Failed, Some(R::LocalCommandFailed))).0,
+            O::Failed
+        );
+        assert_eq!(
+            sent(false, Err(local_eval::Failure::Timeout)),
+            (O::Failed, RenewalBy::Own, None, Some(CliFailure::Timeout))
+        );
+        // The engine not answering is said as the CLI says it.
+        assert_eq!(
+            sent(false, Ok(local_eval::Report::engine_not_answering())).2,
+            Some(CliReason::DockerUnavailable)
+        );
+    }
+
+    #[test]
     fn engine_measured_says_each_size_once() {
         let gib = 1024 * 1024 * 1024;
         let measure =
@@ -2928,6 +3302,8 @@ mod tests {
                 cpus,
                 memory_bytes: memory_gib * gib,
                 free_disk_bytes: free_gib.map(|free| free * gib),
+                // A 64 GiB engine disk: the CLI's 15 GiB and 5% of it.
+                needed_disk_bytes: free_gib.map(|_| local_eval::needed_in_engine(64 * gib)),
             };
         let mut last = None;
         let install = || "install-a".to_string();
@@ -2938,13 +3314,14 @@ mod tests {
                 resources: telemetry::Resources {
                     cpu_short: local_eval::MIN_ENGINE_CPUS > 2,
                     memory_short: local_eval::MIN_ENGINE_MEMORY_BYTES > 4 * gib,
-                    disk_short: local_eval::MIN_ENGINE_FREE_DISK_BYTES > 100 * gib,
+                    disk_short: false,
                     disk_nearly_full: false,
                     cpu_needed_millis: local_eval::MIN_ENGINE_CPUS * 1000,
                     cpu_available_millis: Some(2000),
                     memory_needed_mib: local_eval::MIN_ENGINE_MEMORY_BYTES / MIB,
                     memory_available_mib: Some(4096),
-                    disk_needed_mib: local_eval::MIN_ENGINE_FREE_DISK_BYTES / MIB,
+                    // 15 GiB and 3.2 GiB, what was judged, not a fixed 40.
+                    disk_needed_mib: 18_636,
                     disk_available_mib: Some(102_400),
                 },
             })

@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Reported from OpenBot Desktop connected to OpenBot Cloud (2026-12-03): the strip's foot said
@@ -121,7 +122,7 @@ function world({ server, desktop }: Omit<Case, "name">) {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "desktop-versions.fixture.tsx")],
     target: "browser",
     // An optional map renderer a library loads only when asked to draw a map; not installed.

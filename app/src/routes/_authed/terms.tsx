@@ -10,23 +10,28 @@ import * as React from "react";
 import { PageSignOut } from "@/components/onboarding/page-sign-out";
 import {
   FollowSystemMotion,
-  Part,
-  Reveal,
   STEP_FADE_MS,
   STEP_HERE,
   STEP_LEAVING,
   Stage,
-  useSequence,
 } from "@/components/onboarding/stage";
-import { TextEffect } from "@/components/onboarding/text-effect";
+import { StepHeading } from "@/components/onboarding/step-content";
+import { useStepTracking } from "@/components/onboarding/use-step-tracking";
+import { WelcomeContent } from "@/components/onboarding/welcome-content";
+import { WorkspacePreview } from "@/components/onboarding/workspace-preview";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Item, ItemContent, ItemMedia } from "@/components/ui/item";
+import { currentUserQueryOptions, needsOnboarding } from "@/lib/auth/queries";
 import { ClientError } from "@/lib/client";
+import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
+import { desktopShell } from "@/lib/desktop/shell";
 import { appConfig } from "@/lib/generated/application-config";
 import { loadFailure } from "@/lib/load-failure";
+import { startOnboardingVisit } from "@/lib/onboarding/attempt";
 import { prefetchOnboardingFacts } from "@/lib/onboarding/facts";
+import { trackOnboarding } from "@/lib/onboarding/telemetry";
 import { acceptServiceTermsMutationOptions } from "@/lib/service-terms/mutations";
 import {
   afterTerms,
@@ -64,10 +69,8 @@ export const Route = createFileRoute("/_authed/terms")({
  * Acceptable Use Policy before they use it, and again whenever the version changes. The signed-in
  * gate (`_authed`) sends them here from anywhere until they do.
  *
- * Drawn as onboarding's first screen, on its stage, so it reads as the start of signing up. A first
- * agreement brings in, one after another: "Welcome to OpenBot", the training line struck out (a
- * `del`, so a screen reader reads it as deleted), the terms card, and the promise under it. A
- * person who agreed to an earlier version is told the terms changed, and sees only the card.
+ * A first agreement follows the product introduction in the same split layout. Someone who
+ * agreed to an earlier version sees the updated terms directly.
  *
  * The box starts unticked and Continue waits for it. Both names open in a new tab, which OpenBot
  * Desktop opens in the person's browser. The page's Sign out, at its top right (`PageSignOut`), is
@@ -94,15 +97,59 @@ function TermsScreen() {
   const accept = useMutation(acceptServiceTermsMutationOptions(queryClient));
   const [agreedTo, setAgreedTo] = React.useState<string | null>(null);
   // Continue was pressed on this screen: agreeing then fades the screen out before moving on.
+  const [showAgreement, setShowAgreement] = React.useState(false);
   const [pressed, setPressed] = React.useState(false);
+  const startButton = React.useRef<HTMLButtonElement>(null);
+  const agreementHeading = React.useRef<HTMLHeadingElement>(null);
+  const moved = React.useRef(false);
 
   const agreed = terms.data?.acceptanceNeeded === false;
   const leaving = agreed && pressed;
+  /*
+   * Somebody who agreed to an earlier version is told what changed, not welcomed again. Decided by
+   * the first answer: agreeing here sets `accepted`, and the screen fading out keeps its look.
+   */
+  const firstAnswer = React.useRef<boolean | null>(null);
+  if (terms.data && firstAnswer.current === null)
+    firstAnswer.current = Boolean(terms.data.accepted);
+  const changed = firstAnswer.current ?? false;
+  // Only a read that left nothing to show leaves the welcome: a failed refetch keeps the terms it
+  // had, so the screen stays where the person is.
+  const failed = terms.error && !terms.data;
+  const welcome = !changed && !showAgreement && !failed;
+
+  // The terms gate knows the person but can only read the rest of their steps after acceptance.
+  const user = queryClient.getQueryData(currentUserQueryOptions().queryKey);
+  const deployment = queryClient.getQueryData(
+    deploymentCapabilitiesQueryOptions().queryKey,
+  );
+  const returning = user ? !needsOnboarding(user) : changed;
+  const shown = React.useRef(false);
+  if (terms.data?.acceptanceNeeded) shown.current = true;
+  React.useLayoutEffect(startOnboardingVisit, []);
+  const leaveBy = useStepTracking(
+    shown.current ? "terms" : null,
+    {
+      position: 1,
+      ...(returning ? { total: 1 } : {}),
+      edition: deployment?.edition === "personal" ? "personal" : "team",
+      role: user?.role,
+      inDesktop: desktopShell() !== null,
+      returning,
+      updated: changed,
+    },
+    returning,
+  );
+
   React.useEffect(() => {
     if (!agreed) return;
     const to = afterTerms(next);
+    const continueToApp = () => {
+      leaveBy("continue");
+      void navigate({ href: to, replace: true }).catch(() => leaveBy(null));
+    };
     if (!pressed) {
-      void navigate({ href: to, replace: true });
+      continueToApp();
       return;
     }
     const preload = (href: string) => {
@@ -119,29 +166,30 @@ function TermsScreen() {
       prefetchOnboardingFacts(queryClient).catch(() => undefined),
       preload(to).catch(() => undefined),
     ]).then(() => {
-      if (!stale) void navigate({ href: to, replace: true });
+      if (!stale) continueToApp();
     });
     return () => {
       stale = true;
     };
-  }, [agreed, pressed, navigate, next, reduce, router]);
+  }, [agreed, pressed, navigate, next, reduce, router, leaveBy]);
 
-  /*
-   * Somebody who agreed to an earlier version is told what changed, not welcomed again. Decided by
-   * the first answer: agreeing here sets `accepted`, and the screen fading out keeps its look.
-   */
-  const firstAnswer = React.useRef<boolean | null>(null);
-  if (terms.data && firstAnswer.current === null)
-    firstAnswer.current = Boolean(terms.data.accepted);
-  const changed = firstAnswer.current ?? false;
-  const { shown, next: then } = useSequence(changed ? 1 : 4);
+  const reported = React.useRef({ failed: false });
+  React.useEffect(() => {
+    if (!failed || reported.current.failed) return;
+    reported.current.failed = true;
+    void trackOnboarding("terms", "failed", { reason: "load_failed" });
+  }, [failed]);
+  React.useLayoutEffect(() => {
+    if (!moved.current) return;
+    moved.current = false;
+    (welcome ? startButton : agreementHeading).current?.focus();
+  }, [welcome]);
 
   if (terms.isPending || (agreed && !pressed)) return null;
 
   const current = terms.data?.current ?? null;
   const checked = current !== null && agreedTo === current.version;
 
-  const failed = terms.error && !terms.data;
   const notice = failed ? (
     <div className="flex flex-col items-start gap-1">
       <p className="text-sm text-destructive" role="alert">
@@ -184,16 +232,36 @@ function TermsScreen() {
       ) : null}
       {notice}
       <div className="flex flex-wrap items-center justify-end gap-2">
+        {!changed && !failed && (
+          <Button
+            onClick={() => {
+              moved.current = true;
+              setAgreedTo(null);
+              accept.reset();
+              setShowAgreement(false);
+            }}
+            disabled={accept.isPending || leaving}
+            variant="ghost"
+          >
+            Back
+          </Button>
+        )}
         <Button
           data-onboarding-primary=""
           disabled={!checked || accept.isPending || leaving}
           onClick={() => {
-            if (!current || !checked) return;
+            if (!current || !checked || accept.isPending || leaving) return;
             setPressed(true);
-            accept.mutate(current.version);
+            accept.mutate(current.version, {
+              onSuccess: () => void trackOnboarding("terms", "agreed"),
+              onError: () =>
+                void trackOnboarding("terms", "failed", {
+                  reason: "agree_failed",
+                }),
+            });
           }}
         >
-          Continue
+          Agree and continue
         </Button>
       </div>
     </Card>
@@ -212,91 +280,35 @@ function TermsScreen() {
           : { duration: STEP_FADE_MS / 1000, ease: "easeIn" }
       }
     >
-      <Stage>
-        {changed ? (
-          <div className="flex flex-col gap-6">
-            <h1 className="text-xl font-medium">The terms have changed</h1>
-            {card}
-          </div>
+      <Stage panel={changed ? null : <WorkspacePreview example />}>
+        {welcome ? (
+          <WelcomeContent
+            onStart={() => {
+              moved.current = true;
+              void trackOnboarding("terms", "get_started");
+              setShowAgreement(true);
+            }}
+            startRef={startButton}
+          />
         ) : (
           <div className="flex flex-col gap-6">
-            <TextEffect
-              as="h1"
-              className="text-xl font-medium"
-              onStarted={then}
-              text={`Welcome to ${PRODUCT}`}
+            <StepHeading
+              headingRef={agreementHeading}
+              title={
+                changed ? "The terms have changed" : "Before you get started"
+              }
             />
-            <Part shown={shown(1)}>
-              <StruckLine onDone={then} />
-            </Part>
-            <Part shown={shown(2)}>
-              <Reveal onShown={then}>{card}</Reveal>
-            </Part>
-            <Part shown={shown(3)}>
-              <TextEffect
-                className="text-lg text-pretty"
-                text="We'll never sell your data or use it for training purposes."
-              />
-            </Part>
+            {card}
+            {!changed && !failed && (
+              <p className="text-sm text-muted-foreground">
+                We'll never sell your data or use it for training purposes.
+              </p>
+            )}
           </div>
         )}
       </Stage>
       <PageSignOut />
     </motion.div>
-  );
-}
-
-/**
- * "Give us permission to train AI models with your data", fading in word by word, then struck
- * through by a line drawn across it, as the words go gray. A `del`, so a screen reader reads it as
- * deleted; the line is drawn rather than the browser's own, so it can come in after the words.
- * The prototype's beats: the strike 0.3s after the words settle, drawn in 0.8s, and the next part
- * a second after it starts.
- */
-const STRIKE_AFTER_MS = 300;
-const STRIKE_S = 0.8;
-const STRIKE_NEXT_MS = 1000;
-
-function StruckLine({ onDone }: { onDone: () => void }) {
-  const reduce = useReducedMotionConfig() ?? false;
-  const [said, setSaid] = React.useState(false);
-  const [strike, setStrike] = React.useState(false);
-  const done = React.useRef(onDone);
-  done.current = onDone;
-  React.useEffect(() => {
-    if (!said) return;
-    const timer = setTimeout(
-      () => setStrike(true),
-      reduce ? 0 : STRIKE_AFTER_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [said, reduce]);
-  React.useEffect(() => {
-    if (!strike) return;
-    // A timer, not the line's animation end, as for the words.
-    const timer = setTimeout(() => done.current(), reduce ? 0 : STRIKE_NEXT_MS);
-    return () => clearTimeout(timer);
-  }, [strike, reduce]);
-  return (
-    <del
-      className={`relative self-start text-xl no-underline transition-colors duration-600 ${strike ? "text-muted-foreground" : "text-foreground"}`}
-    >
-      <TextEffect
-        as="p"
-        onDone={() => setSaid(true)}
-        text="Give us permission to train AI models with your data"
-      />
-      <motion.span
-        animate={{ scaleX: strike ? 1 : 0 }}
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-[58%] h-0.5 origin-left bg-current"
-        initial={false}
-        transition={{
-          duration: reduce ? 0 : STRIKE_S,
-          ease: [0.6, 0, 0.2, 1],
-        }}
-      />
-    </del>
   );
 }
 

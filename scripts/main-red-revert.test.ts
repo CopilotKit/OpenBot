@@ -92,6 +92,37 @@ describe("findCulprit, on CI's real runs on main", () => {
   });
 });
 
+describe("a red batch names every commit in it", () => {
+  // Main's real-browser jobs run in batches (scripts/ci-settle.ts, mainBatch): the commits before
+  // the batch's own stood down, their runs cancelled. The red batch run's culprit is any of them.
+  test("two commits that stood down and the batch's own: all three are suspects, oldest first", () => {
+    const first = { sha: "1".repeat(40), parents: [] };
+    const second = { sha: "2".repeat(40), parents: [{ sha: first.sha }] };
+    const stoodDown = (commit: { sha: string }, id: number, at: string) => ({
+      ...RED,
+      id,
+      head_sha: commit.sha,
+      conclusion: "cancelled",
+      created_at: at,
+    });
+    const culprit = findCulprit(
+      RED,
+      [
+        ...runs,
+        stoodDown(first, 1, "2026-12-11T04:38:00Z"),
+        stoodDown(second, 2, "2026-12-11T04:40:00Z"),
+      ],
+      [first, second, ...commits],
+    );
+    expect(culprit).toEqual({
+      kind: "suspects",
+      suspects: [first.sha, second.sha, RED.head_sha],
+      green: byId(48713509434).head_sha,
+      firstRed: RED.head_sha,
+    });
+  });
+});
+
 describe("what the revert and the issue say", () => {
   const failed = jobs.filter((job) => job.conclusion === "failure");
   test("the revert names every failed job with its log, and carries its marker", () => {
@@ -158,15 +189,18 @@ describe("main-red-revert.yml", () => {
     for (const name of workflow.on.workflow_run.workflows)
       expect(pushed).toContain(name);
   });
-  test("acts only on a red push run, never on a cancelled one", () => {
+  test("acts only on a red push run of this repository, never on a cancelled one", () => {
     for (const job of Object.values(workflow.jobs)) {
       expect(job.if).toContain("github.event.workflow_run.event == 'push'");
+      expect(job.if).toContain(
+        "github.event.workflow_run.head_repository.full_name == github.repository",
+      );
       expect(job.if).not.toContain("cancelled");
       expect(job.if).toContain("'failure'");
     }
   });
-  test("least permissions: read by default; write only in the job that needs it", () => {
-    expect(workflow.permissions).toEqual({ contents: "read" });
+  test("least permissions: none by default; write only in the job that needs it", () => {
+    expect(workflow.permissions).toEqual({});
     const { rerun, revert } = workflow.jobs;
     expect(rerun?.permissions).toEqual({
       contents: "read",

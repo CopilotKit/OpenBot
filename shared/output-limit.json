@@ -1,0 +1,55 @@
+{
+  "$comment": "OpenBot's one rule for an answer that reaches its output limit, read by every engine: shared/output-limit.ts (the built-in Bot on the server, the LangGraph TypeScript engine) and shared/output_limit.py (the LangGraph Python engine). The rule is Claude Code's: an answer cut off at its cap is sent once more with a much larger cap, then carried on up to three times with a hidden note to continue where it stopped, and the person is told only when all of that is used up. A cut-off tool call is never run. max_output_tokens is each model's own largest answer, first match wins; a model it doesn't list starts at default_max_output_tokens and may be sent once more at escalated_max_output_tokens. Model patterns are matched case-insensitively and are plain enough to mean the same in JavaScript and Python.",
+  "carry_on_nudges": 3,
+  "default_max_output_tokens": 32000,
+  "escalated_max_output_tokens": 128000,
+  "max_output_tokens": [
+    {
+      "model": "(^|[./:])claude-(opus|sonnet)-4-[6-9]",
+      "tokens": 128000
+    },
+    {
+      "model": "(^|[./:])claude-(opus-4-5|sonnet-4-5|haiku-4-5|3-7-sonnet)",
+      "tokens": 64000
+    },
+    {
+      "model": "(^|[./:])claude-opus-4",
+      "tokens": 32000
+    },
+    {
+      "model": "(^|[./:])claude-sonnet-4",
+      "tokens": 64000
+    },
+    {
+      "model": "(^|[./:])claude-3-5-",
+      "tokens": 8192
+    },
+    {
+      "model": "(^|[./:])claude-3-",
+      "tokens": 4096
+    },
+    {
+      "model": "(^|[./:])claude-",
+      "tokens": 128000
+    }
+  ],
+  "stops": {
+    "anthropic": ["max_tokens", "model_context_window_exceeded"],
+    "openai_chat": ["length"],
+    "openai_responses": ["max_output_tokens"],
+    "gemini": ["MAX_TOKENS"],
+    "ai_sdk": ["length"]
+  },
+  "carry_on": "Your last reply was cut off because it reached the output token limit. Everything you wrote is already on the person's screen. Carry on from the exact point where it stopped, mid-sentence or mid-word if that is where the cut fell, so your next words join straight onto it. Don't apologise, and don't repeat or sum up anything already written. Split what is left into smaller pieces: one section, or one smaller file or tool call, at a time.",
+  "carry_on_unsaid": "Your last reply reached the output token limit before any of your answer was written, so nothing from it is on the person's screen. Write your answer now. Don't apologise, and don't recap or restate your thinking. Split it into smaller pieces: one section, or one smaller file or tool call, at a time.",
+  "message": "The answer kept reaching the model's output limit and couldn't be finished, even in smaller pieces. Ask for it in smaller parts, such as one section at a time.",
+  "sources": [
+    "Claude Code, measured from 1,104 of its own session transcripts on this Mac (Claude Code 2.1.x, Opus 5.5): max_tokens 128,000 on 99.99% of requests, read 2026-12-14",
+    "code.claude.com/docs/en/env-vars, CLAUDE_CODE_MAX_OUTPUT_TOKENS: defaults and caps vary by model; for a model it can't resolve the default is 32000 and the cap 128000 (read 2026-12-14)",
+    "code.claude.com/docs/en/errors, 'Response exceeded the output token maximum': the error is shown when a reply reached the largest number of output tokens the request allowed; text written before the cut stays in the conversation; ask for the output in smaller pieces (read 2026-12-14)",
+    "Claude Code's recovery for a capped reply, which this matches: re-sent once at a larger cap with nothing added, unless the person set the cap themselves; then up to three hidden carry-on notes (no apology, no recap, pick up mid-thought, smaller pieces); the error held back until recovery is used up; a 'context window exceeded' stop taking the same path",
+    "platform.claude.com/docs/en/about-claude/models/overview, max output per model: 128K for every Claude of 4.6 on and the fifth generation; 64K for Opus 4.5, Sonnet 4.5, Sonnet 4, Haiku 4.5; 32K for Opus 4.1 and Opus 4 (read 2026-12-14)",
+    "platform.claude.com/docs/en/api/handling-stop-reasons: stop_reason max_tokens, and model_context_window_exceeded when the answer filled the context window",
+    "OpenAI: Chat Completions finish_reason 'length'; Responses status 'incomplete' with incomplete_details.reason 'max_output_tokens'. Gemini: finishReason 'MAX_TOKENS'. The AI SDK: finishReason 'length'"
+  ]
+}

@@ -14,6 +14,7 @@ import { still } from "./page-still";
  */
 import { test } from "./renderer-crash";
 import { steadyBox } from "../../tests/support/steady-box";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The sidebar's strip says which section is open, and on a page no section owns it says no page is.
@@ -48,7 +49,7 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "sidebar-current-row.fixture.tsx")],
     target: "browser",
     // An optional map renderer a library loads only when asked to draw a map; not installed.

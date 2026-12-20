@@ -27,8 +27,11 @@ import {
   type Run,
   readMain,
   redRuns,
+  type StatusCommit,
   stale,
+  statusVerdicts,
   WATCHED,
+  WATCHED_STATUSES,
 } from "./main-is-green";
 
 // It starts real processes (scripts/test-timeouts.ts): at least 15 s, not bun's default 5 s.
@@ -65,6 +68,47 @@ const withNextPushRunning = (listing: Listing): Listing => ({
 });
 const pull = fixture<Pull>("pull-3911.json");
 const labelled = { ...pull, labels: [{ name: FIX_LABEL }] };
+
+/** Main's newest commits as the statuses query read them on 15 Dec 2026, newest first. */
+const MAIN = [
+  "1d38fe2fbcc67fc34460b2c72bf9e50b36189981",
+  "540224bed0724d7f9e62e6214ca606c83f3208dc",
+  "d6e431b1b81446a5514dd4ca80720615fe6bb934",
+  "7f1563978e16b407e981bc733eb3263685f2a825",
+];
+const status = (context: string, state: string, createdAt: string) => ({
+  context,
+  state,
+  createdAt,
+});
+/**
+ * Main's commits with the server's `journeys on main`: the newest still running (pending), the one
+ * before it `state`, the one before that green, and the oldest with no status at all.
+ */
+const journeys = (state: string): StatusCommit[] => [
+  {
+    oid: MAIN[0] as string,
+    status: {
+      contexts: [status("journeys on main", "PENDING", "2026-12-16T00:10:00Z")],
+    },
+  },
+  {
+    oid: MAIN[1] as string,
+    status: {
+      contexts: [
+        status("other check", "FAILURE", "2026-12-16T00:01:00Z"),
+        status("journeys on main", state, "2026-12-16T00:20:00Z"),
+      ],
+    },
+  },
+  {
+    oid: MAIN[2] as string,
+    status: {
+      contexts: [status("journeys on main", "SUCCESS", "2026-12-15T23:55:00Z")],
+    },
+  },
+  { oid: MAIN[3] as string, status: null },
+];
 
 /**
  * `get` for readMain: main's listing, and Desktop's own runs (it runs only on some paths), each as
@@ -183,6 +227,43 @@ describe("the check's answer, from main's runs as GitHub listed them", () => {
     expect(asked[1]).toContain("actions/workflows/desktop.yml/runs?");
   });
 
+  test("a watched status holds main by its newest decided commit: a running one or an error decides nothing", () => {
+    // OpenBot PR 4005 broke a journey of the server's; its `journeys on main` red holds main.
+    const red = redRuns(
+      statusVerdicts(REPO, journeys("FAILURE"), WATCHED_STATUSES),
+    );
+    expect(red.map((run) => [run.name, run.head_sha, run.conclusion])).toEqual([
+      ["journeys on main", MAIN[1], "failure"],
+    ]);
+    expect(answer(pull, red).pass).toBe(false);
+    expect(answer(labelled, red).pass).toBe(true);
+    // The commit after it turned them green: main is green, whatever is still running above it.
+    const fixed = journeys("FAILURE").map((commit, at) =>
+      at === 0
+        ? {
+            ...commit,
+            status: {
+              contexts: [
+                status("journeys on main", "SUCCESS", "2026-12-16T00:40:00Z"),
+              ],
+            },
+          }
+        : commit,
+    );
+    expect(redRuns(statusVerdicts(REPO, fixed, WATCHED_STATUSES))).toEqual([]);
+    // An error (the run did not finish) is passed over: the green before it stands.
+    expect(
+      redRuns(statusVerdicts(REPO, journeys("ERROR"), WATCHED_STATUSES)),
+    ).toEqual([]);
+    // Nobody posted it yet, or a repository that watches no status: nothing holds main.
+    const none = journeys("FAILURE").map((commit) => ({
+      ...commit,
+      status: null,
+    }));
+    expect(statusVerdicts(REPO, none, WATCHED_STATUSES).size).toBe(0);
+    expect(statusVerdicts(REPO, journeys("FAILURE"), []).size).toBe(0);
+  });
+
   test("the sweep runs a check again only where main changed its answer", () => {
     const run = (sha: string, id: number, conclusion: string): Run =>
       ({
@@ -232,6 +313,11 @@ const path = args.at(-1);
 appendFileSync(process.env.FAKE_LOG, JSON.stringify({ method, path }) + "\\n");
 const out = (value) => { if (value !== undefined) process.stdout.write(JSON.stringify(value)); process.exit(0); };
 const err = (status, message) => { process.stderr.write("gh: " + message + " (HTTP " + status + ")\\n"); process.exit(1); };
+if (args[1] === "graphql") {
+  const vars = Object.fromEntries(args.filter((a, i) => args[i - 1] === "-f").map((a) => [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)]));
+  if (vars.owner + "/" + vars.name !== state.repo || !vars.query.includes("history(first: ")) err(400, "Bad query");
+  out({ data: { repository: { ref: { target: { history: { nodes: state.commits ?? [] } } } } } });
+}
 const m = /^repos\\/([^/]+\\/[^/]+)\\/(.+)$/.exec(path ?? "");
 if (!m || m[1] !== state.repo) err(404, "Not Found");
 const rest = m[2];
@@ -249,7 +335,7 @@ if (method === "POST" && (x = /^actions\\/runs\\/(\\d+)\\/rerun$/.exec(rest))) {
 err(404, "Not Found");
 `;
 
-function github(main: Listing) {
+function github(main: Listing, commits: StatusCommit[] = []) {
   const dir = mkdtempSync(join(tmpdir(), "main-is-green-"));
   writeFileSync(join(dir, "gh"), FAKE_GH);
   chmodSync(join(dir, "gh"), 0o755);
@@ -282,6 +368,7 @@ function github(main: Listing) {
         check(fix.head.sha, 2, "success"),
       ],
       reruns: [],
+      commits,
     }),
   );
   const script = (args: string[], event?: Pull) => {
@@ -317,6 +404,17 @@ function github(main: Listing) {
       (JSON.parse(readFileSync(statePath, "utf8")) as { reruns: number[] })
         .reruns,
     calls: () => readFileSync(log, "utf8").trim().split("\n").filter(Boolean),
+    /** The REST calls, and the GraphQL ones, which GitHub counts apart. */
+    rest: () =>
+      readFileSync(log, "utf8")
+        .trim()
+        .split("\n")
+        .filter((line) => line && !line.includes('"path":"query=')),
+    graphql: () =>
+      readFileSync(log, "utf8")
+        .trim()
+        .split("\n")
+        .filter((line) => line.includes('"path":"query=')),
     done: () => rmSync(dir, { recursive: true, force: true }),
   };
 }
@@ -328,8 +426,10 @@ describe("main-is-green.ts on GitHub", () => {
       const held = gh.script(["check", String(gh.open.number)], gh.open);
       expect(held.status).toBe(1);
       expect(held.out).toContain(`actions/runs/${RED_RUN}`);
-      // From the event: no request for the pull request, and two for main (Desktop on its own).
-      expect(gh.calls()).toHaveLength(2);
+      // From the event: no request for the pull request, two for main's runs (Desktop on its own),
+      // and one for the statuses on main's commits.
+      expect(gh.rest()).toHaveLength(2);
+      expect(gh.graphql()).toHaveLength(1);
       expect(gh.script(["check", "2"], gh.fix).status).toBe(0);
       // By hand, with no event: it reads the pull request.
       expect(gh.script(["check", "2"]).status).toBe(0);
@@ -344,22 +444,47 @@ describe("main-is-green.ts on GitHub", () => {
     const budget = (
       JSON.parse(
         readFileSync(join(root, ".github/api-budgets.json"), "utf8"),
-      ) as { "per run": Record<string, { rest: number }> }
+      ) as { "per run": Record<string, { rest: number; graphql: number }> }
     )["per run"];
-    const gh = github(greenListing);
+    const gh = github(greenListing, journeys("SUCCESS"));
     try {
       expect(gh.script(["check", String(gh.open.number)], gh.open).status).toBe(
         0,
       );
-      expect(gh.calls().length).toBeLessThanOrEqual(
+      expect(gh.rest().length).toBeLessThanOrEqual(
         budget["main-is-green.yml"]?.rest ?? 0,
       );
-      const before = gh.calls().length;
+      expect(gh.graphql().length).toBeLessThanOrEqual(
+        budget["main-is-green.yml"]?.graphql ?? 0,
+      );
+      const [rest, graphql] = [gh.rest().length, gh.graphql().length];
       expect(gh.script(["sweep"]).status).toBe(0);
-      expect(gh.calls().length - before).toBeLessThanOrEqual(
+      expect(gh.rest().length - rest).toBeLessThanOrEqual(
         budget["main-is-green-sweep.yml"]?.rest ?? 0,
       );
+      expect(gh.graphql().length - graphql).toBeLessThanOrEqual(
+        budget["main-is-green-sweep.yml"]?.graphql ?? 0,
+      );
       expect(gh.reruns()).toEqual([]);
+    } finally {
+      gh.done();
+    }
+  });
+
+  test("the server's journeys red on main's newest decided commit: a pull request is held, the fix passes, and the sweep runs the passed check again", () => {
+    const gh = github(greenListing, journeys("FAILURE"));
+    try {
+      const held = gh.script(["check", String(gh.open.number)], gh.open);
+      expect(held.status).toBe(1);
+      expect(held.out).toContain(
+        `journeys on main failure on main at ${MAIN[1]?.slice(0, 9)}`,
+      );
+      expect(held.out).toContain(
+        `https://github.com/${REPO}/commit/${MAIN[1]}`,
+      );
+      expect(gh.script(["check", "2"], gh.fix).status).toBe(0);
+      expect(gh.script(["sweep"]).status).toBe(0);
+      expect(gh.reruns()).toEqual([1]);
     } finally {
       gh.done();
     }
@@ -371,7 +496,15 @@ describe("main-is-green.ts on GitHub", () => {
 type Workflow = {
   name: string;
   on: Record<string, { workflows?: string[]; branches?: string[] } | null>;
-  jobs: Record<string, { name?: string; steps?: { run?: string }[] }>;
+  jobs: Record<
+    string,
+    {
+      name?: string;
+      if?: string;
+      permissions?: Record<string, string>;
+      steps?: { run?: string }[];
+    }
+  >;
 };
 const workflow = (file: string) =>
   Bun.YAML.parse(
@@ -402,5 +535,22 @@ describe("one list of watched workflows", () => {
     expect(sweep?.branches).toEqual(["main"]);
     const revert = workflow("main-red-revert.yml").on.workflow_run;
     expect([...(revert?.workflows ?? [])].sort()).toEqual(names);
+  });
+
+  test("a watched status, decided, starts the sweep; the check and the sweep may read statuses", () => {
+    const sweep = workflow("main-is-green-sweep.yml");
+    expect("status" in sweep.on).toBe(true);
+    for (const { context } of WATCHED_STATUSES)
+      expect(sweep.jobs.sweep?.if).toContain(
+        `github.event.context == '${context}'`,
+      );
+    expect(sweep.jobs.sweep?.permissions?.statuses).toBe("read");
+    // A finished run starts the sweep only when it is a push of this repository, never a fork's.
+    expect(sweep.jobs.sweep?.if).toContain(
+      "github.event.workflow_run.head_repository.full_name == github.repository",
+    );
+    expect(
+      workflow("main-is-green.yml").jobs.check?.permissions?.statuses,
+    ).toBe("read");
   });
 });

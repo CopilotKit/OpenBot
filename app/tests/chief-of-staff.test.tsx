@@ -24,6 +24,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MADE_EMPTY } from "@/components/chief-of-staff/made-tab";
 import { ChiefOfStaffSection } from "@/components/chief-of-staff/settings-row";
 import { Toaster } from "@/components/ui/toast";
 import type { ProactivityLook, TaskListEntry } from "@/lib/api/generated/model";
@@ -679,6 +680,7 @@ function drawn(at: string) {
       route("/bots/$agentId/proactivity", stub("A Bot's Proactivity")),
       route("/artifacts/$artifactId", stub("An artifact")),
       route("/channel/$channelId", stub("A conversation")),
+      route("/routines", stub("Routines page")),
     ]),
     history: createMemoryHistory({ initialEntries: [at] }),
   });
@@ -690,9 +692,6 @@ function drawn(at: string) {
   );
   return { view, router };
 }
-
-const tabs = (view: ReturnType<typeof render>) =>
-  within(view.getByRole("navigation", { name: "Chief of Staff pages" }));
 
 test("the old address under Settings, and its instructions', send people to the new ones", async () => {
   const old = drawn("/settings/chief-of-staff");
@@ -723,8 +722,8 @@ test("it is simply there: opening the page without one makes it once, with the d
   // Every Bot covered, on the default schedule: nothing to send but the request itself.
   expect(writes[0]).toMatchObject({ method: "POST", body: {} });
   expect(writes[0]?.key).toBeTruthy();
-  // Its first look is running: the Tasks tab says so, and where to watch it.
-  const watch = await view.findByRole("button", { name: "Watch in Chat" });
+  // Its first look is running: All tasks says so, and where to watch it, its conversation.
+  const watch = await view.findByRole("button", { name: "Watch it look" });
   expect(watch.getAttribute("href")).toBe("/chief-of-staff");
   expect(view.queryByRole("button", { name: "Set up" })).toBeNull();
   await settleReactWork();
@@ -748,23 +747,18 @@ test("while an admin has proactivity off it isn't made, and the page says who tu
   expect(writes).toHaveLength(0);
 });
 
-test("header: the status line, Look now and Settings; the tabs, Chat first", async () => {
+/*
+ * Its page is its conversation now, with no tabs: All tasks is a page of its own, back to it, with
+ * Look now and Settings. The status line is on its Settings (chief-of-staff-follows-looks.test.tsx).
+ */
+test("All tasks: back to the Chief of Staff, Look now and Settings, and no tabs", async () => {
   server.run = RECENT_LOOK;
   const { view, router } = drawn("/chief-of-staff/tasks");
+  expect(await view.findByRole("heading", { name: "All tasks" })).toBeTruthy();
+  expect(view.queryByRole("tab")).toBeNull();
   expect(
-    await view.findByRole("heading", { name: "Chief of Staff" }),
-  ).toBeTruthy();
-  const status = view.container.querySelector(
-    "[data-slot=chief-of-staff-status]",
-  );
-  expect(status?.textContent).toMatch(/^Last looked .+ · Next at .+ · 2 Bots$/);
-  const names = tabs(view)
-    .getAllByRole("tab")
-    .map((tab) => tab.textContent);
-  expect(names).toEqual(["Chat", "Tasks", "Made"]);
-  expect(
-    tabs(view).getByRole("tab", { name: /Tasks/ }).getAttribute("aria-current"),
-  ).toBe("page");
+    view.queryByRole("navigation", { name: "Chief of Staff pages" }),
+  ).toBeNull();
   expect(
     view
       .getByRole("button", { name: "Chief of Staff settings" })
@@ -1010,10 +1004,10 @@ test("Tasks, filled: one ranked list, Now first, Being handled, Done folded, and
   expect(view.queryByText("Book the offsite")).toBeNull();
   fireEvent.click(show);
   expect(await view.findByText("Book the offsite")).toBeTruthy();
-  // The Tasks tab carries the list's own count, the one the sidebar shows.
+  // Needs you carries the list's own count, the one the sidebar's Needs you row shows.
   expect(
-    tabs(view).getByRole("img", { name: "6 things need you" }),
-  ).toBeTruthy();
+    view.container.querySelector("[data-slot=page-section-count]")?.textContent,
+  ).toBe("6");
 });
 
 /** The Useful button on the Needs you row of the item titled `title`. */
@@ -1082,19 +1076,40 @@ test("Tasks: a task its Bot says looks finished is the person's to mark done, or
   expect(writes.every((write) => write.key)).toBe(true);
 });
 
-test("Made, empty and from a server from before Made: finished work shows up here", async () => {
+test("Made, empty and from a server from before Made: its artifacts show up here", async () => {
   const first = drawn("/chief-of-staff/made");
-  expect(
-    await first.view.findByText("Finished work shows up here."),
-  ).toBeTruthy();
+  expect(await first.view.findByText(MADE_EMPTY)).toBeTruthy();
   cleanup();
   queryClient.clear();
   server.made = "older";
   const older = drawn("/chief-of-staff/made");
-  expect(
-    await older.view.findByText("Finished work shows up here."),
-  ).toBeTruthy();
+  expect(await older.view.findByText(MADE_EMPTY)).toBeTruthy();
   expect(older.view.queryByRole("alert")).toBeNull();
+});
+
+/*
+ * FOUND IN DOGFOODING (14 Dec 2026): Made said "what your Chief of Staff and its Bots finished for
+ * you" beside Tasks, and a person looked there for that morning's routine run. Neither Made nor Done
+ * lists routine runs, so each says where they are, with a link a person (and a screen reader) can
+ * follow: Routines.
+ */
+test("Made and Done each point to Routines, where routine runs are", async () => {
+  const made = drawn("/chief-of-staff/made");
+  const toRoutines = await made.view.findByRole("link", { name: "Routines" });
+  expect(toRoutines.getAttribute("href")).toBe("/routines");
+  fireEvent.click(toRoutines);
+  expect(await made.view.findByText("Routines page")).toBeTruthy();
+  cleanup();
+  queryClient.clear();
+
+  server.entries = FILLED;
+  const { view } = drawn("/chief-of-staff/tasks");
+  const done = (
+    await view.findByRole("button", { name: "Show done tasks" })
+  ).closest("section") as HTMLElement;
+  expect(
+    within(done).getByRole("link", { name: "Routines" }).getAttribute("href"),
+  ).toBe("/routines");
 });
 
 test("Made, filled: newest first, each opening where it lives", async () => {
@@ -1149,11 +1164,21 @@ test("Settings: each Bot opens its Proactivity tab, says where it reports, and i
     path: `${BASE}/coverage`,
     body: { bots: [{ botId: "support", enabled: false }] },
   });
+  // The switch and the line under the name say the same, from one value.
+  const support = () =>
+    view.container.querySelector<HTMLElement>(
+      "[data-row=coverage-row][data-bot-id=support]",
+    );
   await waitFor(() =>
     expect(
-      view.getByRole("link", { name: "Support proactivity" }).textContent,
-    ).toContain("Not covered"),
+      view
+        .getByRole("switch", { name: "Cover Support" })
+        .getAttribute("aria-checked"),
+    ).toBe("false"),
   );
+  expect(
+    support()?.querySelector("[data-covered]")?.getAttribute("data-covered"),
+  ).toBe("false");
 
   // Every other row: Activity, the switch for all Bots, the morning brief, Schedule, Wakes when, where
   // pings go, instructions, learned, and Usage.
@@ -1610,7 +1635,7 @@ test("a Chief of Staff that has never looked runs its first look once, as its pa
   await queryClient.invalidateQueries();
   cleanup();
   const again = drawn("/chief-of-staff/tasks");
-  await again.view.findByRole("navigation", { name: "Chief of Staff pages" });
+  await again.view.findByRole("heading", { name: "All tasks" });
   await settleReactWork();
   expect(setUps()).toHaveLength(1);
 });
@@ -1624,7 +1649,7 @@ test("no first look while it is paused, proactivity is off, or it has looked alr
     writes = [];
     server.state = { chiefOfStaff, off };
     const { view } = drawn("/chief-of-staff/tasks");
-    await view.findByRole("navigation", { name: "Chief of Staff pages" });
+    await view.findByRole("heading", { name: "All tasks" });
     await settleReactWork();
     expect(setUps()).toHaveLength(0);
     cleanup();

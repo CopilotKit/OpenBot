@@ -25,8 +25,6 @@ import type {
 } from "./api/generated/model";
 import {
   activityLookRun,
-  botLookingBadge,
-  botLookingState,
   CHIEF_OF_STAFF_DEFAULT,
   CHIEF_OF_STAFF_SCHEDULES,
   CHIEF_OF_STAFF_WHAT_IT_IS,
@@ -189,6 +187,19 @@ export function itemOutcome(
   if (item.status === "superseded")
     return { text: "Cleared. This no longer needs you.", done: false };
   return { text: "This no longer needs you.", done: false };
+}
+
+/**
+ * The conversation Open takes a started item back to: the one the server made for this item alone (`conversationId`),
+ * never another item's. None while it isn't started, from a server from before that names none, or when the person is
+ * already in it (`here`).
+ */
+export function itemConversationToOpen(
+  item: Pick<CheckInItem, "status" | "conversationId">,
+  here?: string,
+): string | null {
+  if (item.status !== "started" || !item.conversationId) return null;
+  return item.conversationId === here ? null : item.conversationId;
 }
 
 /** Where a covered Bot's items go: the two a person can pick. A route the server names that this app doesn't know is "other". */
@@ -448,24 +459,6 @@ export function usedLine(
   if (!bot.lastUsedAt) return `${whose} · Not used yet`;
   const when = shortWhen(bot.lastUsedAt, now);
   return `${whose} · Used ${when === "Yesterday" ? "yesterday" : when}`;
-}
-
-/**
- * What a covered Bot's row says of its proactivity beside its name: "Proactivity on", "Proactivity paused" or
- * "Proactivity off", from the one rule its Proactivity screen and the web app read (shared/bot-looking.ts). Nothing
- * while their admin or they turned proactivity off for all their Bots: the notice above says why, once.
- */
-export function coveredBotLooking(
-  bot: Pick<ChiefOfStaffCoveredBot, "proactive" | "paused">,
-  off: string | null,
-): { label: string; tone: "on" | "paused" | "off" } | null {
-  return botLookingBadge(
-    botLookingState({
-      on: bot.proactive,
-      offForAll: off !== null,
-      paused: bot.paused === true,
-    }),
-  );
 }
 
 /** The longest learned note the server keeps, in characters. */

@@ -2704,7 +2704,8 @@ fn command_hint(exit_code: i64, output: &str, writable: bool) -> Option<String> 
 /// engine's own words. Those can name a host path, so they stay in this computer's log, and every
 /// sentence here says whether anything ran and what the person can do.
 fn engine_failure_message(raw: &str, config: &HostAccessConfig) -> String {
-    let lower = raw.to_lowercase();
+    // Windows' own socket errors read as the POSIX words below.
+    let lower = crate::setup_cause::with_posix_socket_words(&raw.to_lowercase());
     let engine = match config.engine.engine {
         Engine::Docker => "Docker",
         Engine::Podman => "Podman",

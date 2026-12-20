@@ -54,12 +54,21 @@ concurrency:
   group: security-floor
   cancel-in-progress: false
 
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   sign:
     name: Sign the security floor
     if: github.repository == 'CopilotKit/OpenBot' && github.ref == 'refs/heads/main'
     runs-on: depot-ubuntu-24.04-4
-    timeout-minutes: 15
+    # main-green waits up to 90 minutes for CI at the commit (below): main's browser jobs run in
+    # batches, up to 20 minutes after a push, then up to 15 for a handoff, then their own time
+    # (scripts/ci-settle.ts). Then 15 minutes for the work.
+    timeout-minutes: 105
     environment: security-floor
     permissions:
       contents: read # read the Latest release and its current floor
@@ -76,13 +85,15 @@ jobs:
           SECURITY_FLOOR_SIGNING_KEY: ${{ secrets.SECURITY_FLOOR_SIGNING_KEY != '' }}
       # Nothing ships from a commit whose CI is not green (.github/actions/main-green).
       - uses: $/.github/actions/main-green
+        # A batch's longest path (scripts/main-green.test.ts holds it to ci.yml's limits).
+        with:
+          wait-minutes: "90"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       - name: Read the Latest release and its floor
         id: latest
         env:

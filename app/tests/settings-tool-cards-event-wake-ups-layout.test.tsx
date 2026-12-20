@@ -18,6 +18,7 @@ import {
   CALLS,
   waitingRequests,
 } from "./settings-tool-cards-event-wake-ups.calls";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * `manage_event_wake_ups`'s cards, and the card for an app on a shared account with its owner's
@@ -97,7 +98,7 @@ async function answer(path: string): Promise<unknown> {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "settings-tool-cards-event-wake-ups.fixture.tsx"),
     ],

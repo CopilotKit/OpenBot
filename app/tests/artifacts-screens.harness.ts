@@ -22,6 +22,7 @@ import {
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * What the artifact screens' browser test files share (artifacts-screens.test.tsx, and the layout
@@ -45,7 +46,7 @@ export type Theme = (typeof THEMES)[number];
 export type Window = { width: number; height: number };
 
 export async function bundle(entry: string): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, entry)],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

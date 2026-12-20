@@ -3,11 +3,11 @@
  */
 
 /**
- * Where this server runs no tasks, the caller's own conversation with the item's Bot and what to send there. Null when the item became a task.
+ * Where this server runs no tasks, the caller's own conversation with the item's Bot, made for this item, and what to send there. Null when the item became a task.
  * @nullable
  */
 export type CheckInItemWorkConversation = {
-  /** The caller's conversation with the item's Bot, that Bot alone. */
+  /** The caller's conversation with the item's Bot, that Bot alone, made for this item: a new one the first time, the same one after. A server from before answered the caller's one conversation with the Bot, shared by every item. */
   id: string;
   /** The message to send in that conversation as the caller's own: the item's title, its detail and where it was read. Not to be sent when `started` is true. */
   message: string;

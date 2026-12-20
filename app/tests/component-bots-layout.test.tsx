@@ -16,6 +16,7 @@ import { COMPONENTS_PATH, componentBody } from "./components-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillsResponse } from "./skills-api";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Admin > UI components > a component, and its Available to screen, in a real browser: every Bot in
@@ -220,7 +221,7 @@ function answer(
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "component-bots-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

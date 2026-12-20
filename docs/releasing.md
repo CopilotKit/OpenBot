@@ -3,6 +3,10 @@
 A release is one person choosing a version, and a reviewed pull request doing everything else. No
 step involves a terminal, a tag pushed by hand, or an image built on somebody's laptop.
 
+Every release comes from its own release branch, `release/X.Y`, never from `main`, and `main` is
+never frozen: it keeps taking pull requests from the cut to Latest and after. See
+[Release branches](#release-branches).
+
 ## Cutting one
 
 1. Before cutting, [check the notes against the code](#check-the-notes-against-the-code).
@@ -23,13 +27,19 @@ step involves a terminal, a tag pushed by hand, or an image built on somebody's 
    for the person deciding whether to upgrade. Anything the API deprecated since the last release
    must be in the notes, under "Before upgrading", with its sunset; the release refuses to write a
    changelog that doesn't list one ([api/README.md](../api/README.md#deprecating)).
-4. Cut it with one command, as yourself: `bash scripts/release-cut.sh patch` (or `minor`, `major`).
-   It runs Create release PR without `dry_run` (`kind` stays `stable`), starts the release PR's
-   checks as you by closing and reopening it (a pull request a workflow opens starts none), turns
-   on auto-merge as you, and stays until the release PR has merged. It has to be you, not a
-   workflow: a merge made with a workflow's token starts no workflow, and the publish runs on that
-   merge. By hand it is the same four steps: run Create release PR, close and reopen the pull
-   request it opens, `gh pr merge <number> --auto --squash`, and wait.
+4. Cut it with one command, as yourself, once `main` is green and the release has its go:
+   `bash scripts/release-cut.sh patch` (or `minor`, `major`), adding the full SHA of a commit on
+   `main` to cut from a commit other than its tip: `bash scripts/release-cut.sh minor <sha>`. It
+   runs Create release PR without `dry_run` (`kind` stays `stable`), which refuses a commit whose
+   CI on `main` is already red, cuts `release/X.Y` from that commit (or, for a patch on a branch
+   that exists, brings that commit's tree into it), and opens the release PR into `release/X.Y`.
+   The script then starts the release PR's checks as you by closing and reopening it, waits until
+   every check on it has passed, `release freeze` among them, and merges it into `release/X.Y` as
+   you, at the head it checked. It has to be you, not a workflow: a merge made with a workflow's
+   token starts no workflow, and the publish runs on that merge. By hand it is the same steps: run
+   Create release PR, close and reopen the pull request it opens, wait for its checks, and
+   `gh pr merge <number> --squash --match-head-commit <head>`. A release branch has no required
+   checks of its own, so do not turn on auto-merge: it would merge at once.
 5. Review the pull request it opens. It updates `package.json`, writes the notes into
    [CHANGELOG.md](../CHANGELOG.md) under `## X.Y.Z`, below an empty `## Unreleased`, moves the
    desktop Cargo package/lockfile to the same version, and pins `backend-images.env` to `vX.Y.Z`, so a checkout of the release runs the
@@ -39,17 +49,16 @@ step involves a terminal, a tag pushed by hand, or an image built on somebody's 
    Its `release freeze` check waits for them, read the way the publish reads them
    (`scripts/release-images.ts`, and the signature through `scripts/release-files.sh --check`), and
    passes the moment they are there; if they take longer than it waits, Release freeze runs it again
-   once they are, and the release PR's Desktop upgrade too. Nobody can merge it before them, admins
-   included.
-6. It merges itself once every required check passes. That is the publish. Auto-merge does not
-   wait for the smoke journey on the pull request's checklist: run it while the images are being
-   published. After a stable release, the publish workflow opens a PR that puts
-   `main` back in `backend-images.env`, so main runs the images built from main again. A PR opened
-   by a workflow starts no CI, so push an empty commit to its `main-images/vX.Y.Z` branch, or close
-   and reopen it, and merge it once its checks pass.
+   once they are, and the release PR's Desktop upgrade too. The cut merges nothing before it passes.
+6. Merging it into `release/X.Y` is the publish. The cut does not wait for the smoke journey on the
+   pull request's checklist: run it while the images are being published. Once it is published, the
+   publish workflow opens the merge back, "Merge release/X.Y back into main", which brings the
+   version and the changelog section to `main` with `main`'s own `backend-images.env` and
+   `desktop/intelligence-cli.json` (see [Finishing a candidate](#finishing-a-candidate)). Merge it
+   before the next cut, which reads its version from `main`.
 
-Merging is the trigger, so a release is always a reviewed commit: on `main` for a stable release,
-and on `release/X.Y` for a candidate, beta or final.
+Merging is the trigger, so a release is always a reviewed commit on its `release/X.Y` branch: a
+stable release, a candidate, a beta or a final. A release PR merged into `main` is refused.
 
 Kept for one release, so that the 1.0.2 and 1.0.3 apps can read and start a newer installation,
 and all dropped together in the release after:
@@ -74,7 +83,42 @@ which then fails to attach anything because the tag has no release.
 `patch`, `minor` or `major` from `main` is a `stable` release and works as described above. The
 other three are for a release candidate or beta, and are described under
 [Release candidates and betas](#release-candidates-and-betas) and
-[Finishing a candidate](#finishing-a-candidate).
+[Finishing a candidate](#finishing-a-candidate). A stable release needs no candidate.
+
+### Release branches
+
+Every release is published from `release/X.Y`, the branch its version names (1.3.0 and 1.3.1 from
+`release/1.3`), the same name in OpenBot and in the repositories released with it. This is how
+trunk-based development's "branch for release", Microsoft's Release Flow and Chromium's release
+branches work: the branch is cut from trunk at a commit that passed, fixes land on trunk first and
+are cherry-picked onto the branch, the release is published from the branch, and trunk never stops.
+
+- **The cut.** At the go, Create release PR cuts `release/X.Y` from a commit on `main` (`from`,
+  default the tip), refusing one whose CI on `main` went red. The release PR goes into the branch.
+  Publish release ships it only on green CI on its tree, reusing `main`'s run of that commit (see
+  [What has to be green](#what-has-to-be-green)).
+- **A patch.** For X.Y.1 and later, the branch exists. Create release PR, run from `main` as
+  before, adds one commit on top of `release/X.Y` whose tree is exactly `main`'s at the chosen
+  commit, so everything on `main` ships, as it did for X.Y.0. It is not a merge: the merge back was
+  squashed, so a merge would conflict wherever `main` changed a file again after a fix was
+  cherry-picked.
+- **A fix during a release.** It lands on `main` first, through its own pull request, then is
+  cherry-picked onto `release/X.Y` through a pull request into the branch. If the release PR is
+  already open, bring it up to date with the branch and start Release signing on it again
+  (`gh workflow run release-signing.yml --ref release/publish/vX.Y.Z -f version=vX.Y.Z`), so the
+  installers are signed from the tree that ships.
+- **Main is never frozen.** Nothing holds `main` while a release is cut, published or made Latest,
+  in this repository or in those released with it. The `release freeze` check passes every pull
+  request into `main`; on the release PR it only waits for the images the release publishes.
+  Release freeze has no `on` (`scripts/release-never-main.test.ts`). A marker branch
+  `release-freeze/vX.Y.Z` left from before is cleared once its version is Latest, holds nothing
+  meanwhile, and can be deleted at once with Release freeze's `off`.
+- **The tag.** `release refs` tags the release commit the moment its PR merges. `main` keeps
+  moving meanwhile, and once its `.github/workflows` differ from the release branch's, the
+  workflow's token is refused the tag; the CI App's token, which holds the workflows permission,
+  makes it instead (`scripts/release-refs.ts`). A tag the App makes starts
+  [Desktop macOS signing](#signed-mac-builds-and-the-updater)'s run on the tag, which waits for a
+  reviewer: reject it when the release was signed at its cut.
 
 ### Where the notes come from
 
@@ -293,6 +337,14 @@ The shell does all of it (`desktop/src-tauri/src/app_update.rs`); neither page r
 holds the updater's permissions. A self-hosted OpenBot in a browser has no shell, and never reads
 the feed.
 
+Candidates and betas are signed without the updater, so they don't update themselves: when one is
+older than the OpenBot it shows, OpenBot's page offers it a download (see
+[Test builds](desktop-updates.md#test-builds)). A test build that does carry the updater follows its
+own channel and every release: it also reads `https://downloads.copilotkit.ai/test/latest.json`
+where the mirror serves one, and is offered whichever is newest by semver
+(`1.2.0-rc.5 < 1.2.0-rc.6 < 1.2.0 < 1.2.24`), from the feed that named it. A stable build never
+reads the test channel.
+
 To see the bar without a release, build the desktop in debug with `TAURI_CONFIG` set to an overlay
 that gives it its own `identifier` and a `plugins.updater` with the real `pubkey`,
 `"endpoints": ["http://127.0.0.1:<port>/latest.json"]` and
@@ -321,16 +373,54 @@ or a release signed again by hand.
 ### Which release is Latest
 
 `releases/latest`, the download links under it and the update feed all follow the release marked
-Latest. A stable release is published **not** Latest, and becomes Latest only once both signing
-runs have attached their signed installers and listed them in `latest.json`: Desktop macOS signing
-its `.dmg` files and both Mac archives, and Desktop Windows signing its `-setup.exe`, each under its
-fixed download name too. Whichever
-finishes second marks it ([`scripts/release-make-latest.sh`](../scripts/release-make-latest.sh)).
-The two attach jobs share the concurrency group `release-attach-<tag>`, so they run one after the
-other and the second always sees what the first attached.
-Until then the previous release stays Latest, with its signed installers, so `releases/latest` never
-serves an unsigned Windows installer, or an ad-hoc installer that
-macOS refuses, or a release with no Intel installer.
+Latest. A stable release is created as a **draft**, not Latest, and stays a draft until the moment
+it becomes Latest (or its staged rollout starts, below): once both signing runs have attached their signed installers and listed them in
+`latest.json`: Desktop macOS signing its `.dmg` files and both Mac archives, and Desktop Windows
+signing its `-setup.exe`, each under its fixed download name too. Whichever finishes second
+publishes it and marks it Latest in one edit (`gh release edit <tag> --draft=false --latest`, in
+[`scripts/release-make-latest.sh`](../scripts/release-make-latest.sh)), then reads Latest back and
+fails if GitHub did not move it. The two attach jobs share the concurrency group
+`release-attach-<tag>`, so they run one after the other and the second always sees what the first
+attached. Until then the previous release stays Latest, with its signed installers, so
+`releases/latest` never serves an unsigned Windows installer, or an ad-hoc installer that macOS
+refuses, or a release with no Intel installer.
+
+A draft is seen only by people and tokens with push access to the repository. Its page, its files
+and its `releases/download/<tag>/...` addresses answer nobody else, so nothing of a release can be
+downloaded from GitHub before it is signed, checked and Latest. Its tag is made when the release PR
+merges (`release refs`), so the tag, its commit and the source archive
+(`archive/refs/tags/<tag>.tar.gz`) are public from the start; only the release is hidden. On
+15 December 2026 v1.2.23 was public from its publish at 21:56Z, and its signed installers from
+22:35Z, though it was held from Latest and the signed build's proof passed only at about 23:20Z;
+that is what the draft closes. [`scripts/release-draft.test.ts`](../scripts/release-draft.test.ts)
+fails if any workflow or script publishes a stable release anywhere else, asks for Latest without
+publishing in the same edit, or uploads `latest.json` before the installers it names, and runs the
+attach scripts against a pretend GitHub that treats drafts as GitHub does.
+
+Everything that reads the release while it is a draft does so with push access: the attach jobs
+and Publish release (`contents: write`), and a person's own `gh`. `gh release view`,
+`gh release download` and `gh release upload` find a draft by its tag for anyone with push access.
+Downloads sync, which copies a release to downloads.copilotkit.ai, keeps its read-only token and
+is started only once the release is published; it refuses a draft. So a by-hand check of the signed
+build works the same on the draft:
+
+```sh
+gh release download v1.2.23 -R CopilotKit/OpenBot -p OpenBot-mac-arm64.dmg
+```
+
+and so does the server's release tooling that rolls OpenBot Cloud, which reads the release's
+`container-images.json` and `release-manifest.json` with the operator's own `gh`. A plain
+`curl https://github.com/CopilotKit/OpenBot/releases/download/<tag>/...` does not, while the
+release is a draft. A token from another repository's workflow cannot see the draft either, so a
+release can be deployed to staging by its version only once it is published.
+
+Two stable releases are published not Latest (`--draft=false --latest=false`), by the same script,
+as soon as they carry every signed installer and a full feed: one held for a staged rollout, as its
+rollout starts ([Staged rollout](#staged-rollout)), and one that a newer release has already passed
+as Latest, such as a patch to an older line, which can never become Latest. A release signed again
+by hand without `make-latest` is left as it is: a draft stays a draft. A candidate or beta is still
+published as a prerelease from the start: it is for testers to find and download by its version, it
+is never Latest, and no app is offered it.
 
 Whether a release becomes Latest is decided once, in `verify`, by
 [`scripts/release-becomes-latest.sh`](../scripts/release-becomes-latest.sh): never for a candidate or
@@ -348,14 +438,66 @@ Making a release Latest also starts **Downloads sync**, so
 have `actions: write` for that.
 
 A release listed in the repository variable `RELEASE_HOLD_LATEST` is never made Latest by a
-signing run; see [Staged rollout](#staged-rollout).
+signing run: it starts a staged rollout instead; see [Staged rollout](#staged-rollout).
 
-If either signing run is never approved, or fails, the release stays not Latest. Sign it again from
-its tag with `make-latest` set, or mark it Latest by hand on its release page.
+**Hold for a check.** To keep a release from going out until something is checked by hand, such as
+the signed Mac build's proof, push the branch `release-hold-latest/<tag>`, at the cut or any time
+before its last signing run finishes:
+
+```sh
+gh api repos/CopilotKit/OpenBot/git/refs -f ref=refs/heads/release-hold-latest/v1.1.0 -f sha=<any commit>
+```
+
+The signed Mac build's proof includes **Move to Applications reopens**. Mount the release's `.dmg`
+and open OpenBot from it without clearing its quarantine, so macOS runs it translocated. Then answer
+Move to Applications. The moved OpenBot in Applications must open by itself within a few seconds,
+with no click. Signed 1.2.22 moved but never reopened. Its fix is proven only on stand-in apps
+(`app_location::tests::launchservices_opens_the_moved_copy_once_the_old_one_has_exited`), so this
+step is where a real signed build proves it.
+
+It also includes **The first screen's choices wait for their button, and a connection counts once
+signed in**. With usage data on, connect the build to a company's OpenBot, then change where OpenBot
+runs from Settings, so the first screen shows with that connection saved. Click each choice on the
+left, OpenBot
+(Self-Contained) first: each only picks. Nothing signs out, the choice saved stays, and no
+`openbot_connect` is sent until the choice's own button (Continue, Install, Sign in or Connect) is
+pressed. Then sign in to OpenBot Cloud from that screen, and on another go to a company's OpenBot:
+each sends `openbot_connect` `completed` and then `setup_finished` (`cloud`, then `company`) only
+once the browser sign-in is done and OpenBot shows signed in, never while the browser is still out.
+Signed 1.2.23 and earlier switched to this computer on one click of the radio, and counted a
+connection through the window's own sign-in before OpenBot's page had traded its code. Both are
+proven only through the setup window's own tests and the desktop's IPC tests
+(`connected_ipc::a_window_sign_in_ends_setup_once_the_page_says_it_traded_the_code`), so this step is
+where a real signed build proves them. Read what was sent in PostHog, by the build's
+`openbot_version` and the installation's id.
+
+The signing run that would make the release Latest reads the branch at that moment and leaves the
+release exactly as it is: a draft, published nowhere, and copied nowhere, not even to
+downloads.copilotkit.ai, whatever `RELEASE_HOLD_LATEST` says. Check it from the draft
+(`gh release download <tag>`, below). When the check passes, delete the branch and publish it as
+Latest with the same step the signing run uses, from your own shell:
+
+```sh
+gh api -X DELETE repos/CopilotKit/OpenBot/git/refs/heads/release-hold-latest/v1.1.0
+RELEASE_TAG=v1.1.0 MAKE_LATEST=true GITHUB_REPOSITORY=CopilotKit/OpenBot scripts/release-make-latest.sh
+```
+
+That publishes it and makes it Latest in one edit, starts Downloads sync, clears any leftover freeze marker,
+removes the older installers and checks the feed; or re-run the last signing run's attach job,
+which runs the same step. The branch is read when the release would become Latest, unlike the
+variable, which a run sees as it was when it was dispatched: on 11 December 2026 v1.2.17 was added
+to the variable while its signing ran, and still became Latest.
+
+If either signing run is never approved, or fails, the release stays a draft and not Latest. Sign it
+again from its tag with `make-latest` set, or publish it and mark it Latest by hand:
+`gh release edit <tag> -R CopilotKit/OpenBot --draft=false --latest` (on its release page, **Set as
+the latest release** and **Publish release**, together).
 
 `latest.json` names a version and, for `darwin-aarch64` and `darwin-x86_64`, an archive URL and
 that archive's minisign signature, and for `windows-x86_64` the signed installer's URL and its
-signature. Both signing runs write into the one file
+signature. Each signing run uploads its installers and their signatures first and `latest.json`
+last, and the script that writes it refuses to name a file not yet on the release, so a reader never
+finds the feed naming a download that is not there. Both signing runs write into the one file
 ([`scripts/release-update-feed.sh`](../scripts/release-update-feed.sh)): each keeps the platforms the
 other already listed for the same version, and their attach jobs never run at once. The app verifies
 the signature against the public key in `plugins.updater.pubkey` and refuses any file that does not
@@ -418,11 +560,11 @@ The desktop installer bundles the Intelligence CLI and the Node runtime that run
 {
   "cli": "latest",
   "node": {
-    "version": "26.13.0",
+    "version": "26.15.1",
     "sha256": {
-      "darwin-arm64": "d38bd5e5a2ddce6bbb5ce45e46e208337da4d51fffe611e567fd32073d6439f6",
-      "darwin-x64": "525c9b29bb0263d687de60a4cec0e2a6db876a8eb032369e5795eca71e7c358e",
-      "win32-x64": "14319838b3f355e0398c13569a90270bce4fc68f25189f58c59b03dadae0e6d5"
+      "darwin-arm64": "61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515",
+      "darwin-x64": "e03baed9ebdf74d98987bff133984d3546458ace517fe6669c6e995ff0c61a32",
+      "win32-x64": "b1ace379282a421fdd144e7b4b6870bec23daba268f8919e3405b307d7c5500e"
     }
   }
 }
@@ -550,10 +692,11 @@ Every later candidate runs from `release/X.Y`, by choosing that branch in **Use 
 second run from `main` is refused, because the branch already exists. A `from` on a later run is
 refused too.
 
-A fix goes onto `release/X.Y` through its own pull request, and then becomes the next candidate.
-Merging the release PR is the publish, the same as for a release from `main`. The publish workflow
-also runs on pushes to `release/**`, and decides from the merged pull request that a push is a
-candidate, as it does for `main`. A stable release is never cut from a release branch.
+A fix lands on `main` first, then goes onto `release/X.Y` through its own pull request, and then
+becomes the next candidate. Merging the release PR is the publish, the same as for a stable release.
+The publish workflow runs on pushes to `release/**`, and decides from the merged pull request that
+a push is a candidate. A stable release is cut from `main` onto its release branch, never run from
+a release branch.
 
 A later release on a line that already shipped, such as `1.0.1` after `1.0.0`, uses the same
 branch: run **Create release PR** from `release/X.Y` with `kind` `rc` and `bump` `patch`, which
@@ -627,15 +770,16 @@ pinned.
 
 The final is a normal release: its installers are attached, and it becomes Latest, with its Bot
 images tagged `latest`, only when no newer release already is, and only once its signed Mac and Windows
-installers are attached (see [Which release is Latest](#which-release-is-latest)). A patch from `main` can be
-released while a newer final is out, and that does not move Latest back.
+installers are attached (see [Which release is Latest](#which-release-is-latest)). A patch to an
+older line can be released while a newer release is out, and that does not move Latest back.
 
 The smoke journey is still required before a final. See
 [The one thing CI cannot do](#the-one-thing-ci-cannot-do). The PR body asks for the result, as it
 does for any stable release.
 
-Afterwards the publish workflow opens a PR titled "Merge release/X.Y back into main". The version,
-the changelog section and every fix made on the release branch exist only there until it merges.
+Afterwards the publish workflow opens a PR titled "Merge release/X.Y back into main", after every
+release published from `release/X.Y`, a final or a stable release. The version and the changelog
+section exist only there until it merges.
 
 The PR comes from `merge-back/vX.Y.Z`, not from `release/X.Y`. The workflow makes that branch at the
 tip of `release/X.Y`, and puts main's `desktop/intelligence-cli.json` and `backend-images.env`
@@ -832,7 +976,9 @@ its images and its `releases/<tag>/` files (cached for five minutes, since its s
 still replace an installer), and never `latest/`, which stays the Latest stable release's. Each
 scheduled or Latest run also copies the images, source archive and pinned tools of every published
 prerelease newer than Latest and under 30 days old, so a candidate is covered within six hours of
-publishing without anyone dispatching a run. A draft is never mirrored. The publish workflow does
+publishing without anyone dispatching a run. A draft is never mirrored: the sync's token is
+read-only, which GitHub shows no draft, and a stable release is published before any run is
+started for it ([Which release is Latest](#which-release-is-latest)). The publish workflow does
 not dispatch the sync for a prerelease: it runs from the release branch's own copy of
 `publish-release.yml`, so that would have to land on each release branch; dispatch it by hand to
 cover a candidate sooner.
@@ -888,7 +1034,8 @@ When it runs:
   `arn:aws:s3:::copilotkit-openbot-downloads/releases/*`).
 
 Downloads sync has only `contents: read` on the repository, so it never touches the GitHub
-releases; the finish-at-100% path removes those by hand. To see what would go, and then remove it,
+releases; the finish-at-100% path removes those by hand. `scripts/release-draft.test.ts` fails if
+any job that distributes a release is given `contents: write`. To see what would go, and then remove it,
 from a checkout of `main` with `gh` signed in:
 
 ```sh
@@ -927,16 +1074,29 @@ else keeps getting the Latest release until the share is widened.
 It has three parts:
 
 - **Hold Latest.** The repository variable `RELEASE_HOLD_LATEST` lists release tags, separated by
-  spaces or commas, such as `v1.1.0`. A listed release is published and signed as usual, but the
-  signing run that would make it Latest leaves it not Latest
+  spaces or commas, such as `v1.1.0`. A listed release is signed as usual, but the signing run that
+  would make it Latest publishes it not Latest instead, as its rollout starts
   ([`scripts/release-make-latest.sh`](../scripts/release-make-latest.sh)). So `releases/latest`,
-  `downloads.copilotkit.ai/latest/` and both update feeds keep serving the release before it. Its
-  images are still tagged `latest`. Set the variable before the release PR merges: a signing run
-  sees it as it was when the run was dispatched, so a tag added later is not seen. To hold a release
-  whose signing has already started, push the branch `release-hold-latest/<tag>`
-  (`gh api repos/CopilotKit/OpenBot/git/refs -f ref=refs/heads/release-hold-latest/v1.1.0 -f sha=<any commit>`):
-  the run that would make it Latest reads it at that moment and holds the release the same way.
-  Delete the branch when the hold ends.
+  `downloads.copilotkit.ai/latest/` and both update feeds keep serving the release before it. It is
+  a draft until then, like any stable release, and published only now, signed and with a full feed,
+  because the rollout copies it to downloads.copilotkit.ai, where its `releases/<tag>/` files are
+  public anyway, with a token that cannot see a draft. Its images are still tagged `latest`. Set the
+  variable before the release PR merges: a signing run sees it as it was when the run was
+  dispatched, so a tag added later is not seen. A rollout is only ever started on purpose, never by
+  a hold: the branch `release-hold-latest/<tag>` holds a release for a check and starts nothing
+  ([Hold for a check](#which-release-is-latest)), and while it exists it wins over the variable.
+- **Start a rollout by hand.** For a release whose signing already started, or one held for a
+  check whose rollout is now wanted, start it from your own shell once the release carries every
+  signed installer and a full feed (and its hold branch, if any, is deleted). Publish it not Latest,
+  then copy its rollout files:
+
+  ```sh
+  gh release edit v1.1.0 -R CopilotKit/OpenBot --draft=false --latest=false
+  gh workflow run downloads-sync.yml --ref main -f tag=v1.1.0 -f rollout=true
+  ```
+
+  The sync refuses a draft, so the publish comes first. Add the tag to `RELEASE_HOLD_LATEST` too, so
+  a signing run of it started later holds it from Latest.
 - **Rollout files.** Instead of making it Latest, that signing run starts Downloads sync with
   `rollout` set. The sync copies the release's images and `releases/<tag>/` files as for any tag,
   and puts under `rollout/<tag>/` what `latest/` would hold if it were Latest: each signed installer
@@ -977,8 +1137,13 @@ aws cloudfront-keyvaluestore put-key --kvs-arn "$kvs" --if-match "$(etag)" --key
 - **Finish at 100%:**
   1. Remove the tag from `RELEASE_HOLD_LATEST`.
   2. Carry the security floor to it, if the Latest release has one
-     (`GITHUB_REPOSITORY=CopilotKit/OpenBot scripts/release-security-floor.sh v1.1.0`), then mark the
-     release Latest on its release page, or `gh release edit v1.1.0 --latest`.
+     (`GITHUB_REPOSITORY=CopilotKit/OpenBot scripts/release-security-floor.sh v1.1.0`), then publish
+     the release (a no-op once its rollout started it) and mark it Latest in one edit:
+     `gh release edit v1.1.0 -R CopilotKit/OpenBot --draft=false --latest` (on its release page,
+     **Set as the latest release**, and **Publish release** if it is still a draft). Instead of
+     steps 2 to 4,
+     `RELEASE_TAG=v1.1.0 MAKE_LATEST=true GITHUB_REPOSITORY=CopilotKit/OpenBot scripts/release-make-latest.sh`
+     with your own `gh` token does all three, and checks the feed.
   3. Run Downloads sync for the Latest release, `gh workflow run downloads-sync.yml --ref main`, and
      wait for it to finish, so `latest/` serves the release.
   4. Remove the installers of every older release from GitHub, which the signing run would have
@@ -1072,21 +1237,19 @@ commit, and requires that the head branch matches `release/publish/vX.Y.Z`, with
 `-beta.N` suffix for a candidate or beta, that the branch is in this repository, and that the pull
 request carries the `release` label. A fork can name a branch anything; it cannot add a label.
 
-A version without a suffix merges into `main`, as a `stable` release, or into `release/X.Y`, as a
-final. A candidate or beta merges only into the `release/X.Y` its version names. A labelled release
-PR merged anywhere else fails the run. Cutting a plain `patch`, `minor` or `major` from `main` is
-unchanged. What it publishes now also includes the installers and the `sha-<commit>` image tag, as
-listed below.
+Every release merges only into the `release/X.Y` its version names: a version without a suffix as
+a stable release (compared with its last candidate when one was cut), a candidate or beta as a
+prerelease. A labelled release PR merged anywhere else, `main` included, fails the run: nothing is
+released from `main`.
 
 Then, in order:
 
-- the commit is tagged with its version, and for a stable release from `main` the
-  `main-images/vX.Y.Z` branch is made at it, before anything else (`release refs`). The workflow's
-  token cannot create a ref whose commit's `.github/workflows` differ from `main`'s, and they match
-  only until the next workflow change merges, so the refs are made the moment the release PR
-  merges, and a pull request's `verify` holds a change to a workflow until the release is tagged
-  (`scripts/release-refs.ts`). A publish that fails after this leaves the tag without a
-  release: re-run its failed jobs, or delete the tag to cut that version again from a new commit
+- the commit is tagged with its version before anything else (`release refs`). The workflow's
+  token cannot create a ref whose commit's `.github/workflows` differ from `main`'s, and `main`
+  keeps moving while a release is out, so when it is refused the CI App's token, which holds the
+  workflows permission, makes the tag (`scripts/release-refs.ts`). A publish that fails after this
+  leaves the tag without a release: re-run its failed jobs, or delete the tag to cut that version
+  again from a new commit
 - the version in the tree is checked against the branch that is publishing it, and the changelog is
   checked for a section with that number
 - the commit is checked, as described under [What has to be green](#what-has-to-be-green): the full
@@ -1117,16 +1280,16 @@ Then, in order:
   archive, the `openbot` and `openbot-bundle` chart packages, the release manifest,
   `release-charts.json` (both charts with their addresses and checksums) and the provenance bundle
   (`release-provenance.sigstore.json`) as assets. A candidate or beta is marked as a
-  prerelease and never Latest. A stable release is published not Latest, with no installers yet
+  prerelease and never Latest. A stable release is created as a draft, not Latest, with no installers yet
 - for a stable release signed at its cut (see
   [Signed Mac builds](#signed-mac-builds-and-the-updater)), `signed installers` attaches the
   Windows installer and its updater signature, then the Mac `.dmg` files and archives, lists them
-  all in `latest.json`, and marks the release Latest when `verify` decided it becomes Latest. The
+  all in `latest.json`, and publishes the release as Latest when `verify` decided it becomes Latest. The
   steps below are for every other release
 - [Desktop macOS signing](#signed-mac-builds-and-the-updater) is dispatched on the tag straight
   away. It waits for a `macos-signing` reviewer, then builds both Macs and attaches the signed `.dmg`
   files to the release, under both names. For a stable release it also attaches the updater
-  archives and lists them in `latest.json`, and then marks the release Latest when `verify` decided
+  archives and lists them in `latest.json`, and then publishes the release as Latest when `verify` decided
   it becomes Latest and Windows signing has already attached and listed its installer (see
   [Which release is Latest](#which-release-is-latest)). A candidate or beta's signed `.dmg` is
   pinned to its images, and has no updater archive and no `latest.json`
@@ -1134,19 +1297,19 @@ Then, in order:
   waits for a `windows-signing` reviewer, then attaches the signed `-setup.exe` under both names. A
   candidate or beta's is pinned to its images. For a stable release it then waits for a
   `macos-signing` reviewer to sign the installer for the updater, attaches that signature, lists the
-  installer in `latest.json`, and marks the release Latest when `verify` decided it becomes Latest
+  installer in `latest.json`, and publishes the release as Latest when `verify` decided it becomes Latest
   and Mac signing has already attached and listed its installers
 - for a candidate or beta only, its macOS (Apple silicon) and Windows installers are built from the
   commit while signing runs, ad-hoc signed and unsigned, with the CLI bundled when the tree has
   `desktop/src-tauri/tauri.bundled-cli.conf.json` and pinned to the images above. They are attached
   under both names wherever the release does not already have a signed one (see
   [Download links](#download-links)). A stable release builds none here: the signing runs' builds
-  are the only installers it carries, and the Desktop workflow builds and tests the app on the
-  release commit's push to `main` anyway
-- for a final cut from `release/X.Y`, the merge-back PR opens as described under
+  are the only installers it carries, and the Desktop workflow builds and tests the app on every
+  change to `package.json` on `main` anyway
+- for a stable release or a final, the merge-back PR opens as described under
   [Finishing a candidate](#finishing-a-candidate)
 
-Until signing is approved, a stable release has no installers and is not Latest, so
+Until signing is approved, a stable release is a draft with no installers and is not Latest, so
 `releases/latest` keeps serving the previous release's signed ones. A candidate or beta has its
 ad-hoc Mac installer and unsigned Windows installer, like every ordinary CI build, once they are
 built.
@@ -1442,7 +1605,11 @@ catalogues today with your keys instead; it refuses to run in CI.
 
 It fails when a shipped ID is retired, closed to new users or missing from its provider's
 catalogue, when a default has a shutdown date, or when a deprecations page or recorded catalogue
-couldn't be read or no longer parses. A model only the lock offers with a future shutdown date is
+couldn't be read or no longer parses. Each page is read by its structure, not its layout: any table,
+in Markdown, HTML or Markdoc, whose header cells name a model, a shutdown or retirement date and a
+replacement, under any heading and with its columns in any order. A page that gives no rows, or
+far fewer than it should (`MIN_SCHEDULE_ROWS` in the script, about half of what each gave on
+2026-12-16), fails the check with the provider's name and the page's address. A model only the lock offers with a future shutdown date is
 listed as a warning: people may pick it until then, and the lock refresh refuses it the day it's
 retired. A failing daily run posts one line naming the IDs, with the run's link, to
 #staging-alerts. To fix one, move the default to the provider's replacement and refresh the lock.

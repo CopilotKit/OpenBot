@@ -15,6 +15,7 @@ import {
   TRANSLATE_CAPABILITIES_PATH,
 } from "./admin-settings-api";
 import { type AppsFixture, answerAppsApi, appPath } from "./apps-api";
+import { approvalInboxResponse, TODAY_INBOX } from "./approvals-api";
 import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequestsResponse,
@@ -31,6 +32,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillPath, skillsResponse } from "./skills-api";
 import { answerTeamsApi } from "./team-grants-api";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The Admin screens where a rule or a grant names a team hold their layout, wide and on a phone, in
@@ -604,12 +606,14 @@ function answer(
   return (
     overviewResponse(path, OVERVIEW) ??
     answerBotsList(url.href, { method }, { visible: BOTS, hidden: [] }) ??
-    answerAppsApi(url.href, { method }, APPS)
+    answerAppsApi(url.href, { method }, APPS) ??
+    // An app's Tools list reads the person's approvals to offer each action's level.
+    approvalInboxResponse(url.href, TODAY_INBOX)
   );
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "team-grants-screens.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

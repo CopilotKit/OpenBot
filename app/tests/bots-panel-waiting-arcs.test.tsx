@@ -9,14 +9,15 @@ import {
 import { dirname, join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import { personBody } from "./accounts-api";
+import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { conversationPage } from "./conversations-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { steadyBox } from "../../tests/support/steady-box";
 
 /**
  * A Bot that waits on the person says so with its orb in the Bots panel: two short arcs of the
@@ -71,14 +72,17 @@ const BOTS = [
   ).toISOString(),
 }));
 
-/** Every Bot but Docs has a question waiting on the person. */
+/**
+ * Every Bot but Docs has a conversation the person has not read: what bolds a Bot's row, as it does
+ * a conversation's (`lib/channels/unread.ts`).
+ */
 const WAITING = BOTS.filter((bot) => bot.id !== "docs").map((bot) => ({
   botId: bot.id,
   name: bot.name,
-  questions: 1,
+  questions: 0,
   approvals: 0,
   handoffs: 0,
-  unread: 0,
+  unread: 1,
   paused: false,
   notify: "all",
   items: 0,
@@ -187,7 +191,7 @@ function answer(path: string, search: URLSearchParams): unknown {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "bots-panel-start-conversation.fixture.tsx"),
     ],

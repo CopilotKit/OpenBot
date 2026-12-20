@@ -6,6 +6,8 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { appBody } from "./apps-api";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The lines above the composer that say what a conversation allows, in a real browser.
@@ -50,16 +52,26 @@ const grant = (id: string, toolRef: string, scope: string) => ({
 const GRANTED = [
   grant("grant-slack", "composio-slack/SLACK_SEND_MESSAGE", "composio-slack"),
   grant("grant-gmail", "composio-gmail/GMAIL_SEND_EMAIL", "composio-gmail"),
-  grant(
-    "grant-react",
-    "composio-slack/SLACK_ADD_REACTION_TO_AN_ITEM",
-    "composio-slack",
-  ),
+  // An app added by its address, named by the apps list as it was named, never by its key.
+  grant("grant-mac", "claude-on-ben-s-mac/run_command", "claude-on-ben-s-mac"),
 ];
+const APPS = "/api/v2/organizations/default/apps";
+const ADDED = {
+  apps: [
+    appBody({
+      id: "claude-on-ben-s-mac",
+      title: "Claude on Ben's Mac",
+      url: "https://mcp.example.com/mcp",
+      provenance: "custom",
+      tools: [{ name: "run_command" }],
+    }),
+  ],
+  nextCursor: null,
+};
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "conversation-allowances-layout.fixture.tsx"),
     ],
@@ -195,6 +207,11 @@ async function open(
         contentType: "application/json",
         body: JSON.stringify({ conversationGrants: GRANTED, nextCursor: null }),
       });
+    if (path === APPS)
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify(ADDED),
+      });
     if (path.startsWith(`${GRANTS}/`) && request.method() === "DELETE") {
       revoked.push(decodeURIComponent(path.split("/").pop() ?? ""));
       return route.fulfill({ status: 204 });
@@ -286,6 +303,12 @@ describe.skipIf(!asked)("Hiding an allowed action's line", () => {
             const before = await linesOf(page);
             expect(before.sideways).toBe(false);
             expect(before.lines).toHaveLength(3);
+            await page
+              .getByRole("button", {
+                name: "Turn off: Run command on Claude on Ben's Mac",
+              })
+              .waitFor();
+            await shoot(page, "named", name);
             for (const line of before.lines) {
               expect(line.oneRow).toBe(true);
               expect(line.inside).toBe(true);

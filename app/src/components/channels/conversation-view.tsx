@@ -58,6 +58,7 @@ import {
   turnsGoingAway,
 } from "@/lib/channels/turns-finished-away";
 import type { ModelFallback } from "@/lib/copilot/model-fallback";
+import type { PartsNotLoaded } from "@/lib/copilot/parts-not-loaded";
 import type { Retrying } from "@/lib/copilot/reconnecting";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
 import type { Failure } from "@/lib/load-failure";
@@ -96,6 +97,7 @@ export function ConversationView({
   commands,
   channelId,
   holdsFilesUntilSent = false,
+  severalAgents = false,
   attachmentLimits,
   disabled = false,
   onSendHeld,
@@ -106,12 +108,14 @@ export function ConversationView({
   refusals,
   stoppedNotice,
   carryOn,
+  onStopResume,
   continueStopped,
   stoppedDismissed,
   onDismissStopped,
   working,
   reconnecting = null,
   modelFallbacks,
+  partsNotLoaded,
   stoppable,
   queueWhileBusy = false,
   queueKey,
@@ -163,6 +167,8 @@ export function ConversationView({
    * creates the conversation. See `Composer`.
    */
   holdsFilesUntilSent?: boolean;
+  /** One message may name several Bots, each answering in turn: a shared conversation's first one. */
+  severalAgents?: boolean;
   /** How large a picked file may be, forwarded to the composer (`useAttachmentLimits`). */
   attachmentLimits?: ComposerAttachmentLimits;
   disabled?: boolean;
@@ -189,14 +195,19 @@ export function ConversationView({
   /** Drawn under `stopped`, or else the latest refusal (the transcript's `stoppedNotice`). */
   stoppedNotice?: ReactNode;
   /**
-   * What Carry on says for the person, for a turn that was cut off part way: a button beside
+   * What Continue says for the person, for a turn that was cut off part way: a button beside
    * `stopped`. Sent as a message from the composer is, so one pressed while a turn is in flight is
    * parked, drawn as queued, and sent once that turn is over.
    */
   carryOn?: string;
   /**
+   * Stops a turn that goes on by itself at a usage limit's reset, before it does (the transcript's
+   * `onStopResume`), given when it would have.
+   */
+  onStopResume?: (resumesAt: number) => void;
+  /**
    * What Continue says for the person under OpenBot's note on work it stopped at a limit (the
-   * transcript's `onContinueStopped`). Sent as Carry on is.
+   * transcript's `onContinueStopped`). Sent as Continue is.
    */
   continueStopped?: string;
   /** `stopped` was dismissed for this turn: see the transcript's `stoppedDismissed`. */
@@ -209,6 +220,8 @@ export function ConversationView({
   reconnecting?: Retrying | null;
   /** Answers given on another model after a refusal; see the transcript's `modelFallbacks`. */
   modelFallbacks?: ReadonlyMap<string, ModelFallback>;
+  /** Parts of the Bot a run went on without; see the transcript's `partsNotLoaded`. */
+  partsNotLoaded?: ReadonlyMap<string, PartsNotLoaded>;
   /**
    * There is a run for Stop to abort, which is a narrower fact than `pending` and is the honest one
    * to draw a Stop button from. Defaults to `pending` for a caller with no gap between the two.
@@ -291,7 +304,7 @@ export function ConversationView({
    */
   composerOpening?: number;
   /**
-   * The conversation is still being made: the "Picking a Bot" placeholder. Its box is live, and what
+   * The conversation is still being made: the placeholder (`/start`). Its box is live, and what
    * is typed there goes on to the conversation's box (`draftKey`, `handDraftOn`); nothing about the
    * conversation itself, such as the ask to star OpenBot, is offered until it exists.
    */
@@ -741,7 +754,7 @@ export function ConversationView({
    * CARRY ON IS SENT AS A MESSAGE TYPED HERE IS: at once while the conversation is free, parked
    * while a turn is in flight, and sent once that turn is over, by the drain below.
    *
-   * Found on OpenBot Cloud: the server carried a cut-off turn on by itself, and Carry on, pressed
+   * Found on OpenBot Cloud: the server carried a cut-off turn on by itself, and Continue, pressed
    * then, was refused because the Bot still had the turn. The refusal was dropped, so the press did
    * nothing at all: no message, no run, nothing on screen. A send refused that way here is parked
    * the same way (`StillWorkingError`), and goes again as soon as the Bot is free. Any other failure
@@ -749,7 +762,7 @@ export function ConversationView({
    *
    * Offered once: not while its words are already waiting, nor while the send a press started is
    * going, so two presses never become two turns. Only that send: a turn the person typed that is
-   * cut off says so with its Carry on at once, while its stream is still closing, as it always has.
+   * cut off says so with its Continue at once, while its stream is still closing, as it always has.
    * Pressed then, it waits as queued like anything sent while a turn is in flight.
    */
   const [carryOnSending, setCarryOnSending] = useState(false);
@@ -806,7 +819,7 @@ export function ConversationView({
    *
    * The ask goes to the Bot as an ordinary message from the person, which any Bot answers by making
    * the artifact with the `artifact_create` it already holds: a Bot connected over plain AG-UI gets
-   * exactly what a built-in one does. Like Carry on, it goes at once while the conversation is free
+   * exactly what a built-in one does. Like Continue, it goes at once while the conversation is free
    * and waits as queued while a turn is in flight. Pressed again while the same ask is waiting or
    * still being sent, it does nothing, so two presses never become two artifacts.
    */
@@ -1038,9 +1051,11 @@ export function ConversationView({
           {...(disabled ? {} : { onMakeArtifact: pressMakeArtifact })}
           {...(stopped && stoppedDismissed ? { stoppedDismissed } : {})}
           {...(stopped && onDismissStopped ? { onDismissStopped } : {})}
+          {...(stopped && onStopResume && !readOnly ? { onStopResume } : {})}
           working={working}
           reconnecting={reconnecting}
           {...(modelFallbacks ? { modelFallbacks } : {})}
+          {...(partsNotLoaded ? { partsNotLoaded } : {})}
         />
       </div>
       {/* The composer's column, shared with a group conversation; see `ComposerColumn`. */}
@@ -1064,7 +1079,7 @@ export function ConversationView({
          * every time, mostly empty, so its presence says nothing. It also waits while OpenBot Desktop has not yet
          * said whether notifications are on (`checking`), or the card could draw, be counted as
          * shown, and vanish when the answer is "not asked yet". And never in a conversation that
-         * cannot take a message yet or at all: the brief "Picking a Bot" screen, or one whose Bot was
+         * cannot take a message yet or at all: the brief placeholder (`/start`), or one whose Bot was
          * deleted.
          */}
         {disabled ||
@@ -1113,6 +1128,7 @@ export function ConversationView({
           // No channel yet: this box's Send makes the conversation (`/channel/new`).
           startsConversation={channelId === undefined}
           dropArea={dropArea}
+          severalAgents={severalAgents}
           {...(attachmentLimits ? { attachmentLimits } : {})}
           {...(commands ? { commands } : {})}
           className="relative w-full mt-auto"

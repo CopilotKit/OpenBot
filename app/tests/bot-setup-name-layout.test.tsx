@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A Bot's name on its Setup page, in a real browser, light and dark, wide and on a phone.
@@ -38,7 +39,7 @@ const WINDOWS = [
 ];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     // The Bot's Setup page with 5000 characters of instructions, so Save sits far below the name.
     entrypoints: [
       join(import.meta.dir, "bot-long-instructions-layout.fixture.tsx"),

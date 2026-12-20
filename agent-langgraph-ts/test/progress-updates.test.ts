@@ -2,8 +2,9 @@
  * CLAUDE'S PROGRESS UPDATES, SHOWN. On Claude Opus 5.5, Sonnet 5.5, Fable 5 to 5.2 and Mythos 5.1
  * and 5.2, the line a Bot writes for the person between tool calls comes back as a `thinking` block,
  * empty at the default `display`, so a Bot on those models said nothing on a long job. Asked for
- * with `display: "updates"` and its beta, each one is the step's words, before the call it
- * introduces; an empty block says nothing, and every other model is asked exactly as before.
+ * with `display: "updates"` and its beta, each one is a status line on AG-UI's reasoning channel,
+ * before the call it introduces, never the step's words; an empty block says nothing, an update that
+ * isn't a progress line is dropped, and every other model is asked exactly as before.
  * (https://platform.claude.com/docs/en/build-with-claude/thinking#progress-updates)
  *
  * Read where it matters: the HTTP request Claude receives, and the AG-UI events the run streams.
@@ -104,7 +105,12 @@ test("Claude that writes progress updates is asked for their text, beside its ef
   }
 });
 
-test("A progress update is one line of the step's words before its call; an empty thinking block says nothing", async () => {
+/*
+ * A PROGRESS UPDATE IS A STATUS LINE ON AG-UI'S REASONING CHANNEL, NEVER THE BOT'S WORDS. Found in
+ * dogfooding, 16 Dec 2026: said as the step's words, an update whose summary was the summarizing
+ * model declining ("The narration you've sent is ...") stood in the conversation as the Bot's answer.
+ */
+test("A progress update is a reasoning message before its call, never the step's words; an empty thinking block says nothing", async () => {
   const provider = await fakeProvider(() => ({
     ...reasoned,
     calls: [{ id: "toolu_1", name: "get_weather", args: { city: "Paris" } }],
@@ -114,41 +120,70 @@ test("A progress update is one line of the step's words before its call; an empt
       run(base, ask("claude-opus-5-5")),
     );
     const events = result.events;
-    const starts = events.filter(
-      (event) => event.type === "TEXT_MESSAGE_START",
+    assert.ok(
+      !events.some((event) => event.type.startsWith("TEXT_MESSAGE")),
+      "nothing said as the Bot's words",
     );
-    assert.equal(starts.length, 1, "one line");
+    const starts = events.filter(
+      (event) => event.type === "REASONING_MESSAGE_START",
+    );
+    assert.equal(starts.length, 1, "one line, and nothing for the empty block");
+    assert.equal(starts[0]!.role, "reasoning");
     const said = events
-      .filter((event) => event.type === "TEXT_MESSAGE_CONTENT")
+      .filter((event) => event.type === "REASONING_MESSAGE_CONTENT")
       .map((event) => String(event.delta))
       .join("");
-    assert.equal(
-      said,
-      LINE,
-      "the progress update, and nothing for the empty block",
-    );
+    assert.equal(said, LINE);
     const at = (type: string) =>
       events.findIndex((event) => event.type === type);
     assert.ok(
-      at("TEXT_MESSAGE_CONTENT") < at("TOOL_CALL_START"),
-      "said before the call it introduces",
+      at("REASONING_END") < at("TOOL_CALL_START"),
+      "said, whole, before the call it introduces",
     );
-    assert.equal(starts[0]!.role, "assistant");
-    assert.equal(
-      starts[0]!.messageId,
-      events[at("TOOL_CALL_START")]!.parentMessageId,
-    );
-    // The caller's thread keeps the line, so it is still there once the run ends.
+    // The caller's thread keeps the line as reasoning, and the step as its call alone.
     const thread = (await threadAfter(ask("claude-opus-5-5"), events)) as {
       role: string;
       content?: string;
       toolCalls?: unknown[];
     }[];
+    const line = thread.find((message) => message.role === "reasoning");
+    assert.equal(line?.content, LINE);
     const step = thread.at(-1)!;
     assert.equal(step.role, "assistant");
-    assert.equal(step.content, LINE);
+    assert.ok(!step.content, "the step has no words of its own");
     assert.equal(step.toolCalls?.length, 1);
     assert.equal(events.at(-1)!.type, "RUN_FINISHED");
+  } finally {
+    await provider.close();
+  }
+});
+
+test("An update whose summary talks about its own input, or declines, is dropped, never shown", async () => {
+  // As Claude Sonnet 5.5's update was summarized in dogfooding, 16 Dec 2026.
+  const refused =
+    "The narration you've sent is a general explanation of why people track monthly spending, not narration of my work on a task, so there is no tool output or next step to report. I'll leave it at that rather than invent a rewrite.";
+  const provider = await fakeProvider(() => ({
+    thinking: [
+      { thinking: "", signature: "sig-reasoning" },
+      { thinking: refused, signature: "sig-update" },
+    ],
+    calls: [{ id: "toolu_1", name: "get_weather", args: { city: "Paris" } }],
+  }));
+  try {
+    const result = await withEngine({ env: envFor(provider.base) }, (base) =>
+      run(base, ask("claude-opus-5-5")),
+    );
+    const shown = result.events
+      .filter(
+        (event) =>
+          event.type === "REASONING_MESSAGE_CONTENT" ||
+          event.type === "TEXT_MESSAGE_CONTENT",
+      )
+      .map((event) => String(event.delta))
+      .join("");
+    assert.equal(shown, "", "nothing of it shown");
+    assert.ok(result.events.some((event) => event.type === "TOOL_CALL_START"));
+    assert.equal(result.events.at(-1)!.type, "RUN_FINISHED");
   } finally {
     await provider.close();
   }
@@ -181,25 +216,39 @@ test("A model not asked for progress updates shows no thinking, as before", asyn
   }
 });
 
-test("A step that carries on in the same run sends Claude its thinking blocks back unchanged, progress update included", async () => {
-  // A recall is answered here, so the model's next step is in this run, from its own message.
+test("The step after a handed-back call sends Claude its thinking blocks back unchanged, progress update included", async () => {
+  // The call is handed back, and the next run carries the step on from the thread the events built.
   const respond: Responder = (_request, index) =>
     index === 0
       ? {
           ...reasoned,
           calls: [
-            {
-              id: "toolu_recall",
-              name: "recall_earlier_results",
-              args: { words: "Paris" },
-            },
+            { id: "toolu_1", name: "get_weather", args: { city: "Paris" } },
           ],
         }
       : { text: "Sunny in Paris." };
   const provider = await fakeProvider(respond);
   try {
-    const result = await withEngine({ env: envFor(provider.base) }, (base) =>
-      run(base, ask("claude-opus-5-5")),
+    const first = ask("claude-opus-5-5");
+    const result = await withEngine(
+      { env: envFor(provider.base) },
+      async (base) => {
+        const handedBack = await run(base, first);
+        const thread = await threadAfter(first, handedBack.events);
+        return run(base, {
+          ...first,
+          runId: "run-2",
+          messages: [
+            ...thread,
+            {
+              id: "result-1",
+              role: "tool",
+              toolCallId: "toolu_1",
+              content: "Sunny, 21°C.",
+            },
+          ],
+        });
+      },
     );
     assert.equal(result.events.at(-1)!.type, "RUN_FINISHED");
     assert.equal(provider.requests.length, 2);

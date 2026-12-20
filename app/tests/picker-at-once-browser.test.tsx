@@ -1,10 +1,4 @@
-import {
-  afterAll,
-  beforeAll,
-  describe,
-  expect,
-  setDefaultTimeout,
-} from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright-core";
@@ -15,6 +9,7 @@ import { bundle } from "./artifacts-screens.harness";
 import { answerBotsList } from "./bots-api";
 import { launchBrowserEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
+import { still } from "./page-still";
 import {
   AT_ONCE_MS,
   type Deferred,
@@ -27,8 +22,7 @@ import {
   shots,
   style,
 } from "./press-at-once.harness";
-import { still } from "./page-still";
-import { test } from "./renderer-crash";
+import { setDefaultTimeout, test } from "./renderer-crash";
 
 // It launches a browser (scripts/test-timeouts.ts): at least 30 s, Playwright's own test default.
 setDefaultTimeout(30_000);
@@ -162,11 +156,35 @@ async function shoot(page: Page, name: string) {
 /** All models' trigger opens a searchable list: a combobox. */
 const picker = (page: Page) => page.getByRole("combobox", { name: PICKER });
 
-/** Whether this browser has kept the person's lists yet: they are saved a second after a change. */
+/**
+ * Whether this browser has kept the person's lists yet, in IndexedDB (lib/kept-reads-store.ts): they
+ * are saved a second after a change.
+ */
 const kept = (page: Page, person: string) =>
   page.waitForFunction(
-    (key) => window.localStorage.getItem(key)?.includes("gpt-6.1-terra"),
+    async (key) => {
+      const database = await new Promise<IDBDatabase | null>((resolve) => {
+        const request = indexedDB.open("openbot-kept-reads");
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => resolve(null);
+      });
+      if (!database?.objectStoreNames.contains("reads")) {
+        database?.close();
+        return false;
+      }
+      const value = await new Promise<unknown>((resolve) => {
+        const request = database
+          .transaction("reads")
+          .objectStore("reads")
+          .get(key);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => resolve(undefined);
+      });
+      database.close();
+      return typeof value === "string" && value.includes("gpt-6.1-terra");
+    },
     `openbot-reads:${person}`,
+    { polling: 250 },
   );
 
 /** The picker, on the model named, as soon as it is drawn; `within` bounds how soon. */
@@ -245,6 +263,7 @@ describe.skipIf(!asked)("the model picker draws at once", () => {
       // clock: the catalogue is held; only Sam's kept list can draw the picker in this time.
       await picker(page).waitFor({ timeout: AT_ONCE_MS });
       await page.getByRole("button", { name: "Sign out" }).click();
+      await page.getByRole("status").waitFor();
       expect(
         await page.evaluate(() =>
           Object.keys(window.localStorage).filter((key) =>

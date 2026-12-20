@@ -259,6 +259,47 @@ test("a browser extension's and an injected script's errors are not reported, an
 });
 
 /**
+ * FOUND ON OPENBOT 1.2.23, 16 December 2026: Edge on Windows set a script's text in the page, the
+ * page's Trusted Types rule refused it, and the refusal was told as OpenBot's own, setting off the
+ * alert for a new kind of error. Every line of its stack was code run from a string, which OpenBot
+ * never runs. As Edge handed it to the page.
+ */
+test("an error from code run from a string is not reported, and OpenBot's own still is", async () => {
+  installAppErrorReporting();
+  const page = window.location.href;
+  const injected = new TypeError(
+    "Failed to set the 'textContent' property on 'HTMLScriptElement': This document requires 'TrustedScript' assignment and the 'default' policy failed to execute.",
+  );
+  injected.stack = `TypeError: ${injected.message}\n    at <anonymous>:6:15\n    at <anonymous>:3:74`;
+  throwAtWindow(injected, page, 6, 15);
+  // The same, with no address for where it was thrown.
+  const bare = new TypeError(
+    "Failed to set the 'text' property on 'HTMLScriptElement': This document requires 'TrustedScript' assignment.",
+  );
+  bare.stack = `TypeError: ${bare.message}\n    at HTMLDocument.<anonymous> (<anonymous>:2:9)`;
+  rejectUnhandled(bare);
+
+  // OpenBot's own, from its own file, with a built-in frame the engine names `<anonymous>`: told.
+  const ownFile = new URL("/assets/main-VCXs9O19.js", page).href;
+  const own = new TypeError(
+    "Failed to set the 'textContent' property on 'HTMLScriptElement': This document requires 'TrustedScript' assignment.",
+  );
+  own.stack = `TypeError: ${own.message}\n    at Array.forEach (<anonymous>)\n    at draw (${ownFile}:166:50998)`;
+  throwAtWindow(own, ownFile, 166, 50998);
+  // And one whose only line is the page's own markup, with no code from a string: told, as before.
+  const markup = new TypeError("x is not a function");
+  markup.stack = `TypeError: x is not a function\n    at ${page}:1:96`;
+  throwAtWindow(markup, page, 1, 96);
+
+  await waitFor(() => expect(reports).toHaveLength(2));
+  await settleReactWork();
+  expect(reports.map((report) => report.body.message)).toEqual([
+    own.message,
+    "x is not a function",
+  ]);
+});
+
+/**
  * FOUND ON OPENBOT 1.2.18, 11 December 2026: the browser's own messages, with no stack, reported as
  * OpenBot's errors from Chrome, Edge and Safari, beside two extensions' (a wallet's, and one making a
  * Trusted Types policy of its own). The browser's noise is left out as Sentry leaves it out by

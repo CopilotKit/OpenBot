@@ -27,18 +27,33 @@ import { ClientError } from "@/lib/client";
 import { loadFailure } from "@/lib/load-failure";
 import { relativeTime } from "@/lib/relative-time";
 import { useBotNames, useBotSeeds } from "./coverage-rows";
-import { ChiefOfStaffFrame } from "./page-frame";
+import { ChiefOfStaffFrame, RoutineRunsAreOnRoutines } from "./page-frame";
 
 /** What the Made tab says while there is nothing on it. */
-export const MADE_EMPTY = "Finished work shows up here.";
+export const MADE_EMPTY =
+  "Documents, decks and other artifacts your Bots make for you show up here.";
 
 /**
- * The Made tab: what the Chief of Staff and the Bots it covers finished for the person, newest first,
- * each opening where it lives, as Claude Duet's Make tab lists the briefs, decks and documents it
- * finished. Read from the server's own list (`listChiefOfStaffMade`), one page at a time.
+ * The Made tab: the artifacts the Chief of Staff and the Bots it covers made for the person, newest
+ * first, each opening where it lives, as Claude Duet's Make tab lists the briefs, decks and documents
+ * it made, and as Claude calls the same things artifacts. Read from the server's own list
+ * (`listChiefOfStaffMade`, artifacts only today), one page at a time. Its sentence says artifacts,
+ * not "what was finished": beside Tasks, "finished" read as finished tasks and routine runs.
  */
 export function ChiefOfStaffMadeTab() {
-  return <ChiefOfStaffFrame tab="made">{() => <Made />}</ChiefOfStaffFrame>;
+  return (
+    <ChiefOfStaffFrame
+      description={
+        <>
+          Artifacts your Chief of Staff and the Bots it covers made for you,
+          newest first. <RoutineRunsAreOnRoutines />
+        </>
+      }
+      title="Made"
+    >
+      {() => <Made />}
+    </ChiefOfStaffFrame>
+  );
 }
 
 function Made() {
@@ -50,9 +65,8 @@ function Made() {
   const older = made.error instanceof ClientError && made.error.status === 404;
   return (
     <PageSection
-      count={made.data ? entries.length : undefined}
-      description="What your Chief of Staff and its Bots finished for you, newest first."
-      title="Made"
+      // No heading of its own: the page's title says what the list is.
+      className="mt-0"
     >
       {made.isPending ? null : made.error && !older ? (
         <p className="mt-4 text-destructive text-sm" role="alert">

@@ -11,6 +11,7 @@ import {
   overviewResponse,
 } from "./admin-settings-api";
 import { type AppsFixture, answerAppsApi } from "./apps-api";
+import { approvalInboxResponse, TODAY_INBOX } from "./approvals-api";
 import {
   APP_ACCESS_REQUESTS_PATH,
   appAccessRequestsResponse,
@@ -27,6 +28,7 @@ import catalogues from "./fixtures/composio-action-names.json";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillsResponse } from "./skills-api";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The Admin screens that list an app's actions for a person to choose from hold their layout, wide
@@ -294,12 +296,14 @@ function answer(
   return (
     overviewResponse(path, { groups: [], capabilities: [], network: [] }) ??
     answerBotsList(url.href, { method }, { visible: BOTS, hidden: [] }) ??
-    answerAppsApi(url.href, { method }, APPS)
+    answerAppsApi(url.href, { method }, APPS) ??
+    // An app's Tools list reads the person's approvals to offer each action's level.
+    approvalInboxResponse(url.href, TODAY_INBOX)
   );
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "readable-actions-screens.fixture.tsx"),
     ],

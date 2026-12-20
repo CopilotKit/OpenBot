@@ -17,6 +17,7 @@ import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillBody, type TodaySkill } from "./skills-api";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Upload skill, in a real browser in the app's real frame (skills-upload.fixture.tsx): the Skills
@@ -218,7 +219,7 @@ function answer(path: string, uploaded: boolean): unknown {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "skills-upload.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

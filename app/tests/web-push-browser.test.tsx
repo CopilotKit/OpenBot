@@ -17,6 +17,7 @@ import {
   webPushResponse,
 } from "./web-push-api";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Push notifications in this browser, in a real browser: Settings, Notifications' "Notifications in
@@ -67,7 +68,7 @@ const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "web-push.fixture.tsx")],
     target: "browser",
     external: ["maplibre-gl"],

@@ -14,10 +14,11 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A turn the server gave up carrying on after the person's decision, in a real browser: the step
- * reads as done, the turn as stopped with Carry on, and Carry on carries it on once.
+ * reads as done, the turn as stopped with Continue, and Continue carries it on once.
  *
  * FOUND IN THE NIGHTLY SOAK (long turns, 2 December): the person allowed a DM, the DM went out, and
  * the server could not carry the conversation on after it. The conversation showed "Send direct
@@ -139,7 +140,7 @@ const sse = (events: unknown[]) =>
     { headers: { "content-type": "text/event-stream" } },
   );
 
-/** The run Carry on starts: the Bot goes on, and answers. */
+/** The run Continue starts: the Bot goes on, and answers. */
 function run(input: {
   threadId: string;
   runId: string;
@@ -232,7 +233,7 @@ async function answer(request: Request): Promise<Response | undefined> {
 
 /** The fixture bundled for the browser. `@/lib/marks` is Vite's `import.meta.glob`, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "run-ended-unheard.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -374,7 +375,7 @@ describe.skipIf(!asked)("a turn the server gave up carrying on", () => {
         { width: 1280, height: 800 },
         { width: 390, height: 844 },
       ])
-        test(`reads as stopped with Carry on, which carries it on once, in ${engine}, ${theme}, ${window.width}px`, async () => {
+        test(`reads as stopped with Continue, which carries it on once, in ${engine}, ${theme}, ${window.width}px`, async () => {
           scene = {
             runs: [],
             recorded: [...STOPPED_RUN],
@@ -423,7 +424,9 @@ describe.skipIf(!asked)("a turn the server gave up carrying on", () => {
             ).toBe(false);
             await shoot(page, name("1-stopped"));
 
-            await stopped.getByRole("button", { name: "Carry on" }).click();
+            await stopped
+              .getByRole("button", { name: "Continue", exact: true })
+              .click();
             await page.getByText(CARRIED_ON).waitFor({ timeout: 15_000 });
             await page
               .getByTestId("transcript-stopped")

@@ -12,6 +12,7 @@ import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Going back to a conversation replays only what is new, in a real browser.
@@ -304,7 +305,7 @@ function answer(path: string): { status?: number; json?: unknown } | undefined {
 
 /** conversation-switch's fixture, bundled for the browser. `@/lib/marks` is Vite's, so no marks. */
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "conversation-switch.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

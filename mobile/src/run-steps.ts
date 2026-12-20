@@ -14,6 +14,10 @@ import type { ConversationMessage } from "./api/generated/model";
 import { isDrawn } from "./gallery/drawn";
 import { type LiveRuns, liveStep, liveStepCall, stepWords } from "./live-run";
 import {
+  declinedByPerson,
+  skippedForPerson,
+} from "./shared-copy/approval-outcomes";
+import {
   desktopStepEnding,
   ownToolAttempt,
   ownToolFailedLabel,
@@ -88,9 +92,6 @@ const REFUSED = "Refused.";
  */
 const NOT_STARTED =
   /^Refused\. No subagent was started(?: \(([a-z][a-z-]*)\))?:\s*([\s\S]*)$/;
-/** What a step the person declined when asked answers (`DECLINED_BY_PERSON`, shared/approval-outcomes.ts). */
-const DECLINED_BY_PERSON =
-  "The person declined this action when you asked for their approval, so it was not done. This was their decision, not a policy or a boundary. Do not try this action, or anything equivalent, again in this conversation unless the person asks you to in words; tell them you did not do it because they declined.";
 
 /**
  * A tool's answer as it gave it: the run can carry it JSON-encoded (`asText` in tool-result.ts), and without the notes
@@ -124,7 +125,13 @@ export function stepOutcome(
   if (desktop === "unknown") return "interrupted";
   const notStarted = NOT_STARTED.exec(said);
   if (notStarted && notStarted[1] !== "blocked") return "not-started";
-  if (said.startsWith(REFUSED) || said === DECLINED_BY_PERSON) return "refused";
+  // The person's no, or a step skipped for nobody to approve (shared/approval-outcomes.ts).
+  if (
+    said.startsWith(REFUSED) ||
+    declinedByPerson(said) ||
+    skippedForPerson(said)
+  )
+    return "refused";
   const answer = said.replace(/^Error: /, "");
   if (
     answer.startsWith("The vendor reported an error:") ||
@@ -421,7 +428,18 @@ export function stepLine(call: KnownCall, alone = false): StepLine {
  * opens to. An app is named, because which one was reached is the person's own fact.
  */
 export function summarise(lines: readonly StepLine[]): string {
-  const of = (kind: StepKind) => lines.filter((line) => line.kind === kind);
+  /*
+   * Never a step that didn't happen unless the line says so beside the count, as the web app counts (`countedSteps`):
+   * one that was blocked or didn't work is one of the line's issues ("1 issue"); one not started, not done yet or
+   * interrupted is not, so it is not counted.
+   */
+  const counted = lines.filter(
+    (line) =>
+      line.outcome !== "not-started" &&
+      line.outcome !== "not-yet" &&
+      line.outcome !== "interrupted",
+  );
+  const of = (kind: StepKind) => counted.filter((line) => line.kind === kind);
   const phrases: string[] = [];
   const files = of("file").length;
   if (files) phrases.push(`read ${plural(files, "file", "files")}`);

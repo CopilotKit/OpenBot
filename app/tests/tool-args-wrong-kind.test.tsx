@@ -17,6 +17,7 @@ import type { GalleryComponent } from "@/lib/copilot/gallery-registry";
 import { makeGalleryRender } from "@/lib/copilot/gallery-tools";
 import { createGrantStore, type GrantStore } from "@/lib/copilot/grant-store";
 import { queryClient } from "@/query-client";
+import { perceivedText } from "./perceived-text";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -239,12 +240,13 @@ for (const component of SHOWN) {
   test(`${component.title}: lists and objects written as JSON strings draw the same card`, async () => {
     const proper = drawShown(component, JSON.stringify(preview));
     await settleReactWork();
-    const expected = proper.container.textContent;
+    // What a person reads of each: a decoration hidden from them draws on its own clock.
+    const expected = perceivedText(proper.container);
     cleanup();
 
     const view = drawShown(component, JSON.stringify(encoded));
     await settleReactWork();
-    expect(view.container.textContent).toBe(expected);
+    expect(perceivedText(view.container)).toBe(expected);
     expect(failures).toEqual([]);
   });
 }

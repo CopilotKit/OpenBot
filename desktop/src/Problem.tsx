@@ -60,7 +60,7 @@ export function asProblem(thrown: unknown): Problem {
   return { said: String(thrown) };
 }
 
-function SetupHelp() {
+export function SetupHelp() {
   // Whitelabel builds can choose their own support page. Never prefill it with error data.
   const url =
     import.meta.env.VITE_OPENBOT_SUPPORT_URL?.trim() ||
@@ -81,16 +81,19 @@ export function failureText(problem: Problem): string {
  * Put text on the clipboard that is still being gathered. WebKit, the Mac's window, refuses a
  * clipboard write that comes after an await, because the click that allowed it is over. A
  * `ClipboardItem` handed a promise is written within the click and filled when the text arrives.
+ *
+ * Logs that couldn't be gathered are the copy's failure, said by its caller: never a rejection left
+ * with nothing to catch it, as when the clipboard refused before it read them.
  */
 async function copyWhenReady(text: Promise<string>): Promise<void> {
   if (typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
+    const blob = text.then((said) => new Blob([said], { type: "text/plain" }));
+    // Said by `await text` below, or by the write that read it.
+    blob.catch(() => {});
     await navigator.clipboard.write([
-      new ClipboardItem({
-        "text/plain": text.then(
-          (said) => new Blob([said], { type: "text/plain" }),
-        ),
-      }),
+      new ClipboardItem({ "text/plain": blob }),
     ]);
+    await text;
     return;
   }
   await navigator.clipboard.writeText(await text);

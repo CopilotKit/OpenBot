@@ -11,6 +11,7 @@ import {
 import { approvalInboxResponse } from "./approvals-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * An approval card for an app's edits says what each edit changes, and why it asks in the app's own
@@ -42,7 +43,7 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     // The transcript the app draws, from the conversation the test serves.
     entrypoints: [
       join(import.meta.dir, "approval-answered-layout.fixture.tsx"),

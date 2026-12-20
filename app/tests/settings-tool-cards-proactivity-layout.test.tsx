@@ -16,6 +16,7 @@ import {
   proactivityWaitingRequests,
 } from "./settings-tool-cards-proactivity.calls";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * `manage_bot`'s Proactivity cards hold their layout in a conversation, and read as the Bot's
@@ -142,7 +143,7 @@ function answer(path: string): unknown {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "settings-tool-cards-proactivity.fixture.tsx"),
     ],

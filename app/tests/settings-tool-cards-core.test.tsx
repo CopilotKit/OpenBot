@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The cards OpenBot settings' read tools draw in a conversation, in a real browser: the person's
@@ -36,7 +37,7 @@ const APP = join(import.meta.dir, "..");
 const ORIGIN = "http://openbot.test";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "settings-tool-cards-core.fixture.tsx"),
     ],
@@ -229,6 +230,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               // And the OpenBot version cards, newer and with a security problem.
               for (const part of [
                 "guide-done",
+                "guide-with-later-note",
                 "guide-by-hand",
                 "bots-search",
                 "update-newer",
@@ -247,7 +249,7 @@ describe.skipIf(!asked)("the settings read cards", () => {
               ),
             ).toBe(false);
             const cards = await read(page);
-            expect(Object.keys(cards)).toHaveLength(18);
+            expect(Object.keys(cards)).toHaveLength(19);
             for (const card of Object.values(cards)) {
               expect(card.inside).toBe(true);
               expect(card.valuesInside).toBe(true);
@@ -277,7 +279,8 @@ describe.skipIf(!asked)("the settings read cards", () => {
               "Something needs you": "Only in OpenBot",
               // As the Notifications screen names them, never the server's keys.
               "Requests for apps": "Email, Slack",
-              "Extra vigilant": "On",
+              // Settings → Approvals' own row and choice (shared/approval-settings-words.ts).
+              "Ask before": "Every change",
               "Auto-review": "Off",
               "Commands on your computer": "Ask every time",
             });
@@ -571,6 +574,8 @@ describe.skipIf(!asked)("the settings read cards", () => {
             expect(cards["guide-failed"]?.text).toContain(
               "This didn't work. Ask your Bot to try again.",
             );
+            // A note a newer server writes after the answer: the same card as the answer alone.
+            expect(cards["guide-with-later-note"]).toEqual(cards["guide-done"]);
 
             // Every card opens its screen with the same link as the change cards: primary, a chevron.
             const links = await screenLinkLooks(page);
@@ -583,6 +588,9 @@ describe.skipIf(!asked)("the settings read cards", () => {
               "Open Admin",
               "Open Admin",
               "Open Admin",
+              "Open Scout's Apps",
+              "Open Scout's Approvals",
+              // The same answer with a later server's note after it.
               "Open Scout's Apps",
               "Open Scout's Approvals",
               "Open Connections",

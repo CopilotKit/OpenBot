@@ -1,6 +1,7 @@
 import { router, Stack } from "expo-router";
 import { View } from "react-native";
 import { authClient } from "../../../src/auth";
+import { orderBots } from "../../../src/bot-order";
 import {
   BotTile,
   EmptyState,
@@ -20,7 +21,8 @@ export default function Bots() {
   const { data: session } = authClient.useSession();
   const bots = useLoad(queries.bots(), Boolean(session));
   const pull = usePull(bots.refresh);
-  const listed = (bots.data ?? []).filter((bot) => !bot.hidden);
+  // Pinned first, then the newest made or talked to, so a Bot just made is at the top.
+  const listed = orderBots((bots.data ?? []).filter((bot) => !bot.hidden));
   return (
     <Screen>
       <Stack.Screen

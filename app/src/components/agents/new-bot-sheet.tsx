@@ -27,6 +27,7 @@ import {
   IconInfoCircle,
   IconLayoutGrid,
   IconLock,
+  IconPlugConnected,
   IconUsers,
 } from "@/components/icons";
 import { PluginLogo } from "@/components/plugins/plugin-logo";
@@ -56,6 +57,7 @@ import {
   SheetClose,
   SheetContent,
   SheetFooter,
+  SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
@@ -127,6 +129,7 @@ export function NewBotSheet({
   onClose,
   onCreated,
   template,
+  agentAddress,
 }: {
   open: boolean;
   onClose: () => void;
@@ -134,6 +137,12 @@ export function NewBotSheet({
   onCreated: (agentId: string) => void;
   /** The template to fill the form in from (`shared/bot-templates.ts`). */
   template?: BotTemplate;
+  /**
+   * The address of an agent to connect, from a link (`linkedAgentAddress`): the sheet opens to
+   * connect it, and the address step starts with it filled in. Nothing is sent until the person
+   * presses Create Bot.
+   */
+  agentAddress?: string;
 }) {
   return (
     <Sheet
@@ -149,7 +158,11 @@ export function NewBotSheet({
         variant="inset"
       >
         {/* Inside the popup, so it unmounts on close and a reopened sheet starts empty. */}
-        <NewBotFlow onCreated={onCreated} startFrom={template} />
+        <NewBotFlow
+          onCreated={onCreated}
+          startAddress={agentAddress}
+          startFrom={template}
+        />
       </SheetContent>
     </Sheet>
   );
@@ -235,15 +248,20 @@ function defaultInstructions(name: string, runtime: Runtime): string {
  * Every way forward — Continue, Create, or Enter in a field — is the form's submit. Create on the
  * last step makes the Bot. Back never validates; a half answer is fine to leave and come back to.
  *
- * The body is the one part of the sheet that scrolls, and it has to say so: a flex child with
- * `min-h-0` and no overflow of its own shrinks and paints over the footer instead.
+ * The body is the one part of the sheet that scrolls. The title, and the heading of the step that has
+ * one, sit above it in `SheetHeader` and stay put while a long list scrolls under them. FOUND IN
+ * DOGFOODING (15 Dec 2026): the whole sheet once scrolled as one, and the list of agent frameworks
+ * took both headings off the top with it.
  */
 function NewBotFlow({
   onCreated,
   startFrom,
+  startAddress,
 }: {
   onCreated: (agentId: string) => void;
   startFrom?: BotTemplate;
+  /** An agent's address from a link: the flow connects that agent, and its address step starts filled in. */
+  startAddress?: string;
 }) {
   const { data: capabilities } = useQuery(deploymentCapabilitiesQueryOptions());
   const personal = capabilities?.edition === "personal";
@@ -272,6 +290,8 @@ function NewBotFlow({
   const [defaultPick, setDefaultPick] = useState<ModelPick>();
   const [step, setStep] = useState<Step>("about");
   const [direction, setDirection] = useState(1);
+  /** Whether the body has scrolled under the header, which then shows the line between them. */
+  const [scrolled, setScrolled] = useState(false);
   const [name, setName] = useState(startFrom?.name ?? "");
   const [nameError, setNameError] = useState<string>();
   const [instructions, setInstructions] = useState(
@@ -281,8 +301,14 @@ function NewBotFlow({
   const [visibility, setVisibility] = useState<Visibility>("private");
   /** Run it here unless the person picks otherwise: the answer that needs nothing set up. */
   const [runtime, setRuntime] = useState<Runtime | null>({ kind: "builtin" });
-  const custom = !builtInAvailable;
-  const [endpoint, setEndpoint] = useState("");
+  /*
+   * Opened from a link with an agent's address, the sheet is for connecting that agent: Continue on
+   * the first step goes on to the framework, never to making a Bot that runs here, which would leave
+   * the address behind.
+   */
+  const connecting = startAddress !== undefined;
+  const custom = !builtInAvailable || connecting;
+  const [endpoint, setEndpoint] = useState(startAddress ?? "");
   const [key, setKey] = useState("");
   /** Whether Continue was pressed on the address, which is when its error becomes worth showing. */
   const [tried, setTried] = useState(false);
@@ -433,6 +459,8 @@ function NewBotFlow({
     setTried(false);
     setUnreachable(undefined);
     createAgent.reset();
+    // The new step's body starts at its top (it is keyed by step), so nothing is under the header.
+    setScrolled(false);
     setStep(to);
   };
 
@@ -617,8 +645,17 @@ function NewBotFlow({
         submit();
       }}
     >
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-6 pt-8 pb-6">
-        <MotionConfig reducedMotion="user">
+      <MotionConfig reducedMotion="user">
+        {/*
+         * The title, and the step's own heading, stay put while the step scrolls under them. The line
+         * under them shows only once something has scrolled beneath it, as on the footer's side.
+         */}
+        <SheetHeader
+          className={cn(
+            "gap-6 border-b px-6 pt-8 pb-4 transition-colors",
+            scrolled ? "border-border" : "border-transparent",
+          )}
+        >
           {/* Shares its layout id with the orb on the created view, so it travels there. */}
           <div className="flex items-center gap-3">
             <motion.div className="w-fit" layoutId={ORB_LAYOUT_ID}>
@@ -649,11 +686,40 @@ function NewBotFlow({
             ) : null}
           </div>
 
+          {step === "about" ? null : (
+            <motion.div
+              animate={{ opacity: 1, x: 0 }}
+              initial={{ opacity: 0, x: 24 * direction }}
+              key={step}
+              transition={{ duration: 0.2, ease: EASE_OUT }}
+            >
+              {step === "runtime" ? (
+                <RuntimeHeading />
+              ) : (
+                <EndpointHeading
+                  harness={runtime?.kind === "managed" ? runtime.harness : null}
+                />
+              )}
+            </motion.div>
+          )}
+        </SheetHeader>
+
+        {/*
+         * The one part that scrolls, between the header and the footer, as shadcn's scrollable
+         * dialog lays it out. Keyed by step, so each step opens at its top, not where the last one
+         * was scrolled to. Without its own overflow it would shrink and paint over the footer.
+         */}
+        <div
+          className={cn(
+            "flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden px-6 pb-6",
+            step === "runtime" ? "pt-0" : "pt-2",
+          )}
+          key={step}
+          onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
+        >
           <motion.div
             animate={{ opacity: 1, x: 0 }}
-            className="mt-6"
             initial={{ opacity: 0, x: 24 * direction }}
-            key={step}
             transition={{ duration: 0.2, ease: EASE_OUT }}
           >
             {step === "about" ? (
@@ -666,6 +732,8 @@ function NewBotFlow({
                         onRemove={() => chooseTemplate(undefined)}
                         template={template}
                       />
+                    ) : startAddress !== undefined ? (
+                      <AgentAddressNote address={startAddress} />
                     ) : null
                   }
                   personal={personal}
@@ -698,7 +766,8 @@ function NewBotFlow({
                   onVisibility={setVisibility}
                   visibility={visibility}
                   modelField={
-                    builtInAvailable && canChoose(catalogue) ? (
+                    // An agent somebody runs picks its own model, so a sheet for one asks for none.
+                    builtInAvailable && !connecting && canChoose(catalogue) ? (
                       <Field>
                         <FieldLabel>
                           Default model
@@ -762,20 +831,20 @@ function NewBotFlow({
               />
             )}
           </motion.div>
-        </MotionConfig>
 
-        {step === "about" && builtInAvailable ? (
-          <div className="mt-auto pt-10">
-            <CustomAgentCta disabled={busy} onConnect={toCustom} />
-          </div>
-        ) : null}
+          {step === "about" && builtInAvailable ? (
+            <div className="mt-auto pt-10">
+              <CustomAgentCta disabled={busy} onConnect={toCustom} />
+            </div>
+          ) : null}
 
-        {createAgent.error ? (
-          <p className="mt-6 text-destructive text-sm" role="alert">
-            {failureSaid(createAgent.error)}
-          </p>
-        ) : null}
-      </div>
+          {createAgent.error ? (
+            <p className="mt-6 text-destructive text-sm" role="alert">
+              {failureSaid(createAgent.error)}
+            </p>
+          ) : null}
+        </div>
+      </MotionConfig>
 
       <SheetFooter className="flex-row flex-wrap items-center justify-between border-t border-border">
         {step === "about" ? (
@@ -1103,7 +1172,7 @@ function AboutStep({
         <>
           <FieldSet>
             <FieldLegend variant="label">Who can see it</FieldLegend>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {VISIBILITY_OPTIONS.map((option) => {
                 const Icon = option.icon;
                 return (
@@ -1139,7 +1208,7 @@ function AboutStep({
           <FieldDescription>
             It always uses the account of whoever is asking.
           </FieldDescription>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {apps.map((app) => (
               // The tile holds the label, and beside Routines an example and a link the box's name
               // must not take in, so they sit outside the label.
@@ -1247,6 +1316,32 @@ function TemplateNote({
 }
 
 /**
+ * The agent the sheet was opened to connect, from a link, above the name: its address as the link
+ * gave it, and what comes next. The address step starts with it filled in, where it can still be
+ * changed, and nothing is sent until Create Bot. Filled like the template's note, which takes the same
+ * place.
+ */
+function AgentAddressNote({ address }: { address: string }) {
+  return (
+    <Item data-testid="new-bot-agent-address" size="sm" variant="muted">
+      <ItemMedia variant="icon">
+        <IconPlugConnected aria-hidden="true" />
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>Connect your own agent</ItemTitle>
+        <ItemDescription className="line-clamp-none text-pretty">
+          <span className="break-all">{address}</span>
+          <span className="block">
+            Name the Bot, then choose your agent's framework and check its
+            address.
+          </span>
+        </ItemDescription>
+      </ItemContent>
+    </Item>
+  );
+}
+
+/**
  * The personal edition's apps: every app that is turned on, by name, with nothing to tick. A new Bot
  * gets all of them, as every Bot has, and turning one off in Connections takes it from every Bot
  * (`EVERY_BOT_REFUSAL` in the server). A box to untick would promise a
@@ -1270,7 +1365,15 @@ function EveryAppList({
           {loadFailure(turnedOn.error, "Couldn't load your apps.")}
         </p>
       ) : servers.length > 0 ? (
-        <ul aria-label="Apps it can use" className="grid gap-2 sm:grid-cols-2">
+        /*
+         * One column that may shrink (`grid-cols-1`, minmax(0, 1fr)) on a phone. With no columns
+         * named, the grid's one column grew to its widest row, the Routines row with its example, and
+         * every row ran past the sheet's edge at 390px (found in the end-to-end check, 17 Dec 2026).
+         */
+        <ul
+          aria-label="Apps it can use"
+          className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+        >
           {servers.map((server) => (
             <li
               className={cn(
@@ -1280,7 +1383,13 @@ function EveryAppList({
               key={server.id}
             >
               <PluginLogo logo={server.logo} />
-              <span className="min-w-0 truncate font-medium">
+              {/* The app's name keeps its room; Routines' example gives way first on a phone. */}
+              <span
+                className={cn(
+                  "min-w-0 truncate font-medium",
+                  server.id === ALWAYS_ON_APP && "shrink-0",
+                )}
+              >
                 {server.title}
               </span>
               {server.id === ALWAYS_ON_APP ? <RoutinesAppHint /> : null}
@@ -1396,29 +1505,37 @@ export const OPTION_CLASSES =
   "flex w-full items-center gap-3 rounded-lg border border-transparent bg-muted/50 p-3 text-left transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-50 aria-pressed:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
 
 /**
- * Choose a custom framework and advance immediately to its connection settings.
- * The heading receives focus on arrival so keyboard and screen-reader users land on the
- * new question rather than the control on the previous screen. The sheet body scrolls;
- * an inner scroller would give this list a second scrollbar.
+ * The frameworks step's heading, in the sheet's header so the list scrolls under it. It takes focus
+ * on arrival so keyboard and screen-reader users land on the new question rather than the control
+ * on the previous screen.
+ */
+function RuntimeHeading() {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+
+  return (
+    <h2
+      className="break-words font-semibold text-lg tracking-tight outline-none"
+      ref={heading}
+      tabIndex={-1}
+    >
+      Connect a custom agent
+    </h2>
+  );
+}
+
+/**
+ * Choose a custom framework and advance immediately to its connection settings. Its heading is
+ * `RuntimeHeading`, above it in the sheet's header. The sheet body scrolls; an inner scroller would
+ * give this list a second scrollbar.
  */
 export function RuntimeStep({
   onChoose,
 }: {
   onChoose: (runtime: Runtime) => void;
 }) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus(), []);
-
   return (
     <div className="flex flex-col gap-2">
-      <h2
-        className="mb-2 break-words font-semibold text-lg tracking-tight outline-none"
-        ref={heading}
-        tabIndex={-1}
-      >
-        Connect a custom agent
-      </h2>
-
       {CONNECTION_OPTIONS.map((harness) => (
         <button
           className={OPTION_CLASSES}
@@ -1498,10 +1615,31 @@ function TrustedGuidanceHint({ harness }: { harness: string | null }) {
 }
 
 /**
+ * The address step's heading, in the sheet's header so the fields scroll under it, with the
+ * framework picked on the step before named above it so the person can see what they are connecting.
+ */
+function EndpointHeading({ harness }: { harness: string | null }) {
+  const chosen = WEB_HARNESSES.find((entry) => entry.id === harness);
+  return (
+    <div className="flex flex-col gap-3">
+      {chosen ? (
+        <span className="inline-flex w-fit items-center gap-2 rounded-lg bg-muted/50 py-1 pr-2.5 pl-1.5 text-sm">
+          <HarnessMark id={chosen.mark} name={chosen.name} />
+          {chosen.name}
+        </span>
+      ) : null}
+      <h2 className="break-words font-semibold text-lg tracking-tight">
+        Where can it be reached?
+      </h2>
+    </div>
+  );
+}
+
+/**
  * The address of an agent somebody else runs, and the key it sits behind if it has one.
  *
- * The framework picked on the step before is named at the top so the person can see what they are
- * connecting. Nothing below differs by framework but Mastra's: every other one is an AG-UI address,
+ * Its heading, naming the framework picked on the step before, is `EndpointHeading`, above it in the
+ * sheet's header. Nothing below differs by framework but Mastra's: every other one is an AG-UI address,
  * and a Mastra one is the address of the Mastra server itself, so its example and its hint say so.
  *
  * The address takes focus on arrival rather than the heading, as the name does on the first step: it
@@ -1527,23 +1665,10 @@ export function EndpointStep({
   onEndpoint: (value: string) => void;
   onKey: (value: string) => void;
 }) {
-  const chosen = WEB_HARNESSES.find((entry) => entry.id === harness);
   const mastra = reachedThroughMastra(harness);
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        {chosen ? (
-          <span className="inline-flex w-fit items-center gap-2 rounded-lg bg-muted/50 py-1 pr-2.5 pl-1.5 text-sm">
-            <HarnessMark id={chosen.mark} name={chosen.name} />
-            {chosen.name}
-          </span>
-        ) : null}
-        <h2 className="break-words font-semibold text-lg tracking-tight">
-          Where can it be reached?
-        </h2>
-      </div>
-
       <FieldGroup>
         <Field
           className="scroll-mt-6"

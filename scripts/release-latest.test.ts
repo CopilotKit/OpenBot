@@ -319,7 +319,7 @@ test("for a stable version the script attaches the installers under their own na
 
 // publish-release.yml must leave Latest to the signing run: a stable release is created not
 // Latest, a re-run does not touch Latest, and the signing dispatch carries the decision.
-test("publish-release.yml publishes a stable release not Latest and hands the decision to signing", () => {
+test("publish-release.yml creates a stable release as a draft, not Latest, and hands the decision to signing", () => {
   const workflow = Bun.YAML.parse(
     readFileSync(join(root, ".github/workflows/publish-release.yml"), "utf8"),
   ) as {
@@ -337,7 +337,7 @@ test("publish-release.yml publishes a stable release not Latest and hands the de
   const sign =
     signing.find((step) => step.name === "Start signing the Mac build")?.run ??
     "";
-  expect(publish).toContain("create_flags=(--latest=false)");
+  expect(publish).toContain("create_flags=(--draft --latest=false)");
   expect(publish).not.toMatch(/flags=\(--latest\)/);
   expect(publish).toContain(
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the workflow's own shell text, unexpanded.

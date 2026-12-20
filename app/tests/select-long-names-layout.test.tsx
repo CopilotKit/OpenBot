@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A select of long names, closed and open, in a real browser: names as long as a Bot's or a team's
@@ -44,7 +45,7 @@ const THEMES = ["light", "dark"] as const;
 const SHAPES = ["fit", "full", "row", "labelled"] as const;
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "select-long-names-layout.fixture.tsx"),
     ],

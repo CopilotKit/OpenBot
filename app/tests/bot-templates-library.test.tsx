@@ -11,6 +11,7 @@ import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The template library, in a real browser, on the whole app (bot-templates-library.fixture.tsx: the
@@ -75,7 +76,7 @@ const TAKEN: Seed = {
 };
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "bot-templates-library.fixture.tsx")],
     target: "browser",
     // An optional map renderer a library loads only when asked to draw a map; not installed.

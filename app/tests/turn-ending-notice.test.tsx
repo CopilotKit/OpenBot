@@ -755,7 +755,7 @@ for (const kind of Object.keys(BOTS) as BotKind[])
 /*
  * STOP, AS THE CHATGPT PARITY RUN PRESSED IT AT ITS TIME CAP (staging, 2026-12-12). NX-14 stopped
  * the page's own turn and was told nothing; NX-23 stopped a run the page was following, whose end
- * never reached it, and was told "The Bot stopped before it finished" with Carry on: the server keeps
+ * never reached it, and was told "The Bot stopped before it finished" with Continue: the server keeps
  * a stopped run as `cancelled`, and the page read that as a run cut off. Both are a stop, said once,
  * quietly. The first is the "person stopped" cases above; this is the second.
  */
@@ -781,7 +781,7 @@ for (const kind of Object.keys(BOTS) as BotKind[])
       );
       live?.end();
       says(await endedOnce(view), "stopped", "status");
-      expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+      expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
       // The turn the first chat sent goes on away from it until its own quiet watch ends it.
       const { turnsGoingAway } = await import(
         "@/lib/channels/turns-finished-away"
@@ -849,7 +849,7 @@ for (const kind of Object.keys(BOTS) as BotKind[])
       // The server lets the turn go once its run has ended.
       view.rerender(conversation(channel));
       says(await endedOnce(view), "stopped", "status");
-      expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+      expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
       await waitFor(() => expect(turnsGoingAway(channel.id)).toBe(0), {
         timeout: 20_000,
       });
@@ -867,7 +867,7 @@ function described(notice: HTMLElement) {
     says: within(notice).queryAllByRole("status").length,
     alerts: within(notice).queryAllByRole("alert").length,
     sentence: notice.textContent,
-    carryOn: within(notice).queryAllByRole("button", { name: "Carry on" })
+    carryOn: within(notice).queryAllByRole("button", { name: "Continue" })
       .length,
   };
 }

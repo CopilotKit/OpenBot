@@ -23,10 +23,14 @@ import {
   approvalCaption,
   approvalChange,
   approvalChoices,
+  approvalShareText,
   approvalTitle,
   decisionLabel,
+  isShare,
   type PhoneDecision,
+  shareForBot,
 } from "../src/approval-words";
+import { ShareText } from "../src/approval-lines";
 import { authClient } from "../src/auth";
 import { SwipeItemRow, TaskRow } from "../src/check-ins";
 import {
@@ -322,10 +326,14 @@ export default function TasksScreen() {
         request.action.target,
         request.action.toolRef,
       );
-      const details = change
-        ? []
-        : actionDetails(request.action.target, request.action.args);
-      const choices = approvalChoices(request.action);
+      // A share says what, with whom and why in its caption, and its text on request, never its fields.
+      const shared = approvalShareText(request.action);
+      const details =
+        change || isShare(request.action)
+          ? []
+          : actionDetails(request.action.target, request.action.args);
+      // Exactly the answers the server takes on it, where it says (`allowedDecisions`).
+      const choices = approvalChoices(request.action, request.allowedDecisions);
       // Allow once and Deny side by side (I did it myself and Don't do it for a hand-off); the standing answers,
       // when the server takes them, quieter under them.
       const lasting = (choice: PhoneDecision) =>
@@ -348,6 +356,9 @@ export default function TasksScreen() {
             </Text>
           ) : null}
           {change ? <ChangeRows change={change} /> : null}
+          {shared ? (
+            <ShareText text={shared} forBot={shareForBot(request.action)} />
+          ) : null}
           {details.length > 0 ? (
             <View className="mt-1 gap-1.5">
               {details.map((line) => (

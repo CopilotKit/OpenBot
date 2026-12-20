@@ -30,6 +30,17 @@ __export(exports_iso, {
   time: () => time2
 });
 
+var WEB_FETCH_TOOL = "openbot_web_fetch";
+var WEB_FETCH_WINDOW = 48000;
+var WEB_FETCH_NOTE_OPENING = `[${WEB_FETCH_TOOL} note:`;
+var WEB_FETCH_TOOL_DESCRIPTION = [
+  "Reads a web page or any address that answers with text (an API's JSON, a text, Markdown or XML file) and returns its readable text, with the page's address and title.",
+  "Use it to read, look up or check something at a URL: it is fast and needs no browser. HTML comes back as Markdown.",
+  `A page longer than ${WEB_FETCH_WINDOW.toLocaleString("en-US")} characters comes back in parts, and the answer says the offset to call again with for the rest.`,
+  "Use your browser only to click, fill in a form or sign in, for a page this tool says needs a browser, or when the person asks to see a page in your browser.",
+  "It reads public addresses only: no sign-ins, cookies or private networks. If it fails, its answer says what to try next."
+].join(" ");
+
 var PARALLEL = Object.freeze({
   search: "web_search",
   fetch: "web_fetch",
@@ -69,6 +80,8 @@ var RESEARCH_ROLES = [
   { ref: `${RESEARCH_ROLE_PREFIX}/fetch`, label: RESEARCH_ROLE_LABELS.fetch }
 ];
 function researchRoleOfToolName(name) {
+  if (name === WEB_FETCH_TOOL)
+    return "fetch";
   if (!name.startsWith("mcp__"))
     return null;
   const rest = name.slice("mcp__".length);
@@ -6063,6 +6076,21 @@ var ARTIFACT_COMMENT_TOOL_DESCRIPTIONS = {
     "ask them first. To answer a thread somebody sent you, use artifact_comment_reply."
   ].join(" ")
 };
+function artifactCommentAsk(args, target) {
+  const action = args && typeof args === "object" ? args.action : undefined;
+  const artifact = target && typeof target === "object" ? target.artifact : undefined;
+  const title = typeof artifact?.title === "string" && artifact.title.trim() ? `“${artifact.title.trim()}”` : "an artifact";
+  switch (action) {
+    case "start":
+      return `comment on ${title}`;
+    case "delete":
+      return `delete your comment on ${title}`;
+    case "reopen":
+      return `reopen a comment thread on ${title}`;
+    default:
+      return `change the comments on ${title}`;
+  }
+}
 
 var ARTIFACT_EXPORT_FORMATS = [
   "pdf",
@@ -6127,13 +6155,13 @@ var ARTIFACT_VISIBILITIES = [
 var CONTENT_SHAPES = [
   "The artifact's content, as its kind's own JSON document:",
   'document: {"markdown": "..."}, Markdown with headings.',
-  'slides: {"slides": [{"layout": "title" | "section" | "title-body" | "two-column" | "image" | "chart" | "table" | "quote" | "big-number" | "blank", "blocks": [...], "notes"?: "..."}], "theme"?: {...}}, where each block is {"type": "title" | "text" | "bullets" | "image" | "chart" | "table" | "quote" | "metric" | "callout" | "html", ...}.',
-  'dashboard: {"datasets": {"<name>": {"columns": [{"key": "...", "label": "...", "type"?: "text" | "number" | "currency" | "percent" | "date" | "datetime" | "boolean" | "link"}], "rows": [[...], ...]}}, "widgets": [{"id": "...", "type": "metric" | "bar" | "line" | "area" | "pie" | "table" | "text" | "progress", "dataset": "<name>", "title"?: "...", "span"?: 1-12, ...}], "theme"?: {...}}. A chart widget names its columns as "x" and "y": [...]; a metric as "value"; progress as "x", "value" and "target".',
+  'slides: {"slides": [{"layout": "title" | "section" | "title-body" | "two-column" | "image" | "chart" | "table" | "quote" | "big-number" | "blank", "blocks": [...], "background"?: "default" | "muted" | "primary" | "inverse", "notes"?: "..."}], "theme"?: {...}}, where each block is {"type": "title" | "text" | "bullets" | "image" | "chart" | "table" | "quote" | "metric" | "callout" | "html" | "cards" | "diagram", ...}. Cards: {"type": "cards", "style"?: "grid" | "steps" | "compare", "items": [{"icon"?: "<name>", "title": "...", "text"?: "...", "tag"?: "...", "highlight"?: true}]}; a diagram: {"type": "diagram", "style": "rings" | "funnel", "items": [{"label": "...", "text"?: "..."}]}; bullets take "style"?: "list" | "chips".',
+  'dashboard: {"datasets": {"<name>": {"columns": [{"key": "...", "label": "...", "type"?: "text" | "number" | "currency" | "percent" | "date" | "datetime" | "boolean" | "link"}], "rows": [[...], ...]}}, "widgets": [{"id": "...", "type": "metric" | "bar" | "line" | "area" | "pie" | "table" | "text" | "progress", "dataset": "<name>", "title"?: "...", "span"?: 1-12, ...}], "theme"?: {...}}. For bar, line, area and pie widgets, use one column key (a string) for "x" and a nonempty array of column keys for "y", even for one series. For example, {"x":"month","y":["sales"]}. Keep valid axes unchanged when correcting a chart. A metric uses "value". Progress uses "x", "value" and "target".',
   'sheet: {"sheets": [{"name": "...", "columns": [{"key": "...", "label": "...", "type"?: ...}], "rows": [[...], ...]}]}; a cell may be {"value": ..., "formula": "=..."}.',
   'An image is "asset:<sha256>" for a file stored with the artifact, an https:// address, or a small data:image/... address.',
   'diagram: {"format": "mermaid" | "svg", "source": "..."}.',
   'page: {"files": {"<path>": "<source>"}, "entry": "<path>", "packages"?: {"<npm name>": "<exact version>"}}, an HTML or React page compiled into one file.',
-  `theme, where a kind takes one, is {"colors"?: {...}, "fontFamily"?: "...", "radius"?: "..."} over OpenBot's own design.`
+  `theme, where a kind takes one (slides, dashboard, document), is {"colors"?: {"primary"?, "accent"?, "background"?, "card"?, "muted"?, "foreground"?, "chart"?: [up to five]}, "dark"?: {the same keys, for dark mode}, "fontFamily"?: "...", "radius"?: number} over OpenBot's own design, every colour a hex such as "#1f6feb": colours chosen for the subject, as the artifacts guide says.`
 ].join(" ");
 var artifactContentParameter = record(string2(), unknown()).describe(CONTENT_SHAPES);
 var artifactId = string2().min(1).max(64).describe("The artifact's id, as an earlier artifact answer gave it.");
@@ -6226,7 +6254,71 @@ var artifactManageParameters = object({
   message: string2().max(1000).optional().describe("request_access only: a short note for the owner, in the person's words."),
   request_id: string2().min(1).max(200).optional().describe("decline_request only: the request's id, from action requests.")
 });
+var ARTIFACT_SHARE_TOOL_REF = "openbot/artifact_share";
 var ARTIFACT_MANAGE_TOOL_REF = `openbot/${ARTIFACT_MANAGE_TOOL}`;
+function accessWord(role) {
+  return role === "editor" ? "edit" : "view";
+}
+function artifactManageAsk(args, target) {
+  const given = args && typeof args === "object" ? args : {};
+  const aimed = target && typeof target === "object" ? target : {};
+  const title = typeof aimed.artifact?.title === "string" && aimed.artifact.title.trim() ? `“${aimed.artifact.title.trim()}”` : "an artifact";
+  const named = (value) => typeof value === "string" && value.trim() ? value.trim() : null;
+  switch (given.action) {
+    case "delete":
+      return `delete ${title} and every version of it`;
+    case "duplicate":
+      return `make a private copy of ${title}`;
+    case "request_access":
+      return `ask ${named(aimed.owner) ?? "its owner"} for ${accessWord(given.role)} access to ${title}`;
+    case "decline_request": {
+      const who = named(aimed.requester);
+      return `turn down ${who ? `${who}'s` : "a"} request for ${title}`;
+    }
+    default:
+      return `change ${title}`;
+  }
+}
+function listed(items) {
+  if (items.length <= 1)
+    return items[0] ?? "";
+  return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+function artifactShareAsk(args, target) {
+  const given = args && typeof args === "object" ? args : {};
+  const artifact = target && typeof target === "object" ? target.artifact : undefined;
+  const title = typeof artifact?.title === "string" && artifact.title.trim() ? `“${artifact.title.trim()}”` : "an artifact";
+  const added = Array.isArray(given.add) ? given.add.flatMap((entry) => {
+    if (!entry || typeof entry !== "object")
+      return [];
+    const { who, role } = entry;
+    if (typeof who !== "string" || !who.trim())
+      return [];
+    return [
+      { who: who.trim(), role: role === "editor" ? "editor" : "viewer" }
+    ];
+  }) : [];
+  const removed = Array.isArray(given.remove) ? given.remove.flatMap((who) => typeof who === "string" && who.trim() ? [who.trim()] : []) : [];
+  const visibility = typeof given.visibility === "string" ? given.visibility : undefined;
+  const viewers = added.filter((one) => one.role === "viewer").map((one) => one.who);
+  const editors = added.filter((one) => one.role === "editor").map((one) => one.who);
+  const people = viewers.length > 0 && editors.length > 0 ? listed([
+    `${listed(viewers)} as ${viewers.length === 1 ? "a viewer" : "viewers"}`,
+    `${listed(editors)} as ${editors.length === 1 ? "an editor" : "editors"}`
+  ]) : editors.length > 0 ? `${listed(editors)} as ${editors.length === 1 ? "an editor" : "editors"}` : listed(viewers);
+  const clauses = [];
+  if (visibility === "public")
+    clauses.push(`share ${title} with anyone who has the link`);
+  else if (visibility === "organization")
+    clauses.push(`share ${title} with your organization`);
+  else if (visibility === "private")
+    clauses.push(`make ${title} private`);
+  if (people)
+    clauses.push(clauses.length > 0 ? `share it with ${people}` : `share ${title} with ${people}`);
+  if (removed.length > 0)
+    clauses.push(clauses.length > 0 ? `take ${listed(removed)} off it` : `take ${listed(removed)} off ${title}`);
+  return clauses.length > 0 ? listed(clauses) : `change who can open ${title}`;
+}
 var ARTIFACT_TOOL_DESCRIPTIONS = {
   [ARTIFACT_CREATE_TOOL]: "Make an artifact: a document, deck, dashboard, sheet, diagram or page the person can open beside the conversation, keep, edit and share, with its own link and version history. Use it only when the person asks to keep, save or share something, asks for a document or a website, or asks you to write or make something significant and self-contained that they are likely to edit, reuse or come back to. Not for an answer to what they wanted found out or worked out, research and analysis included, however long: give that in the conversation, once, in text or drawn. Make one artifact per piece of work and change it afterwards rather than making another. It is private to the person you work for until it is shared. Answers with its id, its version (1) and its link.",
   [ARTIFACT_EDIT_TOOL]: "Change part of an artifact by replacing exact pieces of text. Best for small changes: a sentence, a figure, a heading, a few lines. Each old text must appear exactly once; if one matches nothing or more than once, nothing is changed and you are told which one and how many times it matched, so read the artifact again and send a piece that is unique. Answers with the new version and the link.",
@@ -6577,6 +6669,8 @@ var notMade = object({
 });
 var isoDateTime = exports_iso.datetime({ offset: true });
 
+var LOAD_SKILL_TOOL = "openbot_load_skill";
+
 var DELEGATE_TOOL = "delegate";
 var REACT_TOOL = "react";
 var LINK_TOOL = "link_to_thread";
@@ -6584,7 +6678,7 @@ var FOLLOW_UP_TOOL = "follow_up";
 var STOP_TOOL = "stop";
 var DELEGATING_GUIDANCE = [
   "You are the person's point of contact, and the work they ask for runs in task threads of your own, so this conversation stays short. Each turn, answer the person in words, in exactly one of these two ways, never both:",
-  "- Answer directly only a short ask: a question you can answer in a few sentences from what you know or from this conversation, without a tool of an app, a computer or a search. A greeting, a thank-you or an 'ok' is a short ask too: answer it in a few words of your own, never with only an emoji. A question about whether you can do something is a short ask: answer yes or no from the tools you hold and offer to do it, and until the person says to, start no task and read none of their data. What the person asks for about this conversation itself is yours to do in this reply too, never a task's: a routine, a follow-up or a reminder, or a goal is set up here with the tool for it, so it belongs to this conversation and what it produces arrives here. Draw a component when it makes that answer clearer or more useful, as you always do, and say in a sentence or two what it shows and what stands out: a component goes with the answer's words, never in place of them, and the words never repeat what it shows.",
+  "- Answer directly only a short ask: a question you can answer in a few sentences from what you know or from this conversation, without a tool of an app, a computer or a search. A greeting, a thank-you or an 'ok' is a short ask too: answer it in a few words of your own, never with only an emoji. A question about whether you can do something is a short ask: answer yes or no from the tools you hold and offer to do it, and until the person says to, start no task and read none of their data. What the person asks for about this conversation itself is yours to do in this reply too, never a task's: a routine, a follow-up or a reminder, or a goal is set up here with the tool for it, so it belongs to this conversation and what it produces arrives here. Draw a component when that answer has a shape, as you always do, and say in a sentence or two what it shows and what stands out: a component goes with the answer's words, never in place of them, and the words never repeat what it shows.",
   `- Hand the other work the person asked for to a task with ${DELEGATE_TOOL}, without waiting to be asked to hand it off: making something (a chart, a table, a sheet, a report, a plan, a document), even from figures they gave you and even when you could make it in one step, working through figures, research, reading or browsing, a comparison, anything in an app or on a website, and every action such as an order, a purchase, a booking or a message. The test is what the work takes: a request that needs an app's tool, a computer, a search, or something made for the person is a task's, however small it looks; you do not do it here. Only what they asked for: never start a task for work nobody asked for, such as the job a question was about. First write one short line saying what you will do ("On it, I'll chart those figures and sum them up."), then call ${DELEGATE_TOOL} in the same reply with a brief that stands on its own: every figure, name, link and constraint from this conversation the work needs. Brief all of what they asked for, never narrowed to what you guess can be reached, such as only what is public: the task asks the person for an app it needs. Give a time window as the person did, counted back from now: "the last day" is the last 24 hours, never "since" yesterday's date, which a search reads as whole calendar days and so takes in older items. Do not do the work yourself as well, and do not wait for it. When it finishes, its result, with every chart, table or card it drew, is posted in this conversation; if it needs the person, this conversation says so with a link to the thread where it waits. Once ${DELEGATE_TOOL} has answered, your reply is finished: the task's card already shows it and the way into its thread, so write nothing more and call nothing else.`,
   `When the person adds to or changes work a task of this conversation already has, or answers what it reported ("tell it to also check the parking", "it should use last year's figures", "ask it to add a chart", "it's private"), pass it on with ${FOLLOW_UP_TOOL}, naming that task by the taskId its ${DELEGATE_TOOL} answer gave: that is the whole of your reply's work, so never start a new task for it and never do it yourself, even when the task has finished. A new piece of work is a new task, even when they ask for it with "also" or "too" while another task runs ("Also write a guide for US customers", "and one for the UK too"): another thing to make or do on its own (another guide, report, chart, search, booking or message) goes to its own task with ${DELEGATE_TOOL}, so they can follow it and stop it on its own, never into a task that is making something else. ${FOLLOW_UP_TOOL} is only for changing or adding to the work a task is already doing. When they ask you to stop one ("stop the Figma one", "never mind the venue", "cancel that"), call ${STOP_TOOL} for it, and only for the task they mean: when the work they name is not one of this conversation's tasks (you did it yourself, or it was never started), stop nothing, never a different task in its place, and tell them so. Either way, first write one short line saying what you did ("I've told it to check the parking too."), then call the tool in the same reply, and once it has answered your reply is finished.`,
   `Only when the person asks for the link to a task's thread, call ${LINK_TOOL} and give them the link as a Markdown link, exactly as it comes back.`
@@ -6660,7 +6754,7 @@ var planParameters = planOf(PLAN_STEP_STATUSES, "pending: not started. in_progre
 var planAsHeld = planOf(PLAN_STEP_STATUSES_DRAWN, "");
 var UPDATE_PLAN_TOOL_DESCRIPTION = [
   "Keep a short checklist of a long job, which the person sees fill in while you work.",
-  "Use it only for a job of three or more distinct steps, such as reading several things and then writing from them. Never for a question you can answer in one or two steps.",
+  "Most tasks need no plan: never use it for a question, a lookup, or a task of a few steps, even across several apps. Use it only for a long job of four or more distinct parts, such as working through a list one by one, research across many sources, or building several documents. No filler steps.",
   "Send the whole list each time, 2 to 8 steps of a few words each. Mark the step you are on in_progress, one at a time, and each finished step completed.",
   "Send it only beside a real call, never as a step of its own: with your first calls, then, the moment a step is done, marked completed and the next one in_progress in the same step as your next call. Never save the ticks for the end.",
   "A step is done when what it was for is done, even if some of what it covered was missing: mark it completed and say what was missing in your answer. Mark a step cancelled only if you did not do it at all, and say why in your answer.",
@@ -6782,6 +6876,10 @@ function nameInWords(label) {
     words = ["stop", ing(words[1])];
   const said = words.map((word) => NAMES[word] ?? word).join(" ");
   return said.charAt(0).toUpperCase() + said.slice(1);
+}
+function lowerFirst(name) {
+  const first = name.split(" ")[0] ?? "";
+  return /^[A-Z][a-z]/.test(name) && !/[A-Z]/.test(first.slice(1)) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
 }
 function verbPutLast(words) {
   const first = words[0] ?? "";
@@ -7035,12 +7133,26 @@ function readToolName(given, running = false) {
   }
   if (rawServer === SETTINGS_APP) {
     const tool = rest.join("__");
-    const words = Object.hasOwn(SETTINGS_ELSEWHERE_TOOLS, tool) ? SETTINGS_ELSEWHERE_TOOLS[tool] : undefined;
+    const words = Object.hasOwn(SETTINGS_ELSEWHERE_TOOLS, tool) ? SETTINGS_ELSEWHERE_TOOLS[tool] : Object.hasOwn(SETTINGS_GUIDE_TOOLS, tool) ? SETTINGS_GUIDE_TOOLS[tool] : undefined;
     if (words)
       return { label: running ? words.running : words.done };
   }
   return appToolName(rawServer ?? "", rest.join("__"));
 }
+var SETTINGS_GUIDE_TOOLS = {
+  how_do_i: {
+    running: "Looking up how to do it",
+    done: "Looked up how to do it"
+  },
+  where_do_i_change: {
+    running: "Looking up where to change it",
+    done: "Looked up where to change it"
+  },
+  search_openbot_docs: {
+    running: "Searching OpenBot's docs",
+    done: "Searched OpenBot's docs"
+  }
+};
 var SETTINGS_ELSEWHERE_TOOLS = {
   get_code_from_github: {
     running: "Getting code from GitHub",
@@ -7108,7 +7220,600 @@ function appToolName(server, tool) {
 function connectorName(server) {
   return appName(server);
 }
+function namedApp(key, titleOf) {
+  return appName(key, titleOf?.(key));
+}
+function approvalPhrase(action, whose, titleOf) {
+  const {
+    action: words,
+    place,
+    joiner
+  } = approvalParts(action, titleOf, whose);
+  if (joiner === null)
+    return words;
+  return joiner ? `${words} ${joiner} ${place}` : `${words} ${place}`;
+}
 var SETTINGS_APP = "openbot-settings";
+function settingsAsk(tool, args, target) {
+  const asked = args && typeof args === "object" ? args.action : undefined;
+  switch (tool) {
+    case "update_my_settings":
+      return "change your settings";
+    case "update_my_bot": {
+      const change = target && typeof target === "object" ? target.change : undefined;
+      const name = typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      return name ? `change ${name}'s settings` : "change a Bot's settings";
+    }
+    case "update_bot_apps": {
+      const change = target && typeof target === "object" ? target.change : undefined;
+      const bot = typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      const app = typeof change?.app?.name === "string" ? change.app.name.trim() : "";
+      const what = `change what ${bot || "a Bot"} can use`;
+      return app ? `${what} in ${app}` : what;
+    }
+    case "set_bot_connector_levels":
+    case "add_bot_connector": {
+      const change = target && typeof target === "object" ? target.change : undefined;
+      const bot = typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      const key = args && typeof args === "object" ? args.app : undefined;
+      const app = typeof key === "string" && key.trim() ? appName(key) : "";
+      if (tool === "add_bot_connector")
+        return `add ${app || "an app"} to ${bot || "a Bot"}`;
+      const what = `change what ${bot || "a Bot"} can do`;
+      return app ? `${what} in ${app}` : what;
+    }
+    case "approve_bot_app_request":
+    case "decline_bot_app_request": {
+      const change = target && typeof target === "object" ? target.change : undefined;
+      const bot = typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      const key = args && typeof args === "object" ? args.app : undefined;
+      const app = typeof key === "string" && key.trim() ? appName(key) : "";
+      const verb = tool === "approve_bot_app_request" ? "approve" : "decline";
+      return `${verb} the request for ${app || "an app"} on ${bot || "a Bot"}`;
+    }
+    case "add_custom_mcp": {
+      const change = target && typeof target === "object" ? target.change : undefined;
+      const app = typeof change?.app?.name === "string" ? change.app.name.trim() : "";
+      return app ? `add ${app} as an app` : "add an MCP server as an app";
+    }
+    case "create_bot":
+      return createBotAsk(args, target);
+    case "write_skill":
+      return writeSkillAsk(target);
+    case "save_code_to_github":
+      return saveCodeAsk(args, target);
+    case "get_code_from_github":
+      return "get code from GitHub";
+    case "manage_bot":
+      return manageBotAsk(asked, botNamed(target), templateNamed(target));
+    case "manage_agents":
+      return manageAgentsAsk(asked, args, target);
+    case "report_a_bug":
+      return "send a bug report to OpenBot by CopilotKit";
+    case "edit_bot_determined_file":
+      return determinedFileAsk(asked, args, target);
+    case "set_bot_models":
+      return `choose which models people can use with ${botAsked(args, target) || "a Bot"}`;
+    case "edit_learned_skill":
+    case "forget_learned_skill":
+    case "move_learned_skill":
+      return learnedSkillAsk(tool, args, target);
+    case "manage_bot_folders": {
+      const bot = botNamed(target);
+      return {
+        create_folder: "make a folder",
+        rename_folder: "rename a folder",
+        move_folder: "move a folder",
+        delete_folder: "delete a folder",
+        move_bot: `move ${bot || "a Bot"} to another folder`
+      }[String(asked)] ?? "change your Bot folders";
+    }
+    case "manage_support_access":
+      return {
+        turn_on: "turn on support access",
+        turn_off: "turn off support access"
+      }[String(asked)] ?? "change support access";
+    case "share_bot":
+      return shareBotAsk(asked, botNamed(target));
+    case "manage_bot_model_gateway":
+      return modelGatewayAsk(asked, botNamed(target));
+    case "manage_bot_sharing": {
+      const bot = botNamed(target) || "a Bot";
+      return asked === "set_for" ? `change someone's sharing on ${bot}` : `change ${bot === "a Bot" ? "a Bot's" : `${bot}'s`} sharing`;
+    }
+    case "bot_shared_conversations":
+      return {
+        join: "join a shared conversation",
+        set_private: "change who can see a conversation"
+      }[String(asked)] ?? "change a shared conversation";
+    case "update_organization_settings":
+      return "change your organization's settings";
+    case "manage_people":
+      return {
+        invite: "invite someone to your organization",
+        change_role: "change someone's role in your organization",
+        remove: "remove someone from your organization",
+        cancel_invitation: "cancel an invitation to your organization"
+      }[String(asked)] ?? "change people in your organization";
+    case "manage_teams":
+      return {
+        create: "create a team",
+        rename: "rename a team",
+        move: "move a team",
+        add_member: "add someone to a team",
+        remove_member: "take someone out of a team",
+        leave: "leave a team",
+        delete: "delete a team"
+      }[String(asked)] ?? "change your organization's teams";
+    case "manage_skills": {
+      const change = target && typeof target === "object" ? target.change : undefined;
+      const bot = typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      return {
+        give_to_bot: `give ${bot || "a Bot"} a skill`,
+        take_from_bot: `take a skill from ${bot || "a Bot"}`,
+        set_bots: "choose which Bots offer a skill",
+        set_teams: "choose which teams can use a skill",
+        delete: "delete a skill",
+        save_for_everyone: "write a skill for everyone"
+      }[String(asked)] ?? "change skills";
+    }
+    case "review_learned_skills":
+      return {
+        approve: "approve and publish a learned skill",
+        reject: "reject a proposed skill",
+        set_sharing: "change who else's Bots use your skills",
+        open_skill: "open a skill to everyone's Bots",
+        close_skill: "keep a skill to your own Bots",
+        ask_to_share: "ask an admin to share a skill",
+        auto_approve: "change how new skills are approved",
+        turn_on_learning: "turn on automatic learning",
+        turn_off_learning: "turn off automatic learning",
+        set_who_approves: "change who approves learned skills",
+        approve_sharing: "share a skill with every Bot",
+        decline_sharing: "decline sharing a skill",
+        learn_now: "look for new skills now"
+      }[String(asked)] ?? "change learned skills";
+    case "manage_memory": {
+      const change = target && typeof target === "object" ? target.change : undefined;
+      const bot = typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+      return {
+        update: "change a memory",
+        turn_off: "turn off a memory",
+        turn_on: "turn on a memory",
+        add_source: `let ${bot || "a Bot"} learn from an app`,
+        sync_source: "read a memory source now",
+        remove_source: "remove a memory source",
+        bring_over: "bring your memory over from another assistant"
+      }[String(asked)] ?? "change your memory";
+    }
+    case "manage_approval_rules": {
+      const organization = args && typeof args === "object" ? args.scope === "organization" : false;
+      return {
+        add: organization ? "add organization approval rules" : "add an approval rule",
+        remove: organization ? "remove an organization approval rule" : "remove an approval rule",
+        settings: "change your organization's approval settings",
+        guidance: "change the guidance for auto-review",
+        reset_shared_bot_answers: "make shared Bots ask again",
+        remove_conversation_allow: "turn off something you allowed in a conversation"
+      }[String(asked)] ?? "change approval rules";
+    }
+    case "manage_boundaries": {
+      const mode = args && typeof args === "object" ? args.mode : undefined;
+      return {
+        add: "add a boundary",
+        remove: "remove a boundary",
+        trial_mode: mode === "trial" ? "turn on trial mode for boundaries" : "turn off trial mode for boundaries",
+        network_policy: "change where Bot computers can connect"
+      }[String(asked)] ?? "change your organization's boundaries";
+    }
+    case "manage_my_connections": {
+      if (asked === "reset_bot_browser" || asked === "sign_out_of_site") {
+        const change = target && typeof target === "object" ? target.change : undefined;
+        const name = typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+        if (asked === "sign_out_of_site")
+          return name ? `sign ${name} out of a site` : "sign a Bot out of a site";
+        return name ? `reset ${name}'s browser` : "reset a Bot's browser";
+      }
+      return {
+        disconnect_app: "disconnect one of your apps",
+        disconnect_account: "disconnect one of your accounts",
+        default_account: "change which account your Bots use",
+        remove_ai: "remove your own AI",
+        default_ai: "change your default AI",
+        revoke_api_key: "revoke an API key",
+        revoke_vault_key: "remove a key from your Vault",
+        delete_saved_login: "delete a saved login",
+        disconnect_browser: "disconnect a browser from the Recorder",
+        revoke_folder: "take a folder back from a Bot",
+        stop_folders: "stop every Bot reading your folders",
+        clear_my_browser: "clear your OpenBot browser",
+        check_key: "check that an app's key still works"
+      }[String(asked)] ?? "change what you've connected";
+    }
+    case "manage_my_membership":
+      return {
+        accept_invitation: "join an organization",
+        decline_invitation: "decline an invitation",
+        leave_organization: "leave this organization",
+        create_organization: "make a new organization"
+      }[String(asked)] ?? "change which organizations you're in";
+    case "create_my_windows_computer":
+      return "create your Windows computer";
+    case "manage_chief_of_staff":
+      return {
+        set_up: "set up your Chief of Staff",
+        change_coverage: "change which Bots your Chief of Staff hears from",
+        change_instructions: "change your Chief of Staff's instructions",
+        reset_instructions: "reset your Chief of Staff's instructions"
+      }[String(asked)] ?? "change your Chief of Staff";
+    case "manage_tasks_list":
+      return {
+        mark_done: "mark a task done",
+        keep_open: "keep a task open",
+        reopen: "reopen a task",
+        retry: "try a task again",
+        stop: "stop a task"
+      }[String(asked)] ?? "change your Tasks list";
+    case "manage_morning_brief":
+      return "change your morning brief";
+    case "raise_held_back_item":
+      return "raise what your Chief of Staff held back";
+    case "manage_event_wake_ups":
+      return {
+        add: "add an event that wakes a proactive check",
+        change: "change an event that wakes a proactive check",
+        remove: "stop an event waking a proactive check"
+      }[String(asked)] ?? "change the events that wake a proactive check";
+    case "manage_bot_routines": {
+      const bot = botNamed(target) || "a Bot";
+      return {
+        pause: `pause a routine or trigger on ${bot}`,
+        resume: `turn on a routine or trigger on ${bot}`
+      }[String(asked)] ?? `change ${bot}'s routines and triggers`;
+    }
+    case "manage_bot_access": {
+      const bot = botNamed(target) || "a Bot";
+      return {
+        grant: `share ${bot}`,
+        remove: `remove someone's access to ${bot}`,
+        transfer: `give ${bot} a new owner`
+      }[String(asked)] ?? `change who can use ${bot}`;
+    }
+    case "build_bot_routine": {
+      const bot = botNamed(target) || "a Bot";
+      return {
+        draft: `draft a routine for ${bot}`,
+        from_event: `draft a trigger for ${bot} from an app event`,
+        change: `change a routine on ${bot}`,
+        test: `test a routine on ${bot}`
+      }[String(asked)] ?? `change ${bot}'s routines`;
+    }
+    case "manage_enterprise_history":
+      return {
+        sync_now: "sync enterprise history now",
+        pause: "pause the hourly enterprise history sync",
+        resume: "resume the hourly enterprise history sync",
+        disconnect: "disconnect enterprise history"
+      }[String(asked)] ?? "change your organization's enterprise history";
+    case "manage_conversation":
+      return {
+        rename: "rename a conversation",
+        pin: "pin a conversation to the top of your list",
+        unpin: "unpin a conversation",
+        delete: "delete a conversation",
+        add_person: "add someone to a group conversation",
+        remove_person: "take someone out of a group conversation",
+        leave: "leave a group conversation"
+      }[String(asked)] ?? "change your conversations";
+    case "manage_shared_conversation":
+      return {
+        start: "start a shared conversation",
+        add_person: "add someone to a shared conversation",
+        remove_person: "take someone out of a shared conversation",
+        add_bot: "add a Bot to a shared conversation",
+        remove_bot: "take a Bot out of a shared conversation",
+        stop: "stop a Bot's turn",
+        answer: "answer a Bot's question",
+        approve: "decide what a Bot asked to do"
+      }[String(asked)] ?? "change a shared conversation";
+    case "manage_app_for_org":
+      return {
+        approve_request: "approve a request for an app",
+        dismiss_request: "dismiss a request for an app",
+        withdraw_request: "withdraw your request for an app",
+        owner_grants: "change who can give an app to a Bot",
+        every_bot: "change whether every Bot gets an app",
+        account_mode: "change whose account an app uses",
+        turn_off: "turn an app off for everyone",
+        component_bots: "change which Bots can display a component",
+        save_component: "save a draft of a component",
+        publish_component: "publish or unpublish a component",
+        team_grants: "change which teams get an app"
+      }[String(asked)] ?? "change your organization's apps";
+    case "manage_organization":
+      return {
+        rename: "rename your organization",
+        default_ai: "change your organization's default AI",
+        revoke_key: "revoke one of your organization's keys",
+        reset_computer: "reset a computer",
+        update_computer: "update a computer",
+        stop_person_computers: "stop someone's computers"
+      }[String(asked)] ?? "change your organization";
+    default:
+      return;
+  }
+}
+function routinesAsk(tool, target) {
+  const subject = target && typeof target === "object" ? target.change?.subject : undefined;
+  const name = typeof subject?.name === "string" && subject.name.trim() ? `“${subject.name.trim()}”` : null;
+  switch (tool) {
+    case "run_routine":
+      return name ? `run ${name} now` : "run a routine now";
+    case "delete_goal":
+      return name ? `delete the goal ${name}` : "delete a goal";
+    case "update_check_in":
+      return name ? `change the check-in ${name}` : "change a check-in";
+    case "delete_check_in":
+      return name ? `remove the check-in ${name}` : "remove a check-in";
+    case "run_check_in":
+      return name ? `have ${name} look now` : "have a check-in look now";
+    case "update_trigger":
+      return name ? `change a trigger on the goal ${name}` : "change a goal's trigger";
+    case "disconnect_github_events":
+      return name ? `stop ${name} sending events to your goals` : "stop a repository sending events to your goals";
+    default:
+      return;
+  }
+}
+function botNamed(target) {
+  const change = target && typeof target === "object" ? target.change : undefined;
+  return typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
+}
+function botAsked(args, target) {
+  const named = botNamed(target);
+  if (named)
+    return named;
+  const bot = args && typeof args === "object" ? args.bot : undefined;
+  return typeof bot === "string" ? bot.trim() : "";
+}
+function learnedSkillAsk(tool, args, target) {
+  const named = args && typeof args === "object" ? args.skillName : undefined;
+  const name = typeof named === "string" ? named.trim() : "";
+  const skill = name ? `the learned skill “${name}”` : "a learned skill";
+  const bot = botNamed(target);
+  const on = bot ? ` on ${bot}` : "";
+  if (tool === "edit_learned_skill")
+    return `edit ${skill}${on}`;
+  if (tool === "move_learned_skill")
+    return `move ${skill}${on} to determined/`;
+  return `forget ${skill}${on}`;
+}
+function determinedFileAsk(asked, args, target) {
+  const bot = botAsked(args, target);
+  const whose = bot ? `${bot}'s` : "a Bot's";
+  const path = args && typeof args === "object" ? args.path : undefined;
+  if (asked === "delete")
+    return `delete a file from ${whose} skills`;
+  if (path === "INSTRUCTIONS.md")
+    return `change ${whose} instructions`;
+  const change = target && typeof target === "object" ? target.change : undefined;
+  const skill = typeof path === "string" ? /^skills\/([^/]+)\//.exec(path)?.[1] : undefined;
+  const added = change?.before !== undefined && change.before.text === null;
+  if (added && typeof path === "string" && path.endsWith("/SKILL.md"))
+    return `add a skill to ${bot || "a Bot"}`;
+  if (added && skill)
+    return `add a file to ${whose} skill ${skill}`;
+  return skill ? `change ${whose} skill ${skill}` : `change ${whose} skills`;
+}
+function manageAgentsAsk(asked, args, target) {
+  const change = target && typeof target === "object" ? target.change : undefined;
+  const name = typeof change?.before?.name === "string" ? change.before.name.trim() : "";
+  const agent = name ? `the agent ${name}` : "an agent";
+  const visibility = args && typeof args === "object" ? args.visibility : undefined;
+  switch (asked) {
+    case "change":
+      return visibility === "public" ? `share ${agent} with everyone's Bots` : `change ${agent}`;
+    case "delete":
+      return `remove ${agent}`;
+    case "set_delegation": {
+      const bot = botNamed(target);
+      return `change which agents ${bot || "a Bot"} works with`;
+    }
+    default:
+      return "change your agents";
+  }
+}
+function templateNamed(target) {
+  const change = target && typeof target === "object" ? target.change : undefined;
+  const name = change?.after?.template?.name;
+  return typeof name === "string" ? name.trim() : "";
+}
+function manageBotAsk(action, name, template = "") {
+  const bot = name || "a Bot";
+  switch (action) {
+    case "from_template":
+      return template ? `make a new Bot from the ${template} template` : "make a new Bot from a template";
+    case "pause":
+      return `pause ${bot} for you`;
+    case "resume":
+      return `start ${bot} again for you`;
+    case "pin":
+      return `pin ${bot} to your Bots list`;
+    case "unpin":
+      return `unpin ${bot} from your Bots list`;
+    case "hide":
+      return `hide ${bot} from your Bots list`;
+    case "unhide":
+      return `put ${bot} back on your Bots list`;
+    case "duplicate":
+      return `make your own copy of ${bot}`;
+    case "reset":
+      return `reset ${bot}`;
+    case "delete":
+      return `delete ${bot}`;
+    case "allow_handoff":
+      return `let ${bot} hand work to another Bot`;
+    case "stop_handoff":
+      return `stop ${bot} handing work to another Bot`;
+    case "read_proactivity":
+      return `read ${name ? `${name}'s` : "a Bot's"} proactivity`;
+    case "teach_proactivity":
+      return `teach ${bot} what's worth raising`;
+    case "rate_raised":
+      return `tell ${bot} whether what it raised was useful`;
+    case "turn_proactivity_back_on":
+      return `turn ${name ? `${name}'s` : "a Bot's"} proactivity back on`;
+    case "stop_handed_work":
+      return `stop ${name ? `${name}'s` : "a Bot's"} delegated task`;
+    case "restore_computer":
+      return `restore ${name ? `${name}'s` : "a Bot's"} computer from a saved copy`;
+    default:
+      return `change ${bot}`;
+  }
+}
+function createBotAsk(args, target) {
+  const change = target && typeof target === "object" ? target.change : undefined;
+  const previewed = change?.after?.bot?.name;
+  const asked = args && typeof args === "object" ? args.name : undefined;
+  const name = typeof previewed === "string" && previewed.trim() ? previewed.trim() : typeof asked === "string" ? asked.trim() : "";
+  return name ? `make a new Bot, ${name}` : "make a new Bot";
+}
+function writeSkillAsk(target) {
+  const change = target && typeof target === "object" ? target.change : undefined;
+  const slug = typeof change?.after?.skill?.slug === "string" ? change.after.skill.slug.trim().replace(/^\//, "") : "";
+  if (!slug || !change?.before || !("skill" in change.before))
+    return "write a skill";
+  return change.before.skill ? `change your skill /${slug}` : `write a new skill, /${slug}`;
+}
+function saveCodeAsk(args, target) {
+  const plan = target && typeof target === "object" ? target.change?.after : undefined;
+  const asked = args && typeof args === "object" ? args : {};
+  const branch = typeof plan?.branch === "string" && plan.branch.trim() ? plan.branch.trim() : typeof asked.branch === "string" ? asked.branch.trim() : "";
+  const replaces = plan ? Boolean(plan.replaces) : asked.replaceHistory === true;
+  const where = branch ? `save code to ${branch} on GitHub` : "save code to GitHub";
+  return replaces ? `${where}, replacing ${branch ? "its" : "a branch's"} history` : where;
+}
+function shareBotAsk(action, name) {
+  const bot = name || "a Bot";
+  switch (action) {
+    case "publish":
+      return `publish ${bot}`;
+    case "unpublish":
+      return `stop sharing ${bot}`;
+    case "assign":
+      return `pin ${bot} on a team's Bots lists`;
+    case "unassign":
+      return `stop pinning ${bot} on a team's Bots lists`;
+    default:
+      return `change who can use ${bot}`;
+  }
+}
+function modelGatewayAsk(action, name) {
+  const bot = name || "a Bot";
+  switch (action) {
+    case "turn_on":
+      return `let ${bot} use this OpenBot's models`;
+    case "turn_off":
+      return `stop ${bot} using this OpenBot's models`;
+    default:
+      return `change whether ${bot} uses this OpenBot's models`;
+  }
+}
+function approvalParts(action, titleOf, whose) {
+  if (action.toolRef.startsWith(`${SETTINGS_APP}/`)) {
+    const ask = settingsAsk(action.toolRef.slice(SETTINGS_APP.length + 1), action.args, action.target);
+    if (ask)
+      return { action: ask, place: connectorName(SETTINGS_APP), joiner: null };
+  }
+  if (action.toolRef.startsWith(`${ROUTINES_APP}/`)) {
+    const ask = routinesAsk(action.toolRef.slice(ROUTINES_APP.length + 1), action.target);
+    if (ask)
+      return { action: ask, place: "", joiner: null };
+  }
+  if (action.toolRef === PRIVATE_SHARE_TOOL_REF) {
+    const { audience, handOff } = action.args ?? {};
+    if (typeof handOff === "string" && handOff.trim())
+      return { action: "hand this to", place: handOff.trim(), joiner: "" };
+    const label = typeof audience === "string" ? audience.trim() : "";
+    const bot = anotherPersonsBot(action.scope, label);
+    if (bot)
+      return {
+        action: "share your private information with",
+        place: bot.said,
+        joiner: ""
+      };
+    const sent = /^([^\s:]+):\s+(.+)$/.exec(label);
+    if (sent?.[1] && sent[2])
+      return {
+        action: `share private information with ${sent[2]}`,
+        place: namedApp(sent[1], titleOf),
+        joiner: "on"
+      };
+    return {
+      action: "share private information with",
+      place: label && !label.includes(":") ? label : "other people",
+      joiner: ""
+    };
+  }
+  if (action.toolRef === ARTIFACT_SHARE_TOOL_REF)
+    return {
+      action: artifactShareAsk(action.args, action.target),
+      place: "",
+      joiner: null
+    };
+  if (action.toolRef === ARTIFACT_MANAGE_TOOL_REF)
+    return {
+      action: artifactManageAsk(action.args, action.target),
+      place: "",
+      joiner: null
+    };
+  if (action.toolRef === ARTIFACT_COMMENT_TOOL_REF)
+    return {
+      action: artifactCommentAsk(action.args, action.target),
+      place: "",
+      joiner: null
+    };
+  if (action.toolRef === HANDOFF_TOOL_REF)
+    return { action: "ask", place: action.scope, joiner: "" };
+  const slash = action.toolRef.indexOf("/");
+  const app = action.toolRef.slice(0, slash);
+  if (slash > 0 && app === action.scope) {
+    const { label } = appToolName(app, action.toolRef.slice(slash + 1));
+    const words = lowerFirst(label);
+    return {
+      action: action.account ? `${words} from ${action.account}` : words,
+      place: namedApp(app, titleOf),
+      joiner: "on"
+    };
+  }
+  const browser = browserAction(action.toolRef, action.target);
+  if (browser)
+    return { action: browser, place: action.scope, joiner: "on" };
+  const own = ownToolAttempt(action.toolRef.replace(/^host\//, "host_"));
+  const words = own ? lowerFirst(own) : action.toolRef.replace(/^computer_|^host\//, "").replaceAll("_", " ");
+  if (action.toolRef.startsWith("host/")) {
+    const file = folderFile(action.target);
+    const folder = folderName(action.target);
+    if (file)
+      return {
+        action: words,
+        place: inFolder(file, folder) ?? file,
+        joiner: ""
+      };
+    if (folder)
+      return { action: words, place: folder, joiner: "in" };
+  }
+  const path = computerFile(action.target);
+  if (path)
+    return { action: words, place: path, joiner: "" };
+  if (action.toolRef.startsWith("computer_") && action.scope === "workspace")
+    return {
+      action: words,
+      place: whose ? `${whose}'s computer` : "its computer",
+      joiner: "on"
+    };
+  return { action: words, place: action.scope, joiner: "on" };
+}
 var INTERNAL_ARGS = new Set([
   "ref",
   "snapshotId",
@@ -7116,6 +7821,32 @@ var INTERNAL_ARGS = new Set([
   "signal",
   "contentDigest"
 ]);
+var PRIVATE_SHARE_TOOL_REF = "openbot/share_private_information";
+var HANDOFF_TOOL_REF = "bot/message_bot";
+function anotherPersonsBot(scope, label) {
+  if (!scope.startsWith("handoff:") || !label)
+    return;
+  const named = /^(.+)'s Bot “.+”$/.exec(label);
+  if (named?.[1])
+    return { said: label, owner: named[1] };
+  return { said: `someone else's Bot “${label}”`, owner: undefined };
+}
+function shareWords(action) {
+  if (action.toolRef !== PRIVATE_SHARE_TOOL_REF)
+    return;
+  const share = action.args ?? {};
+  const text = typeof share.preview === "string" && share.preview.trim() ? share.preview : undefined;
+  const kind = action.target?.kind;
+  const scope = action.scope ?? (kind === "handoff" ? `handoff:${String(action.target.id ?? "")}` : "");
+  const label = typeof share.audience === "string" ? share.audience.trim() : "";
+  const bot = anotherPersonsBot(scope, label);
+  if (!bot)
+    return { caption: undefined, text, forBot: false };
+  const reader = bot.owner ?? "That Bot's owner";
+  const read = `${reader} can read the instructions it gets, which may include things from your private conversations.`;
+  const caption = typeof share.handOff === "string" && share.handOff.trim() ? `This hands the work to ${bot.said}. ${read}` : `This asks that Bot to do part of the work for you. ${read}`;
+  return { caption, text, forBot: true };
+}
 var STRUCTURE_KEYS = new Set(["type", "style", "emoji", "verbatim"]);
 var WHERE_WORDS = new Set([
   "to",
@@ -7167,6 +7898,90 @@ var MESSAGE_WORDS = new Set([
   "blocks"
 ]);
 var TITLE_WORDS = new Set(["subject", "title", "summary", "name"]);
+var BROWSER_ACTIONS = {
+  computer_navigate: "open a page",
+  computer_click: "click",
+  computer_type: "fill in a field",
+  computer_key: "press a key",
+  computer_scroll: "scroll the page"
+};
+var CONTROL_WORDS = {
+  link: "link",
+  button: "button",
+  checkbox: "checkbox",
+  radio: "option",
+  option: "option",
+  tab: "tab",
+  menuitem: "menu item",
+  switch: "switch",
+  textbox: "field",
+  searchbox: "search field",
+  combobox: "list"
+};
+function browserAction(toolRef, target) {
+  const own = ownBrowserAction(toolRef, target);
+  if (own)
+    return own;
+  const base = BROWSER_ACTIONS[toolRef];
+  if (!base)
+    return;
+  const element = target && typeof target === "object" ? target.element : undefined;
+  const name = typeof element?.name === "string" ? element.name.replace(/\s+/g, " ").trim() : "";
+  const role = typeof element?.role === "string" ? CONTROL_WORDS[element.role] : undefined;
+  if (toolRef === "computer_click") {
+    if (name)
+      return `click ${role ? `the ${role} ` : ""}“${clipName(name)}”`;
+    return role ? `click ${/^[aeiou]/.test(role) ? "an" : "a"} ${role}` : base;
+  }
+  if (toolRef === "computer_type" && name)
+    return `fill in “${clipName(name)}”`;
+  return base;
+}
+function ownBrowserAction(toolRef, target) {
+  if (!toolRef.startsWith("own-browser/"))
+    return;
+  const action = toolRef.slice("own-browser/".length);
+  const element = target && typeof target === "object" ? target.element : undefined;
+  const name = typeof element?.name === "string" ? element.name.replace(/\s+/g, " ").trim() : "";
+  const role = typeof element?.role === "string" ? CONTROL_WORDS[element.role] : undefined;
+  if (action === "click") {
+    if (name)
+      return `click ${role ? `the ${role} ` : ""}“${clipName(name)}” in your browser`;
+    return "click in your browser";
+  }
+  if (action === "type")
+    return name ? `fill in “${clipName(name)}” in your browser` : "type in your browser";
+  return "use your browser";
+}
+function clipName(name) {
+  const chars = Array.from(name);
+  return chars.length > 60 ? `${chars.slice(0, 59).join("")}…` : name;
+}
+function computerFile(target) {
+  if (!target || typeof target !== "object")
+    return;
+  const { filePath } = target;
+  return typeof filePath === "string" && filePath.trim() ? filePath : undefined;
+}
+function inFolder(file, folder) {
+  if (file && folder)
+    return `${file} in ${folder}`;
+  if (folder)
+    return `in ${folder}`;
+  return file || undefined;
+}
+function folderFile(target) {
+  if (!target || typeof target !== "object")
+    return;
+  const { relativePath } = target;
+  return typeof relativePath === "string" && relativePath.trim() && relativePath !== "." ? relativePath : undefined;
+}
+function folderName(target) {
+  if (!target || typeof target !== "object")
+    return;
+  const { displayName } = target;
+  return typeof displayName === "string" && displayName.trim() ? displayName : undefined;
+}
 function goalTools(names) {
   return {
     [names.create]: { running: "Creating a goal", done: "Created a goal" },
@@ -7196,9 +8011,20 @@ var OWN_TOOLS = {
     done: "Checked the time",
     answersTheModel: true
   },
+  [WEB_FETCH_TOOL]: {
+    running: "Reading a web page",
+    done: "Read a web page",
+    attempted: "Read a web page",
+    failed: "Didn't read a web page"
+  },
   [READ_GUIDE_TOOL]: {
     running: "Checking how to do this",
     done: "Checked how to do this",
+    answersTheModel: true
+  },
+  [LOAD_SKILL_TOOL]: {
+    running: "Using a skill",
+    done: "Used a skill",
     answersTheModel: true
   },
   [SEARCH_TOOLS]: {
@@ -7209,6 +8035,13 @@ var OWN_TOOLS = {
   openbot_find_tools_to_add: {
     running: "Looking for an app to add",
     done: "Looked for an app to add",
+    answersTheModel: true
+  },
+  openbot_deferred_placeholder: {
+    running: "Getting a tool ready",
+    done: "Got a tool ready",
+    attempted: "Use a tool it hadn't loaded",
+    failed: "Didn't use a tool it hadn't loaded",
     answersTheModel: true
   },
   [CALL_FOUND_TOOL]: {
@@ -10333,6 +11166,7 @@ export {
   SHOW_APP_ACCESS_TOOL,
   activityLookRun,
   appName,
+  approvalPhrase,
   botLookingBadge,
   botLookingState,
   desktopStepEnding,
@@ -10354,6 +11188,7 @@ export {
   readLiveCheckIn,
   readToolName,
   researchRoleOfToolName,
+  routinesAsk,
   sayClock,
   sayDay,
   sayMoment,
@@ -10362,6 +11197,8 @@ export {
   sayTimeOfDay,
   scheduleChoiceLabel,
   scheduleZoneNamed,
+  settingsAsk,
+  shareWords,
   unbreakable,
   withoutOpenBotNotes,
   zoneName

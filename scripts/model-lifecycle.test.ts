@@ -13,8 +13,10 @@ import {
   classifyXai,
   defaultsIn,
   failing,
+  MIN_SCHEDULE_ROWS,
   parseDeprecationTables,
   parseGoogleDeprecations,
+  parseSchedule,
   type Report,
   type Row,
   readDefaults,
@@ -561,6 +563,200 @@ test("keyless: every --defaults ID with a shutdown on a deprecations page is fla
     expect(
       report.notes.filter((note) => note.includes("deprecations page only")),
     ).toHaveLength(3);
+  } finally {
+    await server.stop(true);
+  }
+});
+
+/*
+ * The pages as each provider served them on 2026-12-16, the day the daily check went red: Google
+ * had moved its tables from Markdoc list tables to HTML tables, so its page parsed to no rows.
+ * Anthropic's page that day was byte for byte its 2026-12-11 copy (anthropic-deprecations.md).
+ */
+const DEC_16 = Date.parse("2026-12-16T12:00:00Z");
+const page = (name: string) => readFileSync(join(FIXTURES, name), "utf8");
+const googleToday = parseGoogleDeprecations(
+  page("google-deprecations-2026-12-16.md"),
+);
+const openaiToday = parseDeprecationTables(
+  page("openai-deprecations-2026-12-16.md"),
+);
+
+test("Google's page in HTML tables (2026-12-16) reads the same as it did in Markdoc tables (2026-12-10)", () => {
+  expect(googleToday.length).toBeGreaterThanOrEqual(MIN_SCHEDULE_ROWS.google);
+  const row = (id: string) => googleToday.find((entry) => entry.id === id);
+  expect(row("gemini-2.5-flash")).toMatchObject({
+    shutdown: "2026-12-01",
+    inDeprecatedSection: true,
+  });
+  expect(row("gemini-2.5-flash")?.replacement).toStartWith(
+    "`gemini-3.5-flash-lite`",
+  );
+  expect(row("gemini-3.8-flash")).toMatchObject({
+    shutdownSaid: "No shutdown date announced",
+    inDeprecatedSection: false,
+  });
+  expect(row("gemini-3.8-flash")?.shutdown).toBeUndefined();
+  expect(row("gemini-4-argon")).toMatchObject({
+    shutdown: "2026-12-15",
+    inDeprecatedSection: false,
+  });
+  expect(row("gemini-3.1-flash-lite")).toMatchObject({
+    shutdown: "2027-05-07",
+    replacement: "`gemini-3.5-flash-lite`",
+  });
+  // The first body row of each of Google's HTML tables is written with header cells; still a row.
+  expect(row("gemini-4-live")?.shutdownSaid).toBe("No shutdown date announced");
+  // Google's managed agents are scheduled the same way, under "Deprecated agents".
+  expect(row("antigravity-preview-05-2026")).toMatchObject({
+    shutdown: "2026-10-05",
+    inDeprecatedSection: true,
+  });
+
+  // Every model both pages list reads the same date, section and replacement in either form. Rows
+  // Google itself changed between the two days are not the parser's to keep.
+  const ids = (text: string) =>
+    [...text.matchAll(/`([^`]+)`/g)].map((match) => match[1]).join(" ");
+  let compared = 0;
+  for (const before of schedule) {
+    const after = row(before.id);
+    if (
+      !after ||
+      after.shutdownSaid !== before.shutdownSaid ||
+      ids(after.replacement) !== ids(before.replacement)
+    )
+      continue;
+    compared += 1;
+    expect({
+      id: before.id,
+      shutdown: after.shutdown,
+      deprecated: after.inDeprecatedSection || !before.inDeprecatedSection,
+      replacement: replacementOf(`replacement: ${after.replacement}`),
+    }).toEqual({
+      id: before.id,
+      shutdown: before.shutdown,
+      deprecated: true,
+      replacement: replacementOf(`replacement: ${before.replacement}`),
+    });
+  }
+  expect(compared).toBeGreaterThan(50);
+
+  // And the verdicts the check gives are the same: retired, routed, dated.
+  const classify = (id: string) =>
+    classifyGoogle({ schedule: googleToday }, id, DEC_16);
+  expect(classify("gemini-2.5-flash")).toMatchObject({
+    status: "retired",
+    date: "2026-12-01",
+  });
+  expect(classify("gemini-3.5-flash").status).toBe("deprecated");
+  expect(classify("gemini-3.1-flash-lite")).toMatchObject({
+    status: "deprecated",
+    date: "2027-05-07",
+  });
+});
+
+test("OpenAI's and Anthropic's pages today parse to their rows", () => {
+  expect(openaiToday.length).toBeGreaterThanOrEqual(MIN_SCHEDULE_ROWS.openai);
+  expect(anthropicPage.length).toBeGreaterThanOrEqual(
+    MIN_SCHEDULE_ROWS.anthropic,
+  );
+  const row = (id: string) => openaiToday.find((entry) => entry.id === id);
+  expect(row("gpt-5-mini")).toMatchObject({
+    shutdown: "2026-12-11",
+    replacement: "`gpt-6.1-terra`",
+  });
+  expect(row("gpt-4o-2024-11-20")).toMatchObject({ shutdown: "2027-01-14" });
+  expect(row("gpt-5.1")).toMatchObject({ shutdown: "2027-04-01" });
+  expect(row("o1")).toMatchObject({ shutdown: "2026-10-23" });
+  // Endpoints are not models, and fine-tuning rows are skipped.
+  expect(openaiToday.every((entry) => !entry.id.startsWith("/"))).toBe(true);
+});
+
+test("a cosmetic change to a page still parses: renamed headings, new and reordered columns, Markdown or HTML", () => {
+  const expected = {
+    id: "gpt-5",
+    shutdown: "2026-12-11",
+    replacement: "`gpt-6.2-sol`",
+    section: "Models retiring soon",
+  };
+  const pipe = [
+    "## Models retiring soon",
+    "",
+    "| Notice | Suggested replacement | Status | Affected model ID | Sunset date | Region |",
+    "| --- | --- | --- | --- | --- | --- |",
+    "| Jun 11, 2026 | `gpt-6.2-sol` | Deprecated | `gpt-5`, `gpt-5-2025-08-07` | **Dec 11, 2026** | All |",
+  ].join("\n");
+  const html = [
+    "<h3>Models retiring soon</h3>",
+    "<table><thead><tr><th>Retirement</th><th>Region</th><th>Model</th><th>Migrate to</th></tr></thead>",
+    "<tbody><tr><td>December 11, 2026</td><td>All</td><td><code>gpt-5</code> and <code>gpt-5-2025-08-07</code></td><td><a href='/x'><code>gpt-6.2-sol</code></a> &amp; more</td></tr></tbody></table>",
+  ].join("\n");
+  for (const form of [pipe, html]) {
+    const rows = parseSchedule(form);
+    expect(rows.map((row) => row.id)).toEqual(["gpt-5", "gpt-5-2025-08-07"]);
+    expect(rows[0]).toMatchObject({
+      ...expected,
+      replacement: expect.stringContaining(expected.replacement),
+    });
+  }
+  // A table with no replacement column is a status list, not a schedule (Anthropic's "Not sooner than" dates).
+  expect(
+    parseSchedule(
+      "| API model name | Current state | Tentative retirement date |\n| --- | --- | --- |\n| `claude-opus-5-5` | Active | Not sooner than September 22, 2027 |",
+    ),
+  ).toEqual([]);
+});
+
+test("a page with no schedule rows, or far fewer than it gives, fails the check naming the provider and the address", async () => {
+  const google = page("google-deprecations-2026-12-16.md");
+  // The page's prose, with every table gone; and the page cut after its first table.
+  const prose = google.replace(/<table>[\s\S]*?<\/table>/g, "");
+  const firstTable = google.slice(0, google.indexOf("</table>") + 8);
+  const served: Record<string, string> = {
+    "/openai": page("openai-deprecations-2026-12-16.md"),
+    "/anthropic": page("anthropic-deprecations.md"),
+    "/google": google,
+    "/google-prose": prose,
+    "/google-first-table": firstTable,
+  };
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (request) => {
+      const body = served[new URL(request.url).pathname];
+      return body === undefined
+        ? new Response("not found", { status: 404 })
+        : new Response(body, { headers: { "content-type": "text/markdown" } });
+    },
+  });
+  try {
+    const base = `http://127.0.0.1:${server.port}`;
+    const check = (google: string) =>
+      run({
+        source: recordedSource({ recordedAt: "never" }),
+        now: DEC_16,
+        pages: {
+          openai: `${base}/openai`,
+          anthropic: `${base}/anthropic`,
+          google: `${base}${google}`,
+        },
+      });
+
+    // Today's real pages: nothing to report.
+    expect((await check("/google")).errors).toEqual([]);
+
+    for (const [path, said] of [
+      ["/google-prose", "no schedule rows found"],
+      ["/google-first-table", "fewer than the 50 expected"],
+    ] as const) {
+      const report = await check(path);
+      expect(report.errors).toHaveLength(1);
+      expect(report.errors[0]).toContain("Google's deprecations page");
+      expect(report.errors[0]).toContain(`${base}${path}`);
+      expect(report.errors[0]).toContain(said);
+      // The check goes red and the alert says which page.
+      expect(alertLine(report)).toContain(`${base}${path}`);
+    }
   } finally {
     await server.stop(true);
   }

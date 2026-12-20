@@ -81,9 +81,6 @@ are halved.
   as a hole. A menu's highlight differs from the menu and from the panel.
 - **No level in between.** A surface that needs a shade or a shadow the levels don't have is a
   change to the system (below), not a `bg-card/80`, a `color-mix()` or a `shadow-md` in a screen.
-- **One exception, agreed: onboarding's business card** (`components/onboarding/business-card.tsx`).
-  It is a card held in the hand, not a group on the panel: a faint wash of `primary` toward one
-  corner and `shadow-2xl`. Nothing else borrows it.
 
 [`app/tests/design-tokens.test.ts`](../app/tests/design-tokens.test.ts) holds the order of the
 colors, and [`app/tests/ui-look-guard.test.ts`](../app/tests/ui-look-guard.test.ts) the shadows.
@@ -154,6 +151,9 @@ changed in `tokens/src/scheme.ts` and written out with `bun run tokens:generate`
   screens as they were, it is the wrong change.
 - **Every state, both modes.** A primitive is done when rest, hover, focus, pressed, disabled and
   invalid are all drawn, in light and in dark, and the keyboard reaches it.
+- **An alert is named by its title.** An `Alert` with an `AlertTitle` points `aria-labelledby` at it,
+  so a screen reader names the notice before reading it, and a test finds it by role and name. With
+  no title it has no name, and a name the caller gives wins. Don't wire the id by hand in a screen.
 - **Keyboard focus is a solid ring in `ring`, drawn outside the control.** The edge turns `ring`
   and 3px more are drawn outside it, 4px in all: `focus-visible:border-ring focus-visible:ring-3
   focus-visible:ring-ring`, or the same on `has-[…:focus-visible]` where a field is a group.

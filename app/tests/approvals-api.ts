@@ -61,11 +61,51 @@ export type TestInbox = {
     enabled?: boolean;
     autoReview?: boolean;
     hostCommands?: string;
+    /**
+     * The mode the person chose, null to follow the organization's. Given (null included), the
+     * server answers as one with approval modes: `mode` and `effectiveMode`, and the
+     * organization's `defaultMode`, `defaultModeSet` and `autoModeAvailable`. Left out, as one
+     * from before them.
+     */
+    mode?: "manual" | "auto" | null;
   };
-  team?: object;
+  team?: {
+    /** The organization's default mode; null or missing is OpenBot's own (manual). */
+    defaultMode?: "manual" | "auto" | null;
+    autoModeAvailable?: boolean;
+    [key: string]: unknown;
+  };
   hostCommands?: string;
   questions?: readonly unknown[];
+  /** The app actions the person set, as the server keeps them. Only on a server with modes. */
+  toolPermissions?: readonly { toolRef: string; level: string }[];
+  /**
+   * The app actions an admin set for everybody (Always ask or Blocked). Given, the server answers the
+   * organization's tool permissions; left out, as one from before them (a 404).
+   */
+  teamToolPermissions?: readonly { toolRef: string; level: string }[];
 };
+
+/**
+ * The approvals a server serves today with nothing set: approval modes, no rules, no action levels.
+ * For a screen's fake that answers every read the screen makes: an app's Tools list reads these to
+ * offer each action's level, and Settings and Admin read them too.
+ */
+export const TODAY_INBOX: TestInbox = {
+  preferences: { mode: null },
+  toolPermissions: [],
+  teamToolPermissions: [],
+};
+
+/** Whether the test's server has approval modes and tool permissions. */
+const hasModes = (inbox: TestInbox) =>
+  inbox.preferences !== undefined && "mode" in inbox.preferences;
+
+/** The mode a person's Bots work in, as the server works it out (approvals/auto-mode.ts). */
+function effectiveMode(inbox: TestInbox) {
+  if (inbox.team?.autoModeAvailable === false) return "manual";
+  return inbox.preferences?.mode ?? inbox.team?.defaultMode ?? "manual";
+}
 
 const CREATED_AT = "2026-11-14T09:00:00.000Z";
 
@@ -91,19 +131,46 @@ export function approvalPreferencesBody(inbox: TestInbox) {
     autoReview: inbox.preferences?.autoReview ?? false,
     hostCommands,
     effectiveHostCommands: inbox.hostCommands ?? hostCommands,
+    ...(hasModes(inbox)
+      ? {
+          mode: inbox.preferences?.mode ?? null,
+          effectiveMode: effectiveMode(inbox),
+        }
+      : {}),
   };
 }
 
 /** The organization's approval settings, with the defaults for what a test left out. */
 export function approvalSettingsBody(inbox: TestInbox) {
+  const { defaultMode, autoModeAvailable, ...team } = inbox.team ?? {};
   return {
     enforceAutoReview: false,
     customRulesEnabled: true,
     hostCommandsCap: "allow",
     actionKinds: {},
-    ...inbox.team,
+    ...team,
+    ...(hasModes(inbox)
+      ? {
+          defaultMode: defaultMode ?? "manual",
+          defaultModeSet: defaultMode != null,
+          autoModeAvailable: autoModeAvailable !== false,
+        }
+      : {}),
   };
 }
+
+export const TOOL_PERMISSIONS_PATH = `${ME}/tool-permissions`;
+/** What an admin set each app action to for everybody. */
+export const TEAM_TOOL_PERMISSIONS_PATH = `${ORGANIZATION}/tool-permissions`;
+const UPDATED_AT = "2026-12-14T09:30:00.000Z";
+
+/** One stored tool permission, in the API's shape, from its ref. */
+const permissionBody = (permission: { toolRef: string; level: string }) => ({
+  ...permission,
+  appId: permission.toolRef.slice(0, permission.toolRef.lastIndexOf("/")),
+  toolName: permission.toolRef.slice(permission.toolRef.lastIndexOf("/") + 1),
+  updatedAt: UPDATED_AT,
+});
 
 /** The path of a request, whatever it was made with: no origin and no query. */
 function pathOf(input: unknown): string {
@@ -211,6 +278,19 @@ export function approvalInboxResponse(
         ...(rule as object),
       })),
     );
+  // A server from before tool permissions has no such route: it answers as any unknown one.
+  if (path === TOOL_PERMISSIONS_PATH && hasModes(inbox))
+    return page(
+      contract.ListToolPermissionsResponse,
+      "toolPermissions",
+      (inbox.toolPermissions ?? []).map(permissionBody),
+    );
+  if (path === TEAM_TOOL_PERMISSIONS_PATH && inbox.teamToolPermissions)
+    return page(
+      ruleContract.ListOrganizationToolPermissionsResponse,
+      "toolPermissions",
+      inbox.teamToolPermissions.map(permissionBody),
+    );
   return undefined;
 }
 
@@ -287,16 +367,78 @@ export function approvalWriteResponse(
           id: decodeURIComponent(question[1] ?? ""),
           continueHere: false,
         });
-  if (path === APPROVAL_PREFERENCES_PATH)
+  if (path === APPROVAL_PREFERENCES_PATH) {
+    // As the server refuses it: auto where the organization turned it off.
+    if (body.mode === "auto" && inbox.team?.autoModeAvailable === false)
+      return problemResponse(
+        400,
+        "Your organization has turned auto mode off, so your Bots ask you.",
+      );
+    const { mode, ...rest } = body;
+    const after: TestInbox =
+      mode === undefined
+        ? inbox
+        : {
+            ...inbox,
+            preferences: {
+              ...inbox.preferences,
+              mode: mode as "manual" | "auto" | null,
+            },
+          };
     return served(contract.UpdateApprovalPreferencesResponse, {
-      ...approvalPreferencesBody(inbox),
-      ...body,
+      ...approvalPreferencesBody(after),
+      ...rest,
     });
-  if (path === APPROVAL_SETTINGS_PATH)
+  }
+  if (path === APPROVAL_SETTINGS_PATH) {
+    const { defaultMode, autoModeAvailable, ...rest } = body;
     return served(ruleContract.UpdateApprovalSettingsResponse, {
-      ...approvalSettingsBody(inbox),
-      ...body,
+      ...approvalSettingsBody({
+        ...inbox,
+        team: {
+          ...inbox.team,
+          ...(defaultMode === undefined
+            ? {}
+            : { defaultMode: defaultMode as "manual" | "auto" | null }),
+          ...(autoModeAvailable === undefined
+            ? {}
+            : { autoModeAvailable: autoModeAvailable as boolean }),
+        },
+      }),
+      ...rest,
     });
+  }
+  const tool = /\/tool-permissions\/([^/]+)\/([^/]+)$/.exec(path);
+  if (
+    path.startsWith(`${TEAM_TOOL_PERMISSIONS_PATH}/`) &&
+    tool &&
+    method === "PUT"
+  ) {
+    const appId = decodeURIComponent(tool[1] ?? "");
+    const toolName = decodeURIComponent(tool[2] ?? "");
+    return served(ruleContract.SetOrganizationToolPermissionResponse, {
+      toolRef: `${appId}/${toolName}`,
+      appId,
+      toolName,
+      level: body.level,
+      updatedAt: UPDATED_AT,
+    });
+  }
+  if (
+    path.startsWith(`${TOOL_PERMISSIONS_PATH}/`) &&
+    tool &&
+    method === "PUT"
+  ) {
+    const appId = decodeURIComponent(tool[1] ?? "");
+    const toolName = decodeURIComponent(tool[2] ?? "");
+    return served(contract.SetToolPermissionResponse, {
+      toolRef: `${appId}/${toolName}`,
+      appId,
+      toolName,
+      level: body.level,
+      updatedAt: UPDATED_AT,
+    });
+  }
   const person = path.startsWith(PERSON_APPROVAL_RULES_PATH);
   if (person || path.startsWith(APPROVAL_RULES_PATH)) {
     if (method === "DELETE") return noContentResponse();

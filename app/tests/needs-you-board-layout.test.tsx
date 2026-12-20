@@ -15,6 +15,7 @@ import {
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { answerScheduleLists, pathOf } from "./schedules-api";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A row of the Needs you board is read whole at a phone's width and a chat's.
@@ -330,7 +331,7 @@ async function answer(
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "needs-you-board.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

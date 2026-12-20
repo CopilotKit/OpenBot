@@ -8,6 +8,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The account menu lists Settings once, for an admin too, and Admin is reached through Settings.
@@ -42,7 +43,7 @@ type Theme = (typeof THEMES)[number];
 type Role = "admin" | "member";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "single-settings-account-menu.fixture.tsx"),
     ],

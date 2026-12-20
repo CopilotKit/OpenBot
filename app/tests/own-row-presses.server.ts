@@ -28,7 +28,9 @@ import {
   DEPLOYMENT_PATH,
   deploymentResponse,
   SETUP_CHECKLIST_PATH,
+  SHARED_CONVERSATIONS_SETTING_PATH,
   setupChecklistResponse,
+  sharedConversationsSettingBody,
 } from "./admin-settings-api";
 import { approvalInboxResponse } from "./approvals-api";
 import {
@@ -435,6 +437,8 @@ export class OwnRowServer extends HeldServer {
     if (path === SETUP_CHECKLIST_PATH)
       return setupChecklistResponse({ audience: "admin", rows: [] });
     if (path === APPS_SETTING_PATH) return appsSettingResponse(false);
+    if (path === SHARED_CONVERSATIONS_SETTING_PATH)
+      return Response.json(sharedConversationsSettingBody());
     if (path.startsWith(MY_CONNECTIONS_PATH)) return connectionPage([]);
     const apps = answerAppsApi(url, undefined, {
       servers: this.servers,

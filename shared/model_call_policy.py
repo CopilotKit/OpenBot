@@ -51,6 +51,7 @@ OFF_STEPS: tuple[str, ...] = ("tool_choice_none", "keep_and_refuse")
 ROUTE_IDS: tuple[str, ...] = (
     "openai-api",
     "chatgpt-plan",
+    "chatgpt-sign-in",
     "anthropic-api",
     "claude-plan",
     "bedrock-claude",
@@ -440,6 +441,9 @@ def _load() -> tuple[
         "preview_chars",
         "clear_at_least_tokens",
         "chars_per_token_fallback",
+        "chars_per_token_worst",
+        "chars_per_token_most",
+        "chars_per_token_summary_piece",
     ):
         value = room.get(key)
         if (
@@ -488,8 +492,9 @@ _WINDOW_TOKENS_RANGE = (1_000, 100_000_000)
 
 MODEL_CALL_ROUTES, _FAMILIES, CONTEXT_ROOM, MODEL_WINDOWS, MODEL_USAGE_SHAPES = _load()
 
-# The kinds of rule a route keeps a long run's history by (`ROOM_RULE_KINDS`), and the one a route
-# that names none takes (`DEFAULT_ROOM_RULE`). Why, in `roomRuleFor` (shared/context-room.ts).
+# The kinds of rule a route keeps a long conversation's history by (`ROOM_RULE_KINDS`), and the one
+# taken where no route is known at all (`DEFAULT_ROOM_RULE`); every route names its own. Why, in
+# `roomRuleFor` (shared/context-room.ts).
 ROOM_RULE_KINDS: tuple[str, ...] = ("clear", "compact")
 # How a `compact` rule's compaction is asked for (`COMPACTIONS`).
 COMPACTIONS: tuple[str, ...] = ("same_prefix_summary", "openai_server")
@@ -541,6 +546,17 @@ def _load_room_rules() -> dict[str, dict[str, Any]]:
             _require_one_of(rule, "compaction", where, COMPACTIONS)
             if rule["compaction"] == "same_prefix_summary" or rule.get("keep_recent_tokens") is not None:
                 _require_positive(rule.get("keep_recent_tokens"), f"{where}.keep_recent_tokens")
+            for floor in ("keep_recent_min_tokens", "keep_recent_min_text_messages"):
+                if rule.get(floor) is not None:
+                    _require_positive(rule.get(floor), f"{where}.{floor}")
+                    if rule.get("keep_recent_tokens") is None:
+                        raise _fail(f"{where}.{floor} needs keep_recent_tokens.")
+            if (
+                rule.get("keep_recent_min_tokens") is not None
+                and rule.get("keep_recent_tokens") is not None
+                and rule["keep_recent_min_tokens"] > rule["keep_recent_tokens"]
+            ):
+                raise _fail(f"{where}.keep_recent_min_tokens must not be more than keep_recent_tokens.")
             if rule["compaction"] == "openai_server" or rule.get("keep_user_tokens") is not None:
                 _require_positive(rule.get("keep_user_tokens"), f"{where}.keep_user_tokens")
             share = rule.get("prepare_at_share")
@@ -566,7 +582,12 @@ def _load_room_rules() -> dict[str, dict[str, Any]]:
         raise _fail(f"room_rules.{DEFAULT_ROOM_RULE} must be a rule of kind clear.")
     for route_id, row in MODEL_CALL_ROUTES.items():
         name = (row.get("context") or {}).get("room_rule")
-        if name is not None and name not in rules:
+        # Every route names its rule, as `readPolicy` refuses a row that names none.
+        if name is None:
+            raise _fail(
+                f'routes.{route_id}.context.room_rule must name a rule in room_rules (Claude Code\'s, "claude_code", unless the route serves GPT models: "codex").'
+            )
+        if name not in rules:
             raise _fail(f"routes.{route_id}.context.room_rule names no rule in room_rules: {name}.")
     return rules
 
@@ -574,10 +595,56 @@ def _load_room_rules() -> dict[str, dict[str, Any]]:
 MODEL_ROOM_RULES = _load_room_rules()
 
 
-def room_rule_of(route: dict[str, Any] | None) -> dict[str, Any]:
-    """The rule a route keeps a long run's history by, or `clear` (`roomRuleOf`)."""
-    name = ((route or {}).get("context") or {}).get("room_rule") or DEFAULT_ROOM_RULE
+def _load_family_room_rules() -> dict[str, str]:
+    """The rule each named family keeps on any host (`family_room_rules`, `readFamilyRoomRules`)."""
+    path = Path(__file__).resolve().with_name("model-call-policy.json")
+    raw = json.loads(path.read_text(encoding="utf-8")).get("family_room_rules")
+    if not isinstance(raw, dict):
+        raise _fail("family_room_rules must be an object.")
+    known = {name for name, _ in _FAMILIES}
+    by_family: dict[str, str] = {}
+    for family, name in raw.items():
+        if family.startswith("_"):
+            continue
+        if family not in known:
+            raise _fail(f"family_room_rules.{family} names no family in families.")
+        if not isinstance(name, str) or name not in MODEL_ROOM_RULES:
+            raise _fail(f"family_room_rules.{family} must name a rule in room_rules.")
+        by_family[family] = name
+    return by_family
+
+
+FAMILY_ROOM_RULES = _load_family_room_rules()
+
+
+def room_rule_of(route: dict[str, Any] | None, model: str | None = None) -> dict[str, Any]:
+    """The rule a conversation keeps its long history by: its model's family's on any host where
+    the table names one, else its route's, else `clear` (`roomRuleOf`, which says why)."""
+    family = family_of(model)
+    name = (
+        (FAMILY_ROOM_RULES.get(family) if family is not None else None)
+        or ((route or {}).get("context") or {}).get("room_rule")
+        or DEFAULT_ROOM_RULE
+    )
     return MODEL_ROOM_RULES.get(name) or MODEL_ROOM_RULES[DEFAULT_ROOM_RULE]
+
+
+def chars_per_token_of(rule: Any = None) -> float:
+    """Characters per token, one rate a room: the rule's own (`chars_per_token`, a table row or a
+    room rule that carries it), else the table's own rule's (`chars_per_token_fallback`), where no
+    route's rule is known (`charsPerTokenOf`, which says why). Every place that turns characters into
+    tokens or back reads its rate here; shared/one-token-rate.ts holds every file to it."""
+    own = (
+        rule.get("chars_per_token")
+        if isinstance(rule, dict)
+        else getattr(rule, "chars_per_token", None)
+    )
+    return float(own) if own is not None else float(CONTEXT_ROOM["chars_per_token_fallback"])
+
+
+# Characters per token where a request is bounded against the model's window with no provider count
+# to correct it: the worst ratio measured (`context_room.chars_per_token_worst`, `WORST_CHARS_PER_TOKEN`).
+WORST_CHARS_PER_TOKEN: float = float(CONTEXT_ROOM["chars_per_token_worst"])
 
 
 def compact_window(rule: dict[str, Any], model: str | None, window: int | None) -> int:
@@ -593,14 +660,19 @@ def compact_points(
     """A `compact` rule's window, compaction point and hard cap for this model (`compactPoints`)."""
     held = compact_window(rule, model, window)
     own = window if window is not None else int(rule["fallback_window_tokens"])
+    # On a small window never past half of it, the hard cap halfway from there to the window
+    # (`compactPoints`, which says why).
     if rule.get("compact_at_share") is not None:
         compact_at = math.floor(held * rule["compact_at_share"])
     else:
-        compact_at = held - int(rule["compact_below_tokens"])
+        compact_at = max(held - int(rule["compact_below_tokens"]), held // 2)
     if rule.get("hard_cap_share") is not None:
         hard_cap = math.floor(own * rule["hard_cap_share"])
     else:
-        hard_cap = own - int(rule["hard_cap_below_tokens"])
+        hard_cap = max(
+            own - int(rule["hard_cap_below_tokens"]),
+            compact_at + (own - compact_at) // 2,
+        )
     return held, compact_at, max(hard_cap, compact_at)
 
 

@@ -70,13 +70,21 @@ permissions:
 # asks for signing, and the run in progress is the same commit's. Runs by hand never cancel.
 concurrency:
   group: desktop-windows-signing-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}
+  # Only a newer push ends a pull request's run in progress; a label, a reopen or a re-run on the
+  # same commit waits for it (scripts/workflow-concurrency.test.ts).
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
 
 # Match the source publisher's exact repository/distribution identity in official and fork builds.
 env:
   OPENBOT_DISTRIBUTION_ID: ${{ vars.OPENBOT_DISTRIBUTION_ID || github.repository }}
   OPENBOT_RELEASE_REPOSITORY: ${{ github.repository }}
   OPENBOT_RELEASE_CHANNEL: ${{ vars.OPENBOT_RELEASE_CHANNEL || 'stable' }}
+
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
 
 jobs:
   # A test is not run again on code that already passed it (the rule publishing keeps,
@@ -97,7 +105,9 @@ jobs:
       passed: ${{ steps.tree.outputs.passed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &reuse-checkout
           ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: |
@@ -105,10 +115,26 @@ jobs:
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *reuse-checkout
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       - id: tree
         name: Did the regressions pass on this tree
         env:
@@ -123,6 +149,10 @@ jobs:
     # Depot's Windows Server 2025, with the 4 cores GitHub's standard runner had; a fork's run
     # keeps GitHub's own.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-2025' || 'depot-windows-2025-4' }}
+    # Windows' own shell, not the workflow's bash (scripts/shell-parse.test.ts).
+    defaults:
+      run:
+        shell: pwsh
     permissions:
       contents: read
       # To stop the pull request's checks at a failure (.github/actions/stop-on-failure).
@@ -137,7 +167,9 @@ jobs:
       # (scripts/check-runner-tools.sh; scripts/runner-tools.test.ts keeps the list whole).
       - name: Check the runner image's tools
         shell: bash
-        run: bash scripts/check-runner-tools.sh bash
+        # bash, and what .github/actions/setup-bun runs on Windows: curl, sha256sum, cut, uname and
+        # 7z (to open Bun's zip).
+        run: bash scripts/check-runner-tools.sh bash curl sha256sum cut 7z cygpath uname
       # The start check, which costs no API request outside CI: CI's own start stops the pull
       # request's older heads' runs, in every workflow, with one listing (.github/actions/stop-on-failure).
       - uses: $/.github/actions/stop-on-failure
@@ -149,10 +181,9 @@ jobs:
       # A stable release becomes Latest only once this workflow's signed installer is on it too, so
       # the Windows download link never serves the unsigned one. The scripts behind it run in
       # Updater regressions (no Apple access) and the main test suite; this checks the wiring here.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       - name: Latest waits for the signed Windows installer
         run: bun test scripts/signing-workflows.test.ts
         working-directory: desktop
@@ -230,10 +261,9 @@ jobs:
       # No caches in this job, Rust or Bun: a release attaches what it builds, and a signed
       # installer must come from the tree and the lockfiles, not from anything an earlier run left
       # behind. The same rule as Desktop macOS signing.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       # Rust from the runner's own rustup, as zizmor's superfluous-actions audit advises: no setup
       # action, so no tag upstream can move under a pin (scripts/action-pins.test.ts).
       - name: Rust stable
@@ -261,6 +291,7 @@ jobs:
           # tries that again too: five tries, then this step fails.
           for ($attempt = 1; ; $attempt++) {
             try {
+              # not cached: a release signing job, with no caches by the rule above (scripts/ci-tool-cache.test.ts)
               Invoke-WebRequest 'https://github.com/vcsjones/AzureSignTool/releases/download/v7.0.1/AzureSignTool-x64.exe' -OutFile $tool -MaximumRetryCount 5 -RetryIntervalSec 5
               break
             } catch {
@@ -422,10 +453,9 @@ jobs:
             echo "signed=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.updater.outputs.signed == 'true'
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        uses: $/.github/actions/setup-bun
         with:
-          bun-version: 1.4.5
-          no-cache: true
+          cache: "false"
       # The Tauri CLI the build used, from the lockfile, to sign as `tauri build` signs.
       - if: steps.updater.outputs.signed == 'true'
         run: bun install --frozen-lockfile

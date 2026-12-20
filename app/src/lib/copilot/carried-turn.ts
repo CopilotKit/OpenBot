@@ -205,7 +205,7 @@ export type HeldTurn =
  * from the turn's first model call, and when the server running it dies, another takes the turn up
  * once it sees the first is gone: within half a minute, or up to a few minutes when only the lease
  * says so. Meanwhile no run is going, and the server that died says nothing more, so the page that
- * asked once whether a run was going heard none and said the turn was interrupted, with Carry on,
+ * asked once whether a run was going heard none and said the turn was interrupted, with Continue,
  * over a turn the server went on to answer. The conversation's own read says the server holds the
  * turn (`turn` work), so while it does the page waits, asking again soon and less often the longer
  * none comes, as the leaders' clients re-attach to a run by its id and stream what they missed.

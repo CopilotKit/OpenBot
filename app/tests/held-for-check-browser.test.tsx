@@ -8,6 +8,7 @@ import { HELD_TURN_DONE } from "./held-for-check.data";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A draft held once for the check against what the Bot read, in a real browser: the turn's line of
@@ -37,7 +38,7 @@ const SAID =
   "This step was held to check what it cites against what the Bot read.";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "held-for-check-browser.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

@@ -10,6 +10,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { TAURI_OPENER_INIT_SCRIPT } from "../../desktop/src/tauriOpenerScript";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * On a Mac, Control-clicking a conversation in the list opens its menu and nothing else.
@@ -77,7 +78,7 @@ function marksModule(): string {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "conversation-row-secondary-click.fixture.tsx"),
     ],

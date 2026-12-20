@@ -8,6 +8,7 @@ import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Teach a Bot has a Back to Skills, on screen above its title, in every shape the page takes.
@@ -41,7 +42,7 @@ function stateFor(shape: Shape): BrowserApiState {
   if (shape === "none")
     return {
       available: false,
-      note: "OpenBot isn't set up to run a browser for you. Ask an admin.",
+      note: "A browser for you isn't available on this OpenBot yet.",
     } as BrowserApiState;
   if (shape === "native")
     return {
@@ -78,7 +79,7 @@ function stateFor(shape: Shape): BrowserApiState {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "teach-a-bot-back-layout.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

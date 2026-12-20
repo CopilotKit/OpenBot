@@ -1,7 +1,15 @@
 import type { ScheduleClock } from "@openbot/shared/scheduled-time";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useId, useState } from "react";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import {
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
+import { ChannelAvatar } from "@/components/channels/avatar";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import {
   IconArrowUpRight,
@@ -28,6 +36,7 @@ import {
 } from "@/components/suggestions/item-feedback";
 import { OriginBots } from "@/components/suggestions/origin-bots";
 import { PausedRunAnswer } from "@/components/tasks-list/paused-run-answer";
+import { UnavailableBots } from "@/components/tasks-list/unavailable-bots";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -47,6 +56,7 @@ import {
   tryTaskAgainMutationOptions,
 } from "@/lib/tasks/mutations";
 import { groupTasksList } from "@/lib/tasks-list/groups";
+import { entryPlace } from "@/lib/tasks-list/place";
 import {
   answerPausedRunMutationOptions,
   keepTaskOpenMutationOptions,
@@ -62,11 +72,18 @@ import { ProactivityOffNotice } from "./off-notice";
 import {
   ChiefOfStaffFrame,
   clockTime,
+  RoutineRunsAreOnRoutines,
   type useChiefOfStaff,
   useLookNow,
 } from "./page-frame";
 
 type Page = ReturnType<typeof useChiefOfStaff>;
+
+/**
+ * A notice above the list: 16px to the next notice, and 48px in all to the first section, a
+ * section's own gap. The section's 48px top stacked on a notice's margin left 80px between them.
+ */
+const NOTICE = "mb-4 [&+section]:mt-8";
 type Configured = NonNullable<ChiefOfStaffAnswer["chiefOfStaff"]>;
 
 /**
@@ -84,7 +101,11 @@ type Configured = NonNullable<ChiefOfStaffAnswer["chiefOfStaff"]>;
  */
 export function ChiefOfStaffTasksTab() {
   return (
-    <ChiefOfStaffFrame tab="tasks">
+    <ChiefOfStaffFrame
+      description="Everything your Bots raised: what needs you first, then what they're working on and what's done."
+      lookNow
+      title="All tasks"
+    >
       {(page) => <ChiefOfStaffTasks page={page} />}
     </ChiefOfStaffFrame>
   );
@@ -97,6 +118,8 @@ export function ChiefOfStaffTasks({
   page: Pick<Page, "chiefOfStaff" | "off">;
 }) {
   const list = useQuery(tasksListQueryOptions());
+  // The row a link opened the list on (lib/tasks-list/place.ts `answer`): a paused run, opened.
+  const { entry: focus } = useSearch({ strict: false }) as { entry?: string };
   const clock = usePersonClock();
   const coverage = useQuery({
     ...chiefOfStaffCoverageQueryOptions(),
@@ -115,7 +138,9 @@ export function ChiefOfStaffTasks({
   return (
     <>
       {/* Off is said first, whatever is listed: nothing new arrives while it is. */}
-      <ProactivityOffNotice className="mb-8" off={page.off} />
+      <ProactivityOffNotice className={NOTICE} off={page.off} />
+      {/* Items off the list because the person lost their Bot: which Bot, why, who to ask. */}
+      <UnavailableBots bots={list.data?.unavailable ?? []} className={NOTICE} />
       {list.error ? (
         <p className="mb-6 text-destructive text-sm" role="alert">
           {loadFailure(
@@ -135,11 +160,11 @@ export function ChiefOfStaffTasks({
         <>
           <PageSection
             count={needs.length}
-            description="Decisions, approvals, questions and what your Bots found. What can't wait comes first, and only that is pushed to you."
+            description="Decisions, approvals, questions, tasks to read and what your Bots found. What can't wait comes first, and only that is pushed to you."
             title="Needs you"
           >
             {needs.length > 0 ? (
-              <EntryRows entries={needs} />
+              <EntryRows entries={needs} focus={focus} />
             ) : (
               <PageEmpty icon={IconCircleCheck} title="Nothing needs you">
                 {lastLooked(page.chiefOfStaff, clock)}
@@ -164,14 +189,20 @@ export function ChiefOfStaffTasks({
   );
 }
 
-/** Rows with a rule between each, in the list's own order. */
-function EntryRows({ entries }: { entries: TaskListEntry[] }) {
+/** Rows with a rule between each, in the list's own order; `focus`, the one a link opened. */
+function EntryRows({
+  entries,
+  focus,
+}: {
+  entries: TaskListEntry[];
+  focus?: string | undefined;
+}) {
   return (
     <PageRows>
       {entries.map((entry, index) => (
         <Fragment key={entry.id}>
           {index > 0 ? <Separator /> : null}
-          <EntryRow entry={entry} />
+          <EntryRow entry={entry} focused={entry.id === focus} />
         </Fragment>
       ))}
     </PageRows>
@@ -202,7 +233,11 @@ function DoneSection({
         </Button>
       }
       count={count}
-      description="What was finished today."
+      description={
+        <>
+          What on this list was finished today. <RoutineRunsAreOnRoutines />
+        </>
+      }
       title="Done"
     >
       {open ? <EntryRows entries={entries} /> : null}
@@ -284,9 +319,25 @@ const settleList = () =>
  * its conversation; an item takes Work on it, Useful / Not useful and dismiss, as everywhere a Bot's
  * find is shown. A task a Bot says looks finished asks the person, who alone marks it done.
  */
-export function EntryRow({ entry }: { entry: TaskListEntry }) {
+export function EntryRow({
+  entry,
+  compact = false,
+  focused = false,
+}: {
+  entry: TaskListEntry;
+  /**
+   * In the Needs you panel (`NeedsYouPanel`): its title, Now, which Bot and when, and its one
+   * answer with dismiss. What it says in full, its tags and Useful / Not useful are on All tasks.
+   */
+  compact?: boolean;
+  /** The row a link opened the list on: a paused run's, opened to its card and scrolled to. */
+  focused?: boolean;
+}) {
   const paused = entry.state === "needs_you" ? pausedEntry(entry) : null;
-  if (paused) return <PausedEntryRow entry={paused} />;
+  if (paused)
+    return (
+      <PausedEntryRow compact={compact} entry={paused} focused={focused} />
+    );
   // A Bot is stopped on the person's answer: the row is tinted as waiting.
   const stopped = entry.state === "needs_you" && stopsOn(entry) !== null;
   return (
@@ -299,10 +350,16 @@ export function EntryRow({ entry }: { entry: TaskListEntry }) {
       data-slot="task-list-entry"
     >
       <BoardRow
-        actions={<EntryActions entry={entry} />}
-        detail={entry.detail}
-        icon={entryIcon(entry)}
-        meta={entryMeta(entry)}
+        actions={<EntryActions compact={compact} entry={entry} />}
+        actionsBeside={compact}
+        // A Bot's find: Work on it and dismiss wait for the pointer. What a Bot is stopped on keeps its answer in sight.
+        actionsOnHover={compact && entry.kind === "item"}
+        detail={compact ? null : entry.detail}
+        icon={compact ? <EntryBotOrb entry={entry} /> : entryIcon(entry)}
+        quiet={compact}
+        meta={compact ? compactMeta(entry) : entryMeta(entry)}
+        // Its words open where it is answered or worked on, as everywhere it is listed.
+        place={entryPlace(entry)}
         state={entry.state}
         title={entry.title}
         waiting={stopped}
@@ -319,14 +376,29 @@ export function EntryRow({ entry }: { entry: TaskListEntry }) {
  * draws, where Keep going and Stop here are (`PausedRunAnswer`). The row names what it was doing it
  * for (the check's focus, the routine's title), since its title is only the card's heading.
  */
-function PausedEntryRow({ entry }: { entry: PausedEntry }) {
-  const [open, setOpen] = useState(false);
+function PausedEntryRow({
+  entry,
+  compact = false,
+  focused = false,
+}: {
+  entry: PausedEntry;
+  /** In the Needs you sheet: Answer on the right, as every row there has its answers. */
+  compact?: boolean;
+  /** A link opened the list on it (`entryPlace`'s `answer`): open, and in view. */
+  focused?: boolean;
+}) {
+  const [open, setOpen] = useState(focused);
   const answering = useMutation(answerPausedRunMutationOptions(queryClient));
   const panel = useId();
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focused) row.current?.scrollIntoView?.({ block: "center" });
+  }, [focused]);
   const toggle = () => setOpen((shown) => !shown);
   const host = entry.pausedRun.host.title?.trim();
   return (
     <div
+      ref={row}
       data-entry={entry.id}
       data-entry-kind={entry.kind}
       data-entry-state={entry.state}
@@ -348,17 +420,23 @@ function PausedEntryRow({ entry }: { entry: PausedEntry }) {
             Answer
           </Button>
         }
+        actionsBeside={compact}
         // Open, its card says how far it got, so the row doesn't say it twice.
-        detail={open ? null : entry.detail}
-        icon={<IconPlayerPause />}
-        meta={entryMeta(
-          entry,
-          host ? (
-            <span className="min-w-0 truncate" key="host">
-              {host}
-            </span>
-          ) : null,
-        )}
+        detail={open || compact ? null : entry.detail}
+        icon={compact ? <EntryBotOrb entry={entry} /> : <IconPlayerPause />}
+        quiet={compact}
+        meta={
+          compact
+            ? compactMeta(entry)
+            : entryMeta(
+                entry,
+                host ? (
+                  <span className="min-w-0 truncate" key="host">
+                    {host}
+                  </span>
+                ) : null,
+              )
+        }
         more={
           <div id={panel}>
             <PausedRunAnswer answering={answering} entry={entry} />
@@ -420,15 +498,48 @@ function entryMeta(entry: TaskListEntry, after?: ReactNode): ReactNode[] {
   ];
 }
 
-/** Open, to where the entry is answered or worked on. Nothing when it has no conversation. */
+/** The Bot an entry came from, or the one holding it: the compact row's orb and name. */
+function entryBot(entry: TaskListEntry) {
+  return entry.bots.find((one) => one.role === "origin") ?? entry.bots[0];
+}
+
+/** In the Needs you sheet, the row starts with its Bot's orb, not a kind's icon: who it is from. */
+function EntryBotOrb({ entry }: { entry: TaskListEntry }) {
+  const bot = entryBot(entry);
+  return bot ? (
+    <span aria-hidden="true">
+      <ChannelAvatar participantIds={[bot.id]} size={20} />
+    </span>
+  ) : null;
+}
+
+/** The compact row's line: Now, the Bot it came from (or holds it) and when. */
+function compactMeta(entry: TaskListEntry): ReactNode[] {
+  const bot = entryBot(entry);
+  return [
+    entry.speed === "now" ? (
+      <Badge key="now" variant="warning">
+        Now
+      </Badge>
+    ) : null,
+    bot ? <span key="bot">{bot.name}</span> : null,
+    <span key="when">{relativeTime(entry.raisedAt)}</span>,
+  ];
+}
+
+/**
+ * Open, to the conversation where the entry is answered or worked on (`entryPlace`). Nothing when it
+ * has none: an item's source is its "Open gmail.com" beside it, and a paused run opens on its row.
+ */
 function OpenButton({ entry, label }: { entry: TaskListEntry; label: string }) {
-  if (!entry.conversationId) return null;
+  const place = entryPlace(entry);
+  if (place?.kind !== "conversation") return null;
   return (
     <Button
       aria-label={`${label}: ${entry.title}`}
       render={
         <Link
-          params={{ channelId: entry.conversationId }}
+          params={{ channelId: place.channelId }}
           to="/channel/$channelId"
         />
       }
@@ -441,9 +552,15 @@ function OpenButton({ entry, label }: { entry: TaskListEntry; label: string }) {
 }
 
 /** The answers an entry takes, by what it is and where it stands. */
-function EntryActions({ entry }: { entry: TaskListEntry }) {
+function EntryActions({
+  entry,
+  compact,
+}: {
+  entry: TaskListEntry;
+  compact: boolean;
+}) {
   if (entry.kind === "item" && entry.state === "needs_you")
-    return <ItemActions entry={entry} />;
+    return <ItemActions compact={compact} entry={entry} />;
   if (entry.kind === "task" && entry.state === "needs_you")
     return <TaskActions entry={entry} />;
   if (entry.state !== "needs_you")
@@ -460,10 +577,16 @@ function EntryActions({ entry }: { entry: TaskListEntry }) {
 }
 
 /**
- * An item a Bot raised: Work on it hands it to the Bot in the person's conversation with it, Useful
+ * An item a Bot raised: Work on it hands it to the Bot in a conversation of its own, Useful
  * and Not useful teach the Bot, and dismiss hides it for 30 days, as on every screen that shows one.
  */
-function ItemActions({ entry }: { entry: TaskListEntry }) {
+function ItemActions({
+  entry,
+  compact,
+}: {
+  entry: TaskListEntry;
+  compact: boolean;
+}) {
   const navigate = useNavigate();
   const holder = entry.bots[0];
   const act = useMutation({
@@ -496,7 +619,7 @@ function ItemActions({ entry }: { entry: TaskListEntry }) {
       >
         {pressed === "start" ? "Starting…" : "Work on it"}
       </Button>
-      {holder ? (
+      {holder && !compact ? (
         <ItemFeedback
           disabled={act.isPending}
           give={give}
@@ -602,7 +725,7 @@ function TasksEmpty({
   chief: Configured | null;
   noBots: boolean;
 }) {
-  const look = useLookNow();
+  const look = useLookNow(chief);
   const clock = usePersonClock();
   if (noBots)
     return (
@@ -634,7 +757,7 @@ function TasksEmpty({
               size="sm"
               variant="outline"
             >
-              Watch in Chat
+              Watch it look
             </Button>
           }
           icon={SpinningLoader}
@@ -650,14 +773,20 @@ function TasksEmpty({
       <PageEmpty
         action={
           chief ? (
-            // Its answer is a toast, as the header's is (`useLookNow`): nothing here moves.
+            // Its answer is a toast, as the header's is (`useLookNow`): nothing here moves. A look it
+            // queued reads as working until it ends, then says what it found.
             <Button
-              disabled={look.isPending}
-              onClick={() => look.press(chief.checkInId)}
+              aria-busy={look.isPending || look.looking}
+              disabled={look.isPending || look.looking}
+              onClick={() => look.press()}
               size="sm"
               variant="outline"
             >
-              {look.isPending ? "Starting…" : "Look now"}
+              {look.isPending
+                ? "Starting…"
+                : look.looking
+                  ? "Looking…"
+                  : "Look now"}
             </Button>
           ) : null
         }

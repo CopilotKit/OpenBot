@@ -295,7 +295,7 @@ test("a member who can't set channels up is told their admin does, with no link"
   const view = draw({ role: "member", localEvaluation: false });
   expect(
     await view.findByText(
-      "Push, Slack, Microsoft Teams and text messages show up here once your admin sets them up.",
+      "Push, Slack, Microsoft Teams and text messages aren't available on this OpenBot yet.",
     ),
   ).toBeTruthy();
   expect(view.queryByRole("link", { name: "How to set them up" })).toBeNull();

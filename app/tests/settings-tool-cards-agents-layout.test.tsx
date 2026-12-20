@@ -9,6 +9,7 @@ import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * `manage_agents`'s cards hold their layout in a conversation beside the Bot's Setup page, in light
@@ -40,7 +41,7 @@ const THEMES = ["light", "dark"] as const;
 type Theme = (typeof THEMES)[number];
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "settings-tool-cards-agents.fixture.tsx"),
     ],

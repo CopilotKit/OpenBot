@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { addStyle } from "./page-style";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * What the plan notices' browser test files share (plan-notices-layout.test.tsx and
@@ -129,7 +130,7 @@ export async function withPlanBrowser(
   const styled = new Map<string, string>();
 
   if (asked) {
-    const built = await Bun.build({
+    const built = await browserBuild({
       entrypoints: [join(import.meta.dir, fixture)],
       target: "browser",
       define: { "process.env.NODE_ENV": JSON.stringify("production") },

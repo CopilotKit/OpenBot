@@ -2,6 +2,7 @@ import type { ErrorComponentProps } from "@tanstack/react-router";
 import { BeingDeletedPage } from "@/components/auth/being-deleted-page";
 import { CompanySignInPage } from "@/components/auth/company-sign-in-page";
 import { RouteError } from "@/components/layout/route-error";
+import { SupportRefusedPage } from "@/components/layout/support-refused-page";
 import { UnavailablePage } from "@/components/layout/unavailable-page";
 import { NoOrganizationPage } from "@/components/organizations/no-organization-page";
 import { beingDeletedRefusal } from "@/lib/account-deletion/queries";
@@ -16,7 +17,11 @@ import { recordProblem } from "@/lib/desktop/problems";
 import { desktopShell } from "@/lib/desktop/shell";
 import { deviceContext, pageContext } from "@/lib/error-context";
 import { appVersion } from "@/lib/error-details";
-import { askAgainAfterMs, unavailableSaid } from "@/lib/load-failure";
+import {
+  askAgainAfterMs,
+  supportRefusalSaid,
+  unavailableSaid,
+} from "@/lib/load-failure";
 import { currentOrganizationId } from "@/lib/organizations/current";
 import { inNoOrganization } from "@/lib/organizations/in-no-organization";
 
@@ -295,7 +300,18 @@ function fromCloudflare(
  *   line is in a file of another origin (an extension's, a third party's). A line in the page itself
  *   could be OpenBot's own markup or a script the browser put there, so on its own it decides nothing.
  * - an error with no lines at all is told, unless its words are a known injected script's.
+ * - an error with no line in one of OpenBot's files and a line of code run from a string (Chromium's
+ *   `at <anonymous>:6:15`) is left out. OpenBot never runs code from a string: its Trusted Types
+ *   policy refuses it (`trusted-types.ts`), so such code was put in the page by something else, an
+ *   extension's script or a tool. Found on 1.2.23, 16 December 2026: Edge on Windows setting a
+ *   script's text in the page, refused by the page's Trusted Types rule, every line `<anonymous>`.
+ *   Sentry's `thirdPartyErrorFilterIntegration` drops an error whose every frame is not the app's
+ *   own the same way (docs.sentry.io/platforms/javascript/configuration/filtering, read 16
+ *   December 2026). A built-in frame with no line (`at new Promise (<anonymous>)`) decides nothing.
  */
+
+/** A line of code run from a string, as Chromium writes it: `at <anonymous>:6:15`, or in brackets. */
+const CODE_FROM_A_STRING = /(?:^|[\s(])<anonymous>:\d+:\d+\)?\s*$/;
 
 /** Addresses no OpenBot file has: an extension's, and WebKit's for a script it hides the address of. */
 const EXTENSION_SOURCES =
@@ -375,6 +391,12 @@ export function fromExtension(
   const page = pageAddresses();
   if (lines.some((line) => ownFile(line, page))) return false;
   if (INJECTED_SCRIPT_WORDS.test(report.message)) return true;
+  if (
+    (report.stack ?? "")
+      .split("\n")
+      .some((line) => CODE_FROM_A_STRING.test(line))
+  )
+    return true;
   return lines.some((line) => !inPage(line, page));
 }
 
@@ -515,6 +537,8 @@ export function ReportedErrorComponent(props: ErrorComponentProps) {
   const beingDeleted = beingDeletedRefusal(error);
   // OpenBot holding off for now (an organization being moved, its database out of reach), in its own words.
   const unavailable = unavailableSaid(error);
+  // A support session asked for what support can never see: the server's reason, never an error screen.
+  const supportRefused = supportRefusalSaid(error);
   /*
    * Somebody in no organization, or held out until they sign in through their company, or whose account is being
    * deleted, or an organization that is briefly unavailable, is an answer, not a fault: there is nothing to tell
@@ -525,6 +549,8 @@ export function ReportedErrorComponent(props: ErrorComponentProps) {
   if (beingDeleted) return <BeingDeletedPage />;
   if (heldOut) return <CompanySignInPage refusal={error.message} />;
   if (none) return <NoOrganizationPage />;
+  if (supportRefused !== undefined)
+    return <SupportRefusedPage said={supportRefused} />;
   if (unavailable !== undefined)
     return (
       <UnavailablePage

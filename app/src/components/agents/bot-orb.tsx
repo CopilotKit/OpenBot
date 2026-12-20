@@ -333,7 +333,12 @@ export function BotOrb({
         } as CSSProperties
       }
     >
-      <BotOrbArt look={look} size={size} />
+      {/*
+       * Sized by a class, not only by its 100%: the app's menus, lists and pickers shrink every svg
+       * in a row that has no size class to 16px (`[&_svg:not([class*='size-'])]:size-4`), so an orb
+       * in a To: list or a menu was drawn small at the top of its box, above the name beside it.
+       */}
+      <BotOrbArt className="size-full" look={look} size={size} />
     </span>
   );
 }

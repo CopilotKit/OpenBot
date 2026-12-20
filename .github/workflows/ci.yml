@@ -6,11 +6,15 @@ on:
     # A draft runs the fast set; marking it ready runs the rest (scripts/runner-class.test.ts).
     types: [opened, synchronize, reopened, labeled, ready_for_review]
   # No merge queue: a pull request merges once its own run's `verify` passes, and every push to main
-  # runs everything (scripts/ci-changes.ts), since the merged tree is one no run has checked yet.
+  # runs everything (scripts/ci-changes.ts), since the merged tree is one no run has checked yet. Its
+  # real-browser jobs run in batches, about once in 20 minutes on the newest commit (`settle`).
   # A red main is fixed forward at once; nothing is released from a commit whose CI is not green
   # (scripts/release-ci-gate.ts, .github/actions/main-green).
+  # And harness-cc, the long-lived integration branch: every push there runs everything too, so each
+  # pull request into it has its base's own run to be compared with, and a red that lands there shows
+  # the same day. FOUND 15 Dec 2026: harness-cc ran CI only by hand, so its reds landed unseen.
   push:
-    branches: [main]
+    branches: [main, harness-cc]
   # Callable, so publishing a release runs these same checks against the release commit rather than
   # trusting that they ran somewhere earlier.
   workflow_call:
@@ -32,7 +36,8 @@ permissions:
   contents: read
 
 # The newest run on a pull request wins. Every commit on main keeps its own run, for the badge and
-# for the release: publishing a release relies on main's CI having passed on a commit whose tree
+# for the release (a run whose browser jobs wait for a batch stands down by cancelling itself, in
+# `settle`, never by this group): publishing a release relies on main's CI having passed on a commit whose tree
 # differs from the release's only in what it runs again (scripts/release-ci-gate.ts). In one group,
 # a push landing while another commit's run was in progress replaced the pending run of the commit
 # before it, and that commit never got a result.
@@ -55,9 +60,12 @@ permissions:
 # branch, and is never cancelled by the next one (scripts/workflow-concurrency.test.ts).
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && format('ci-{0}-forks', github.workflow) || format('ci-{0}-{1}', github.workflow, github.ref == 'refs/heads/main' && github.sha || github.ref) }}
-  # Marking a draft ready changes no code: that run waits for the one in progress on the same head
-  # instead of cancelling it, and skips what it passed (scripts/workflow-concurrency.test.ts).
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.action != 'ready_for_review' && (github.event.action != 'labeled' || github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker') }}
+  # Only a newer push ends a pull request's run in progress, or a person's `full-ci` or
+  # `release-blocker` label, which asks for a whole new run at once. Marking ready, any other label,
+  # a reopen or a re-run on the same commit waits for the run in progress, and skips what it passed
+  # (scripts/workflow-concurrency.test.ts). A newer push to harness-cc replaces the run in progress
+  # there: its newest commit is the baseline.
+  cancel-in-progress: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.run_attempt == '1' && (github.event.action == 'synchronize' || (github.event.action == 'labeled' && (github.event.label.name == 'full-ci' || github.event.label.name == 'release-blocker')))) || (github.event_name == 'push' && github.ref == 'refs/heads/harness-cc') }}
 
 # Runners. This repository's runs take Depot's runners (https://depot.dev/docs/github-actions/runner-types),
 # which have no concurrency cap: GitHub's 60 standard runners are shared across the organization, and
@@ -71,6 +79,12 @@ concurrency:
 # GitHub's free standard runners.
 # Every run, a release's included, takes these labels: no repository variable picks another runner
 # (scripts/ci-runners.test.ts, scripts/runner-class.test.ts).
+# Every run: step as `bash --noprofile --norc -eo pipefail {0}`: with no shell named, GitHub runs
+# `bash -e {0}`, without pipefail, and `cmd | tee log` passes whatever cmd exits with (scripts/shell-parse.test.ts).
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # What this push has to run (scripts/ci-changes.ts). On a pull request, a job whose inputs are
   # unchanged since a commit where it passed is skipped, and `verify` reads the skip as a pass: test
@@ -97,8 +111,6 @@ jobs:
       # (scripts/ci-changes.ts, liveDraft).
       pull-requests: read
     outputs:
-      # The tests set aside, as JSON, for every test job's flaky-tests-quarantine step.
-      flaky_tests: ${{ steps.flaky.outputs.list }}
       static: ${{ steps.decide.outputs.static }}
       api: ${{ steps.decide.outputs.api }}
       mobile: ${{ steps.decide.outputs.mobile }}
@@ -124,15 +136,37 @@ jobs:
       # Whether the pull request is a draft now, not when the run's event fired (scripts/ci-changes.ts,
       # liveDraft): the jobs a draft leaves out read it.
       draft: ${{ steps.decide.outputs.draft }}
+      # On main, when this push's batch may start its real-browser jobs, in seconds since the epoch,
+      # or empty for at once (scripts/ci-settle.ts): `settle` waits until then, and they wait for it.
+      settle_until: ${{ steps.decide.outputs.settle_until }}
     steps:
       # A pull request's history, without file contents (a diff of names needs only the trees); any
       # other event needs none.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &changes-checkout
           persist-credentials: false
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
           filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *changes-checkout
       # A run that starts after the pull request's head already failed elsewhere stops here, and
       # the pull request's runs of older heads are cancelled, in every workflow
       # (.github/actions/stop-on-failure). CI alone, since it starts on every head: one listing.
@@ -150,9 +184,7 @@ jobs:
         env:
           TESTED: ${{ github.sha }}
         run: test "$(git rev-parse HEAD)" = "$TESTED"
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       # A change to the database merges only once it is up to date with main: its line in
       # .github/database-guard conflicts with any other that merged first (scripts/database-guard.ts).
       - name: A database change carries its guard line
@@ -173,6 +205,275 @@ jobs:
       # included, sets nothing aside with a warning and never fails this job.
       - id: flaky
         uses: $/.github/actions/flaky-tests-list
+        with:
+          artifact: flaky-tests-quarantine
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
+
+  # Main's real-browser jobs run in batches (scripts/ci-settle.ts): about once in 20 minutes, on
+  # the newest commit. A push to main less than 20 minutes after the last run that went ahead waits
+  # until 20 minutes after it: the end of its window. The window's newest push run tests the batch.
+  # An older run in it stands down only once that run is confirmed to have tested it: a descendant
+  # of this commit, each of whose 19 real-browser jobs passed, with its tests and WebKit checks.
+  # Then, once every other job of this run has passed too, so each commit keeps its own result for
+  # everything but the browser, it marks itself (`Stood down for main's batch: run <id>`, naming
+  # the run that tested it) and cancels itself before its browser jobs start. A push after the
+  # window never takes over, a check of this run that failed keeps the run going to its red end,
+  # and if any browser job of the newest run did not pass (a red batch included), its evidence is
+  # not clean, or nothing is confirmed in time, this run runs its own.
+  # A cancelled run is untested to every guard (scripts/main-is-green.ts, main-red-revert.ts,
+  # release-ci-gate.ts), and only a marked one with no browser job started counts as part of a
+  # batch: nothing ships from it, and what ships is the run it names, once that passed
+  # (scripts/main-green.ts).
+  #
+  # Every other check starts at once, as before. A pull request, a push with no reason to wait, the
+  # release's call and a run by hand skip this job and wait for nothing: `changes` worked out the
+  # time.
+  settle:
+    name: settle
+    needs: changes
+    if: github.event_name == 'push' && needs.changes.outputs.settle_until != ''
+    # Depot's 2 cores: it sleeps.
+    runs-on: depot-ubuntu-24.04
+    # At most 20 minutes to the end of the window, then the handoff, which ends 15 minutes after
+    # the window whatever happens (each read is cut off at the time left), then the mark and the
+    # cancel. Callers of main-green that ship from main wait 90 minutes for this path
+    # (scripts/main-green.test.ts).
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # To read this run's jobs and the batch's, and cancel this run once the batch's tested it,
+      # and at its first failure (.github/actions/stop-on-failure).
+      actions: write
+    steps:
+      # The rate-limit policy for the requests the handoff makes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        with: &settle-checkout
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/stop-on-failure
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *settle-checkout
+      - name: Wait for main's batch
+        id: wait
+        env:
+          UNTIL: ${{ needs.changes.outputs.settle_until }}
+          SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+          # Every real-browser job of main's push run, each of which must have run its tests in the
+          # batch's run (scripts/ci-settle.test.ts holds this list to the jobs below).
+          BROWSER_JOBS: >-
+            app (real browser);app (real browser, desktop setup window);app (real browser, memory soak);app (real browser, Chromium) (shard 1 of 8);app (real browser, Chromium) (shard 2 of 8);app (real browser, Chromium) (shard 3 of 8);app (real browser, Chromium) (shard 4 of 8);app (real browser, Chromium) (shard 5 of 8);app (real browser, Chromium) (shard 6 of 8);app (real browser, Chromium) (shard 7 of 8);app (real browser, Chromium) (shard 8 of 8);app (real browser, WebKit) (shard 1 of 8);app (real browser, WebKit) (shard 2 of 8);app (real browser, WebKit) (shard 3 of 8);app (real browser, WebKit) (shard 4 of 8);app (real browser, WebKit) (shard 5 of 8);app (real browser, WebKit) (shard 6 of 8);app (real browser, WebKit) (shard 7 of 8);app (real browser, WebKit) (shard 8 of 8)
+          # Steps beyond each job's tests that must have passed in the batch's run, as `job>step`:
+          # WebKit checks that run only on these jobs (scripts/ci-settle.test.ts holds them to the
+          # jobs below). Any other step may be skipped by its own condition.
+          REQUIRED_STEPS: >-
+            app (real browser, WebKit) (shard 1 of 8)>WebKit clipboard check;app (real browser, desktop setup window)>Desktop window in WebKit
+        run: |
+          set -euo pipefail
+          [[ "$UNTIL" =~ ^[0-9]+$ ]] || { echo "No time to wait for."; exit 0; }
+          # Never past main's 20 minutes, whatever the clock says: the window ends then too.
+          most=1200
+          now=$(date +%s)
+          if (( UNTIL - now > most )); then UNTIL=$(( now + most )); fi
+          secs=$(( UNTIL - now ))
+          if (( secs < 0 )); then secs=0; fi
+          echo "Main's browser jobs ran less than 20 minutes ago: this run waits $secs seconds, to the end of its batch's window."
+          if (( secs > 0 )); then sleep "$secs"; fi
+          # The batch: main's push runs created by the end of the window. Its newest run tests it.
+          # A late read changes nothing, as membership is by when a run was created, not by what
+          # main's tip is now. Every time below counts from the end of the window, not from when
+          # this job started: which run tests the batch must be known 3 minutes after it, and its
+          # browser jobs confirmed 15 minutes after it, or this run's browser jobs go ahead. A job
+          # that starts past that goes ahead at once. Each read is cut off at a minute and at the
+          # time left, a read that answers after the time is not trusted, and the reads are about a
+          # minute apart (scripts/api-polls.test.ts).
+          known_by=$(( UNTIL + 180 ))
+          deadline=$(( UNTIL + 900 ))
+          go() { echo "$1"; exit 0; }
+          late() { (( $(date +%s) >= deadline )); }
+          # Until which run tests the batch is known, every read, every wait and every answer is
+          # held to the 3 minutes; after, to the 15.
+          until_now() { if [ -z "$heir" ]; then echo "$known_by"; else echo "$deadline"; fi; }
+          bound() {
+            local left=$(( $(until_now) - $(date +%s) ))
+            if (( left > 60 )); then left=60; fi
+            if (( left < 1 )); then left=1; fi
+            echo "$left"
+          }
+          undiscovered() {
+            if [ -z "$heir" ] && (( $(date +%s) >= known_by )); then
+              go "::warning::Could not tell within 3 minutes of the window's end which run tests this run's batch, so its browser jobs go ahead."
+            fi
+          }
+          heir=""
+          if late; then go "This run reached the end of its window more than 15 minutes late: its browser jobs go ahead."; fi
+          quiet=0
+          while :; do
+            if [ -z "$heir" ]; then
+              undiscovered
+              newest="$(timeout "$(bound)" bash scripts/gh.sh api "repos/$REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100" \
+                --jq "[.workflow_runs[] | select(.id > $RUN_ID and (.created_at | fromdateiso8601) <= $UNTIL)] | sort_by(.created_at, .id) | last | if . == null then \"none\" else \"\(.id) \(.head_sha)\" end")" || newest=""
+              if [ "$newest" = "none" ]; then
+                go "No newer push landed in this run's window: its browser jobs go ahead, and test the batch."
+              fi
+              # An answer that comes after the 3 minutes is not trusted.
+              undiscovered
+              if [[ "$newest" =~ ^([0-9]+)\ ([0-9a-f]{40})$ ]]; then
+                # Only a commit that descends from this one carries its change.
+                candidate=${BASH_REMATCH[1]}
+                relation="$(timeout "$(bound)" bash scripts/gh.sh api "repos/$REPOSITORY/compare/$SHA...${BASH_REMATCH[2]}" --jq .status)" || relation=""
+                undiscovered
+                if [ "$relation" = "ahead" ]; then
+                  heir=$candidate
+                  echo "Main's run $heir is the newest in this run's window, and tests this commit's change with the rest of the batch: this run waits for it."
+                elif [ -n "$relation" ]; then
+                  go "The newest run in this run's window is on a commit that does not descend from this one ($relation): its browser jobs go ahead."
+                fi
+              fi
+              undiscovered
+            fi
+            # Every job of this run that can finish before this one has, and passed or was skipped:
+            # the real-browser jobs and verify wait for this one, so they are not counted
+            # (scripts/ci-settle.test.ts holds the list to ci.yml's needs). A job that failed keeps
+            # the run going to its red end, browser jobs and all. Two reads in a row with nothing
+            # open: a job its needs just let start is listed by the second.
+            if [ -n "$heir" ] && (( quiet < 2 )); then
+              counts="$(timeout "$(bound)" bash scripts/gh.sh api --paginate "repos/$REPOSITORY/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
+                --jq '[.jobs[] | select(.name != "settle" and .name != "verify" and (.name | startswith("app (real browser") | not))] | "\([.[] | select(.status != "completed")] | length) \([.[] | select(.status == "completed" and .conclusion != "success" and .conclusion != "skipped")] | length)"' \
+                | awk '{ open += $1; failed += $2 } END { if (NR) print open, failed }')" || counts=""
+              if [[ "$counts" =~ ^([0-9]+)\ ([0-9]+)$ ]]; then
+                if (( BASH_REMATCH[2] > 0 )); then
+                  go "A check of this run did not pass: its browser jobs go ahead, and the run ends red as it would have."
+                fi
+                if (( BASH_REMATCH[1] == 0 )); then quiet=$(( quiet + 1 )); else quiet=0; fi
+              else
+                quiet=0
+              fi
+            fi
+            # The batch's run hands the batch over only once each job in BROWSER_JOBS is listed
+            # once, all from the same attempt (a positive number), and finished in success, with the
+            # step that lists its test files, starts the browser and runs them passed, each step in
+            # REQUIRED_STEPS for it passed, and every step of it either passed or skipped by its own
+            # condition (none failed, cancelled or without a conclusion). That step also pulls the
+            # browser image, so only a pass shows the tests ran. Anything else (a job that did not
+            # pass, a red batch included; a required step absent or skipped; a name listed twice;
+            # jobs from two attempts or with no attempt; a job never listed in a run that finished)
+            # means this run runs its own. A step allowed to fail that failed may still read as
+            # passed (the runner keeps that only as its outcome), so such steps prove nothing here.
+            if [ -n "$heir" ] && (( quiet >= 2 )); then
+              tally="$(timeout "$(bound)" bash scripts/gh.sh api --paginate "repos/$REPOSITORY/actions/runs/$heir/jobs?filter=latest&per_page=100" \
+                --jq '.jobs[] | select(.name | startswith("app (real browser")) | [.name, .status, (.conclusion // ""), (.run_attempt // "" | tostring), ([.steps[]? | select(.name | startswith("Run mapfile -t files < <(bun scripts/browser-")) | .conclusion // ""] | first // ""), ([.steps[]? | select(.conclusion != "success" and .conclusion != "skipped")] | length | tostring), ([.steps[]? | "\(.name)=\(.conclusion // "")"] | join("\u001f"))] | @tsv' \
+                | awk -F '\t' -v expected="$BROWSER_JOBS" -v required="$REQUIRED_STEPS" '
+                    BEGIN {
+                      n = split(expected, names, ";"); for (i = 1; i <= n; i++) want[names[i]] = 1
+                      n = split(required, pairs, ";"); for (i = 1; i <= n; i++) { split(pairs[i], pair, ">"); needs[pair[1]] = pair[2] }
+                    }
+                    ($1 in want) {
+                      if ($1 in seen) { twice++; next }
+                      seen[$1] = 1
+                      if ($4 !~ /^[1-9][0-9]*$/) { tries += 2; next }
+                      if (!($4 in attempts)) { attempts[$4] = 1; tries++ }
+                      if ($2 != "completed") { open++; next }
+                      passed = ($3 == "success" && $5 == "success" && $6 == 0)
+                      if (passed && ($1 in needs)) {
+                        found = 0; m = split($7, steps, "\037")
+                        for (i = 1; i <= m; i++) if (steps[i] == needs[$1] "=success") found = 1
+                        passed = found
+                      }
+                      if (passed) ran++; else lost++
+                    }
+                    END {
+                      for (name in want) { all++; if (!(name in seen)) missing++ }
+                      if (twice > 0 || tries > 1) lost += 1000
+                      print all + 0, ran + 0, lost + 0, missing + 0
+                    }')" || tally=""
+              if late; then
+                go "::warning::Could not confirm within 15 minutes of the window's end that main's batch run tested this commit, so its browser jobs go ahead."
+              fi
+              if [[ "$tally" =~ ^([0-9]+)\ ([0-9]+)\ ([0-9]+)\ ([0-9]+)$ ]]; then
+                all=${BASH_REMATCH[1]} ran=${BASH_REMATCH[2]} lost=${BASH_REMATCH[3]} missing=${BASH_REMATCH[4]}
+                if (( lost >= 1000 )); then
+                  go "::warning::Main's run $heir, the newest in this run's window, lists a browser job twice, or from two attempts or none: this run's browser jobs go ahead."
+                fi
+                if (( lost > 0 )); then
+                  go "::warning::$lost of the $all real-browser jobs of main's run $heir, the newest in this run's window, did not pass with their tests run: this run's browser jobs go ahead."
+                fi
+                if (( all > 0 && ran == all )); then
+                  {
+                    echo "stood_down=true"
+                    echo "batch=$heir"
+                  } >> "$GITHUB_OUTPUT"
+                  exit 0
+                fi
+                if (( missing > 0 )); then
+                  state="$(timeout "$(bound)" bash scripts/gh.sh api "repos/$REPOSITORY/actions/runs/$heir" --jq .status)" || state=""
+                  if [ "$state" = "completed" ]; then
+                    go "::warning::Main's run $heir, the newest in this run's window, finished without $missing of its $all real-browser jobs: this run's browser jobs go ahead."
+                  fi
+                fi
+              fi
+            fi
+            # A minute between reads, and up to half a minute more at random, so the runs of one
+            # batch do not ask together (tests/retry-jitter-guard.test.ts). No time for another
+            # round: the browser jobs go ahead now, never after the deadline.
+            if (( $(until_now) - $(date +%s) < 91 )); then
+              undiscovered
+              if [ -z "$heir" ]; then go "::warning::Could not tell within 3 minutes of the window's end which run tests this run's batch, so its browser jobs go ahead."; fi
+              go "::warning::Could not confirm within 15 minutes of the window's end that main's batch run tested this commit, so its browser jobs go ahead."
+            fi
+            sleep 60
+            sleep "$((RANDOM % 31))"
+          done
+      # The mark the guards read (scripts/main-batch.ts): every other check of this commit passed,
+      # and the run it names, its batch's, ran its real-browser jobs. The name carries that run's
+      # ID, so the guards read it from this run's own jobs.
+      - name: "Stood down for main's batch: run ${{ steps.wait.outputs.batch }}"
+        if: steps.wait.outputs.stood_down == 'true'
+        env:
+          BATCH: ${{ steps.wait.outputs.batch }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          echo "Stood down: main's run https://github.com/$REPOSITORY/actions/runs/$BATCH, the newest of this commit's batch, ran its real-browser jobs on its change. Every other check of this commit passed." >> "$GITHUB_STEP_SUMMARY"
+      - name: Cancel this run's real-browser jobs
+        if: steps.wait.outputs.stood_down == 'true'
+        env:
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! timeout 60 bash scripts/gh.sh api -X POST "repos/$REPOSITORY/actions/runs/$RUN_ID/cancel" > /dev/null; then
+            echo "::warning::Could not cancel this run, so its browser jobs go ahead."
+            exit 0
+          fi
+          # The cancel ends this job; if it has not in two minutes, the run goes ahead.
+          sleep 120
+          echo "::warning::This run was still going two minutes after it cancelled itself, so its browser jobs go ahead."
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
         uses: $/.github/actions/stop-on-failure
@@ -180,6 +481,10 @@ jobs:
           runner: depot-ubuntu-24.04-4
 
   # Formatting, linting, typing and tests are independent checks, so each reports its own result.
+  # The real-browser jobs, the shards and the changed tests, 8-core runners all but the soak, wait for
+  # this one, about a minute on 2 cores, and are skipped when it fails: a push that fails here never
+  # bills them (on 15 December 2026 most of Depot's bill was 8-core legs of pushes that went
+  # red; scripts/ci-settle.test.ts).
   static:
     name: format, lint, types
     needs: changes
@@ -197,9 +502,7 @@ jobs:
           # Checkout leaves a usable credential in the runner otherwise, which every later step and
           # every action it calls can read. Nothing here pushes.
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       - run: bun run format:check
       - run: bun run lint
@@ -281,9 +584,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       - name: The bundled spec matches its sources
         run: |
@@ -310,15 +611,17 @@ jobs:
             echo "::error::A generated client (${generated[*]}) is not what api/openapi.yaml generates. Run bun run api:generate and commit the result."
             exit 1
           fi
+      # From the Actions cache, downloaded only on a miss (.github/actions/cached-tool): GitHub's
+      # release downloads answered HTTP 618 on 30 November and 504 on 16 December, and failed the job.
       - name: Install oasdiff
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/oasdiff.tar.gz"
-          # Retried on any error: github.com's release downloads answered some runs HTTP 618, which
-          # curl's plain --retry does not count as transient, and failed the job on 30 November.
-          curl -fsSL --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 -o "$archive" "https://github.com/oasdiff/oasdiff/releases/download/v${OASDIFF_VERSION}/oasdiff_${OASDIFF_VERSION}_linux_amd64.tar.gz"
-          echo "${OASDIFF_SHA256}  $archive" | sha256sum -c -
-          tar -xzf "$archive" -C "$RUNNER_TEMP" oasdiff
+        id: oasdiff
+        uses: $/.github/actions/cached-tool
+        with:
+          name: oasdiff
+          version: ${{ env.OASDIFF_VERSION }}
+          url: https://github.com/oasdiff/oasdiff/releases/download/v${{ env.OASDIFF_VERSION }}/oasdiff_${{ env.OASDIFF_VERSION }}_linux_amd64.tar.gz
+          sha256: ${{ env.OASDIFF_SHA256 }}
+          extract: oasdiff
       # Held to the base branch as it is when this runs (fetched now, not the pull request's base
       # commit), so a spec change that merged meanwhile counts.
       - name: No breaking change against the base branch
@@ -341,8 +644,8 @@ jobs:
           # before its sunset fails whatever the flags.
           deprecation=(--deprecation-days-stable "$DEPRECATION_DAYS" --deprecation-days-beta "$DEPRECATION_DAYS")
           # Twice: once readable in the log, once as annotations on the pull request's diff.
-          "$RUNNER_TEMP/oasdiff" breaking "$RUNNER_TEMP/base-openapi.yaml" api/openapi.yaml --flatten-allof "${deprecation[@]}" --err-ignore "$accepted" --warn-ignore "$accepted" || true
-          "$RUNNER_TEMP/oasdiff" breaking "$RUNNER_TEMP/base-openapi.yaml" api/openapi.yaml --flatten-allof "${deprecation[@]}" --fail-on WARN --format githubactions --err-ignore "$accepted" --warn-ignore "$accepted"
+          oasdiff breaking "$RUNNER_TEMP/base-openapi.yaml" api/openapi.yaml --flatten-allof "${deprecation[@]}" --err-ignore "$accepted" --warn-ignore "$accepted" || true
+          oasdiff breaking "$RUNNER_TEMP/base-openapi.yaml" api/openapi.yaml --flatten-allof "${deprecation[@]}" --fail-on WARN --format githubactions --err-ignore "$accepted" --warn-ignore "$accepted"
       # Release names and dates are the published GitHub releases', the day each reached people.
       - name: The published releases
         env:
@@ -387,9 +690,9 @@ jobs:
             fi
             echo "::group::Holding api/openapi.yaml to $release's"
             git show "refs/held-releases/$release:api/openapi.yaml" > "$RUNNER_TEMP/release-openapi.yaml"
-            "$RUNNER_TEMP/oasdiff" breaking "$RUNNER_TEMP/release-openapi.yaml" api/openapi.yaml --flatten-allof --err-ignore "$accepted" --warn-ignore "$accepted" || true
+            oasdiff breaking "$RUNNER_TEMP/release-openapi.yaml" api/openapi.yaml --flatten-allof --err-ignore "$accepted" --warn-ignore "$accepted" || true
             echo "::endgroup::"
-            if ! "$RUNNER_TEMP/oasdiff" breaking "$RUNNER_TEMP/release-openapi.yaml" api/openapi.yaml --flatten-allof --fail-on WARN --format githubactions --err-ignore "$accepted" --warn-ignore "$accepted"; then
+            if ! oasdiff breaking "$RUNNER_TEMP/release-openapi.yaml" api/openapi.yaml --flatten-allof --fail-on WARN --format githubactions --err-ignore "$accepted" --warn-ignore "$accepted"; then
               failed+=("$release")
             fi
           done
@@ -407,7 +710,7 @@ jobs:
       # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       - name: The live channels' breaking-change check works
         run: bun scripts/flaky-tests.ts run -- bun test --retry=1 api/asyncapi-diff.test.ts
       - name: No breaking change to the live channels against the base branch
@@ -514,9 +817,7 @@ jobs:
       - run: npm run --prefix mobile typecheck
       # The phone's tests that load what only its own install has (React, TanStack Query, Expo's
       # modules); the root's `bun test` runs the rest without them (mobile/tests/with-packages/run.ts).
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - run: npm run --prefix mobile test:packages
       # Expo's own checks of the project: its config, its lockfile, and one version of each native
       # module. The comparison against Expo's live list of versions is left out: a patch Expo
@@ -558,8 +859,8 @@ jobs:
   # for.
   app-browser:
     name: app (real browser)
-    needs: changes
-    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true'
+    needs: [changes, settle, static]
+    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped') && (needs.static.result == 'success' || needs.static.result == 'skipped')
     # Depot's 8 cores, by its label (.github/runner-sizes.json): never a self-hosted pool, and no
     # repository variable picks another runner. A fork's pull request takes GitHub's standard runner.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
@@ -584,15 +885,13 @@ jobs:
       # (scripts/pull-image.sh) then joins this one, as Docker shares a layer's download between
       # pulls of it, rather than starting it then.
       - run: bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE" > /dev/null 2>&1 &
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       # The tests set aside, as `changes` read them for the run, written where the test steps read
       # them; they hold no token (.github/actions/flaky-tests-quarantine). As in every test job.
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       # The app's real-browser tests: a running step's words
       # under reduced motion, a conversation's rail of turns clear of the
       # Bot's text, one frame around an interface drawn in a Card, the page under the update banner
@@ -808,7 +1107,7 @@ jobs:
   # until its layout cases were dealt over four files of their own.
   app-browser-webkit:
     name: app (real browser, ${{ matrix.engine }}) (shard ${{ matrix.shard }} of 8)
-    needs: changes
+    needs: [changes, settle, static]
     strategy:
       # Each engine and shard has its own runner and result, so a failed leg can be re-run on its
       # own. A failure still stops the whole run at once (.github/actions/stop-on-failure).
@@ -832,7 +1131,7 @@ jobs:
     # On a pull request, only when the app, what it imports or its tests change (scripts/ci-changes.ts,
     # app_browser_webkit), and in Chromium alone unless it is labelled for WebKit. Main runs both
     # engines every time.
-    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'
+    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped') && (needs.static.result == 'success' || needs.static.result == 'skipped')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
     # Usually about 5 minutes on the larger runners, and 35 on a fork's runner.
     timeout-minutes: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 60 || 30 }}
@@ -856,14 +1155,12 @@ jobs:
       # (scripts/pull-image.sh) then joins this one, as Docker shares a layer's download between
       # pulls of it, rather than starting it then.
       - run: bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE" > /dev/null 2>&1 &
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       - run: bun run generate:app-config
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       # Found from the tree (scripts/browser-files.ts): every app test that chooses its engines.
       # One file per two of the runner's cores, as scripts/ci-run-tests.ts's browserParallel: eight
       # on 16 cores, two on a fork's 4. A fixed eight on 8 cores ran a browser page per core and
@@ -894,7 +1191,9 @@ jobs:
           if-no-files-found: ignore
       # Connect your AI's sign-in code, copied with one press and read back from WebKit's clipboard.
       # Only that test: the rest of the file runs in Chromium in the job above. Once, on the first shard.
+      # Named: main's batch hands over only once this step passed (settle, REQUIRED_STEPS).
       - if: matrix.engine == 'WebKit' && matrix.shard == 1
+        name: WebKit clipboard check
         run: |
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run -- \
@@ -942,8 +1241,8 @@ jobs:
   # files now (setupLayout.browser.harness.ts holds what they share), run side by side.
   app-browser-desktop:
     name: app (real browser, desktop setup window)
-    needs: changes
-    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true'
+    needs: [changes, settle, static]
+    if: needs.changes.outputs.app_browser == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped') && (needs.static.result == 'success' || needs.static.result == 'skipped')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
     timeout-minutes: 25 # usually about 6 minutes
     permissions:
@@ -962,15 +1261,13 @@ jobs:
       # (scripts/pull-image.sh) then joins this one, as Docker shares a layer's download between
       # pulls of it, rather than starting it then.
       - run: bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE" > /dev/null 2>&1 &
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
         working-directory: desktop
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       # Found from the tree, as in the jobs above, so scripts/ci-changes.ts can tell this job covers
       # the file and a change to it does not run it a second time in `tests (changed files)`. Paths
       # from desktop/. Under scripts/flaky-tests.ts, as the lists above.
@@ -991,7 +1288,9 @@ jobs:
             bun test --parallel --max-concurrency="$TEST_CONCURRENCY" --timeout="$TEST_TIMEOUT_MS" --retry=1 "${files[@]}"
       # Connect your AI's key field and tab row, in WebKit, the engine the Mac window draws with.
       # Only those tests: the rest of the file runs in Chromium in the step above.
-      - run: |
+      # Named: main's batch hands over only once this step passed (settle, REQUIRED_STEPS).
+      - name: Desktop window in WebKit
+        run: |
           bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE"
           bun scripts/flaky-tests.ts run --root desktop -- \
           docker run --rm --pull=never --ipc=host \
@@ -1014,8 +1313,8 @@ jobs:
   # covers the file.
   app-browser-soak:
     name: app (real browser, memory soak)
-    needs: changes
-    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'
+    needs: [changes, settle, static]
+    if: needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped') && (needs.static.result == 'success' || needs.static.result == 'skipped')
     # Depot's 4 cores: one test in one browser, 4.9 minutes there as on 16; 5.2 on 2, and this is a
     # run's longest job (trial runs 49018466007 and 49018662815, 12 December 2026).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-4' }}
@@ -1034,14 +1333,12 @@ jobs:
           persist-credentials: false
       # Playwright's image pulls while Bun and the installs set up, as in the jobs above.
       - run: bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE" > /dev/null 2>&1 &
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       - run: bun run generate:app-config
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       # Under scripts/flaky-tests.ts, as the lists above.
       - run: |
           mapfile -t files < <(bun scripts/browser-files.ts app-browser-soak)
@@ -1071,8 +1368,8 @@ jobs:
   # .github/actions/test-shard, which says why.
   test:
     name: tests (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
-    needs: changes
-    if: needs.changes.outputs.suite == 'true'
+    needs: [changes, static]
+    if: needs.changes.outputs.suite == 'true' && !cancelled() && needs.changes.result == 'success' && (needs.static.result == 'success' || needs.static.result == 'skipped')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
     timeout-minutes: 15 # usually about 2 minutes
     permissions:
@@ -1094,9 +1391,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: $/.github/actions/setup-bun
+      # Go for the go test fixture (scripts/flaky-tests-runners.test.ts), pinned, never the runner
+      # image's, which fetched the fixture's toolchain from the network on every run
+      # (scripts/go-pins.test.ts).
+      - name: Go 1.26.11
+        uses: $/.github/actions/cached-tool
         with:
-          bun-version: 1.4.5
+          name: go
+          version: 1.26.11
+          url: https://go.dev/dl/go1.26.11.linux-${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}.tar.gz
+          sha256: ${{ runner.arch == 'ARM64' && '6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e' || '9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec' }}
+          extract: go
+          bin: bin
       - uses: $/.github/actions/test-shard
         with:
           shard: ${{ matrix.shard }}/${{ strategy.job-total }}
@@ -1115,7 +1422,7 @@ jobs:
       # below, which they run, holds no token.
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       # This shard's tests, failing on a failed test or on a count it cannot read. The floor under the
       # count is the suite's, so the `tests` job checks it on the sum of the shards. A failed test
       # runs once more, and a test set aside does not fail the shard (scripts/flaky-tests.ts).
@@ -1163,9 +1470,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: test-shard-*
@@ -1203,8 +1508,8 @@ jobs:
   # the commit where every shard last passed.
   changed-tests:
     name: tests (changed files)
-    needs: changes
-    if: needs.changes.outputs.partial == 'true'
+    needs: [changes, static]
+    if: needs.changes.outputs.partial == 'true' && !cancelled() && needs.changes.result == 'success' && (needs.static.result == 'success' || needs.static.result == 'skipped')
     # Depot's 8 cores, as a shard: the suite's files run side by side, a worker per core, and a
     # narrowed pull request can reach up to one shard's share of the suite (scripts/ci-runners.test.ts).
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04-8' }}
@@ -1217,9 +1522,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: $/.github/actions/setup-bun
+      # Go for the go test fixture, pinned, as in a shard (scripts/go-pins.test.ts).
+      - name: Go 1.26.11
+        uses: $/.github/actions/cached-tool
         with:
-          bun-version: 1.4.5
+          name: go
+          version: 1.26.11
+          url: https://go.dev/dl/go1.26.11.linux-${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}.tar.gz
+          sha256: ${{ runner.arch == 'ARM64' && '6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e' || '9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec' }}
+          extract: go
+          bin: bin
       # The same installs as a shard, since a picked file can be anywhere the suite looks.
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
@@ -1228,7 +1541,7 @@ jobs:
         working-directory: desktop
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       # The print-page test serves the shipped HTML, styles and assets from app/dist.
       - name: Build the print page and app assets
         if: contains(fromJSON(needs.changes.outputs.browser_tests), 'app/tests/artifact-print-browser.test.ts')
@@ -1256,6 +1569,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.startup == 'true' && needs.changes.outputs.draft != 'true'
     runs-on: ${{ matrix.os == 'windows-latest' && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'windows-latest' || 'depot-windows-2025') || 'macos-latest' }}
+    # Windows' own shell there, bash with pipefail on macOS (scripts/shell-parse.test.ts).
+    defaults:
+      run:
+        shell: ${{ matrix.os == 'windows-latest' && 'pwsh' || 'bash' }}
     timeout-minutes: 15 # usually about a minute; room for a macOS runner to arrive
     permissions:
       contents: read
@@ -1278,22 +1595,19 @@ jobs:
       - name: Check the runner image's tools
         if: runner.os == 'Windows'
         shell: bash
-        run: bash scripts/check-runner-tools.sh bash git
-      # No cached Bun on Windows. The cache keeps bun.exe at a path relative to the workspace, so
-      # one saved by a job whose workspace was on C: restores to D:\Users\... on a runner whose
-      # workspace is on D:, and setup-bun then fails on C:\Users\runneradmin\.bun\bin\bun.exe
-      # ("Unable to locate executable file") instead of downloading Bun.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-          no-cache: ${{ runner.os == 'Windows' }}
+        run: bash scripts/check-runner-tools.sh bash git curl sha256sum cut 7z cygpath uname
+      # No cached Bun on Windows (.github/actions/setup-bun): the cache keeps a file at a path
+      # relative to the workspace, so one saved by a job whose workspace was on C: restores to
+      # D:\Users\... on a runner whose workspace is on D:. Downloaded, with a stall given up and
+      # tried again; curl, sha256sum, cut, uname and 7z (to open the zip) above are what it runs.
+      - uses: $/.github/actions/setup-bun
       # No `bun install`: the test imports only Bun and Node, so it runs without the root bunfig's
       # preloads (a DOM and Base UI, which need the packages). The install was 1.8 to 2.0 of the
       # Windows leg's 4 minutes, over its budget (tests/support/no-preload.toml).
       # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       - run: bun scripts/flaky-tests.ts run -- bun --config=tests/support/no-preload.toml test --retry=1 app/tests/build-cache.test.ts
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
       - if: failure()
@@ -1367,14 +1681,11 @@ jobs:
           cache: pip
           cache-dependency-path: agent-*/requirements*.txt
       # Bun runs scripts/flaky-tests.ts, which wraps the harness's tests as every test step is.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-          no-cache: true
+      - uses: $/.github/actions/setup-bun
       # The tests set aside, as `changes` read them for the run.
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       # aimock, which serves every model answer a test needs (shared/aimock.py), from its own lock
       # at the version the repository pins for the TypeScript tests (package.json; the guard in
       # scripts/no-hand-made-model-servers.test.ts keeps the two the same). It has no dependencies
@@ -1392,7 +1703,6 @@ jobs:
           HARNESSES: >-
             agent-crewai
             agent-claude-sdk
-            agent-openai-agents
             agent-langgraph-agui
             agent-llamaindex
             agent-agno
@@ -1471,33 +1781,34 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
-          list: ${{ needs.changes.outputs.flaky_tests }}
+          artifact: flaky-tests-quarantine
       - run: bun scripts/flaky-tests.ts run -- bun test --retry=1 tests/compose.test.ts
       - run: docker compose --env-file /dev/null --profile harness config --format json >/dev/null
         env:
           PICKED_HARNESS_IMAGE: openbot-agent-langgraph-agui:test
       # Docker Desktop shipped Compose v2.24.5 in early 2024, and that version refuses the whole
       # project when any service's image is blank, profile or not. The desktop app runs
-      # `compose config` before it starts, so this is the oldest Compose it has to get past.
+      # `compose config` before it starts, so this is the oldest Compose it has to get past. From the
+      # Actions cache, downloaded only on a miss (.github/actions/cached-tool).
+      - name: Install Compose v2.24.5
+        id: compose
+        uses: $/.github/actions/cached-tool
+        with:
+          name: docker-compose
+          version: 2.24.5
+          url: https://github.com/docker/compose/releases/download/v2.24.5/docker-compose-linux-${{ runner.arch == 'ARM64' && 'aarch64' || 'x86_64' }}
+          sha256: ${{ runner.arch == 'ARM64' && '535e90ff9a7f24384f8a38f9f9ad49125485af7ae5ffda7226d091e5b8126948' || '94355be1d1d395040bbda1490f98d5c7627c30798a7955e1f2a78fda33a4b3e1' }}
       - name: Compose v2.24.5 reads the file with no harness picked
+        env:
+          COMPOSE: ${{ steps.compose.outputs.path }}
         run: |
           set -euo pipefail
-          case "$(uname -m)" in
-            x86_64) arch=x86_64; sum=94355be1d1d395040bbda1490f98d5c7627c30798a7955e1f2a78fda33a4b3e1 ;;
-            aarch64) arch=aarch64; sum=535e90ff9a7f24384f8a38f9f9ad49125485af7ae5ffda7226d091e5b8126948 ;;
-            *) echo "no pinned Compose v2.24.5 for $(uname -m)" >&2; exit 1 ;;
-          esac
-          compose="$RUNNER_TEMP/docker-compose-2.24.5"
-          curl -fsSL --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 120 --connect-timeout 20 -o "$compose" "https://github.com/docker/compose/releases/download/v2.24.5/docker-compose-linux-$arch"
-          echo "$sum  $compose" | sha256sum -c -
-          chmod +x "$compose"
+          compose="$COMPOSE"
           "$compose" version
           unset PICKED_HARNESS_IMAGE
           "$compose" -f docker-compose.yml -f desktop/src-tauri/telemetry.compose.yml --env-file /dev/null config --format json >/dev/null
@@ -1523,9 +1834,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       - run: bun run build
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
@@ -1688,13 +1997,35 @@ jobs:
           SERVER_CHECK_REPOSITORY: ${{ secrets.SERVER_CHECK_REPOSITORY != '' }}
       # Only the actions its steps use.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &server-checkout
           persist-credentials: false
           sparse-checkout: |
             .github/actions/secrets-preflight
             .github/actions/stop-on-failure
             scripts/gh.sh
           sparse-checkout-cone-mode: false
+          # The merge and its parents: the server's check reads what this pull request adds from the
+          # merge's first parent (scripts/ci-changes.ts, ownBase).
+          fetch-depth: 2
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *server-checkout
       - name: Switched on
         id: on
         run: |
@@ -1720,11 +2051,15 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           SERVER_REPOSITORY: ${{ github.repository_owner }}/${{ secrets.SERVER_CHECK_REPOSITORY }}
           CANDIDATE: ${{ github.sha }}
-          BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT_BASE: ${{ github.event.pull_request.base.sha }}
           PULL_REQUEST: ${{ github.event.pull_request.number }}
           REQUEST: ${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
+          # Main as GitHub merged this pull request with it, the merge's first parent, as
+          # `tests (changed files)` reads it (scripts/ci-changes.ts, ownBase): the event's base can be
+          # an older main commit, and the diff from it holds main's own work as this pull request's.
+          BASE="$(git rev-parse --verify --quiet "$CANDIDATE^1" || echo "$EVENT_BASE")"
           run_id="$(bash scripts/gh.sh api -X POST "repos/$SERVER_REPOSITORY/actions/workflows/openbot-candidate.yml/dispatches" \
             -f ref=main -f "inputs[candidate]=$CANDIDATE" -f "inputs[base]=$BASE" \
             -f "inputs[openbot_prs]=$PULL_REQUEST" -f "inputs[request]=$REQUEST" \
@@ -1773,6 +2108,70 @@ jobs:
         with:
           runner: depot-ubuntu-24.04-4
 
+  # Every other workflow "main is green" watches on main (WATCHED in scripts/main-is-green.ts:
+  # Desktop), on this pull request's head: waits for its run there and fails unless it passed, so
+  # `verify` holds a pull request to every job that turns main red (scripts/watched-on-pull.ts). A
+  # workflow started by its paths cannot be required itself (a pull request that leaves its paths
+  # alone would wait for it for ever), and `needs` cannot see another workflow's jobs. Pull request
+  # 4112 merged with Desktop's Rust tests red, two minutes after `verify` passed without them.
+  # A workflow that did not run on the head holds nothing. On a pull request only: on main each
+  # watched workflow's own run is what "main is green" reads.
+  watched:
+    name: watched workflows
+    needs: changes
+    if: github.event_name == 'pull_request'
+    # Depot's 2 cores: it reads the API about once a minute while the other workflow runs.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'depot-ubuntu-24.04' }}
+    timeout-minutes: 30 # seconds when nothing else runs; as long as Desktop's run when it does
+    permissions:
+      contents: read
+      # To read the other workflows' runs and jobs, and to cancel this run at its first failure
+      # (.github/actions/stop-on-failure).
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        continue-on-error: true
+        with: &watched-checkout
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/stop-on-failure
+            scripts/watched-on-pull.ts
+            scripts/main-is-green.ts
+            scripts/run-order.ts
+            scripts/gh.ts
+            scripts/gh.sh
+          sparse-checkout-cone-mode: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *watched-checkout
+      - uses: $/.github/actions/setup-bun
+      - name: Every watched workflow passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          WATCHED_ON_PULL_MINUTES: "27"
+        run: bun scripts/watched-on-pull.ts "$HEAD_SHA"
+      # On a failure, cancels the run at once (.github/actions/stop-on-failure).
+      - if: failure()
+        uses: $/.github/actions/stop-on-failure
+        with:
+          runner: depot-ubuntu-24.04-4
+
   # What a push to a pull request costs, priced from the workflow files with each leg at its job's
   # budget (scripts/ci-budget.ts): over `pull request cost` in .github/ci-budgets.json, or over any
   # other limit there, fails, so a change that adds a job, a leg or a slower budget cannot merge.
@@ -1790,9 +2189,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       # For GitHub's expression parser (@actions/expressions), which reads the jobs' conditions.
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun scripts/ci-budget.ts
@@ -1827,7 +2224,7 @@ jobs:
     # minutes for the release's tag (below).
     timeout-minutes: 15
     if: always()
-    needs: [changes, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, app-browser-soak, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server, budget]
+    needs: [changes, settle, static, api, mobile, app-browser, app-browser-webkit, app-browser-desktop, app-browser-soak, test, test-total, changed-tests, startup, langgraph-ts, python-harness, python-harness-compose, build, component-list, component-dockerfiles, server, watched, budget]
     permissions:
       contents: read
       # To name the jobs that failed. A job that stopped its run at its first failure is recorded
@@ -1840,7 +2237,9 @@ jobs:
     steps:
       # The rate-limit policy (scripts/gh.sh) and the release wait's script; git, not the API.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout-2
+        continue-on-error: true
+        with: &verify-checkout-2
           persist-credentials: false
           sparse-checkout: |
             scripts/gh.sh
@@ -1848,6 +2247,23 @@ jobs:
             scripts/retry.sh
             scripts/release-refs.ts
           sparse-checkout-cone-mode: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout-2.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *verify-checkout-2
       # Every job's result from `needs`, which costs no API request
       # (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#needs-context):
       # a green run reads nothing. Only a red one reads its jobs, once, to name what failed; a rate
@@ -1927,19 +2343,35 @@ jobs:
       # whose stop-on-failure stopped it, or the newer run that replaced it (scripts/cancelled-by.ts).
       # Without it a run another workflow stopped read as a failure of its own shards.
       - if: failure() && contains(join(needs.*.result, ' '), 'cancelled') && hashFiles('scripts/cancelled-by.ts') != ''
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        with: &verify-checkout
           persist-credentials: false
           sparse-checkout: |
             scripts/cancelled-by.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: always() && steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: always() && steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *verify-checkout
       - if: failure() && contains(join(needs.*.result, ' '), 'cancelled')
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-          no-cache: true
+        uses: $/.github/actions/setup-bun
       - name: What cancelled this run
         if: failure() && contains(join(needs.*.result, ' '), 'cancelled') && hashFiles('scripts/cancelled-by.ts') != ''
         env:
@@ -1961,10 +2393,7 @@ jobs:
       # request's base commit, so a release that merged after the push still counts. (The checkout
       # at the top of this job has the script.)
       - if: github.event_name == 'pull_request'
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-          no-cache: true
+        uses: $/.github/actions/setup-bun
       - name: The base branch's tip now
         id: main-tip
         if: github.event_name == 'pull_request'

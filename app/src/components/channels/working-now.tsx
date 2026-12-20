@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { buttonVariants } from "@/components/ui/button";
+import { opensAsGroup } from "@/lib/channels/kind";
 import { untitledLine } from "@/lib/channels/label";
 import type { ChannelSummary } from "@/lib/channels/queries";
 
@@ -26,11 +27,7 @@ export function WorkingNow({
       <Link
         className="pointer-events-auto flex max-w-xl min-w-0 items-center gap-3 rounded-full border bg-popover py-2 pr-2 pl-2.5 text-popover-foreground shadow-lg transition-colors hover:bg-muted"
         params={{ channelId: working.id }}
-        to={
-          working.agentIds.length > 1
-            ? "/group/$channelId"
-            : "/channel/$channelId"
-        }
+        to={opensAsGroup(working) ? "/group/$channelId" : "/channel/$channelId"}
       >
         <ChannelAvatar participantIds={working.agentIds} size={28} typing />
         <span className="flex min-w-0 flex-col leading-tight">

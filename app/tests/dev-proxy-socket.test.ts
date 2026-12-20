@@ -10,9 +10,9 @@
 // standing in for OpenBot's. What is pinned is what the browser's Phoenix client depends on: the
 // path and query arrive as sent, text stays text and binary stays binary, on both loopbacks.
 import { afterAll, beforeAll, expect, test, setDefaultTimeout } from "bun:test";
-import { join } from "node:path";
 import { reservePort } from "../../tests/support/reserved-port";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
+import { appVite } from "./app-vite";
 
 // It starts real processes (scripts/test-timeouts.ts): 5x its slowest test (9 ms on a laptop), at least 15 s, not bun's default 5 s.
 setDefaultTimeout(15_000);
@@ -47,16 +47,7 @@ beforeAll(async () => {
   });
   // As the `dev` script runs it, without the step before it that writes the app's configuration,
   // which a proxy does not read.
-  vite = Bun.spawn({
-    cmd: [
-      process.execPath,
-      "--bun",
-      "node_modules/vite/bin/vite.js",
-      "--port",
-      String(appPort),
-      "--strictPort",
-    ],
-    cwd: join(import.meta.dir, ".."),
+  vite = appVite(["--port", String(appPort), "--strictPort"], {
     env: {
       ...process.env,
       APP_PORT: String(appPort),

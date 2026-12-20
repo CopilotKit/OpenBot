@@ -137,15 +137,6 @@ export function lineForUndo(botId: string): BoxLine {
 }
 
 /**
- * What the line says when OpenBot could not pick a Bot for the sentence, for instance because two
- * Bots share the name the sentence used. Nothing was read or written, and there is nothing to fix
- * from the line.
- */
-export function lineForRoutingRefusal(message: string, botId: string): BoxLine {
-  return { kind: "refused", botId, text: message, fix: null };
-}
-
-/**
  * What the line says when the read failed: the error's own sentence, or a held 503's, with no
  * action. Plain words from `loadFailureText`, as for a failed write.
  */

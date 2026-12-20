@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { Page } from "playwright-core";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * How the page sits around the Mac window's close, minimise and zoom buttons, by the desktop
@@ -19,7 +20,7 @@ let bundled: Promise<string> | undefined;
 
 function bundle(): Promise<string> {
   bundled ??= (async () => {
-    const built = await Bun.build({
+    const built = await browserBuild({
       entrypoints: [join(import.meta.dir, "window-buttons-spacing.page.ts")],
       target: "browser",
     });

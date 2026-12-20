@@ -12,9 +12,12 @@
  * tests/approval-words.test.ts holds each copy to the original. Apart from the screen so it is
  * testable without React Native.
  */
-import { APPROVAL_CHOICES } from "./shared-copy/approval-choices";
+import { APPROVAL_CHOICES, choiceWords } from "./shared-copy/approval-choices";
 import {
+  approvalPhrase,
   formatDateTime,
+  settingsAsk,
+  shareWords,
   appName as sharedAppName,
 } from "./shared-copy/tool-name";
 
@@ -31,262 +34,22 @@ export type ApprovalActionWords = {
     behaviour?: string;
     reason?: string;
     closed?: boolean;
+    /** A link the Bot found: the website "Allow all for this website" allows in this conversation. */
+    site?: string;
   };
 };
 
+/*
+ * EVERY APPROVAL IN THE WEB'S OWN WORDS. `approvalPhrase`, `shareWords` and `settingsAsk` come from the phone's written
+ * copy of shared/tool-name.ts (`bun run mobile:shared`), never a list kept here: the phone kept one, and a tool added
+ * after it was written (`manage_shared_conversation`, `manage_bot`, `share_bot`) read as its raw name, "manage shared
+ * conversation on OpenBot settings", on the phone's approval card.
+ */
+
 /** OpenBot's own settings app (`SETTINGS_APP` on the server). */
 const SETTINGS_APP = "openbot-settings";
-
-/**
- * What a change to OpenBot's settings asks to do, said whole: "change your settings", "change
- * Scout's settings", "invite someone to your organization". Undefined for a tool this doesn't know.
- * A copy of `settingsAsk` in shared/tool-name.ts.
- */
-function settingsAsk(
-  tool: string,
-  args: unknown,
-  target: unknown,
-): string | undefined {
-  const asked =
-    args && typeof args === "object"
-      ? (args as { action?: unknown }).action
-      : undefined;
-  switch (tool) {
-    case "update_my_settings":
-      return "change your settings";
-    case "update_my_bot": {
-      const change =
-        target && typeof target === "object"
-          ? (target as { change?: { bot?: { name?: unknown } } }).change
-          : undefined;
-      const name =
-        typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
-      return name ? `change ${name}'s settings` : "change a Bot's settings";
-    }
-    case "create_bot": {
-      // The Bot by the name its preview gives (`change.after.bot`), or the one asked for.
-      const change =
-        target && typeof target === "object"
-          ? (target as { change?: { after?: { bot?: { name?: unknown } } } })
-              .change
-          : undefined;
-      const previewed = change?.after?.bot?.name;
-      const named =
-        args && typeof args === "object"
-          ? (args as { name?: unknown }).name
-          : undefined;
-      const name =
-        typeof previewed === "string" && previewed.trim()
-          ? previewed.trim()
-          : typeof named === "string"
-            ? named.trim()
-            : "";
-      return name ? `make a new Bot, ${name}` : "make a new Bot";
-    }
-    case "write_skill": {
-      // A new skill or one of the person's own, by what its preview says it was (`change.before`).
-      const change =
-        target && typeof target === "object"
-          ? (
-              target as {
-                change?: {
-                  before?: { skill?: unknown };
-                  after?: { skill?: { slug?: unknown } };
-                };
-              }
-            ).change
-          : undefined;
-      const slug =
-        typeof change?.after?.skill?.slug === "string"
-          ? change.after.skill.slug.trim().replace(/^\//, "")
-          : "";
-      if (!slug || !change?.before || !("skill" in change.before))
-        return "write a skill";
-      return change.before.skill
-        ? `change your skill /${slug}`
-        : `write a new skill, /${slug}`;
-    }
-    case "save_code_to_github": {
-      // The branch its plan names (`change.after.branch`) or the one asked for, and whether it
-      // replaces the branch's history (the plan's `replaces`, or `replaceHistory` before a plan).
-      const plan =
-        target && typeof target === "object"
-          ? (
-              target as {
-                change?: { after?: { branch?: unknown; replaces?: unknown } };
-              }
-            ).change?.after
-          : undefined;
-      const asked =
-        args && typeof args === "object"
-          ? (args as { branch?: unknown; replaceHistory?: unknown })
-          : {};
-      const branch =
-        typeof plan?.branch === "string" && plan.branch.trim()
-          ? plan.branch.trim()
-          : typeof asked.branch === "string"
-            ? asked.branch.trim()
-            : "";
-      const replaces = plan
-        ? Boolean(plan.replaces)
-        : asked.replaceHistory === true;
-      const where = branch
-        ? `save code to ${branch} on GitHub`
-        : "save code to GitHub";
-      return replaces
-        ? `${where}, replacing ${branch ? "its" : "a branch's"} history`
-        : where;
-    }
-    case "get_code_from_github":
-      return "get code from GitHub";
-    case "update_organization_settings":
-      return "change your organization's settings";
-    case "manage_people":
-      return (
-        {
-          invite: "invite someone to your organization",
-          change_role: "change someone's role in your organization",
-          remove: "remove someone from your organization",
-          cancel_invitation: "cancel an invitation to your organization",
-        }[String(asked)] ?? "change people in your organization"
-      );
-    case "manage_teams":
-      return (
-        {
-          create: "create a team",
-          rename: "rename a team",
-          move: "move a team",
-          add_member: "add someone to a team",
-          remove_member: "take someone out of a team",
-          leave: "leave a team",
-          delete: "delete a team",
-        }[String(asked)] ?? "change your organization's teams"
-      );
-    case "manage_skills": {
-      const change =
-        target && typeof target === "object"
-          ? (target as { change?: { bot?: { name?: unknown } } }).change
-          : undefined;
-      const bot =
-        typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
-      return (
-        {
-          give_to_bot: `give ${bot || "a Bot"} a skill`,
-          take_from_bot: `take a skill from ${bot || "a Bot"}`,
-          set_bots: "choose which Bots offer a skill",
-          set_teams: "choose which teams can use a skill",
-          delete: "delete a skill",
-          save_for_everyone: "write a skill for everyone",
-        }[String(asked)] ?? "change skills"
-      );
-    }
-    case "review_learned_skills":
-      return (
-        {
-          approve: "approve and publish a learned skill",
-          reject: "reject a proposed skill",
-          set_sharing: "change who else's Bots use your skills",
-          open_skill: "open a skill to everyone's Bots",
-          close_skill: "keep a skill to your own Bots",
-          ask_to_share: "ask an admin to share a skill",
-          auto_approve: "change how new skills are approved",
-          turn_on_learning: "turn on automatic learning",
-          turn_off_learning: "turn off automatic learning",
-          set_who_approves: "change who approves learned skills",
-          approve_sharing: "share a skill with every Bot",
-          decline_sharing: "decline sharing a skill",
-          learn_now: "look for new skills now",
-        }[String(asked)] ?? "change learned skills"
-      );
-    case "manage_memory": {
-      const change =
-        target && typeof target === "object"
-          ? (target as { change?: { bot?: { name?: unknown } } }).change
-          : undefined;
-      const bot =
-        typeof change?.bot?.name === "string" ? change.bot.name.trim() : "";
-      return (
-        {
-          update: "change a memory",
-          turn_off: "turn off a memory",
-          turn_on: "turn on a memory",
-          add_source: `let ${bot || "a Bot"} learn from an app`,
-          sync_source: "read a memory source now",
-          remove_source: "remove a memory source",
-        }[String(asked)] ?? "change your memory"
-      );
-    }
-    case "manage_app_for_org":
-      return (
-        {
-          approve_request: "approve a request for an app",
-          dismiss_request: "dismiss a request for an app",
-          withdraw_request: "withdraw your request for an app",
-          owner_grants: "change who can give an app to a Bot",
-          every_bot: "change whether every Bot gets an app",
-          account_mode: "change whose account an app uses",
-          turn_off: "turn an app off for everyone",
-          component_bots: "change which Bots can display a component",
-          save_component: "save a draft of a component",
-          publish_component: "publish or unpublish a component",
-          team_grants: "change which teams get an app",
-        }[String(asked)] ?? "change your organization's apps"
-      );
-    case "manage_organization":
-      return (
-        {
-          rename: "rename your organization",
-          default_ai: "change your organization's default AI",
-          revoke_key: "revoke one of your organization's keys",
-          reset_computer: "reset a computer",
-          update_computer: "update a computer",
-          stop_person_computers: "stop someone's computers",
-        }[String(asked)] ?? "change your organization"
-      );
-    default:
-      return undefined;
-  }
-}
-
 /** The Routines app (`routines/<tool>`), whose screen tools are named by what they act on. */
 const ROUTINES_APP = "routines";
-
-/**
- * What a Routines tool that does what a Routines screen does asks to do, by what it acts on: "run
- * “Morning brief” now", "delete the goal “Ship 1.3”". Undefined for the other Routines tools. A copy of
- * `routinesAsk` in shared/tool-name.ts: the phone read "run routine on routines".
- */
-function routinesAsk(tool: string, target: unknown): string | undefined {
-  const subject =
-    target && typeof target === "object"
-      ? (target as { change?: { subject?: { name?: unknown } } }).change
-          ?.subject
-      : undefined;
-  const name =
-    typeof subject?.name === "string" && subject.name.trim()
-      ? `“${subject.name.trim()}”`
-      : null;
-  switch (tool) {
-    case "run_routine":
-      return name ? `run ${name} now` : "run a routine now";
-    case "delete_goal":
-      return name ? `delete the goal ${name}` : "delete a goal";
-    case "update_check_in":
-      return name ? `change the check-in ${name}` : "change a check-in";
-    case "delete_check_in":
-      return name ? `remove the check-in ${name}` : "remove a check-in";
-    case "update_trigger":
-      return name
-        ? `change a trigger on the goal ${name}`
-        : "change a goal's trigger";
-    case "disconnect_github_events":
-      return name
-        ? `stop ${name} sending events to your goals`
-        : "stop a repository sending events to your goals";
-    default:
-      return undefined;
-  }
-}
 
 /** `send_email` as "send email", `getRequest` as "get request". */
 function words(name: string): string {
@@ -295,11 +58,6 @@ function words(name: string): string {
     .replace(/([a-z\d])([A-Z])/g, "$1 $2")
     .trim()
     .toLowerCase();
-}
-
-/** A name's words, lower case: `GMAIL_SEND_EMAIL` and `sendEmail` alike. */
-function wordsIn(name: string): string[] {
-  return words(name).split(" ").filter(Boolean);
 }
 
 /**
@@ -311,57 +69,20 @@ export function appName(server: string): string {
   return sharedAppName(server);
 }
 
-/** The brokers whose apps a deployment keys `<broker>-<app>`, for taking the app's words off an action. */
-const BROKER_PREFIXES = ["composio-", "arcade-"] as const;
-
 /**
- * An app's action in words, without the app's name it starts with: `GMAIL_SEND_EMAIL` on
- * composio-gmail as "send email", `notion-fetch` on notion as "fetch". The phone read "gmail send
- * email on composio-gmail" (dogfooding, 9 Dec 2026). The web's `appToolName` does this and more.
- */
-function appActionWords(server: string, tool: string): string {
-  const prefix = BROKER_PREFIXES.find(
-    (each) => server.startsWith(each) && server.length > each.length,
-  );
-  const app = wordsIn(prefix ? server.slice(prefix.length) : server);
-  const said = wordsIn(tool);
-  const leads =
-    said.length > app.length && app.every((word, at) => said[at] === word);
-  return (leads ? said.slice(app.length) : said).join(" ");
-}
-
-/**
- * What the Bot asks to do: "change your organization's settings" for a settings change, as the web
- * card says it; an app's action in words on the app by its name, "send email on Gmail"; otherwise
- * the action in words on where it acts.
+ * What the Bot asks to do, in the words every web card, Slack and Teams ping and Tasks line uses:
+ * the phone's copy of `approvalPhrase` (shared/tool-name.ts), never a list of its own. "Change your
+ * organization's settings", "send email on Gmail", "share private information with Sam Rivera's
+ * Bot “Pipeline”". The line names the Bot first, so a command on its computer is "on its computer".
+ *
+ * FOUND IN DOGFOODING (18 Dec 2026): the phone kept its own copy, which knew settings, Routines and
+ * an app's own tools, and named everything else by its raw ref on its raw scope. A Chief of Staff's
+ * share with a colleague's Bot read "Chief of Staff wants to share private information on
+ * handoff:1Mt7tF67ptV6GXI3SaG6ZWuKXJ8TZ4si"; a folder read by its grant's id, a hand-off by the
+ * tool's name.
  */
 export function approvalAsk(action: ApprovalActionWords): string {
-  if (action.toolRef.startsWith(`${SETTINGS_APP}/`)) {
-    const ask = settingsAsk(
-      action.toolRef.slice(SETTINGS_APP.length + 1),
-      action.args,
-      action.target,
-    );
-    if (ask) return ask;
-  }
-  if (action.toolRef.startsWith(`${ROUTINES_APP}/`)) {
-    const ask = routinesAsk(
-      action.toolRef.slice(ROUTINES_APP.length + 1),
-      action.target,
-    );
-    if (ask) return ask;
-  }
-  const slash = action.toolRef.indexOf("/");
-  const tool = slash > 0 ? action.toolRef.slice(slash + 1) : action.toolRef;
-  const from = action.account ? ` from ${action.account}` : "";
-  // An app's own tool, asked about on the app itself (`<app>/<tool>` on `<app>`).
-  const app = slash > 0 ? action.toolRef.slice(0, slash) : "";
-  if (app && app === action.scope) {
-    const said = appActionWords(app, tool) || words(tool);
-    if (said) return `${said}${from} on ${appName(app)}`;
-  }
-  const said = words(tool.replace(/^computer_|^host_/, "")) || action.toolRef;
-  return action.scope ? `${said}${from} on ${action.scope}` : `${said}${from}`;
+  return approvalPhrase(action);
 }
 
 /**
@@ -452,15 +173,55 @@ export function handsOff(action: ApprovalActionWords): boolean {
   return action.policy?.behaviour === "hand_off";
 }
 
+const PHONE_DECISIONS: readonly string[] = Object.keys(DECISION_LABELS);
+
 /**
- * The answers offered, in the web app's order: for a hand-off, I did it myself and Don't do it; otherwise Allow once,
- * the two standing answers where the server takes them, and Deny.
+ * The answers offered, in order: exactly the ones the server takes on the request (`allowedDecisions`), as the web
+ * card offers them (shared/standing-rule.ts `offeredChoices`, of which this is a copy). A link a Bot found offered
+ * Always allow, which the server refused (dogfooding, 18 Dec 2026): the phone worked its answers out for itself, and a
+ * build older than the server's rule offered what it refused. A value the phone doesn't know is left off. From a
+ * server from before the list: for a hand-off, I did it myself and Don't do it; otherwise Allow once, the two
+ * standing answers where the server takes them, and Deny.
  */
-export function approvalChoices(action: ApprovalActionWords): PhoneDecision[] {
+export function approvalChoices(
+  action: ApprovalActionWords,
+  allowedDecisions?: readonly string[],
+): PhoneDecision[] {
+  if (allowedDecisions)
+    return allowedDecisions.filter((choice): choice is PhoneDecision =>
+      PHONE_DECISIONS.includes(choice),
+    );
   if (handsOff(action)) return ["handled", "deny"];
-  return offersStandingRule(action)
-    ? ["allow_once", "allow_conversation", "allow_always", "deny"]
-    : ["allow_once", "deny"];
+  return ["allow_once", ...standingChoices(action), "deny"];
+}
+
+/**
+ * What a shared conversation's card offers: Allow once and Deny at most, since an approval there covers one action,
+ * and of those only what the server takes from this reader (`allowedDecisions`, worked out per person). A member who
+ * may only read the conversation is offered Deny alone. From a server from before the list, both. A copy of
+ * shared/standing-rule.ts `sharedChoices`.
+ */
+export function sharedApprovalChoices(
+  allowedDecisions?: readonly string[],
+): ("allow_once" | "deny")[] {
+  const takes = allowedDecisions ?? ["allow_once", "deny"];
+  return (["allow_once", "deny"] as const).filter((choice) =>
+    takes.includes(choice),
+  );
+}
+
+/**
+ * The standing answers a request takes beside Allow once and Deny. A link the Bot found is allowed by
+ * its website, as "Allow all for this website", where the server names one, and never always. A copy
+ * of shared/standing-rule.ts `standingChoices`.
+ */
+export function standingChoices(
+  action: ApprovalActionWords,
+): ("allow_conversation" | "allow_always")[] {
+  if (!offersStandingRule(action)) return [];
+  if (action.policy?.source === "link")
+    return action.policy.site ? ["allow_conversation"] : [];
+  return ["allow_conversation", "allow_always"];
 }
 
 /** An answer's name on this request: Deny reads "Don't do it" on a hand-off, as on the web app. */
@@ -470,17 +231,50 @@ export function decisionLabel(
 ): string {
   return handsOff(action) && choice === "deny"
     ? "Don't do it"
-    : DECISION_LABELS[choice];
+    : choiceWords(choice, action.policy?.site).label;
 }
 
-/** Under the request's title: why it asks, or for a hand-off, that it is the person's to do. */
+/** What an answer does on this request: a link's website is named, as on the web card. */
+export function decisionDescription(
+  action: ApprovalActionWords,
+  choice: PhoneDecision,
+): string {
+  return choiceWords(choice, action.policy?.site).description;
+}
+
+/**
+ * Under the request's title, as the web card says it: for a share with another person's Bot, what it
+ * shares, who reads it and why (shared/tool-name.ts `shareWords`); otherwise why it asks, or for a
+ * hand-off that it is the person's to do.
+ */
 export function approvalCaption(
   action: ApprovalActionWords,
 ): string | undefined {
   return (
+    shareWords(action)?.caption ??
     action.policy?.reason ??
     (handsOff(action) ? "This one is yours to do." : undefined)
   );
+}
+
+/** Whether a share's text is instructions for another person's Bot, shown only when asked. */
+export function shareForBot(action: ApprovalActionWords): boolean {
+  return shareWords(action)?.forBot === true;
+}
+
+/** Whether a request is one to share something private with other people (`openbot/share_private_information`). */
+export function isShare(action: ApprovalActionWords): boolean {
+  return shareWords(action) !== undefined;
+}
+
+/**
+ * The text a request to share something private would send, whole, as the web card shows it under
+ * its sentence. Undefined for any other request, and for a share that carries no text.
+ */
+export function approvalShareText(
+  action: ApprovalActionWords,
+): string | undefined {
+  return shareWords(action)?.text;
 }
 
 /** One row of a change: the setting's name on its screen, and its value before and after, in words. */
@@ -975,8 +769,21 @@ export function approvalCard(action: ApprovalActionWords): {
   lead?: string;
   lines: { label: string; value: string }[];
   stacked?: true;
+  /** What a share would send, whole: drawn as the text it is, never as "Preview", "Audience" and "Recipients". */
+  text?: string;
+  /** The text is instructions for another person's Bot, shown only when asked. */
+  forBot?: true;
 } {
   const caption = approvalCaption(action);
+  if (isShare(action)) {
+    const text = approvalShareText(action);
+    return {
+      caption,
+      lines: [],
+      ...(text ? { text } : {}),
+      ...(shareForBot(action) ? { forBot: true as const } : {}),
+    };
+  }
   const change = approvalChange(action.target, action.toolRef);
   if (!change)
     return { caption, lines: actionDetails(action.target, action.args) };

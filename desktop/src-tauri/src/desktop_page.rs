@@ -62,7 +62,8 @@
 //! about a fill is emitted (`desktop_onepassword`).
 //!
 //! And a downloaded file's Show in Finder (`show_download`): a file the window saved for the page,
-//! named by the number the page heard when it was saved (`downloads`), and never a path.
+//! named by the number the page heard when it was saved (`downloads`), and never a path. And a file
+//! the page read itself and hands over (`save_download`), written into Downloads by this app.
 //!
 //! And the licence banner (`licence`, `renew_licence`, `licence_terms`, `licence_sign_in`): when the
 //! evaluation licence of this computer's backend ends, as the last status read it, and Renew, with
@@ -78,12 +79,13 @@ pub const PLUGIN: &str = "openbot-desktop";
 pub const QUIT_SHORTCUT_PAGE: &str = include_str!("quit-shortcut.js");
 
 /// The permissions a page needs for every command here.
-pub const PERMISSIONS: [&str; 54] = [
+pub const PERMISSIONS: [&str; 56] = [
     "openbot-desktop:allow-connection",
     "openbot-desktop:allow-sign-out",
     "openbot-desktop:allow-sign-in-refused",
     "openbot-desktop:allow-sign-in-with-browser",
     "openbot-desktop:allow-window-sign-in-failed",
+    "openbot-desktop:allow-window-signed-in",
     "openbot-desktop:allow-open-in-browser",
     "openbot-desktop:allow-change-connection",
     "openbot-desktop:allow-set-organization",
@@ -130,6 +132,7 @@ pub const PERMISSIONS: [&str; 54] = [
     "openbot-desktop:allow-onepassword-available",
     "openbot-desktop:allow-onepassword-fill",
     "openbot-desktop:allow-show-download",
+    "openbot-desktop:allow-save-download",
     "openbot-desktop:allow-agent-sync",
     "openbot-desktop:allow-set-agent-sync",
     "openbot-desktop:allow-sync-agents-now",
@@ -308,6 +311,27 @@ pub async fn window_sign_in_failed<R: tauri::Runtime>(
 }
 
 /**
+OpenBot's page at `/desktop/signed-in` traded the code for the window's session, and says so before
+it goes on to the app, as it says when the trade fails (`window_sign_in_failed`). Setup ends with the
+connection then, and Connect from the first screen is counted `completed`
+(`desktop_connected::window_signed_in_now`). Refused from a page off the window's origin. A page from
+an older OpenBot never says it, and the desktop takes the window going on to the app as the same
+news.
+*/
+#[tauri::command]
+pub async fn window_signed_in<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    webview: tauri::Webview<R>,
+) -> Result<(), String> {
+    let from = webview.url().ok();
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::desktop_connected::window_signed_in_now(&app, from.as_ref())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/**
 OpenBot refused the page as not signed in (a 401 from `/api/me`): whether the sign-in has really
 ended is decided here, where the sign-in is (`desktop_connected::sign_in_refused_now`). Never a
 sign-out of its own.
@@ -447,7 +471,7 @@ pub async fn renew_licence<R: tauri::Runtime>(
         .map(local_eval::EulaVersion::parse)
         .transpose()?;
     let root = crate::cleanup_root(&app.state::<crate::Shell>(), &stack::default_root());
-    crate::renew_licence(root, attempt, stack, accepted).await
+    crate::renew_licence_counted(&app, root, attempt, stack, accepted).await
 }
 
 /// The evaluation agreement renewal asks the person to accept, for the banner's link and its Accept
@@ -469,13 +493,16 @@ pub async fn licence_terms<R: tauri::Runtime>(
 
 /// The banner's Sign in to renew: the CopilotKit account sign-in the setup window runs
 /// (`sign_in_to_copilotkit`). The CLI opens the approval page in the browser itself; this answers
-/// once the person approved it there (`signedIn`), or it failed.
+/// once the person approved it there (`signedIn`), or it failed. `switchAccount`, for a license of
+/// another organization, signs the CLI out first, as the setup window's does; a page from before it
+/// sends none, and signs in as it did.
 #[tauri::command]
 pub async fn licence_sign_in<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
+    switch_account: Option<bool>,
 ) -> Result<local_eval::AccountSignIn, local_eval::Failure> {
     let (_, attempt) = page_stack(&app)?;
-    crate::sign_in_to_copilotkit(app, attempt).await
+    crate::sign_in_to_copilotkit(app, attempt, switch_account).await
 }
 
 /// The update banner: a newer OpenBot Desktop, as the shell last read its update feed, unless
@@ -839,6 +866,19 @@ pub async fn show_download<R: tauri::Runtime>(
     crate::show_download_now(app, id).await
 }
 
+/// A file OpenBot's page read itself and hands over to save (`app/src/lib/downloads.ts`): its name
+/// and its bytes, as base64, written into Downloads by this app (`downloads::Downloads::save`). The
+/// answer is what `openbot:download` would have said, so the page offers Show in Finder the same
+/// way; a refusal is a sentence for the page. Never a path either way.
+#[tauri::command]
+pub async fn save_download<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    name: String,
+    data: String,
+) -> Result<crate::downloads::Told, String> {
+    crate::save_download_now(app, name, data).await
+}
+
 /// Settings' Coding agents: which of Claude Code, Codex and Cursor are on this computer (only
 /// whether their folder is there), which the person turned on, and how each one's last sync went
 /// (`desktop_agent_sync`). Never a path, a file or a key.
@@ -917,6 +957,7 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             sign_in_refused,
             sign_in_with_browser,
             window_sign_in_failed,
+            window_signed_in,
             open_in_browser,
             change_connection,
             set_organization,
@@ -924,6 +965,7 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             onepassword_available,
             onepassword_fill,
             show_download,
+            save_download,
             agent_sync,
             set_agent_sync,
             sync_agents_now
@@ -963,7 +1005,7 @@ mod tests {
     /// The two 1Password commands are the page's own, each with its permission, listed once.
     #[test]
     fn the_page_may_ask_the_two_1password_commands() {
-        assert_eq!(super::PERMISSIONS.len(), 54);
+        assert_eq!(super::PERMISSIONS.len(), 56);
         for permission in [
             "openbot-desktop:allow-onepassword-available",
             "openbot-desktop:allow-onepassword-fill",

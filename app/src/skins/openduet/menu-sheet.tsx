@@ -49,7 +49,7 @@ import {
 } from "@/lib/auth/mutations";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
-import { botAttentionQueryOptions } from "@/lib/bot-lifecycle/queries";
+import { opensAsGroup } from "@/lib/channels/kind";
 import { conversationTitle, untitledLine } from "@/lib/channels/label";
 import { mayMoveConversation } from "@/lib/channels/move";
 import { setChannelPinnedMutationOptions } from "@/lib/channels/mutations";
@@ -57,6 +57,7 @@ import {
   type ChannelSummary,
   channelListQueryOptions,
 } from "@/lib/channels/queries";
+import { useBotAttention } from "@/lib/channels/unread";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
@@ -352,8 +353,8 @@ function NeedsYouAccentBadge() {
  * only news is something unread.
  */
 function AccentBadge() {
-  const attention = useQuery(botAttentionQueryOptions());
-  const bots = attention.data ?? [];
+  // Each Bot's unread as OpenBot's own lists draw it (`useBotAttention`).
+  const bots = useBotAttention() ?? [];
   const waiting = waitingAcross(bots);
   if (waiting > 0)
     return (
@@ -451,7 +452,7 @@ function ConversationRow({
     emphasis === "agent"
       ? [channel.name, title]
       : [title, when ? `${channel.name} · ${when}` : channel.name];
-  const group = channel.agentIds.length > 1;
+  const group = opensAsGroup(channel);
 
   return (
     <>

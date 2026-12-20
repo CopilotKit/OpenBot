@@ -8,6 +8,7 @@ import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
 import { steadyBox } from "../../tests/support/steady-box";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A long conversation in a real browser: it opens at its newest messages, the older ones are read a
@@ -42,7 +43,7 @@ const TOTALS = [1_000, 10_000] as const;
 const VIEWPORT = "[data-slot=message-scroller-viewport]";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "long-conversation-browser.fixture.tsx"),
     ],
@@ -760,6 +761,42 @@ describe.skipIf(!asked)("a long conversation", () => {
           await still(page);
           const after = await lineTop(page, before.text);
           expect(Math.abs(after - before.top)).toBeLessThanOrEqual(4);
+        } finally {
+          await page.close();
+        }
+      }, 60_000);
+
+  /*
+   * OPENED AT ITS NEWEST LINE, IT STAYS AT THE VERY END WHILE THE LINES ABOVE GROW. A group landed at
+   * its end once, as it opened, and then followed only a new line. Whatever grew above after that (the
+   * stylesheet or a font arriving, a name read in late, a card drawn) pushed the end down out of view,
+   * and the newest line sat under the box: found in the shared conversations end-to-end run, in
+   * Chrome, one row short. Here the page is styled after its first lines are drawn, as the test always
+   * does, and then every line grows, as a font arriving with taller lines does.
+   */
+  for (const engine of engines)
+    for (const list of lists)
+      test(`${list.kind} opened at its newest line stays at the very end as the lines above it grow, in ${engine}`, async () => {
+        const page = await open(engine, "light", 390, list.query);
+        /** How far the view is from the very end of the conversation. */
+        const fromEnd = () =>
+          page.evaluate((selector) => {
+            const view = document.querySelector(selector) as HTMLElement;
+            return view.scrollHeight - view.scrollTop - view.clientHeight;
+          }, COLUMN_VIEW);
+        try {
+          await still(page);
+          await settled(page, COLUMN_VIEW);
+          const opened = await fromEnd();
+          await page.addStyleTag({
+            content: "[data-transcript-column] p { line-height: 2.5 }",
+          });
+          await still(page);
+          await settled(page, COLUMN_VIEW);
+          const grown = await fromEnd();
+          await shoot(page, `long-grown-${engine}-${list.query}`);
+          expect(opened).toBeLessThanOrEqual(1);
+          expect(grown).toBeLessThanOrEqual(1);
         } finally {
           await page.close();
         }

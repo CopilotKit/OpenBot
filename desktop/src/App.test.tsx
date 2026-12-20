@@ -193,8 +193,9 @@ function setupEvents() {
 }
 
 /**
- * The first screen's connections to an OpenBot elsewhere, as counted: screen and outcome, and
- * whether a time came with them (how long varies from run to run).
+ * The first screen's connections to an OpenBot elsewhere, as counted: screen and outcome, whether
+ * a time came with them (how long varies from run to run), and why a `failed` failed, from the
+ * closed list. Nothing else may ride along.
  */
 function connectEvents() {
   return setupEvents()
@@ -205,17 +206,25 @@ function connectEvents() {
           screen?: string;
           outcome?: string;
           duration_ms?: unknown;
+          reason?: string;
         },
     )
     .filter((event) => event.kind === "openbot_connect")
-    .map(({ screen, outcome, duration_ms, ...rest }) => {
+    .map(({ screen, outcome, duration_ms, reason, ...rest }) => {
       expect(rest).toEqual({ kind: "openbot_connect" });
       if (duration_ms !== undefined) {
         expect(Number.isInteger(duration_ms) && Number(duration_ms) >= 0).toBe(
           true,
         );
       }
-      return { screen, outcome, timed: duration_ms !== undefined };
+      // Why is said for `failed` only.
+      expect(reason === undefined).toBe(outcome !== "failed");
+      return {
+        screen,
+        outcome,
+        timed: duration_ms !== undefined,
+        ...(reason === undefined ? {} : { reason }),
+      };
     });
 }
 
@@ -916,7 +925,7 @@ test("the first screen offers OpenBot (Self-Contained), then OpenBot for Busines
     "A Mac or a 64-bit Windows PC",
     "16 GB of memory or more",
     "4 CPU cores or more",
-    "40 GB of free disk space",
+    "20 GB of free disk space",
   ]);
   // Connecting to a company's own OpenBot is a link under the rows, not one of them. No booking
   // link of its own: OpenBot for Business is the booking.
@@ -1971,7 +1980,7 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
       "A Mac or a 64-bit Windows PC",
       "16 GB of memory or more",
       "4 CPU cores or more",
-      "40 GB of free disk space",
+      "20 GB of free disk space",
     ]);
     expect(
       within(page).getByText(
@@ -2185,7 +2194,12 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     expect((await view.findByRole("alert")).textContent).toBe(said);
     expect(connectEvents()).toEqual([
       { screen: "cloud", outcome: "started", timed: false },
-      { screen: "cloud", outcome: "failed", timed: true },
+      {
+        screen: "cloud",
+        outcome: "failed",
+        timed: true,
+        reason: "unreachable",
+      },
     ]);
     await userEvent.click(view.getByRole("button", { name: "Try again" }));
     await view.findByText("Finish signing in in your browser.");
@@ -2194,7 +2208,12 @@ describe("with OpenBot Cloud on in this build (VITE_OPENBOT_CLOUD_ENABLED=true)"
     // Completed is the shell's to count: it is told which screen asked, and nothing else.
     expect(connectEvents()).toEqual([
       { screen: "cloud", outcome: "started", timed: false },
-      { screen: "cloud", outcome: "failed", timed: true },
+      {
+        screen: "cloud",
+        outcome: "failed",
+        timed: true,
+        reason: "unreachable",
+      },
       { screen: "cloud", outcome: "started", timed: false },
     ]);
     const signIns = invokeCalls.filter(
@@ -2462,10 +2481,23 @@ test("asked from Settings to choose where OpenBot runs, the first screen opens o
   expect(setupEvents()).toEqual([
     { event: { kind: "step_viewed", step: "connect_openbot" } },
   ]);
-  // Picking Self-Contained switches the saved choice, then setup carries on as it does today.
-  await userEvent.click(
-    view.getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ }),
-  );
+  // A radio only picks (WAI-ARIA's radio group): picking Self-Contained switches nothing, signs
+  // nothing out and counts nothing until its Continue. Before, the one click did all three.
+  const selfContained = view.getByRole("radio", {
+    name: /^OpenBot \(Self-Contained\)/,
+  });
+  await userEvent.click(selfContained);
+  expect(selfContained).toHaveProperty("checked", true);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(asked().map((call) => call.command)).toEqual([
+    "connection",
+    "take_connection_notice",
+  ]);
+  expect(setupEvents()).toEqual([
+    { event: { kind: "step_viewed", step: "connect_openbot" } },
+  ]);
+  // Continue switches the saved choice, then setup carries on as it does today.
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
   await view.findByRole("button", { name: "Install" });
   const commands = asked().map((call) => call.command);
   expect(commands.indexOf("use_this_computer")).toBe(2);
@@ -2500,7 +2532,12 @@ test("going back to this computer from a saved connection says Signing out… un
   await userEvent.click(
     view.getByRole("radio", { name: /^OpenBot \(Self-Contained\)/ }),
   );
+  await userEvent.click(view.getByRole("button", { name: "Continue" }));
   expect(await view.findByText("Signing out…")).toBeTruthy();
+  expect(view.getByRole("button", { name: "Continue" })).toHaveProperty(
+    "disabled",
+    true,
+  );
   await act(async () => signedOut());
   await view.findByRole("button", { name: "Install" });
   expect(view.queryByText("Signing out…")).toBeNull();

@@ -49,37 +49,39 @@ import {
   ORGANIZATION_ID,
 } from "../src/api";
 import { decideApproval } from "../src/api/generated/approvals/approvals";
-import { callComponentFunction } from "../src/api/generated/components/components";
 import {
   carryOnConversation,
   listConversationMembers,
   listConversationMessages,
   listRefusedTurns,
-  markConversationRead,
   sendConversationMessage,
   stopConversationRun,
 } from "../src/api/generated/conversations/conversations";
-import type { Approval } from "../src/api/generated/model";
+import type { Approval, Task } from "../src/api/generated/model";
 import { appPromptOf } from "../src/app-access";
 import {
   approvalCard,
   approvalChoices,
   approvalTitle,
-  DECISION_WORDS,
+  decisionDescription,
   decisionLabel,
   type PhoneDecision,
 } from "../src/approval-words";
+import { ApprovalLines } from "../src/approval-lines";
 import { authClient } from "../src/auth";
+import { type BrowserWait, waitStepsOf } from "../src/browser-wait";
 import { CarryOnGroup } from "../src/carry-on";
 import { useChatFiles, useChatModel } from "../src/chat-extras";
-import { NextStepCard } from "../src/check-ins";
 import {
   BotOrb,
   Composer,
-  cn,
+  ComputerWaitCard,
+  ComputerWaitEnded,
   ConversationGone,
+  cn,
   DecisionCard,
   Icon,
+  IconButton,
   KeyboardBar,
   Message,
   MessageDay,
@@ -94,10 +96,10 @@ import {
   Text,
 } from "../src/components";
 import {
-  AppAccessCard,
   AppCardsContext,
   TeamBotConsentCard,
 } from "../src/components/app-access-card";
+import { readConversation } from "../src/conversation-read";
 import {
   type Answer,
   answersIn,
@@ -105,6 +107,7 @@ import {
   DrawnContext,
   type DrawnSetting,
   drawable,
+  readReportAs,
 } from "../src/gallery";
 import { attachingOffered, sendWaitsOn } from "../src/held-files";
 import {
@@ -121,6 +124,7 @@ import {
   IconPlug,
   IconRadar,
   IconTool,
+  IconUserPlus,
   IconWorld,
 } from "../src/icons";
 import {
@@ -133,6 +137,7 @@ import {
   type LiveRuns,
   liveAnswers,
   liveStep,
+  liveStepCall,
   reduce,
   sentAgain,
   settle,
@@ -145,25 +150,30 @@ import { conversationOf, showConversation } from "../src/on-screen";
 import { useLostConversation } from "../src/open-in-organization";
 import { measure, useOrbFlight, type ViewHandle } from "../src/orb-flight";
 import { suggestedItemOf } from "../src/proactivity";
+import { savedCards } from "../src/shared-conversation/line-draws";
+import { StepCard } from "../src/step-card";
 import { KINDS, queries } from "../src/queries";
 import { queryClient, readAgain } from "../src/query-client";
 import { withRefusedTurns } from "../src/refused-turns";
+import {
+  CONTINUE_STOPPED,
+  continueOn,
+  isRunGuardNotice,
+} from "../src/run-guard-notice";
 import {
   type KnownCalls,
   knownCalls,
   NO_CALLS,
   stepLines,
 } from "../src/run-steps";
-import {
-  CONTINUE_STOPPED,
-  continueOn,
-  isRunGuardNotice,
-} from "../src/run-guard-notice";
 import { connectAiRouteFor } from "../src/setup";
 import { useShareDetails } from "../src/share-details";
+import { opensAs, useSharedOffered } from "../src/shared-conversation/offered";
+import { SharedConversation } from "../src/shared-conversation/shared-conversation";
 import { readLiveCheckIn } from "../src/shared-copy/tool-name";
 import { shownMessages } from "../src/shown-messages";
 import { originLine, sentFrom } from "../src/turn-origin-line";
+import { useBrowserWaits } from "../src/use-browser-wait";
 import { useLoad } from "../src/use-load";
 import { watchConversationLive } from "../src/watch-conversation";
 import { dayAndTime } from "../src/when";
@@ -273,11 +283,17 @@ type Item =
       steps: ConversationMessage[];
       going?: string;
     }
-  | { kind: "approval"; key: string; request: Approval };
+  | { kind: "approval"; key: string; request: Approval }
+  // A Bot's computer waiting on the person (../src/browser-wait.ts).
+  | { kind: "browserWait"; key: string; wait: OpenWait };
+
+type OpenWait = Extract<BrowserWait, { state: "open" }>;
+type EndedWait = Extract<BrowserWait, { state: "ended" }>;
 
 type MessageItem = Extract<Item, { kind: "message" }>;
 
 const NO_ITEMS: Item[] = [];
+const NO_BOTS: readonly string[] = [];
 const NO_MESSAGES: readonly ConversationMessage[] = [];
 const NO_PAGES: readonly { messages: readonly ConversationMessage[] }[] = [];
 
@@ -310,7 +326,8 @@ const keyOf = (item: Item) => item.key;
 function stepsOf(message: ConversationMessage): ConversationMessage[] | null {
   // An app the step couldn't use is drawn as its card, on a row of its own (../src/app-access.ts).
   if (message.role === "tool") return cardOf(message.text) ? null : [message];
-  if (drawable(message).length > 0) return null;
+  if (drawable(message).length > 0 || savedCards(message).length > 0)
+    return null;
   if (
     message.role === "bot" &&
     !message.text &&
@@ -449,17 +466,48 @@ export default function ConversationScreen() {
 /**
  * A conversation: its own screen on a phone, and on a big screen (iPhone Duo open) also the pane beside
  * the Chats list (`inPane`), where there is no way back to draw and the route's own header is the list's.
+ *
+ * A shared conversation opens as one (../src/shared-conversation/) for a person the server offers them to; to anyone
+ * else it is a plain group, as the web app opens it. Both read the conversation under one key, so choosing reads
+ * nothing twice.
  */
-export function Conversation({
+export function Conversation(props: {
+  channelId: string;
+  agentId?: string;
+  draft?: string;
+  inPane?: boolean;
+}) {
+  const { data: session } = authClient.useSession();
+  const offered = useSharedOffered(Boolean(session));
+  const conversation = useLoad(
+    queries.conversation(props.channelId ?? ""),
+    Boolean(session && props.channelId),
+  ).data?.conversation;
+  if (conversation && opensAs(conversation, offered) === "shared")
+    return (
+      <SharedConversation
+        channelId={props.channelId}
+        conversation={conversation}
+        me={session?.user.id}
+        inPane={props.inPane}
+      />
+    );
+  return <PlainConversation {...props} offered={offered} />;
+}
+
+function PlainConversation({
   channelId,
   agentId: requestedAgentId,
   draft,
   inPane = false,
+  offered,
 }: {
   channelId: string;
   agentId?: string;
   draft?: string;
   inPane?: boolean;
+  /** Shared conversations are offered to the person: a chat with one Bot offers Add people. */
+  offered: boolean;
 }) {
   const { data: session, isPending } = authClient.useSession();
   const [agentId, setAgentId] = useState("");
@@ -520,8 +568,13 @@ export function Conversation({
           : (conversation.botIds[0] ?? ""),
       );
   }, [conversation, agentId, requestedAgentId]);
-  // Two or more Bots is a group: one transcript for all of them, read and written without naming one Bot.
-  const isGroup = (conversation?.botIds.length ?? 0) > 1;
+  /*
+   * Two or more Bots is a group: one transcript for all of them, read and written without naming one Bot. So is a
+   * shared conversation shown to a person it isn't offered to, one Bot or more, as the web app opens it.
+   */
+  const isGroup = conversation
+    ? opensAs(conversation, false) === "group"
+    : false;
   const person = session?.user.id;
   // The newest page: read whole the first time, then brought up to date as the socket says it moved, a run's end among
   // it, never on a timer, asking only for what was said since (../src/newest-messages.ts).
@@ -850,7 +903,8 @@ export function Conversation({
   const newestId = newest?.[0]?.id;
   useEffect(() => {
     if (inFront && channelId && newestId)
-      void markConversationRead(ORGANIZATION_ID, channelId).catch(() => {});
+      // Read in every list at once, then told to the server (src/conversation-read.ts).
+      void readConversation(channelId).catch(() => {});
   }, [inFront, channelId, newestId]);
   const botIds = conversation?.botIds;
   const botList = bots.data;
@@ -956,27 +1010,7 @@ export function Conversation({
    * the Bots' names.
    */
   const readReport = useCallback<NonNullable<DrawnSetting["readReport"]>>(
-    async (botId, name, args) => {
-      try {
-        const result = await callComponentFunction(
-          ORGANIZATION_ID,
-          botId || agentId,
-          "showActivityReport",
-          { function: name, arguments: args },
-        );
-        return result.allowed
-          ? { allowed: true, data: result.data }
-          : { allowed: false, reason: result.reason ?? undefined };
-      } catch (failure) {
-        return {
-          allowed: false,
-          reason:
-            failure instanceof Error
-              ? failure.message
-              : "Couldn't read that data. Try again in a moment.",
-        };
-      }
-    },
+    (botId, name, args) => readReportAs(botId || agentId, name, args),
     [agentId],
   );
   const botName = useCallback(
@@ -1115,8 +1149,9 @@ export function Conversation({
     ({ item }) =>
       item.kind === "day" ? (
         <MessageDay label={item.label} />
-      ) : item.kind ===
-        "steps" ? // Drawn by the list, which knows the calls the steps are named from (Transcript).
+      ) : item.kind === "steps" ||
+        item.kind ===
+          "browserWait" ? // Drawn by the list, which knows the calls the steps are named from and reads the computer (Transcript).
       null : item.kind === "approval" ? (
         <ApprovalHere
           request={item.request}
@@ -1234,6 +1269,12 @@ export function Conversation({
       orbRef={headerOrb}
     />
   ) : null;
+  // A task's own conversation, by the Tasks list the phone holds (never read just for this).
+  const aTasksOwn = Boolean(
+    queryClient
+      .getQueryData<Task[]>(queries.tasks().queryKey)
+      ?.some((task) => task.conversationId === channelId),
+  );
   // The Bot at work here, owed a reply, or Continue on its way: OpenBot's note on a stopped run offers nothing then.
   const continueBusy = continuing || working || owed;
   const canSend = Boolean(conversation?.active && (agentId || isGroup));
@@ -1377,6 +1418,8 @@ export function Conversation({
               readAnswers={readAnswers}
               readReport={readReport}
               botName={botName}
+              botIds={botIds ?? NO_BOTS}
+              signedIn={Boolean(session)}
               renderItem={renderItem}
               header={header}
               footer={footer}
@@ -1507,6 +1550,25 @@ export function Conversation({
         </Animated.View>
         <HidingHeader shown={hiding.shown} back={!inPane}>
           {heading}
+          {/*
+           * Add people starts a new shared conversation with this Bot and the people picked, as ChatGPT and Teams
+           * start a group chat from a one-to-one chat; this one stays private. Only for a person the server offers
+           * shared conversations to, and not on a task's own conversation, as the web app's.
+           */}
+          {offered && conversation && !isGroup && !aTasksOwn ? (
+            <View className="absolute right-4">
+              <IconButton
+                icon={IconUserPlus}
+                label="Add people"
+                onPress={() =>
+                  router.push({
+                    pathname: "/new-conversation",
+                    params: { from: channelId },
+                  })
+                }
+              />
+            </View>
+          ) : null}
         </HidingHeader>
       </SideSafe>
     </Screen>
@@ -1529,6 +1591,8 @@ const Transcript = memo(function Transcript({
   readAnswers,
   readReport,
   botName,
+  botIds,
+  signedIn,
   renderItem,
   header,
   footer,
@@ -1555,6 +1619,9 @@ const Transcript = memo(function Transcript({
   readAnswers: ReadonlyMap<string, Answer>;
   readReport: DrawnSetting["readReport"];
   botName: (id: string) => string | undefined;
+  /** The Bots in the conversation, whose computers may be waiting on the person. */
+  botIds: readonly string[];
+  signedIn: boolean;
   renderItem: ListRenderItem<Item>;
   header: ReactElement | undefined;
   footer: ReactElement | undefined;
@@ -1602,31 +1669,119 @@ const Transcript = memo(function Transcript({
     if (mineItems.length) return { live: liveRowsOf(live, []).live, read };
     return liveRowsOf(live, read);
   }, [runs, newest, sending, readRows, mineItems.length]);
+  /*
+   * What a Bot's computer here waits on the person for (../src/browser-wait.ts): read from the computer, so it is here
+   * until the request is answered, the conversation opened again included. An open one is a card where the person is
+   * reading, as a decision waiting is; one that is over is a line under the step it named.
+   */
+  const waitSteps = useMemo(
+    () => waitStepsOf(newest, runs, known),
+    [newest, runs, known],
+  );
+  const browser = useBrowserWaits(botIds, waitSteps, signedIn);
+  const waitItems = useMemo<Item[]>(
+    () =>
+      browser.waits.flatMap((wait) =>
+        wait.state === "open"
+          ? [{ kind: "browserWait" as const, key: `wait:${wait.botId}`, wait }]
+          : [],
+      ),
+    [browser.waits],
+  );
+  const endedWaits = useMemo(
+    () =>
+      browser.waits.filter((wait): wait is EndedWait => wait.state === "ended"),
+    [browser.waits],
+  );
   const items = useMemo(
     () =>
-      approvalItems.length + rows.live.length + mineItems.length === 0
+      waitItems.length +
+        approvalItems.length +
+        rows.live.length +
+        mineItems.length ===
+      0
         ? (rows.read as Item[])
-        : [...approvalItems, ...rows.live, ...mineItems, ...rows.read],
-    [approvalItems, rows, mineItems],
+        : [
+            ...waitItems,
+            ...approvalItems,
+            ...rows.live,
+            ...mineItems,
+            ...rows.read,
+          ],
+    [waitItems, approvalItems, rows, mineItems],
   );
+  const { cancel, cancelling, problem } = browser;
   // A run of steps is said in the words of the calls the socket carried, which can come after its messages; a step
   // still under way, as what the Bot is doing now.
   const drawRow = useCallback<ListRenderItem<Item>>(
-    (info) =>
-      info.item.kind === "steps" ? (
-        info.item.going ? (
+    (info) => {
+      const item = info.item;
+      if (item.kind === "browserWait") {
+        const wait = item.wait;
+        const requestId = wait.requestId;
+        return (
+          <ComputerWaitCard
+            botName={botName(wait.botId)?.trim() || "Your Bot"}
+            {...(wait.reason ? { reason: wait.reason } : {})}
+            holding={wait.holding}
+            busy={cancelling}
+            {...(problem ? { error: problem } : {})}
+            onTakeControl={() =>
+              router.push({
+                pathname: "/computer",
+                params: { botId: wait.botId },
+              })
+            }
+            {...(requestId
+              ? { onCancel: () => void cancel(wait.botId, requestId) }
+              : {})}
+          />
+        );
+      }
+      if (item.kind !== "steps") return renderItem(info);
+      if (item.going)
+        return (
           <MessageWorking
             seed={speaker.seed}
             name={speaker.name}
-            label={`${info.item.going}…`}
+            label={`${item.going}…`}
           />
-        ) : (
-          <StepsLine steps={stepLines(info.item.steps, known)} />
-        )
-      ) : (
-        renderItem(info)
-      ),
-    [renderItem, known, speaker],
+        );
+      // A request from the computer that is over, under the step it named, while it is still the computer's last word.
+      const ended = endedWaits.find((wait) =>
+        item.steps.some(
+          (step) =>
+            step.id === wait.toolCallId ||
+            liveStepCall(step) === wait.toolCallId,
+        ),
+      );
+      const line = <StepsLine steps={stepLines(item.steps, known)} />;
+      if (!ended) return line;
+      return (
+        <View className="gap-3">
+          {line}
+          <ComputerWaitEnded
+            title={ended.ended.title}
+            done={ended.ended.done}
+            {...(ended.reason ? { reason: ended.reason } : {})}
+          />
+        </View>
+      );
+    },
+    [
+      renderItem,
+      known,
+      speaker,
+      botName,
+      cancel,
+      cancelling,
+      problem,
+      endedWaits,
+    ],
+  );
+  const drawnFrom = useMemo(
+    () => ({ known, endedWaits, cancelling, problem }),
+    [known, endedWaits, cancelling, problem],
   );
   // The cards' setting changes only when what it says does, so a card is drawn again only when it changes.
   const arrivingNow = useLive(store, arriving, sameSet);
@@ -1688,8 +1843,9 @@ const Transcript = memo(function Transcript({
             className="flex-1"
             inverted
             data={items}
-            // A run of steps is named from the calls, which can change while its messages don't.
-            extraData={known}
+            // A run of steps is named from the calls, and a computer's request is read from the computer: either can
+            // change while the messages don't.
+            extraData={drawnFrom}
             keyExtractor={keyOf}
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
@@ -1827,8 +1983,10 @@ const MessageLine = memo(function MessageLine({
   if (message.role === "bot") {
     const unfinished =
       message.status === "queued" || message.status === "running";
-    // The cards the Bot drew in this message, under what it said, in the order it drew them.
-    const drew = drawable(message).length > 0;
+    // The cards the Bot drew in this message, under what it said, in the order it drew them. A group's reply saves its
+    // steps (a group lists no tool lines): an app it couldn't use or an item it raised is drawn from them, as its card.
+    const raisedCards = savedCards(message);
+    const drew = drawable(message).length > 0 || raisedCards.length > 0;
     if (unfinished && !message.text && !drew)
       return (
         <MessageWorking
@@ -1843,6 +2001,14 @@ const MessageLine = memo(function MessageLine({
           {message.text ? (
             <Message from="bot" text={message.text} streaming={unfinished} />
           ) : null}
+          {raisedCards.map((card) => (
+            <StepCard
+              key={card.id}
+              text={card.text}
+              stepId={card.id}
+              here={here}
+            />
+          ))}
           {drew ? <DrawnCards message={message} /> : null}
         </View>
       ) : null;
@@ -1942,10 +2108,8 @@ const MessageLine = memo(function MessageLine({
     return said ?? <ToolLine count={0} />;
   }
   if (message.role === "tool") {
-    const card = appPromptOf(message.text);
-    if (card) return <AppAccessCard card={card} stepId={message.id} />;
-    const raised = suggestedItemOf(message.text);
-    if (raised) return <NextStepCard itemId={raised} here={here} />;
+    if (cardOf(message.text))
+      return <StepCard text={message.text} stepId={message.id} here={here} />;
     return message.text ? (
       <MessageEvent icon={IconTool} text={message.text} />
     ) : (
@@ -2037,41 +2201,16 @@ const ApprovalHere = memo(function ApprovalHere({
       caption={card.caption}
       busy={busy}
       error={error}
-      options={approvalChoices(request.action).map((choice) => ({
-        value: choice,
-        label: decisionLabel(request.action, choice),
-        description: DECISION_WORDS[choice].description,
-      }))}
+      options={approvalChoices(request.action, request.allowedDecisions).map(
+        (choice) => ({
+          value: choice,
+          label: decisionLabel(request.action, choice),
+          description: decisionDescription(request.action, choice),
+        }),
+      )}
       onSubmit={(choice) => void onDecide(request.id, choice as PhoneDecision)}
     >
-      {card.stacked ? (
-        // A routine's Run now, as the web card and Needs you show it: what happens, then what the
-        // run does and where it posts, each label over its value.
-        <View className="gap-2">
-          {card.lead ? (
-            <Text className="text-sm leading-5">{card.lead}</Text>
-          ) : null}
-          {card.lines.map((line) => (
-            <View key={line.label} className="gap-0.5">
-              <Text variant="caption" tone="muted">
-                {line.label}
-              </Text>
-              <Text className="text-sm leading-5">{line.value}</Text>
-            </View>
-          ))}
-        </View>
-      ) : card.lines.length ? (
-        <View className="gap-1">
-          {card.lines.map((line) => (
-            <View key={line.label} className="flex-row gap-3">
-              <Text tone="muted" className="w-20 text-sm leading-5">
-                {line.label}
-              </Text>
-              <Text className="flex-1 text-sm leading-5">{line.value}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
+      <ApprovalLines card={card} />
     </DecisionCard>
   );
 });

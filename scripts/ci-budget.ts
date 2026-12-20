@@ -164,6 +164,12 @@ export type WorkflowBudget = {
   /** A push to a pull request: its median minutes and runner minutes over its last pushes. */
   "pull requests"?: { run: number; "runner minutes": number };
   jobs: Record<string, number>;
+  /**
+   * Jobs that only wait, by name: main's `settle` (scripts/ci-settle.ts) sleeps until its batch may
+   * start. Their time is counted as a wait for a runner is: never in a job's sample, nor in the whole
+   * run's minutes (`runMinutes`). Their runner minutes still count.
+   */
+  waits?: { jobs: string[]; why: string };
   limits?: Override;
 };
 
@@ -1141,9 +1147,11 @@ export function samplesOf(
       ...(config === undefined ? {} : { config }),
     };
   };
+  const waits = new Set(own?.file?.workflows[run.name]?.waits?.jobs ?? []);
   const slowest = new Map<string, number>();
   for (const job of jobs) {
     if (job.conclusion !== "success" || where === "pull requests") continue;
+    if (waits.has(job.name)) continue;
     const took = minutes(job.started_at, job.completed_at);
     if (took === undefined) continue;
     const key = jobKey(job.name);
@@ -1158,7 +1166,7 @@ export function samplesOf(
     // Main's runs, the merge queue's and pull requests' run different jobs (main's only build what
     // the queue did not, a pull request's only what its change needs), so each is a run of its own
     // shape, with its own median.
-    const { busy, runner } = runMinutes(ran);
+    const { busy, runner } = runMinutes(ran, waits);
     const whole = `(whole run ${IN[where]})`;
     const cost = `(runner minutes ${IN[where]})`;
     if (busy > 0) samples.set(whole, sample(whole, busy));
@@ -1354,6 +1362,7 @@ export function treeAt(
   if (
     git(["cat-file", "-e", `${sha}^{commit}`]).exitCode !== 0 &&
     git([
+      // not a download: an optional read; a commit out of reach leaves treeAt undefined, which its callers handle
       "fetch",
       "--quiet",
       "--no-tags",
@@ -1388,10 +1397,19 @@ const READY_WITHIN_MS = 5_000;
  * on its runner, added up. `busy` is the run's minutes from first job to last as they would have
  * been with a runner always free: each job's queue is taken out of it and of every job after it in
  * its chain (the job whose end it was created at, and so on back). A job read without `created_at`
- * counts as having waited for nothing.
+ * counts as having waited for nothing. A job in `waits` only waits (WorkflowBudget's `waits`): all
+ * of its time is taken out, as a runner's queue is.
  */
-export function runMinutes(jobs: Job[]): { busy: number; runner: number } {
-  type Timed = { created: number; started: number; completed: number };
+export function runMinutes(
+  jobs: Job[],
+  waits: ReadonlySet<string> = new Set(),
+): { busy: number; runner: number } {
+  type Timed = {
+    created: number;
+    started: number;
+    completed: number;
+    waits: boolean;
+  };
   const timed: Timed[] = jobs
     .filter((j) => j.started_at && j.completed_at)
     .map((j) => {
@@ -1401,6 +1419,7 @@ export function runMinutes(jobs: Job[]): { busy: number; runner: number } {
         created: Math.min(created, started),
         started,
         completed: Date.parse(j.completed_at as string),
+        waits: waits.has(j.name),
       };
     })
     .filter((j) => j.completed >= j.started)
@@ -1421,7 +1440,8 @@ export function runMinutes(jobs: Job[]): { busy: number; runner: number } {
         before = other;
     carried.set(
       job,
-      (before ? (carried.get(before) ?? 0) : 0) + (job.started - job.created),
+      (before ? (carried.get(before) ?? 0) : 0) +
+        ((job.waits ? job.completed : job.started) - job.created),
     );
   }
   const first = Math.min(...timed.map((j) => j.created));
@@ -1546,7 +1566,13 @@ export function measure(
 ): Measured[] {
   const ledger = recorded
     .filter(({ run }) => run.name === workflow && timed(run))
-    .sort((a, b) => a.run.created_at.localeCompare(b.run.created_at))
+    // Oldest first: by creation, then id, as scripts/run-order.ts orders runs. Inline, not imported:
+    // a repository that shares this file may check it out alone, without its neighbours.
+    .sort(
+      (a, b) =>
+        Date.parse(a.run.created_at) - Date.parse(b.run.created_at) ||
+        a.run.id - b.run.id,
+    )
     .reduce<Ledger>(
       (so, { run, jobs }) => fold(so, run, jobs, ownOf?.(run), current),
       { jobs: {} },

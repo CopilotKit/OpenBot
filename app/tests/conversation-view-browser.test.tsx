@@ -8,6 +8,7 @@ import { ListOrganizationsResponse } from "@/lib/api/generated/organizations/org
 import { personBody } from "./accounts-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * THE APP TELLS THE SERVER WHICH CONVERSATION IS ON SCREEN, AND WHETHER THE PERSON CAN SEE IT, in a
@@ -172,7 +173,7 @@ function marksModule(): string {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "conversation-view-browser.fixture.tsx"),
     ],

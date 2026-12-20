@@ -10,6 +10,7 @@ import {
 } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Home holds still while it loads.
@@ -81,7 +82,7 @@ function marksModule(): string {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "home-holds-still.fixture.tsx")],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -241,6 +242,8 @@ const bot = {
   visibility: "public",
   id: "terra-bot",
   runsOnOpenBotModel: true,
+  // The person's own General Assistant: the Bot a message nobody was named for goes to.
+  packageBotId: "general-assistant",
 };
 
 /**
@@ -344,7 +347,7 @@ function recordFrames() {
     const box = document.querySelector('[data-intro="box"]');
     if (heading && box) {
       const hint = [...document.querySelectorAll("p")].find((line) =>
-        line.textContent?.startsWith("OpenBot picks"),
+        line.textContent?.endsWith("Type @ to choose."),
       );
       const hidden = !hint || getComputedStyle(hint).visibility === "hidden";
       frames.push({
@@ -553,7 +556,8 @@ describe.concurrent.skipIf(!asked)("Home while it loads", () => {
               if (!first || !last) throw new Error("no frame was recorded");
               expect(first.hint?.visibility).toBe("hidden");
               expect(last.hint?.visibility).toBe("visible");
-              expect(last.hint?.text).toContain("OpenBot picks the right Bot");
+              // Names the default Bot once there is one.
+              expect(last.hint?.text).toMatch(/^.+ answers\./);
               expect(Math.abs(last.boxHeight - first.boxHeight)).toBeLessThan(
                 0.5,
               );

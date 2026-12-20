@@ -16,6 +16,7 @@ import { scheme } from "../../tokens/src/scheme";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A destructive or warning alert, and a destructive button, read as red and as amber in dark as
@@ -75,7 +76,7 @@ function enough(tone: "destructive" | "warning"): number {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "status-fill-paint.fixture.tsx")],
     target: "browser",
     define: {

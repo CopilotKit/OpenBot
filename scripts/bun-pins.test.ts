@@ -1,6 +1,7 @@
 /**
  * ONE BUN. Every place the repository names a Bun version names the same one: the `packageManager`
- * in package.json. That is every setup-bun step in a workflow or action, Renovate's constraint, every
+ * in package.json. That is CI's pin (.github/actions/setup-bun/bun.sh, which every workflow and
+ * action installs Bun through, with each runner's zip SHA-256 beside it), Renovate's constraint, every
  * oven/bun image (by tag and digest, never a floating tag or a bare digest), and every Bun release
  * download. A pin left behind on an upgrade runs that job, image or install on the old Bun while the
  * rest moved on, and nothing else notices: an upgrade from 1.4.3 to 1.4.5 touched about fifty lines.
@@ -65,6 +66,14 @@ function pins(): { at: string; says: string; ok: boolean }[] {
           says: `bun-version ${match[1]}`,
           ok: match[1] === BUN,
         });
+      // CI's one pin (.github/actions/setup-bun/bun.sh, which every job installs Bun through).
+      for (const match of line.matchAll(/^VERSION=["']?([^\s"'#]+)/g))
+        if (path.endsWith("/.github/actions/setup-bun/bun.sh"))
+          found.push({
+            at: at(index),
+            says: `bun.sh VERSION=${match[1]}`,
+            ok: match[1] === BUN,
+          });
       if (/uses:\s*oven-sh\/setup-bun@/.test(line)) {
         const step = lines.slice(index + 1, index + 8).join("\n");
         if (!/\bbun-version:/.test(step))
@@ -119,10 +128,13 @@ test("package.json names one exact Bun", () => {
 
 test("every Bun pin names the Bun package.json names", () => {
   const all = pins();
-  // The scan finds the pins it is meant to: if it found none, it would pass on anything.
+  // The scan finds the pins it is meant to: if it found none, it would pass on anything. CI's Bun
+  // is pinned once, in setup-bun's bun.sh.
   expect(
-    all.filter((pin) => pin.says.startsWith("bun-version")).length,
-  ).toBeGreaterThan(20);
+    all
+      .filter((pin) => pin.says.startsWith("bun.sh VERSION="))
+      .map((pin) => pin.at.replace(/:\d+$/, "")),
+  ).toEqual([".github/actions/setup-bun/bun.sh"]);
   expect(all.some((pin) => pin.says.startsWith("oven/bun:"))).toBe(true);
   expect(
     all.filter((pin) => !pin.ok).map((pin) => `${pin.at}: ${pin.says}`),

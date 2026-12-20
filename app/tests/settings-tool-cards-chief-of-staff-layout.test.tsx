@@ -14,6 +14,7 @@ import {
   chiefOfStaffWaitingRequests,
 } from "./settings-tool-cards-chief-of-staff.calls";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * `manage_chief_of_staff`'s cards hold their layout in a conversation and read as the screens they
@@ -55,7 +56,7 @@ function answer(path: string): unknown {
 }
 
 async function bundle(fixture: string): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, fixture)],
     target: "browser",
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

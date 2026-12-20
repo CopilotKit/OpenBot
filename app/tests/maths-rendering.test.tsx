@@ -5,6 +5,7 @@ import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * Maths a Bot writes is drawn as formulas, everywhere its words are drawn: a reply, a task's thread,
@@ -52,7 +53,7 @@ const SET_APART = "\\approx 489.15";
 
 /** The fixture and what it imports, KaTeX's stylesheet and fonts among them, built for a browser. */
 async function bundle(): Promise<Map<string, { type: string; body: Blob }>> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "maths-rendering.fixture.tsx")],
     target: "browser",
     naming: { entry: "fixture.[ext]", asset: "[name].[ext]" },

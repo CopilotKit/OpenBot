@@ -1614,7 +1614,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U openbot -d openbot"]
+      test: ["CMD", "pg_isready", "-U", "openbot", "-d", "openbot"]
       interval: 1s
       timeout: 5s
       retries: 60

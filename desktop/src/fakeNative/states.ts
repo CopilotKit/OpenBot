@@ -187,7 +187,30 @@ function createStates(where: Where): States {
   // `-short-disk`: on a Mac with less free disk than first setup needs (27 GB against 40 GiB), as
   // two Macs on 1.2.22 had. The shell checks that room only for first setup (`window_terms`).
   const licenceShortDisk = where.hash === "#licence-ended-short-disk";
-  const licenceEnded = where.hash === "#licence-ended" || licenceShortDisk;
+  // `?short-disk` and `?short-memory`: the Account step's check finds Docker Desktop too small, with
+  // the figures a Mac reports with Docker's 64 GB disk 12 GB free (the CLI asks 15 GB and 5% of the
+  // disk), or with Docker's memory limit at 4 GB, which leaves its containers 3.6 GB.
+  const accountShort =
+    where.search === "?short-disk"
+      ? "disk"
+      : where.search === "?short-memory"
+        ? "memory"
+        : null;
+  // `#licence-elsewhere`: the licence is Globex's, and the CopilotKit sign-in was moved to Acme in
+  // a terminal, as on a Mac on 1.2.23. The shell doesn't send a renewal that would be refused
+  // (`local_eval::renew_checked`), and says so until the person signs in to Globex.
+  // `#licence-unverified`: the licence service refuses it with the sign-in in the licence's own
+  // organization, as for a licence it withdrew.
+  const licenceElsewhere = where.hash === "#licence-elsewhere";
+  const licenceUnverified = where.hash === "#licence-unverified";
+  let signedInToLicence = false;
+  // Whether the browser has the licence's organization open, which the approval page signs in to.
+  let browserOnLicence = false;
+  const licenceEnded =
+    where.hash === "#licence-ended" ||
+    licenceShortDisk ||
+    licenceElsewhere ||
+    licenceUnverified;
   let licenceRenewed = false;
   // Found running by the launch is a relaunch too: an installation set up and started before.
   const relaunch =
@@ -722,11 +745,30 @@ function createStates(where: Where): States {
         return installing
           ? installed
           : new Promise((resolve) => setTimeout(() => resolve(null), 50));
+      // The organization chooser, opened from the card: the browser now signs in to Globex.
+      case "plugin:opener|open_url":
+        if (
+          licenceElsewhere &&
+          typeof args?.url === "string" &&
+          args.url.endsWith("/org")
+        )
+          browserOnLicence = true;
+        return null;
       case "sign_in_to_copilotkit":
         if (slowCheck)
           return new Promise((resolve) =>
             setTimeout(() => resolve({ signedIn: true }), 1500),
           );
+        // As the real CLI: a sign-in that still works is kept, with no browser, in its own
+        // organization (`already_authenticated`), unless OpenBot signs it out first. The approval
+        // page then signs in to the organization the browser has open.
+        if (licenceElsewhere) {
+          if (args?.switchAccount !== true)
+            return { signedIn: true, alreadySignedIn: true };
+          signedInToLicence = browserOnLicence;
+          return { signedIn: true, alreadySignedIn: false };
+        }
+        signedInToLicence = true;
         return signingIn ? new Promise(() => {}) : { signedIn: true };
       case "copilotkit_sign_in_page":
         return signingIn
@@ -739,6 +781,17 @@ function createStates(where: Where): States {
         return true;
       case "local_eval_terms":
         if (pausing) return { status: "engine-not-ready" };
+        if (accountShort)
+          return {
+            status: "engine-too-small",
+            podman: false,
+            cpu: false,
+            memory: accountShort === "memory",
+            disk: accountShort === "disk",
+            ...(accountShort === "disk"
+              ? { diskGb: "12", neededGb: "19" }
+              : {}),
+          };
         if (licenceShortDisk && args?.renewal !== true)
           return {
             status: "engine-too-small",
@@ -761,6 +814,30 @@ function createStates(where: Where): States {
         return setUp;
       // `local renew`: refused for the agreement until the person accepted it in the window.
       case "renew_local_eval":
+        if (licenceElsewhere && !signedInToLicence)
+          return {
+            outcome: "blocked",
+            stack: null,
+            reason: "other-organization",
+            readiness: "unknown",
+            licence: "unknown",
+            licenceExpiresAt: null,
+            licenceOrganization: "Globex",
+            signedInOrganization: "Acme",
+            checksPassed: false,
+          };
+        if (licenceUnverified)
+          return {
+            outcome: "failed",
+            stack: null,
+            reason: "licence-unverified",
+            readiness: "unknown",
+            licence: "unknown",
+            licenceExpiresAt: null,
+            licenceOrganization: "Acme",
+            signedInOrganization: "Acme",
+            checksPassed: false,
+          };
         if (typeof args?.acceptedEulaVersion !== "string")
           return {
             outcome: "blocked",

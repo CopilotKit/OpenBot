@@ -6,6 +6,7 @@ import { compile } from "tailwindcss";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The frame drawn while the sign-in checks run lines up with the real one.
@@ -66,7 +67,7 @@ function marksModule(): string {
 }
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "app-frame-skeleton-still.fixture.tsx"),
     ],

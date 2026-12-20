@@ -47,8 +47,8 @@ import {
 import { cancelUpload, wasCancelled } from "@/lib/channels/upload-progress";
 import { attachmentLimitsNow } from "@/lib/deployment/attachment-limits-now";
 import type { ComposerAttachmentLimits } from "@/lib/deployment/queries";
-import { newId } from "@/lib/new-id";
 import { useTypeToFocus, writeAtCaret } from "@/lib/hotkeys/type-to-focus";
+import { newId } from "@/lib/new-id";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { cn } from "@/lib/utils";
 import { Button } from "../../ui/button";
@@ -231,6 +231,8 @@ export type ComposerProps = {
    * `text-lg`) goes through here, where tailwind-merge lets it beat the built-in `text-sm`.
    */
   editorClassName?: string;
+  /** Every @ chip is kept and sent (a shared conversation), rather than only the newest one. */
+  severalAgents?: boolean;
   compact?: boolean;
   voiceCall?: { active: boolean; supported: boolean; onStart(): void };
   /**
@@ -260,6 +262,12 @@ export type ComposerProps = {
    * before sending, such as the model its first message runs on.
    */
   onAddressedChange?: (agentId: string | null) => void;
+  /**
+   * The Bot the box's words speak to by name with no `@` ("Chief of Staff, plan my week"), or null,
+   * for a box whose send picks that Bot (`pickBotFor`): `onAddressedChange` is told it too, so the
+   * screen names and offers the models of the Bot the message will go to.
+   */
+  addressedByWords?: (text: string) => string | null;
   /**
    * Park this message until the turn in flight is over, instead of refusing the keystroke.
    *
@@ -433,6 +441,8 @@ export type ComposerProps = {
    * else (`type-to-focus.ts`), as ChatGPT's does: a conversation's box, and Home's.
    */
   takesPageTyping?: boolean;
+  /** The person's words changed: a shared conversation tells the others they are typing. */
+  onTyping?: () => void;
 };
 
 /**
@@ -528,9 +538,11 @@ export function Composer({
   dictates = true,
   spinsWhileSending = false,
   oneLine = false,
+  onTyping,
   className,
   editorClassName,
   compact = false,
+  severalAgents = false,
   voiceCall,
   modelPicker,
   agents = [],
@@ -538,6 +550,7 @@ export function Composer({
   commands = NO_COMMANDS,
   onSubmit,
   onAddressedChange,
+  addressedByWords,
   onQueue,
   onStop,
   disabled = false,
@@ -1968,6 +1981,8 @@ export function Composer({
   agentsRef.current = agents;
   const commandsRef = useRef(commands);
   commandsRef.current = commands;
+  const severalAgentsRef = useRef(severalAgents);
+  severalAgentsRef.current = severalAgents;
   const [triggers] = useState(() =>
     buildTriggers({
       agents: () => agentsRef.current,
@@ -1979,7 +1994,8 @@ export function Composer({
       lockedTo(toDraft(withoutLocked(value, lockedAgent), staged), lockedAgent),
     [lockedAgent, staged, value],
   );
-  const addressed = draft.agentId;
+  // A Bot named with `@` (or the locked one), else the one the words speak to by name, if asked.
+  const addressed = draft.agentId ?? addressedByWords?.(draft.text) ?? null;
   const onAddressedChangeRef = useRef(onAddressedChange);
   onAddressedChangeRef.current = onAddressedChange;
   useEffect(() => {
@@ -2015,16 +2031,25 @@ export function Composer({
    */
   const tooManyStaged = overCap(draft);
 
+  // The words last seen, so a change that only moves the caret or a chip is not typing.
+  const typedText = useRef(toDraft(value).text);
+  const typingRef = useRef(onTyping);
+  typingRef.current = onTyping;
   const handleChange = useCallback(
     (next: Segment[]) => {
       // Typing while live dictation listens stops it at once and keeps the box as it is: the
       // recognizer's later words would otherwise write over what was just typed.
       dictation.live.session.release();
       const { segments, actions } = applyCommandChips(
-        enforceSingleAgent(next),
+        enforceSingleAgent(next, { several: severalAgentsRef.current }),
         commandsRef.current,
       );
       setValue(segments);
+      const typed = toDraft(segments).text;
+      if (typed !== typedText.current) {
+        typedText.current = typed;
+        if (typed.trim() !== "") typingRef.current?.();
+      }
       // Run after the commit so an action that navigates or opens a panel is not fighting the
       // editor's own state update for the same tick.
       for (const action of actions) {
@@ -2351,7 +2376,7 @@ export function Composer({
 
   /*
    * THE CARET GOES ON TO THE BOX THAT TAKES THIS ONE'S PLACE. A message sent from home opens the
-   * "Picking a Bot" placeholder and then the conversation, each with a box of its own, and the
+   * placeholder (`/start`) and then the conversation, each with a box of its own, and the
    * caret was left behind with the box it was in: somebody who kept typing typed into nothing until
    * they clicked the new box. ChatGPT keeps the caret in its box from the first message on, and
    * moves typing done outside it into it. So a box that goes while it has the caret hands it on, and

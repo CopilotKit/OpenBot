@@ -6,6 +6,7 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { saveFile } from "@/lib/downloads";
 import { AskTheTrail, AuditAnswerNote } from "@/components/audit/ask-the-trail";
 import {
   type AuditEvent,
@@ -594,15 +595,10 @@ export function AuditPage({
       );
       // A file that stopped early must say so, or it reads as the whole trail.
       if (file.truncatedAt) setExportCapped(file.truncatedAt);
-      const blob = new Blob([file.csv], { type: "text/csv;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `audit-events-${new Date().toISOString().slice(0, 10)}.csv`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(url);
+      saveFile({
+        name: `audit-events-${new Date().toISOString().slice(0, 10)}.csv`,
+        blob: new Blob([file.csv], { type: "text/csv;charset=utf-8" }),
+      });
     } catch (error) {
       setExportError(
         failureOf(error, "Couldn't export these events. Try again."),

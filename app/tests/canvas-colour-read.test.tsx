@@ -15,6 +15,7 @@ import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * A COLOUR THAT CAN'T BE READ BACK OFF A CANVAS IS A COLOUR NOT HAD, NEVER A BROKEN SCREEN.
@@ -60,7 +61,7 @@ const PIXEL_READ_FAILS = `CanvasRenderingContext2D.prototype.getImageData = func
 };`;
 
 async function bundle(): Promise<Map<string, { type: string; body: Blob }>> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [join(import.meta.dir, "canvas-colour-read.fixture.tsx")],
     target: "browser",
     naming: { entry: "fixture.[ext]", asset: "[name].[ext]" },
@@ -102,9 +103,14 @@ function candidates(): string[] {
   const read = (path: string) => {
     if (statSync(path).isDirectory())
       for (const name of readdirSync(path)) read(join(path, name));
-    else if (/\.tsx?$/.test(path))
-      for (const word of readFileSync(path, "utf8").split(/[\s"'`{}()]+/))
+    else if (/\.tsx?$/.test(path)) {
+      const source = readFileSync(path, "utf8");
+      for (const word of source.split(/[\s"'`{}()]+/))
         if (word) words.add(word);
+      // And whole, as a class list splits, so a class with brackets in it is drawn too
+      // (artifact-kinds-browser.test.tsx says what was missed without it).
+      for (const word of source.split(/[\s"'`]+/)) if (word) words.add(word);
+    }
   };
   for (const path of [
     "src/components/artifacts/kinds/diagram.tsx",

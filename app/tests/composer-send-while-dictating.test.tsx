@@ -8,6 +8,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * FOUND IN DOGFOODING (2026-12-02). Someone dictated a message and pressed Send, and nothing
@@ -50,7 +51,7 @@ type Engine = "chromium" | "webkit";
 type Source = "web" | "desktop" | "recording";
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "composer-send-while-dictating.fixture.tsx"),
     ],

@@ -18,16 +18,22 @@ use std::path::Path;
 /**
 The script that opens the bundle once the process `$1` has exited: it waits for the process to end,
 then (at most five seconds) for LaunchServices to stop listing it as running, since `open` on a
-bundle LaunchServices still sees running brings that one forward instead of starting it. Then it runs
-`$2` (the opener) with the rest of its arguments. The paths are arguments, never part of the script,
-so no name can change what it runs.
+bundle LaunchServices still sees running brings that one forward instead of starting it. Then it
+ejects the disk image `$2` when there is one (the one a moved OpenBot came on), and runs `$3` (the
+opener) with the rest of its arguments. The paths are arguments, never part of the script, so no
+name can change what it runs.
+
+The one helper every relaunch goes through: an update's restart, Restart, and the moved app after
+Move to Applications. LetsMove relaunches a moved app the same way, a shell that waits on the old
+process with `kill -0`, then `open`s the new path.
 */
-const OPEN_ONCE_EXITED: &str = r#"pid=$1; opener=$2; shift 2
+const OPEN_ONCE_EXITED: &str = r#"pid=$1; eject=$2; opener=$3; shift 3
 while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
 tries=0
 while [ "$tries" -lt 50 ] && [ -x /usr/bin/lsappinfo ] && [ -n "$(/usr/bin/lsappinfo find pid="$pid" 2>/dev/null)" ]; do
   sleep 0.1; tries=$((tries + 1))
 done
+if [ -n "$eject" ]; then /usr/bin/hdiutil detach -quiet "$eject" || /usr/bin/hdiutil detach -quiet -force "$eject"; fi
 exec "$opener" "$@""#;
 
 /**
@@ -54,14 +60,27 @@ pub fn open_once_exited(
     args: &[OsString],
     opener: &Path,
 ) -> std::io::Result<std::process::Child> {
+    open_once_exited_ejecting(pid, bundle, args, None, opener)
+}
+
+/// `open_once_exited`, ejecting the disk image `eject` (when there is one) once the process has
+/// exited and before the bundle opens: for the app Move to Applications moved off it.
+pub fn open_once_exited_ejecting(
+    pid: u32,
+    bundle: &Path,
+    args: &[OsString],
+    eject: Option<&Path>,
+    opener: &Path,
+) -> std::io::Result<std::process::Child> {
     let mut command = std::process::Command::new("/bin/sh");
     command
-        // Not inside the bundle the update just replaced.
+        // Not inside the bundle the update just replaced, nor on the disk image to eject.
         .current_dir("/")
         .arg("-c")
         .arg(OPEN_ONCE_EXITED)
         .arg("openbot-relaunch")
         .arg(pid.to_string())
+        .arg(eject.unwrap_or(Path::new("")))
         .arg(opener)
         .args(open_arguments(bundle, args))
         .stdin(std::process::Stdio::null())

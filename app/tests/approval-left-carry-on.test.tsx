@@ -18,7 +18,7 @@ import { botComponentsPath, botComponentsResponse } from "./components-api";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * A turn the server gave up carrying on after the person's decision reads as stopped, with Carry on.
+ * A turn the server gave up carrying on after the person's decision reads as stopped, with Continue.
  *
  * FOUND IN THE NIGHTLY SOAK (long turns, 2 December), with Intelligence under load: the person allowed
  * a DM, the DM went out, and the server could not carry the conversation on after it (its lock held,
@@ -279,7 +279,7 @@ async function allowed(view: ReturnType<typeof mounting>) {
   return user;
 }
 
-test("a decision the server could not carry the conversation on from ends the turn as stopped, with Carry on, which carries it on once", async () => {
+test("a decision the server could not carry the conversation on from ends the turn as stopped, with Continue, which carries it on once", async () => {
   const view = mounting();
   const user = await allowed(view);
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
@@ -306,8 +306,8 @@ test("a decision the server could not carry the conversation on from ends the tu
     view.getAllByRole("group", { name: "How the turn ended" }),
   ).toHaveLength(1);
 
-  // Carry on: one run, which tells the Bot the DM went out and asks it to go on.
-  await user.click(within(stopped).getByRole("button", { name: "Carry on" }));
+  // Continue: one run, which tells the Bot the DM went out and asks it to go on.
+  await user.click(within(stopped).getByRole("button", { name: "Continue" }));
   expect(await view.findByText(CARRIED_ON)).toBeTruthy();
   expect(runs).toHaveLength(1);
   const [run] = runs;
@@ -320,7 +320,7 @@ test("a decision the server could not carry the conversation on from ends the tu
       (message) => message.role === "tool" && message.toolCallId === "call-dm",
     )?.content,
   ).toBe(LEFT_ANSWER);
-  // The turn is going again: no notice, and no second Carry on.
+  // The turn is going again: no notice, and no second Continue.
   await waitFor(() =>
     expect(view.queryByTestId("transcript-stopped")).toBeNull(),
   );
@@ -392,6 +392,6 @@ test("a decision the server carried the conversation on from shows no stopped no
   expect(await view.findByText(CARRIED_ON)).toBeTruthy();
   await waitFor(() => expect(view.container.querySelector(WORKING)).toBeNull());
   expect(view.queryByTestId("transcript-stopped")).toBeNull();
-  expect(view.queryByRole("button", { name: "Carry on" })).toBeNull();
+  expect(view.queryByRole("button", { name: "Continue" })).toBeNull();
   expect(runs).toHaveLength(0);
 }, 30_000);

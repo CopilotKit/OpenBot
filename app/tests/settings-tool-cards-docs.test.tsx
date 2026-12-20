@@ -9,6 +9,7 @@ import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { screenLinkLooks } from "./screen-link-style";
 import ANSWERS from "./settings-tool-cards-docs.answers.json";
+import { browserBuild } from "./browser-bundle";
 
 /**
  * The card `search_openbot_docs` draws in a conversation, in a real browser: the passages OpenBot's
@@ -74,7 +75,7 @@ describe("the answer the card reads", () => {
 });
 
 async function bundle(): Promise<string> {
-  const built = await Bun.build({
+  const built = await browserBuild({
     entrypoints: [
       join(import.meta.dir, "settings-tool-cards-docs.fixture.tsx"),
     ],

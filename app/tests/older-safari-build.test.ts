@@ -20,6 +20,7 @@ import {
 } from "@/lib/api/generated/artifacts/artifacts.msw";
 import { pickAggregators } from "../workbench/api/handlers";
 import { DEFAULT_SESSION, sessionApi } from "../workbench/session";
+import { appVite } from "./app-vite";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { test } from "./renderer-crash";
 import { expectSettled } from "../../tests/support/settled-read";
@@ -474,19 +475,9 @@ beforeAll(async () => {
   if (!dist) {
     made = mkdtempSync(join(tmpdir(), "openbot-older-safari-"));
     dist = made;
-    const build = Bun.spawn(
-      [
-        "bun",
-        "--bun",
-        "node_modules/vite/bin/vite.js",
-        "build",
-        "--outDir",
-        dist,
-        "--emptyOutDir",
-        "--logLevel",
-        "error",
-      ],
-      { cwd: APP, stdout: "inherit", stderr: "inherit" },
+    const build = appVite(
+      ["build", "--outDir", dist, "--emptyOutDir", "--logLevel", "error"],
+      { stdout: "inherit", stderr: "inherit" },
     );
     if ((await build.exited) !== 0) throw new Error("vite build failed");
   }
