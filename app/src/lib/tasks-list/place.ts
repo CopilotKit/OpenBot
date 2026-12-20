@@ -21,7 +21,16 @@ import type { TaskListEntry } from "@/lib/api/generated/model";
  * and a scheduled run's asks live in a chat of its own (ChatGPT's tasks, Grok's automations).
  */
 export type EntryPlace =
-  | { kind: "conversation"; channelId: string }
+  | {
+      kind: "conversation";
+      channelId: string;
+      /**
+       * An approval's id: the conversation is taken to its card and marks it (`showInChat`), as
+       * Microsoft Teams' activity feed jumps to the message and Slack marks a linked one. Without it,
+       * the conversation opens where it would.
+       */
+      approvalId?: string;
+    }
   | { kind: "source"; href: string }
   | { kind: "answer"; entryId: string }
   | null;
@@ -30,13 +39,20 @@ export type EntryPlace =
 export type PlacedEntry = Pick<
   TaskListEntry,
   "id" | "conversationId" | "link"
-> & {
-  pausedRun?: TaskListEntry["pausedRun"];
-};
+> &
+  Partial<Pick<TaskListEntry, "kind" | "sourceId">> & {
+    pausedRun?: TaskListEntry["pausedRun"];
+  };
 
 export function entryPlace(entry: PlacedEntry): EntryPlace {
   if (entry.conversationId)
-    return { kind: "conversation", channelId: entry.conversationId };
+    return entry.kind === "approval" && entry.sourceId
+      ? {
+          kind: "conversation",
+          channelId: entry.conversationId,
+          approvalId: entry.sourceId,
+        }
+      : { kind: "conversation", channelId: entry.conversationId };
   const source = webAddress(entry.link);
   if (source) return { kind: "source", href: source };
   if (entry.pausedRun) return { kind: "answer", entryId: entry.id };
