@@ -246,13 +246,23 @@ export function NativeOperatorLicense({
   const canRetryRead = check.at !== "current" && preparation !== "failed";
   // No answer yet: this may still be a legacy build, so it is not the license screen.
   const unknown = license.at === "unknown";
+  // The license heading and its instruction come only with the field: while preparation runs
+  // (or failed), there is nothing to type the license into yet.
   return (
     <SetupPage
-      heading={unknown ? "Checking this installation" : "Deployment license"}
+      heading={
+        unknown
+          ? "Checking this installation"
+          : readyToImport
+            ? "Deployment license"
+            : "Getting OpenBot ready on this computer"
+      }
       lede={
         unknown
           ? "OpenBot could not check this installation yet."
-          : "Enter the license your operator issued for this installation."
+          : readyToImport
+            ? "Enter the license your operator issued for this installation."
+            : "OpenBot is downloading what it needs and setting up on this computer. Then you enter the license your operator issued."
       }
       footer={
         status === "valid" && (

@@ -140,8 +140,10 @@ license](using-openbot.md#set-up-openbot-desktop-with-a-deployment-license).
   (`desktop/src/Welcome.tsx`).
 - **Deployment license instead of Account.** When the shell's
   `native_operator_license_status` answers with a status, the Account step becomes **Deployment license**
-  (`desktop/src/NativeOperatorLicense.tsx`). It says "Preparing the local installation…" while
-  Install prepares, then takes the **Operator-issued license** and **Import license**
+  (`desktop/src/NativeOperatorLicense.tsx`). While Install prepares, or after preparation fails,
+  the screen is **Getting OpenBot ready on this computer** and says "Preparing the local
+  installation…": the **Deployment license** heading and its instruction show only with the field.
+  Then it takes the **Operator-issued license** and **Import license**
   (`native_operator_license_import`). **Continue** shows once the license is valid and goes to AI.
   A failed preparation shows its problem with **Retry preparation**. A legacy build, whose shell
   has no such command, keeps its Account step. The window shows nothing while the status read is

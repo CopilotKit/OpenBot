@@ -312,6 +312,93 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
     }, 30_000);
   }
 
+  test("while preparation runs, the window never asks for a license it has no field for", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 900, height: 750 },
+    });
+    try {
+      // Every moment from the first paint where the window asks for the license with no field to
+      // type it in: a single frame counts.
+      await page.addInitScript(`
+        globalThis.__asksWithoutField = [];
+        globalThis.__headings = [];
+        new MutationObserver(() => {
+          const headings = [...document.querySelectorAll("h1, h2")].map(
+            (heading) => heading.textContent ?? "",
+          );
+          for (const said of headings)
+            if (!globalThis.__headings.includes(said))
+              globalThis.__headings.push(said);
+          const asks =
+            headings.includes("Deployment license") ||
+            (document.body?.textContent ?? "").includes("Enter the license");
+          if (asks && !document.querySelector("#native-operator-license"))
+            globalThis.__asksWithoutField.push(headings.join(" | "));
+        }).observe(document, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+        });
+      `);
+      await open(page);
+      // Preparation runs until the test ends it; the status read says "preparing" meanwhile, as
+      // the shell's does.
+      await page.evaluate(() => {
+        globalThis.__workbench?.setAnswer("prepare_installation", {
+          mode: "script",
+          run: () =>
+            new Promise((resolve) => {
+              (globalThis as { __endPrep?: () => void }).__endPrep = () =>
+                resolve(null);
+            }),
+        });
+        globalThis.__workbench?.setAnswer("native_operator_license_status", {
+          mode: "script",
+          run: () => {
+            const latest = globalThis.__workbench
+              ?.calls()
+              .filter(({ command }) => command === "prepare_installation")
+              .at(-1);
+            return { status: latest?.settled ? "missing" : "preparing" };
+          },
+        });
+      });
+      await page.getByRole("button", { name: "Install", exact: true }).click();
+      expect(await untilLatestReadSettles(page)).toBeTruthy();
+      await settled(page);
+      const during = await shown(page);
+      console.log(`while preparation runs: ${JSON.stringify(during)}`);
+      expect(during.licenseField).toBe(0);
+      expect(
+        await page.evaluate(
+          () =>
+            (globalThis as { __asksWithoutField?: string[] })
+              .__asksWithoutField,
+        ),
+      ).toEqual([]);
+      expect(during.headings).toContain(
+        "Getting OpenBot ready on this computer",
+      );
+      await page.evaluate(() =>
+        (globalThis as { __endPrep?: () => void }).__endPrep?.(),
+      );
+      await page
+        .getByLabel("Operator-issued license", { exact: true })
+        .waitFor();
+      await page.getByRole("heading", { name: "Deployment license" }).waitFor();
+      const asked = await page.evaluate(
+        () =>
+          (globalThis as { __asksWithoutField?: string[] }).__asksWithoutField,
+      );
+      console.log(
+        `asked for a license with no field: ${JSON.stringify(asked)}`,
+      );
+      expect(asked).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   test("a status read that keeps failing offers Retry, and a good read clears the problem", async () => {
     const page = await browser.newPage({
       viewport: { width: 900, height: 750 },

@@ -822,8 +822,9 @@ operator issued for the installation. Setup goes like this:
    Windows, and a Mac where this installation was already prepared ask for **20 GB of free disk
    space**. Press **Install**. The installer does not include the Computer image. OpenBot
    downloads it at the first Start (step 4).
-2. **Deployment license.** The screen says "Preparing the local installation…" while OpenBot gets
-   ready. Then paste the license your operator issued into **Operator-issued license** and press
+2. **Deployment license.** First the screen says **Getting OpenBot ready on this computer** and
+   "Preparing the local installation…" while OpenBot downloads what it needs. Then the
+   **Deployment license** screen shows. Paste the license your operator issued into **Operator-issued license** and press
    **Import license**. Once it says "Deployment license verified.", press **Continue**. If the saved
    license has expired, the screen says so: import a new one. If preparing fails, the screen says
    why, with **Retry preparation**. The window stays blank while OpenBot checks the installation.
