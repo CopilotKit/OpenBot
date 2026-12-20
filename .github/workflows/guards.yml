@@ -61,8 +61,10 @@ jobs:
         with: &guards-checkout
           # The pull request's own head (on a dispatch, its branch's head), merged onto main below.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Whole, never a partial clone: the merge below reads the files both sides changed, and a
+          # partial clone fetches each it lacks then, one connection at a time
+          # (scripts/no-partial-clones.test.ts).
           fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
       # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
       # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
@@ -90,7 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           base=$(bash scripts/guard-base.sh "$BASE_REF")
-          bash scripts/retry.sh git fetch --quiet --filter=blob:none origin "$base"
+          bash scripts/retry.sh git fetch --quiet origin "$base"
           tip=$(git rev-parse FETCH_HEAD)
           if ! git -c user.name=guards -c user.email=guards@users.noreply.github.com merge --quiet --no-edit "$tip"; then
             echo "::error title=Guards on main's tip::The pull request does not merge cleanly onto ${base}'s tip (${tip:0:9}). Update the branch."

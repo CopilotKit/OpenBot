@@ -151,7 +151,7 @@ const CLI_OUTER_BOUND_MS = 60_000;
  */
 const LOADED_GH_CALL_MS = 500;
 
-/** A promisor remote: what CI's partial-clone checkout (ci.yml, `filter: blob:none`) fetches from. */
+/** The remote CI's whole checkout (ci.yml, never a partial clone) fetches from. */
 type Remote = {
   /** Never answers, as a stalled network: each contact waits until its client is gone. */
   stalls?: boolean;
@@ -260,7 +260,7 @@ async function runActionsDecision(options: {
   /** How long each `gh` call takes first: the API of a loaded machine. */
   ghDelayMs?: number;
   /**
-   * The checkout is a partial clone of this remote, and the run's checkout proof
+   * The checkout is a clone of this remote, and the run's checkout proof
    * (`ci-tested-tree-1`) is a commit only the remote has, with the head's tree.
    */
   remote?: Remote;
@@ -327,7 +327,6 @@ async function runActionsDecision(options: {
         "tested merge",
       );
       await gitIn(origin, "update-ref", "refs/heads/tested", tested);
-      await gitIn(origin, "config", "uploadpack.allowFilter", "true");
       await gitIn(origin, "config", "uploadpack.allowAnySHA1InWant", "true");
       proofs["ci-tested-tree-1"] = tested;
       // Every contact names the local command it came from (the `git` shim below exports it).
@@ -358,11 +357,7 @@ exec ${JSON.stringify(realGit)} "$@"
       );
       chmodSync(join(bin, "git"), 0o755);
       for (const [key, value] of [
-        ["core.repositoryformatversion", "1"],
-        ["extensions.partialClone", "origin"],
         ["remote.origin.url", origin],
-        ["remote.origin.promisor", "true"],
-        ["remote.origin.partialclonefilter", "blob:none"],
         ["remote.origin.uploadpack", uploadPack],
       ])
         await git("config", key, value);
@@ -1984,9 +1979,9 @@ const prRun = (run_attempt?: number) => ({
 });
 
 /**
- * The run's checkout proof is a commit CI's partial clone never fetched. Asking the local clone
- * whether it has it must not fetch it: only the explicit fetch, which the history deadline bounds,
- * reaches the remote. Then the proof stands and nothing it covers runs again.
+ * The run's checkout proof is a commit CI's clone never fetched. Asking the local clone whether it
+ * has it must not fetch it: only the explicit fetch, which the history deadline bounds, reaches the
+ * remote. Then the proof stands and nothing it covers runs again.
  */
 async function probeAsksTheLocalCloneOnly(ghDelayMs?: number) {
   const remote: Remote = { contacts: [] };
