@@ -12,6 +12,7 @@ import { approvalInboxResponse } from "./approvals-api";
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { browserBuild } from "./browser-bundle";
+import { steadyBox } from "../../tests/support/steady-box";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -385,12 +386,21 @@ afterAll(async () => {
 }, BROWSER_TEARDOWN_MS);
 
 /** Styled for everything now on the page. */
-async function style(page: Page) {
-  const classes = await page.evaluate(() =>
+/** The classes on the page now. */
+function classesOn(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
     [...document.querySelectorAll("[class]")].flatMap((element) => [
       ...element.classList,
     ]),
   );
+}
+
+/**
+ * Styled for everything now on the page, and for `ahead`: the classes of a page it is about to go to,
+ * so that page is laid out as the app lays it out from its first frame.
+ */
+async function style(page: Page, ahead: string[] = []) {
+  const classes = [...(await classesOn(page)), ...ahead];
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
 }
 
@@ -468,9 +478,9 @@ describe.skipIf(!asked)("Review on Needs you", () => {
           await still(page);
           // The person reads back up the conversation: the card is out of view.
           // With the wheel, as a person does, so the conversation stops following its end.
-          const view = await page
-            .locator("[data-slot=message-scroller-viewport]")
-            .boundingBox();
+          const view = await steadyBox(
+            page.locator("[data-slot=message-scroller-viewport]"),
+          );
           if (!view) throw new Error("no conversation view");
           await page.mouse.move(
             view.x + view.width / 2,
@@ -478,17 +488,14 @@ describe.skipIf(!asked)("Review on Needs you", () => {
           );
           for (let turn = 0; turn < 12; turn += 1) {
             await page.mouse.wheel(0, -1_000);
-            await page.waitForTimeout(50);
+            await still(page);
           }
-          await still(page);
           expect((await landed(page)).inView).toBe(false);
           await review(page);
           await shoot(page, shot("same-page", "1-pressed"));
-          await sheet(page).waitFor({ state: "hidden", timeout: 5_000 });
+          await sheet(page).waitFor({ state: "hidden" });
           expect(new URL(page.url()).pathname).toBe(`/channel/${CONVERSATION}`);
-          await page
-            .locator(MARKED)
-            .waitFor({ state: "attached", timeout: 5_000 });
+          await page.locator(MARKED).waitFor({ state: "attached" });
           expect(await landed(page)).toEqual({ inView: true, marked: true });
           await shoot(page, shot("same-page", "2-landed"));
         } finally {
@@ -497,18 +504,27 @@ describe.skipIf(!asked)("Review on Needs you", () => {
       }, 90_000);
 
       test(`from another page, opens the conversation on the card, in ${engine}, ${theme}`, async () => {
+        // The conversation's classes, read once, so it is styled from the frame it opens in.
+        const first = await open(`/channel/${CONVERSATION}`);
+        let ahead: string[];
+        try {
+          await card(first).waitFor({ timeout: 20_000 });
+          ahead = await classesOn(first);
+        } finally {
+          await first.close();
+        }
         const page = await open("/");
         try {
           await page.locator("[data-page=home]").waitFor({ timeout: 20_000 });
+          await style(page, ahead);
           await review(page);
-          await sheet(page).waitFor({ state: "hidden", timeout: 5_000 });
+          await sheet(page).waitFor({ state: "hidden" });
           await page.waitForURL(`**/channel/${CONVERSATION}`);
           await card(page).waitFor({ timeout: 20_000 });
-          await page
-            .locator(MARKED)
-            .waitFor({ state: "attached", timeout: 10_000 });
+          await page.locator(MARKED).waitFor({ state: "attached" });
           // Still there once the conversation has settled where it opens.
-          await page.waitForTimeout(600);
+          await style(page);
+          await still(page);
           expect(await landed(page)).toEqual({ inView: true, marked: true });
           await shoot(page, shot("other-page", "1-landed"));
         } finally {
