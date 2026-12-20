@@ -23,6 +23,11 @@ on:
         type: boolean
         default: false
         required: false
+      native:
+        description: Build the native Self-Contained app for Windows x64 with the checked-in CI parts policy (a qualification build, never published)
+        type: boolean
+        default: false
+        required: false
   # Release signing (release-signing.yml) calls this at the cut, on the release PR's branch, beside
   # Desktop macOS signing, so every signing job of the release waits for its approval in one run and
   # one review approves them all. It attaches nothing: Publish release attaches what it signed.
@@ -37,6 +42,10 @@ on:
         default: ""
         required: false
       make-latest:
+        type: boolean
+        default: false
+        required: false
+      native:
         type: boolean
         default: false
         required: false
@@ -229,6 +238,8 @@ jobs:
       CODE_SIGNING_CERT_NAME: ${{ vars.CODE_SIGNING_CERT_NAME }}
       SIGNING_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       AZURE_CORE_OUTPUT: none
+      # A native build names its Rust target (signed-build.ts), so Cargo puts its bundle under it.
+      NSIS_BUNDLE: ${{ inputs.native == true && 'desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis' || 'desktop/src-tauri/target/release/bundle/nsis' }}
     steps:
       # The whole history: an internal build is numbered by its commit count (desktop-version.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -334,6 +345,48 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: desktop/scripts/prefetch-tauri-tools.sh windows
+      # A native Self-Contained build carries only the app and its compiled parts policy: the app
+      # downloads its backend runtime and its Computer at setup. This one compiles in the checked-in
+      # CI policy, which names no signing key, so it is a qualification build. A native build is never
+      # attached (`publish` skips it); on a release run `sign-update` signs it for the updater and keeps
+      # it for the native Desktop feed (native-part-publish.yml, part `desktop`). signed-build.ts checks
+      # the policy against its SHA-256 and its target. `release` says whether a release would ship
+      # this build: a tag or a release PR's branch (scripts/release-build-kind.sh), or a run that
+      # attaches to a release.
+      - name: Name the native parts policy
+        id: native
+        if: inputs.native == true
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release-tag }}
+        run: |
+          set -euo pipefail
+          policy="$PWD/desktop/src-tauri/native-parts-policy.windows.ci.json"
+          pin="$(sha256sum "$policy" | cut -d ' ' -f 1)"
+          kind="$(bash scripts/release-build-kind.sh)"
+          release=false
+          if [ "$kind" = release ] || [ -n "$RELEASE_TAG" ]; then
+            release=true
+          fi
+          # Git Bash's $PWD is /d/a/...: Bun, Cargo and Ruby are Windows programs and read that as
+          # D:\d\a\..., so the build gets the Windows path.
+          {
+            echo "policy=$(cygpath -w "$policy")"
+            echo "pin=$pin"
+            echo "release=$release"
+          } >> "$GITHUB_OUTPUT"
+      # The native release gate (desktop/scripts/check-native-parts-release.rb), before anything is
+      # built. A native build a release would ship must compile in a policy for real people, whose
+      # channel has a signed runtime and guest that this Desktop accepts. It refuses a proof policy, a
+      # loopback or IP origin, a channel with nothing published, and the CI policy above
+      # (`ci_no_keys`). So a release run fails here until a release policy exists; a qualification
+      # build is not gated.
+      - name: Native parts release gate
+        if: steps.native.outputs.release == 'true'
+        shell: bash
+        env:
+          POLICY: ${{ steps.native.outputs.policy }}
+        run: ruby desktop/scripts/check-native-parts-release.rb --policy "$POLICY"
       - name: Build and sign
         id: build
         env:
@@ -341,13 +394,15 @@ jobs:
           # To read the release's container-images.json when this build is a candidate.
           GH_TOKEN: ${{ github.token }}
           OPENBOT_CLOUDFLARE_MODEL_OAUTH_CLIENT_ID: ${{ vars.OPENBOT_CLOUDFLARE_MODEL_OAUTH_CLIENT_ID }}
+          OPENBOT_NATIVE_PARTS_POLICY: ${{ steps.native.outputs.policy }}
+          OPENBOT_NATIVE_PARTS_POLICY_SHA256: ${{ steps.native.outputs.pin }}
         run: bun scripts/signed-build.ts win32 x64 src-tauri/tauri.windows-signing.conf.json --bundles nsis
         working-directory: desktop
       # Tauri restores the unsigned build output after bundling. Verify the app
       # employees receive by extracting its signed payload from the installer.
       - name: Extract signed app from NSIS installer
         run: |
-          $installers = @(Get-ChildItem 'desktop/src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
+          $installers = @(Get-ChildItem "$env:NSIS_BUNDLE/*-setup.exe" -File)
           if ($installers.Count -ne 1) { throw 'Expected exactly one NSIS installer.' }
           & 7z e $installers[0].FullName '-odesktop/signed-app' '-r' '-y' 'openbot-desktop.exe'
           if ($LASTEXITCODE -ne 0) { throw 'Could not extract signed app from NSIS installer.' }
@@ -358,16 +413,29 @@ jobs:
       # The CLI is in what people install, not only in the build folder.
       - name: Verify the installer carries the Intelligence CLI
         run: |
-          $installers = @(Get-ChildItem 'desktop/src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
+          $installers = @(Get-ChildItem "$env:NSIS_BUNDLE/*-setup.exe" -File)
           $listing = & 7z l $installers[0].FullName
           if ($LASTEXITCODE -ne 0) { throw 'Could not list the NSIS installer.' }
           foreach ($file in @('cli-bundle\runtime\node.exe', 'cli-bundle\cli\index.js', 'onepassword-helper\openbot-1password.exe')) {
             if (-not ($listing | Select-String -SimpleMatch $file)) { throw "The installer has no $file." }
           }
+      # The native installer holds only the app: no backend runtime and no Computer image, which the
+      # app downloads at setup. Its compiled parts policy passes the preflight. The app is a window
+      # program, so the shell waits for its exit code with Start-Process.
+      - name: Verify the native installer carries only the app
+        if: inputs.native == true
+        run: |
+          $installers = @(Get-ChildItem "$env:NSIS_BUNDLE/*-setup.exe" -File)
+          $listing = & 7z l $installers[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Could not list the NSIS installer.' }
+          if ($listing | Select-String -SimpleMatch 'native-vnext') { throw 'The native installer carries native-vnext.' }
+          if ($listing | Select-String -SimpleMatch '.qcow2') { throw 'The native installer carries a Computer image.' }
+          $preflight = Start-Process -FilePath 'desktop/signed-app/openbot-desktop.exe' -ArgumentList '--self-contained-native-preflight' -Wait -PassThru -NoNewWindow
+          if ($preflight.ExitCode -ne 0) { throw "The native preflight exited with $($preflight.ExitCode)." }
       - name: Verify publisher, trust, and timestamp on every executable
         run: |
           $build = Get-Content desktop/build-version.json -Raw | ConvertFrom-Json
-          ./desktop/scripts/verify-windows-signatures.ps1 -ExpectedVersion $build.version -HelperPath desktop/signed-app/openbot-1password.exe
+          ./desktop/scripts/verify-windows-signatures.ps1 -ExpectedVersion $build.version -HelperPath desktop/signed-app/openbot-1password.exe -InstallerDirectory $env:NSIS_BUNDLE
       - name: Retain verified binaries
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -375,7 +443,7 @@ jobs:
           path: |
             desktop/signed-app/openbot-desktop.exe
             desktop/signed-app/openbot-1password.exe
-            desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+            ${{ env.NSIS_BUNDLE }}/*-setup.exe
             desktop/build-version.json
           if-no-files-found: error
           retention-days: 14
@@ -398,7 +466,9 @@ jobs:
   # it as they approve the Mac build, and the key is never in `windows-signing`. It needs no
   # repository write access and no Azure access. Only a run that attaches to a release, or signs a
   # release at its cut (a `release/publish/v*` branch, scripts/release-build-kind.sh), signs for the
-  # updater; a pinned candidate or beta has no updater, and this job then signs nothing.
+  # updater; a pinned candidate or beta has no updater, and this job then signs nothing. A native
+  # build is signed the same way: its app updates from the native Desktop feed, which takes the
+  # installer and its .sig from the `openbot-native-windows-*` artifact this job keeps for it.
   #
   # It needs no other job, so it waits for its approval from the start of the run, beside `sign`,
   # and the one review that approves the signing approves this too, rather than a second review
@@ -470,11 +540,49 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: desktop/scripts/sign-windows-update.sh
-      - if: steps.updater.outputs.signed == 'true'
+      - if: steps.updater.outputs.signed == 'true' && inputs.native != true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: openbot-windows-updater-signature-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/src-tauri/target/release/bundle/nsis/*-setup.exe.sig
+          if-no-files-found: error
+          retention-days: 14
+      # A native build's installer and its .sig side by side at the top of one `openbot-native-`
+      # artifact, with its build record, as Desktop macOS signing keeps the native Mac archive: what
+      # the native Desktop feed takes (native-part-publish.yml, desktop-feed). Named `release` when
+      # the signing job ran its native parts release gate (the same rule as its `native` step), else
+      # `qualified`.
+      - id: collect
+        if: steps.updater.outputs.signed == 'true' && inputs.native == true
+        name: Collect the native updater archive
+        env:
+          RELEASE_TAG: ${{ inputs.release-tag }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          installers=()
+          while IFS= read -r installer; do
+            installers+=("$installer")
+          done < <(find artifacts -type f -name '*-setup.exe' | sort)
+          if [ "${#installers[@]}" -ne 1 ]; then
+            echo "::error::Expected one signed -setup.exe in artifacts, found ${#installers[@]}."
+            exit 1
+          fi
+          mkdir native
+          cp "${installers[0]}" "${installers[0]}.sig" artifacts/build-version.json native/
+          kind="$(bash scripts/release-build-kind.sh)"
+          build=qualified
+          if [ "$kind" = release ] || [ -n "$RELEASE_TAG" ]; then
+            build=release
+          fi
+          echo "name=openbot-native-windows-$build-x86_64-pc-windows-msvc-$RUN_ID-$RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          ls -l native
+      - if: steps.updater.outputs.signed == 'true' && inputs.native == true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.collect.outputs.name }}
+          path: native/
           if-no-files-found: error
           retention-days: 14
 
@@ -498,7 +606,7 @@ jobs:
       group: release-attach-${{ inputs.release-tag || github.ref_name }}
       cancel-in-progress: false
     if: >-
-      !cancelled() && needs.sign.result == 'success' && needs.sign-update.result == 'success' &&
+      !cancelled() && inputs.native != true && needs.sign.result == 'success' && needs.sign-update.result == 'success' &&
       (needs.checks.result == 'success' ||
        (needs.checks.result == 'skipped' && needs.reuse.outputs.passed == 'true')) &&
       github.event_name == 'workflow_dispatch' && inputs.release-tag != ''

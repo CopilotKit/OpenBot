@@ -75,6 +75,11 @@
       "cores": 7,
       "why": "Depot's macOS 15 runner, its only size; release signing.",
       "runs": []
+    },
+    "native-part-publish.yml:runtime-mac": {
+      "cores": 8,
+      "why": "Depot's macOS 27 runner, its only size: the native runtime is signed and notarized with codesign and notarytool. Run by hand, rarely.",
+      "runs": []
     }
   }
 }
