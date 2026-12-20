@@ -5,10 +5,7 @@ import type { Server } from "bun";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
-import type {
-  TaskListEntry,
-  TaskListPage,
-} from "@/lib/api/generated/model";
+import type { TaskListEntry, TaskListPage } from "@/lib/api/generated/model";
 import type { ApprovalQueueData, ApprovalSettingsData } from "@/lib/approvals";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
@@ -99,7 +96,10 @@ const STORED = [
         type: "function",
         function: {
           name: "SLACK_SEND_MESSAGE",
-          arguments: JSON.stringify({ channel: "#launch", text: "Launch notes" }),
+          arguments: JSON.stringify({
+            channel: "#launch",
+            text: "Launch notes",
+          }),
         },
       },
     ],
@@ -406,9 +406,11 @@ async function shoot(page: Page, name: string) {
 const card = (page: Page) =>
   page.getByRole("region", { name: "Waiting for your approval" });
 
+/** The waiting card, marked as the place a press went to (lib/channels/show-in-chat.ts `landOn`). */
+const MARKED = '[aria-label="Waiting for your approval"] [data-shown-in-chat]';
+
 /** The Needs you sheet. */
-const sheet = (page: Page) =>
-  page.getByRole("dialog", { name: /Needs you/ });
+const sheet = (page: Page) => page.getByRole("dialog", { name: /Needs you/ });
 
 /** Whether the card is inside the conversation's view, and marked as the place the press went to. */
 function landed(page: Page) {
@@ -421,7 +423,7 @@ function landed(page: Page) {
     const room = view.getBoundingClientRect();
     return {
       inView: box.top < room.bottom && box.bottom > room.top,
-      marked: region.hasAttribute("data-shown-in-chat"),
+      marked: region.querySelector("[data-shown-in-chat]") !== null,
     };
   });
 }
@@ -429,7 +431,9 @@ function landed(page: Page) {
 /** Opens Needs you from its row and presses Review on the approval. */
 async function review(page: Page) {
   await page.getByRole("button", { name: /^Needs you/ }).click();
-  await sheet(page).getByRole("button", { name: /^Review/ }).waitFor();
+  await sheet(page)
+    .getByRole("button", { name: /^Review/ })
+    .waitFor();
   // Laid out as the app lays it out: the sheet over the page, its backdrop beside it.
   await style(page);
   await still(page);
@@ -463,28 +467,28 @@ describe.skipIf(!asked)("Review on Needs you", () => {
           await style(page);
           await still(page);
           // The person reads back up the conversation: the card is out of view.
-          await page.evaluate(() => {
-            const view = document.querySelector<HTMLElement>(
-              "[data-slot=message-scroller-viewport]",
-            );
-            if (view) view.scrollTop = 0;
-          });
-          await page.waitForTimeout(300);
+          // With the wheel, as a person does, so the conversation stops following its end.
+          const view = await page
+            .locator("[data-slot=message-scroller-viewport]")
+            .boundingBox();
+          if (!view) throw new Error("no conversation view");
+          await page.mouse.move(
+            view.x + view.width / 2,
+            view.y + view.height / 2,
+          );
+          for (let turn = 0; turn < 12; turn += 1) {
+            await page.mouse.wheel(0, -1_000);
+            await page.waitForTimeout(50);
+          }
+          await still(page);
           expect((await landed(page)).inView).toBe(false);
           await review(page);
           await shoot(page, shot("same-page", "1-pressed"));
           await sheet(page).waitFor({ state: "hidden", timeout: 5_000 });
-          expect(new URL(page.url()).pathname).toBe(
-            `/channel/${CONVERSATION}`,
-          );
-          await page.waitForFunction(
-            () =>
-              document
-                .querySelector('[aria-label="Waiting for your approval"]')
-                ?.hasAttribute("data-shown-in-chat") === true,
-            undefined,
-            { timeout: 5_000 },
-          );
+          expect(new URL(page.url()).pathname).toBe(`/channel/${CONVERSATION}`);
+          await page
+            .locator(MARKED)
+            .waitFor({ state: "attached", timeout: 5_000 });
           expect(await landed(page)).toEqual({ inView: true, marked: true });
           await shoot(page, shot("same-page", "2-landed"));
         } finally {
@@ -500,14 +504,9 @@ describe.skipIf(!asked)("Review on Needs you", () => {
           await sheet(page).waitFor({ state: "hidden", timeout: 5_000 });
           await page.waitForURL(`**/channel/${CONVERSATION}`);
           await card(page).waitFor({ timeout: 20_000 });
-          await page.waitForFunction(
-            () =>
-              document
-                .querySelector('[aria-label="Waiting for your approval"]')
-                ?.hasAttribute("data-shown-in-chat") === true,
-            undefined,
-            { timeout: 10_000 },
-          );
+          await page
+            .locator(MARKED)
+            .waitFor({ state: "attached", timeout: 10_000 });
           // Still there once the conversation has settled where it opens.
           await page.waitForTimeout(600);
           expect(await landed(page)).toEqual({ inView: true, marked: true });

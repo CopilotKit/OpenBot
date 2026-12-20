@@ -509,11 +509,13 @@
 }
 
 /*
- * A waiting approval's card folds away inside a box that clips (`InlineApproval`), so its mark is
- * drawn inside the card's edge rather than outside it, where the clip would hide it.
+ * A waiting approval's card clips what it holds, and folds away inside a box that clips too
+ * (`InlineApproval`), so its mark is drawn inside the card's own edge, on its own corners, rather
+ * than outside it, where the clip would hide it.
  */
-[data-approval-id][data-shown-in-chat]::after {
+[data-approval-id] [data-shown-in-chat]::after {
   inset: 0;
+  border-radius: inherit;
   box-shadow: inset 0 0 0 2px var(--ring);
 }
 

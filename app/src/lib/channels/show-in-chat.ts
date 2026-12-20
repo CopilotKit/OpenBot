@@ -70,7 +70,11 @@ export function findChatPlace(
 ): HTMLElement | null {
   const by = (selector: string) => root.querySelector<HTMLElement>(selector);
   if (place.approvalId) {
-    const card = by(`[data-approval-id="${CSS.escape(place.approvalId)}"]`);
+    const waiting = by(`[data-approval-id="${CSS.escape(place.approvalId)}"]`);
+    // The card itself, not the full-width box it folds away in, so the mark hugs its edge.
+    const card =
+      waiting?.querySelector<HTMLElement>("[data-slot=decision-card]") ??
+      waiting;
     if (card) return card;
   }
   if (place.attachmentId) {

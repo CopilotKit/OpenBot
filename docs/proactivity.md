@@ -117,7 +117,9 @@ it in the last 30 days.
 Two rows sit at the top of Conversations. **Needs you**, with the number of things that need you,
 opens a sheet over the right side of the page: everything any of your Bots needs from you, each
 saying which Bot and taking its answer there (**Review**, **Answer**, **Work on it**, dismiss).
-**Esc**, **✕**, a click outside it or going to another page closes it. A conversation waiting on you also says so in
+**Esc**, **✕**, a click outside it, or anything in it that takes you somewhere closes it, even when
+that is the conversation you already have open. **Review** takes you to the approval's card in its
+conversation and outlines it, wherever it is in the conversation. A conversation waiting on you also says so in
 the list, under its title ("Answer: …"), with an amber dot. **Chief of Staff** opens its
 conversation: talk to it like any other Bot. Beside its name are links to two lists and its settings:
 
