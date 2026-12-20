@@ -473,7 +473,9 @@ An interface a Bot builds as a page of its own (a custom component, or one publi
 Playground) loads no picture or video from another website at all, and has no **Show image**
 button: a button inside that page would be the Bot's, not yours. It shows the picture's
 description in its place. Pictures from OpenBot itself, and pictures written into the page, show
-as usual. See [What a page a Bot builds can load](#what-a-page-a-bot-builds-can-load).
+as usual. See [What a page a Bot builds can load](#what-a-page-a-bot-builds-can-load). Every Bot is
+told this before it draws, so for a photo from the web it draws the picture box with **Show image**
+in the conversation instead, or a drawing of its own in the page.
 
 Asking for a picture tells the site it's on that you're looking, and a picture's address can carry
 words from your conversation. A Bot that read something written to trick it could put your
