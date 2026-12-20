@@ -1,0 +1,439 @@
+{
+  "50121085172": [
+    {
+      "id": 154548318781,
+      "name": "tests (shard 3 of 3)",
+      "conclusion": "failure",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548318781",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548318781",
+      "started_at": "2026-12-17T18:09:46Z",
+      "completed_at": "2026-12-17T18:12:22Z"
+    },
+    {
+      "id": 154548320027,
+      "name": "tests (changed files)",
+      "conclusion": "skipped",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548320027",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548320027",
+      "started_at": "2026-12-17T18:09:45Z",
+      "completed_at": "2026-12-17T18:03:11Z"
+    },
+    {
+      "id": 154548320797,
+      "name": "python harnesses",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548320797",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548320797",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:07:13Z"
+    },
+    {
+      "id": 154548321728,
+      "name": "tests (shard 2 of 3)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548321728",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548321728",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:06:26Z"
+    },
+    {
+      "id": 154548321833,
+      "name": "app (real browser, desktop setup window)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548321833",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548321833",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:05:57Z"
+    },
+    {
+      "id": 154548322307,
+      "name": "component dockerfiles",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548322307",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548322307",
+      "started_at": "2026-12-17T18:03:53Z",
+      "completed_at": "2026-12-17T18:04:53Z"
+    },
+    {
+      "id": 154548322474,
+      "name": "component list",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548322474",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548322474",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:03:51Z"
+    },
+    {
+      "id": 154548322569,
+      "name": "app (real browser, Chromium) (shard 3 of 8)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548322569",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548322569",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:07:43Z"
+    },
+    {
+      "id": 154548322702,
+      "name": "app (real browser, memory soak)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548322702",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548322702",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:09:09Z"
+    },
+    {
+      "id": 154548322715,
+      "name": "app (real browser, Chromium) (shard 1 of 8)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548322715",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548322715",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:06:38Z"
+    },
+    {
+      "id": 154548322946,
+      "name": "app (real browser, Chromium) (shard 7 of 8)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548322946",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548322946",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:07:14Z"
+    },
+    {
+      "id": 154548323000,
+      "name": "app (real browser, Chromium) (shard 5 of 8)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548323000",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548323000",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:06:54Z"
+    },
+    {
+      "id": 154548323049,
+      "name": "app (real browser)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548323049",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548323049",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:09:10Z"
+    },
+    {
+      "id": 154548323130,
+      "name": "app (real browser, Chromium) (shard 6 of 8)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548323130",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548323130",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:07:59Z"
+    },
+    {
+      "id": 154548323370,
+      "name": "app (real browser, Chromium) (shard 4 of 8)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548323370",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548323370",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:07:21Z"
+    },
+    {
+      "id": 154548324916,
+      "name": "app (real browser, WebKit) (shard 3 of 8)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548324916",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548324916",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:07:58Z"
+    },
+    {
+      "id": 154548324942,
+      "name": "app (real browser, WebKit) (shard 6 of 8)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548324942",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548324942",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:07:29Z"
+    },
+    {
+      "id": 154548324986,
+      "name": "app (real browser, WebKit) (shard 2 of 8)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548324986",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548324986",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:07:37Z"
+    },
+    {
+      "id": 154548325039,
+      "name": "app (real browser, WebKit) (shard 4 of 8)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548325039",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548325039",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:07:20Z"
+    },
+    {
+      "id": 154548325130,
+      "name": "app (real browser, Chromium) (shard 8 of 8)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548325130",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548325130",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:07:22Z"
+    },
+    {
+      "id": 154548325210,
+      "name": "app (real browser, WebKit) (shard 1 of 8)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548325210",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548325210",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:07:59Z"
+    },
+    {
+      "id": 154548325818,
+      "name": "app (real browser, WebKit) (shard 8 of 8)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548325818",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548325818",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:07:28Z"
+    },
+    {
+      "id": 154548326065,
+      "name": "app (real browser, WebKit) (shard 5 of 8)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548326065",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548326065",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:07:49Z"
+    },
+    {
+      "id": 154548326148,
+      "name": "app (real browser, WebKit) (shard 7 of 8)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548326148",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548326148",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:07:26Z"
+    },
+    {
+      "id": 154548349441,
+      "name": "watched workflows",
+      "conclusion": "skipped",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548349441",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548349441",
+      "started_at": "2026-12-17T18:09:47Z",
+      "completed_at": "2026-12-17T18:03:11Z"
+    },
+    {
+      "id": 154548394282,
+      "name": "format, lint, types",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548394282",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548394282",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:05:06Z"
+    },
+    {
+      "id": 154548397145,
+      "name": "budget (cost of a push)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548397145",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548397145",
+      "started_at": "2026-12-17T18:02:40Z",
+      "completed_at": "2026-12-17T18:03:10Z"
+    },
+    {
+      "id": 154548407746,
+      "name": "startup (macos-latest)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548407746",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548407746",
+      "started_at": "2026-12-17T18:03:14Z",
+      "completed_at": "2026-12-17T18:03:48Z"
+    },
+    {
+      "id": 154548410832,
+      "name": "app (real browser, Chromium) (shard 2 of 8)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548410832",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548410832",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:07:34Z"
+    },
+    {
+      "id": 154548411076,
+      "name": "typescript langgraph engine",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548411076",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548411076",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:04:27Z"
+    },
+    {
+      "id": 154548419798,
+      "name": "tests (shard 1 of 3)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548419798",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548419798",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:06:17Z"
+    },
+    {
+      "id": 154548430980,
+      "name": "settle",
+      "conclusion": "skipped",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548430980",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548430980",
+      "started_at": "2026-12-17T18:09:54Z",
+      "completed_at": "2026-12-17T18:03:11Z"
+    },
+    {
+      "id": 154548434341,
+      "name": "compose config",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548434341",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548434341",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:04:03Z"
+    },
+    {
+      "id": 154548435672,
+      "name": "server serves this commit",
+      "conclusion": "skipped",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548435672",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548435672",
+      "started_at": "2026-12-17T18:09:54Z",
+      "completed_at": "2026-12-17T18:02:39Z"
+    },
+    {
+      "id": 154548435778,
+      "name": "changes",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548435778",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548435778",
+      "started_at": "2026-12-17T18:02:40Z",
+      "completed_at": "2026-12-17T18:03:10Z"
+    },
+    {
+      "id": 154548437157,
+      "name": "build",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548437157",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548437157",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:03:58Z"
+    },
+    {
+      "id": 154548437247,
+      "name": "native types",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548437247",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548437247",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:05:47Z"
+    },
+    {
+      "id": 154548441533,
+      "name": "startup (windows-latest)",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548441533",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548441533",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:05:36Z"
+    },
+    {
+      "id": 154548442463,
+      "name": "API spec",
+      "conclusion": "success",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154548442463",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154548442463",
+      "started_at": "2026-12-17T18:03:12Z",
+      "completed_at": "2026-12-17T18:06:00Z"
+    },
+    {
+      "id": 154550253695,
+      "name": "tests",
+      "conclusion": "failure",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154550253695",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154550253695",
+      "started_at": "2026-12-17T18:12:24Z",
+      "completed_at": "2026-12-17T18:12:41Z"
+    },
+    {
+      "id": 154550474130,
+      "name": "verify",
+      "conclusion": "failure",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50121085172/job/154550474130",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154550474130",
+      "started_at": "2026-12-17T18:12:43Z",
+      "completed_at": "2026-12-17T18:12:58Z"
+    }
+  ],
+  "50120323491": [
+    {
+      "id": 154551091590,
+      "name": "main is green",
+      "conclusion": "failure",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50120323491/job/154551091590",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154551091590",
+      "started_at": "2026-12-17T18:13:34Z",
+      "completed_at": "2026-12-17T18:13:48Z"
+    }
+  ],
+  "50120110088": [
+    {
+      "id": 154539724337,
+      "name": "guards on main's tip",
+      "conclusion": "failure",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50120110088/job/154539724337",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154539724337",
+      "started_at": "2026-12-17T17:57:55Z",
+      "completed_at": "2026-12-17T18:00:06Z"
+    }
+  ],
+  "50117383543": [
+    {
+      "id": 154536859282,
+      "name": "guards on main's tip",
+      "conclusion": "failure",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50117383543/job/154536859282",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154536859282",
+      "started_at": "2026-12-17T17:53:50Z",
+      "completed_at": "2026-12-17T17:57:52Z"
+    }
+  ],
+  "50117383348": [
+    {
+      "id": 154551089530,
+      "name": "main is green",
+      "conclusion": "failure",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50117383348/job/154551089530",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154551089530",
+      "started_at": "2026-12-17T18:13:34Z",
+      "completed_at": "2026-12-17T18:13:49Z"
+    }
+  ],
+  "50114942832": [
+    {
+      "id": 154521485777,
+      "name": "guards on main's tip",
+      "conclusion": "failure",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50114942832/job/154521485777",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154521485777",
+      "started_at": "2026-12-17T17:32:22Z",
+      "completed_at": "2026-12-17T17:34:58Z"
+    }
+  ],
+  "50109583670": [
+    {
+      "id": 154551137196,
+      "name": "main is green",
+      "conclusion": "failure",
+      "html_url": "https://github.com/CopilotKit/OpenBot/actions/runs/50109583670/job/154551137196",
+      "check_run_url": "https://api.github.com/repos/CopilotKit/OpenBot/check-runs/154551137196",
+      "started_at": "2026-12-17T18:13:37Z",
+      "completed_at": "2026-12-17T18:13:52Z"
+    }
+  ]
+}

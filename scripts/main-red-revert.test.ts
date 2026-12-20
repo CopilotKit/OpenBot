@@ -4,11 +4,18 @@ import { join } from "node:path";
 import {
   type Commit,
   decide,
+  elsewhereCandidates,
+  type FileAnnotation,
+  failedJobs,
+  failingFiles,
   findCulprit,
-  type Job,
-  type Run,
   issueBody,
+  issueKey,
+  type Job,
+  landedAt,
   marker,
+  type Run,
+  redElsewhere,
   revertBody,
 } from "./main-red-revert";
 
@@ -152,6 +159,152 @@ describe("what the revert and the issue say", () => {
   });
 });
 
+// FOUND 17 DECEMBER 2026: a Go toolchain download failed scripts/flaky-tests-runners.test.ts on pull
+// request after pull request. CI's push run of #4258 (649a3e841) was the first on main to meet it,
+// failed again on its rerun, and the revert bot opened #4264 against #4258, which was innocent. Read
+// from the GitHub API that day (scripts/fixtures/main-red-revert-4264): CI's push runs on main, the
+// commits between the green 74da9f5b0 and 649a3e841, the pull request runs that failed in the 12 hours
+// before 649a3e841 landed, and the jobs and annotations of the red run and the newest of those.
+describe("red without the culprit too: no revert (#4264)", () => {
+  const DAY = join(import.meta.dir, "fixtures/main-red-revert-4264");
+  const day = <T>(name: string) =>
+    JSON.parse(readFileSync(join(DAY, name), "utf8")) as T;
+  const mainRuns = day<{ workflow_runs: Run[] }>("runs.json").workflow_runs;
+  const dayCommits = day<Commit[]>("compare.json");
+  const pullRuns = day<{ workflow_runs: Run[] }>(
+    "pull-runs.json",
+  ).workflow_runs;
+  const jobsBy = day<Record<string, Job[]>>("jobs.json");
+  const annotationsBy =
+    day<Record<string, FileAnnotation[]>>("annotations.json");
+  const read = {
+    jobs: (run: Run) => {
+      const jobs = jobsBy[run.id];
+      if (!jobs) throw new Error(`run ${run.id} not recorded`);
+      return jobs;
+    },
+    annotations: (job: Job) => {
+      const annotations = annotationsBy[job.id];
+      if (!annotations) throw new Error(`job ${job.id} not recorded`);
+      return annotations;
+    },
+  };
+  const red = mainRuns.find((run) => run.id === 50121085172) as Run;
+  const CULPRIT = "649a3e841cc7ca362fb6624bcd70746901584ca4";
+  const files = [
+    ...new Set(
+      failedJobs(read.jobs(red)).flatMap((job) =>
+        failingFiles(read.annotations(job)),
+      ),
+    ),
+  ].sort();
+  const landed = landedAt(CULPRIT, dayCommits, mainRuns, red);
+
+  test("the culprit search alone pins #4258 and reverts it, as it did", () => {
+    expect(decide(red, mainRuns).action).toBe("act");
+    expect(findCulprit(red, mainRuns, dayCommits)).toMatchObject({
+      kind: "pinned",
+      sha: CULPRIT,
+    });
+  });
+
+  test("the red run's failing test is named from its annotations, and the culprit's landing from its commit", () => {
+    expect(files).toEqual(["scripts/flaky-tests-runners.test.ts"]);
+    expect(landed).toBe("2026-12-17T18:02:34.000Z");
+  });
+
+  test("the same test failed on #4261's guards run, started before #4258 landed: red elsewhere, so no revert", () => {
+    const candidates = elsewhereCandidates(pullRuns, {
+      sha: CULPRIT,
+      landed,
+      pull: 4258,
+    });
+    const elsewhere = redElsewhere(files, candidates, read);
+    expect(elsewhere?.run.id).toBe(50120110088);
+    expect(elsewhere?.run.pull_requests?.map((p) => p.number)).toEqual([4261]);
+    expect(elsewhere?.files).toEqual(["scripts/flaky-tests-runners.test.ts"]);
+    if (!elsewhere) return;
+    const culprit = findCulprit(red, mainRuns, dayCommits);
+    const body = issueBody({
+      run: red,
+      jobs: read.jobs(red),
+      culprit,
+      prs: [{ sha: CULPRIT, number: 4258, author: "someone" }],
+      elsewhere,
+    });
+    expect(body).toContain(elsewhere.job.html_url);
+    expect(body).not.toContain("Culprit:");
+    expect(body).not.toContain("Revert:");
+    expect(body).toContain(
+      marker(red.workflow_id, "elsewhere:scripts/flaky-tests-runners.test.ts"),
+    );
+    expect(issueKey(red, culprit, elsewhere)).toBe(
+      "elsewhere:scripts/flaky-tests-runners.test.ts",
+    );
+  });
+
+  test("the culprit's own pull request's runs, and runs that started after it landed, prove nothing", () => {
+    const own = pullRuns.map((run) => ({
+      ...run,
+      pull_requests: [{ number: 4258 }],
+    }));
+    expect(
+      elsewhereCandidates(own, { sha: CULPRIT, landed, pull: 4258 }),
+    ).toEqual([]);
+    const later = pullRuns.map((run) => ({
+      ...run,
+      created_at: "2026-12-17T18:05:00Z",
+    }));
+    expect(
+      elsewhereCandidates(later, { sha: CULPRIT, landed, pull: 4258 }),
+    ).toEqual([]);
+    // A fork's run lists no pull request: its branch is the culprit's.
+    const fork = pullRuns.map((run) => ({
+      ...run,
+      pull_requests: [],
+      head_branch: "the-culprits-branch",
+    }));
+    expect(
+      elsewhereCandidates(fork, {
+        sha: CULPRIT,
+        landed,
+        pull: 4258,
+        branch: "the-culprits-branch",
+      }),
+    ).toEqual([]);
+  });
+
+  test("a red whose failures are not red elsewhere still reverts: a real culprit is still blamed", () => {
+    const candidates = elsewhereCandidates(pullRuns, {
+      sha: CULPRIT,
+      landed,
+      pull: 4258,
+    });
+    // A test file nobody else failed (Dec 11's real culprit broke its own tests).
+    expect(
+      redElsewhere(["app/tests/only-the-culprit.test.ts"], candidates, {
+        ...read,
+        // Runs past the recorded ones failed in no test file.
+        jobs: (run) => jobsBy[run.id] ?? [],
+      }),
+    ).toBeUndefined();
+    // A failure that names no test file (a build step) is never matched.
+    expect(redElsewhere([], candidates, read)).toBeUndefined();
+  });
+
+  test("a step's exit code and a summary on .github name no test", () => {
+    expect(
+      failingFiles([
+        { path: ".github", annotation_level: "failure", message: "exit 1" },
+        { path: ".github/workflows/ci.yml", annotation_level: "failure" },
+        { path: "scripts/a.test.ts", annotation_level: "notice" },
+        { path: "scripts/b.test.ts", annotation_level: "failure" },
+        { path: "scripts/b.test.ts", annotation_level: "failure" },
+      ]),
+    ).toEqual(["scripts/b.test.ts"]);
+  });
+});
+
 // CI of CI: the workflow is wired to main's CI, with the least it needs.
 type Step = { run?: string; env?: Record<string, string> };
 type Job_ = {
@@ -207,6 +360,8 @@ describe("main-red-revert.yml", () => {
       actions: "write",
       "pull-requests": "read",
       issues: "write",
+      // The failed jobs' annotations: which tests failed, and whether they fail elsewhere too.
+      checks: "read",
     });
     expect(revert?.permissions).toEqual({
       contents: "write",
@@ -214,6 +369,7 @@ describe("main-red-revert.yml", () => {
       actions: "read",
       "pull-requests": "write",
       issues: "write",
+      checks: "read",
     });
   });
   test("the revert is not merged unless AUTO_MERGE is switched on", () => {

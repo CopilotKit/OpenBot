@@ -1,0 +1,326 @@
+{
+  "154548318781": [
+    {
+      "path": ".github",
+      "annotation_level": "failure",
+      "title": "",
+      "message": "Process completed with exit code 1."
+    },
+    {
+      "path": ".github",
+      "annotation_level": "notice",
+      "title": "Flaky tests",
+      "message": "Set aside, passed: with a built-in Bot, Stop on a run followed after coming back, whose end never arrives, says it was stopped once (in app/tests/turn-ending-notice.test.tsx)\nSet aside, passed: the sh"
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "- [\n-   [\n-     \"open\",\n-     \"Flaky test: example.com/flakytestsfixture TestFailsOnceThenPasses\",\n-   ],\n- ]\n+ []\n\n- Expected  - 6\n+ Received  + 1\n\n      at <anonymous> (/home/runner/work/OpenBot/Ope"
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "- [\n-   [\n-     \"open\",\n-     \"Flaky test: example.com/flakytestsfixture TestFailsOnceThenPasses\",\n-   ],\n- ]\n+ []\n\n- Expected  - 6\n+ Received  + 1\n\n      at <anonymous> (/home/runner/work/OpenBot/Ope"
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "  {\n-   \"exitCode\": 0,\n-   \"notes\": [\n-     {\n-       \"name\": \"example.com/flakytestsfixture TestAlwaysFails\",\n-       \"outcome\": \"quarantined-failed\",\n-     },\n-     {\n-       \"name\": \"example.com/fl"
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "  {\n-   \"exitCode\": 0,\n-   \"notes\": [\n-     {\n-       \"name\": \"example.com/flakytestsfixture TestAlwaysFails\",\n-       \"outcome\": \"quarantined-failed\",\n-     },\n-     {\n-       \"name\": \"example.com/fl"
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toContain(expected)",
+      "message": "Expected to contain: \"1 failing test(s) are not set aside\"\nReceived: \"Flaky tests: 0 set aside (open flaky-test issues).\\nFlaky tests: the run fails: bun exited with 1 and named no failing test.\\n\"\n\n "
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toContain(expected)",
+      "message": "Expected to contain: \"1 failing test(s) are not set aside\"\nReceived: \"Flaky tests: 0 set aside (open flaky-test issues).\\nFlaky tests: the run fails: bun exited with 1 and named no failing test.\\n\"\n\n "
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "  {\n-   \"exitCode\": 0,\n-   \"notes\": [\n-     {\n-       \"name\": \"example.com/flakytestsfixture TestFailsOnceThenPasses\",\n-       \"outcome\": \"flaky\",\n-     },\n-   ],\n+   \"exitCode\": 1,\n+   \"notes\": [],\n "
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "  {\n-   \"exitCode\": 0,\n-   \"notes\": [\n-     {\n-       \"name\": \"example.com/flakytestsfixture TestFailsOnceThenPasses\",\n-       \"outcome\": \"flaky\",\n-     },\n-   ],\n+   \"exitCode\": 1,\n+   \"notes\": [],\n "
+    }
+  ],
+  "154550253695": [
+    {
+      "path": ".github",
+      "annotation_level": "failure",
+      "title": "",
+      "message": "Process completed with exit code 1."
+    }
+  ],
+  "154550474130": [
+    {
+      "path": ".github",
+      "annotation_level": "failure",
+      "title": "",
+      "message": "Process completed with exit code 1."
+    },
+    {
+      "path": ".github",
+      "annotation_level": "failure",
+      "title": "",
+      "message": "A required check reported failure"
+    },
+    {
+      "path": ".github",
+      "annotation_level": "failure",
+      "title": "",
+      "message": "Failed: tests (shard 3 of 3) failed at \"Run bun run test:ci\"."
+    }
+  ],
+  "154551091590": [
+    {
+      "path": ".github",
+      "annotation_level": "failure",
+      "title": "",
+      "message": "Process completed with exit code 1."
+    },
+    {
+      "path": ".github",
+      "annotation_level": "failure",
+      "title": "Main is red",
+      "message": "CI failure on main at 649a3e841: https://github.com/CopilotKit/OpenBot/actions/runs/50121085172"
+    }
+  ],
+  "154539724337": [
+    {
+      "path": ".github",
+      "annotation_level": "failure",
+      "title": "Guard failed on main's tip",
+      "message": ".: (fail) go under scripts/flaky-tests.ts (a real run) > a test that fails on both goes fails the step (attempt 2) [23.25ms]"
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "- [\n-   [\n-     \"open\",\n-     \"Flaky test: example.com/flakytestsfixture TestFailsOnceThenPasses\",\n-   ],\n- ]\n+ []\n\n- Expected  - 6\n+ Received  + 1\n\n      at <anonymous> (/home/runner/work/OpenBot/Ope"
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "- [\n-   [\n-     \"open\",\n-     \"Flaky test: example.com/flakytestsfixture TestFailsOnceThenPasses\",\n-   ],\n- ]\n+ []\n\n- Expected  - 6\n+ Received  + 1\n\n      at <anonymous> (/home/runner/work/OpenBot/Ope"
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "  {\n-   \"exitCode\": 0,\n-   \"notes\": [\n-     {\n-       \"name\": \"example.com/flakytestsfixture TestAlwaysFails\",\n-       \"outcome\": \"quarantined-failed\",\n-     },\n-     {\n-       \"name\": \"example.com/fl"
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "  {\n-   \"exitCode\": 0,\n-   \"notes\": [\n-     {\n-       \"name\": \"example.com/flakytestsfixture TestAlwaysFails\",\n-       \"outcome\": \"quarantined-failed\",\n-     },\n-     {\n-       \"name\": \"example.com/fl"
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toContain(expected)",
+      "message": "Expected to contain: \"1 failing test(s) are not set aside\"\nReceived: \"Flaky tests: 0 set aside (open flaky-test issues).\\nFlaky tests: the run fails: bun exited with 1 and named no failing test.\\n\"\n\n "
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toContain(expected)",
+      "message": "Expected to contain: \"1 failing test(s) are not set aside\"\nReceived: \"Flaky tests: 0 set aside (open flaky-test issues).\\nFlaky tests: the run fails: bun exited with 1 and named no failing test.\\n\"\n\n "
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "  {\n-   \"exitCode\": 0,\n-   \"notes\": [\n-     {\n-       \"name\": \"example.com/flakytestsfixture TestFailsOnceThenPasses\",\n-       \"outcome\": \"flaky\",\n-     },\n-   ],\n+   \"exitCode\": 1,\n+   \"notes\": [],\n "
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "  {\n-   \"exitCode\": 0,\n-   \"notes\": [\n-     {\n-       \"name\": \"example.com/flakytestsfixture TestFailsOnceThenPasses\",\n-       \"outcome\": \"flaky\",\n-     },\n-   ],\n+   \"exitCode\": 1,\n+   \"notes\": [],\n "
+    },
+    {
+      "path": ".github",
+      "annotation_level": "failure",
+      "title": "Guard failed on main's tip",
+      "message": ".: (fail) go under scripts/flaky-tests.ts (a real run) > a test that fails and then passes on its rerun passes the step, noted as flaky (attempt 2) [19.16ms]"
+    }
+  ],
+  "154536859282": [
+    {
+      "path": ".github",
+      "annotation_level": "notice",
+      "title": "Flaky tests",
+      "message": "Failed, then passed on its retry: every test file sharing a child is kept out of the parallel lane (in tests/test-ci-lanes.test.ts)"
+    },
+    {
+      "path": ".github",
+      "annotation_level": "failure",
+      "title": "Guard failed on main's tip",
+      "message": ".: (fail) go under scripts/flaky-tests.ts (a real run) > a test that fails on both goes fails the step (attempt 2) [74.73ms]"
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "- [\n-   [\n-     \"open\",\n-     \"Flaky test: example.com/flakytestsfixture TestFailsOnceThenPasses\",\n-   ],\n- ]\n+ []\n\n- Expected  - 6\n+ Received  + 1\n\n      at <anonymous> (/home/runner/work/OpenBot/Ope"
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "- [\n-   [\n-     \"open\",\n-     \"Flaky test: example.com/flakytestsfixture TestFailsOnceThenPasses\",\n-   ],\n- ]\n+ []\n\n- Expected  - 6\n+ Received  + 1\n\n      at <anonymous> (/home/runner/work/OpenBot/Ope"
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "  {\n-   \"exitCode\": 0,\n-   \"notes\": [\n-     {\n-       \"name\": \"example.com/flakytestsfixture TestAlwaysFails\",\n-       \"outcome\": \"quarantined-failed\",\n-     },\n-     {\n-       \"name\": \"example.com/fl"
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "  {\n-   \"exitCode\": 0,\n-   \"notes\": [\n-     {\n-       \"name\": \"example.com/flakytestsfixture TestAlwaysFails\",\n-       \"outcome\": \"quarantined-failed\",\n-     },\n-     {\n-       \"name\": \"example.com/fl"
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toContain(expected)",
+      "message": "Expected to contain: \"1 failing test(s) are not set aside\"\nReceived: \"Flaky tests: 0 set aside (open flaky-test issues).\\nFlaky tests: the run fails: bun exited with 1 and named no failing test.\\n\"\n\n "
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toContain(expected)",
+      "message": "Expected to contain: \"1 failing test(s) are not set aside\"\nReceived: \"Flaky tests: 0 set aside (open flaky-test issues).\\nFlaky tests: the run fails: bun exited with 1 and named no failing test.\\n\"\n\n "
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "  {\n-   \"exitCode\": 0,\n-   \"notes\": [\n-     {\n-       \"name\": \"example.com/flakytestsfixture TestFailsOnceThenPasses\",\n-       \"outcome\": \"flaky\",\n-     },\n-   ],\n+   \"exitCode\": 1,\n+   \"notes\": [],\n "
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "  {\n-   \"exitCode\": 0,\n-   \"notes\": [\n-     {\n-       \"name\": \"example.com/flakytestsfixture TestFailsOnceThenPasses\",\n-       \"outcome\": \"flaky\",\n-     },\n-   ],\n+   \"exitCode\": 1,\n+   \"notes\": [],\n "
+    },
+    {
+      "path": ".github",
+      "annotation_level": "failure",
+      "title": "Guard failed on main's tip",
+      "message": ".: (fail) go under scripts/flaky-tests.ts (a real run) > a test that fails and then passes on its rerun passes the step, noted as flaky (attempt 2) [76.39ms]"
+    }
+  ],
+  "154551089530": [
+    {
+      "path": ".github",
+      "annotation_level": "failure",
+      "title": "",
+      "message": "Process completed with exit code 1."
+    },
+    {
+      "path": ".github",
+      "annotation_level": "failure",
+      "title": "Main is red",
+      "message": "CI failure on main at 649a3e841: https://github.com/CopilotKit/OpenBot/actions/runs/50121085172"
+    }
+  ],
+  "154521485777": [
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "  {\n-   \"exitCode\": 0,\n-   \"notes\": [\n-     {\n-       \"name\": \"example.com/flakytestsfixture TestAlwaysFails\",\n-       \"outcome\": \"quarantined-failed\",\n-     },\n-     {\n-       \"name\": \"example.com/fl"
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toContain(expected)",
+      "message": "Expected to contain: \"1 failing test(s) are not set aside\"\nReceived: \"Flaky tests: 0 set aside (open flaky-test issues).\\nFlaky tests: the run fails: bun exited with 1 and named no failing test.\\n\"\n\n "
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toContain(expected)",
+      "message": "Expected to contain: \"1 failing test(s) are not set aside\"\nReceived: \"Flaky tests: 0 set aside (open flaky-test issues).\\nFlaky tests: the run fails: bun exited with 1 and named no failing test.\\n\"\n\n "
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "  {\n-   \"exitCode\": 0,\n-   \"notes\": [\n-     {\n-       \"name\": \"example.com/flakytestsfixture TestFailsOnceThenPasses\",\n-       \"outcome\": \"flaky\",\n-     },\n-   ],\n+   \"exitCode\": 1,\n+   \"notes\": [],\n "
+    },
+    {
+      "path": "scripts/flaky-tests-runners.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "  {\n-   \"exitCode\": 0,\n-   \"notes\": [\n-     {\n-       \"name\": \"example.com/flakytestsfixture TestFailsOnceThenPasses\",\n-       \"outcome\": \"flaky\",\n-     },\n-   ],\n+   \"exitCode\": 1,\n+   \"notes\": [],\n "
+    },
+    {
+      "path": ".github",
+      "annotation_level": "failure",
+      "title": "Guard failed on main's tip",
+      "message": ".: (fail) go under scripts/flaky-tests.ts (a real run) > a test that fails and then passes on its rerun passes the step, noted as flaky (attempt 2) [18.31ms]"
+    },
+    {
+      "path": ".github",
+      "annotation_level": "failure",
+      "title": "Guard failed on main's tip",
+      "message": ".: (fail) no test bounds a real clock in a way load or a second clock can break (attempt 2) [0.11ms]"
+    },
+    {
+      "path": "tests/real-clock-bounds.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "- []\n+ [\n+   \"agent-langgraph-ts/test/run-size.test.ts:174  (deadline, if…throw)  if(Date.now()>by)\",\n+ ]\n\n- Expected  - 1\n+ Received  + 3\n\n      at <anonymous> (/home/runner/work/OpenBot/OpenBot/test"
+    },
+    {
+      "path": "tests/real-clock-bounds.test.ts",
+      "annotation_level": "failure",
+      "title": "error: expect(received).toEqual(expected)",
+      "message": "- []\n+ [\n+   \"agent-langgraph-ts/test/run-size.test.ts:174  (deadline, if…throw)  if(Date.now()>by)\",\n+ ]\n\n- Expected  - 1\n+ Received  + 3\n\n      at <anonymous> (/home/runner/work/OpenBot/OpenBot/test"
+    },
+    {
+      "path": ".github",
+      "annotation_level": "failure",
+      "title": "Guard failed on main's tip",
+      "message": ".: (fail) no test bounds a real clock in a way load or a second clock can break (attempt 2) [0.11ms]"
+    }
+  ],
+  "154551137196": [
+    {
+      "path": ".github",
+      "annotation_level": "failure",
+      "title": "",
+      "message": "Process completed with exit code 1."
+    },
+    {
+      "path": ".github",
+      "annotation_level": "failure",
+      "title": "Main is red",
+      "message": "CI failure on main at 649a3e841: https://github.com/CopilotKit/OpenBot/actions/runs/50121085172"
+    }
+  ]
+}
