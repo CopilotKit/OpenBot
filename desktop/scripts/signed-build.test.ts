@@ -222,10 +222,14 @@ test("the native Mac build compiles in its parts policy, carries no native-vnext
       identifier: "ai.copilotkit.openbot.desktop.native.embedded-postgres",
     }),
   ]);
-  // The native overlay adds no resources: nothing native is packaged beside the app.
+  // The native overlay adds no resources: nothing native is packaged beside the app. Its only
+  // change is the minimum macOS: 26.0, the lowest the runtime it downloads runs on (QEMU and its
+  // libraries are built for macOS 26.0). build-native-runtime.rb refuses a runtime input with a
+  // binary that needs a newer macOS than this. Not the build Mac's own version: the app itself
+  // runs on what the stock app does.
   expect(
     JSON.parse(real("src-tauri/tauri.native-vnext-macos.conf.json")),
-  ).toEqual({ bundle: { macOS: { minimumSystemVersion: "27.2" } } });
+  ).toEqual({ bundle: { macOS: { minimumSystemVersion: "26.0" } } });
   const overlay = JSON.parse(readFileSync(join(dir, PINNED_OVERLAY), "utf8"));
   const stock = JSON.parse(real("src-tauri/tauri.macos-signing.conf.json"));
   // The stock key and archives; only the feed is the native one, never the stock or GitHub feed.
