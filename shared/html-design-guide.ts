@@ -65,9 +65,14 @@ const FONT_HOSTS = [...PAGE_FONT_STYLESHEETS, ...PAGE_FONT_FILES]
  * policy, and Claude is the one that knows it: it "embeds images as data URIs" because an image from
  * another server fails (code.claude.com/docs/en/artifacts, "Page constraints", read 20 Dec 2026).
  * So the line travels in the pointer too, word for word, and both read it from here.
+ *
+ * THE RULE ALONE, NOT HOW TO DRAW AROUND IT (20 Dec 2026). The pointer is sent on every run, and the
+ * whole of it took the person's first call 36 tokens past its committed ceiling (the server's
+ * end-to-end check of a first call's size). So the pointer carries the rule, and the guide, read before drawing, says
+ * how to draw without it on the line after.
  */
 export const HTML_PICTURES_RULE =
-  "Pictures, video and audio from other websites don't load. Draw with SVG or CSS, or embed a picture as a data: URI.";
+  "Pictures, video and audio from other websites don't load.";
 
 export const HTML_DESIGN_GUIDE = `You are generating a self-contained interface that renders inside a sandboxed iframe in OpenBot's chat transcript. It must look like it belongs to OpenBot, not like a widget from somewhere else.
 
@@ -92,7 +97,7 @@ HONESTY ABOUT DATA. You have no access to this deployment's data. Every number y
 MECHANICS.
 - Keep it self-contained: inline the CSS and the JS. <script> and <link rel="stylesheet"> tags load only from these CDNs: ${LIBRARY_HOSTS}. Chart.js, D3 and similar are available from them when a chart genuinely needs one; prefer plain SVG or CSS for anything simple. Fonts load from Google Fonts (${FONT_HOSTS}). Anything from another host is refused.
 - No network calls. fetch, XMLHttpRequest, WebSocket, EventSource and sendBeacon fail for every address, this deployment included, so put the data in the page.
-- ${HTML_PICTURES_RULE}
+- ${HTML_PICTURES_RULE} Draw with SVG or CSS, or embed a picture as a data: URI.
 - Guard every read of browser storage in try/catch. It throws outright in some contexts.
 - Interactive controls need a visible focus ring, real button elements, and hit targets of at least 32px.
 - Prefer one clear interface over a dashboard of panels. A single legible chart beats four cramped ones.`;

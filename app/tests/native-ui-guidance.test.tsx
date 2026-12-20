@@ -249,6 +249,8 @@ test.each([
       (entry) => entry.value === HTML_GUIDE_POINTER,
     );
     expect(pointer?.value).toContain(HTML_PICTURES_RULE);
+    // And where a photo from the web does show: the native catalog's Image, drawn with render_ui.
+    expect(pointer?.value).toContain("render_ui's Image");
     // The same words the guide says, so the two never disagree.
     expect(GENERATIVE_UI_DESIGN_SKILL).toContain(HTML_PICTURES_RULE);
     // And they are true: the frame takes pictures and media from this OpenBot, data: and blob: only.

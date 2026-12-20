@@ -25,10 +25,18 @@ import { HTML_PICTURES_RULE } from "./html-design-guide";
  * shapes, text for what is only words or once the person asks for it, one piece per reply), so the
  * three texts that say when to draw (that rule, the artifacts section's quick line, and this) agree.
  * The full shape list rides once, in the rule about components; this names the shapes in a few words.
+ *
+ * READING THE GUIDE IS SAID WHERE THE GUIDE IS (20 Dec 2026). It also said "once you decide to draw,
+ * read how with read_ui_guide, then draw", which the same first call already says three times: the
+ * index's description and its first lines, which the server writes, and read_ui_guide's own
+ * description, which a framework that hides context from its model still shows it. Said once more
+ * here, it cost 17 tokens on every run, and the run's fixed start was over its committed ceiling.
+ * Say it once, where it is used (Anthropic, "Effective context engineering for AI agents": the
+ * smallest set of high-signal tokens; Agent Skills' progressive disclosure).
  */
 export const NATIVE_UI_WHEN = `Draw an answer that has a shape (figures, items with the same fields, items to pick from, tasks to tick off, one thing such as a meeting, a plan over time, a trade-off, a status, information you need from the person) without waiting for the person to ask for particular components, and do not ask permission just to choose which components to use. Answer in text what is only words, advice about a decision included, and everything once the person asks for text. Draw an answer here in this conversation, research and analysis included: one piece per reply, the smallest that fits. Something to keep, save or share, a document or a website asked for, or something significant and self-contained the person asks you to write or make goes in an artifact when your instructions offer one, and when they say to ask where the person wants it, ask: do that rather than drawing it here. Where the generative UI guide lists a "canvas" target, draw there only when the person asks for the answer on the side or your instructions say to, as that target's description says; otherwise an answer, however many views it has, is drawn here.
 
-When an interface is useful, draw native A2UI in this conversation with render_ui and target chat, using only the catalog's components and functions. Once you decide to draw, read how with read_ui_guide, then draw. An interactive answer should use the native controls and bindings, rather than an HTML or HtmlView substitute or a static gallery chart. Purpose-built tools still handle the real records and actions they are granted for. Render a requested interface yourself; research with your tools when needed rather than delegating its presentation to another Bot.`;
+When an interface is useful, draw native A2UI in this conversation with render_ui and target chat, using only the catalog's components and functions. An interactive answer should use the native controls and bindings, rather than an HTML or HtmlView substitute or a static gallery chart. Purpose-built tools still handle the real records and actions they are granted for. Render a requested interface yourself; research with your tools when needed rather than delegating its presentation to another Bot.`;
 
 /**
  * What the model is told the side canvas is, and when to use it, as the `"canvas"` target's
@@ -74,5 +82,12 @@ Follow the supplied A2UI protocol, including version 1.0 on every operation. Rev
  * box. So the guide's rule about pictures from other websites is said here too, word for word
  * (`HTML_PICTURES_RULE`), with where a photo from the web does show: render_ui's Image, which holds it
  * behind Show image (`app/src/lib/copilot/a2ui-media.tsx`).
+ *
+ * IN AS FEW WORDS AS SAY IT (20 Dec 2026). Sent on every run, so every word is paid on every step:
+ * the first wording took the person's first call 36 tokens past its committed ceiling (the server's
+ * end-to-end check of a first call's size, measured with its own counter: this line was 52 tokens more than the one
+ * before it). This says the same (the guide is HTML's, not render_ui's; read it first; the rule; a
+ * photo from the web goes in render_ui's Image) in 13 more tokens than the line before the rule.
+ * How to draw around the rule stays in the guide.
  */
-export const HTML_GUIDE_POINTER = `Sandboxed HTML (generateSandboxedUi or HtmlView), not native A2UI drawn with render_ui, follows OpenBot's HTML design rules: read them with read_guide('html') before you draw it. In it: ${HTML_PICTURES_RULE} For a photo from the web, draw it with render_ui's Image, where the person can show it.`;
+export const HTML_GUIDE_POINTER = `Sandboxed HTML (generateSandboxedUi or HtmlView), not render_ui, has its own design rules: read them with read_guide('html') first. In it: ${HTML_PICTURES_RULE} Show a web photo with render_ui's Image.`;
