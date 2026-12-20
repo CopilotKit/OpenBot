@@ -1,0 +1,247 @@
+# Builds the native backend runtime part: a signed, manifest-described tree and its `tar.zst`
+# archive, from the approved bundled native input (the tree the native Desktop build used to carry).
+#
+#   ruby build-native-runtime.rb --input DIR --manifest-sha256 PIN \
+#       --target aarch64-apple-darwin|x86_64-pc-windows-msvc \
+#       --sign adhoc|developer-id:IDENTITY|none --out DIR [--label TEXT]
+#
+# Steps (spec section 7.1, steps 1-5):
+#   1. Verify the input: the pinned manifest, then every file's SHA-256 and mode.
+#   2. Copy it with portable Ruby and drop the guest. The guest policy never enters the runtime.
+#   3. Sign every Mach-O file (Apple Silicon), each with its own entitlements, and check it
+#      (hardened runtime for Developer ID; see sign_mac_tree for ad hoc).
+#      A Windows runtime is signed by the signing workflow, so this script builds it unsigned.
+#   4. Write a new manifest over the signed bytes and check the tree against it.
+#   5. Archive the tree as tar, then zstd level 19 with a 128 MiB window.
+# Writes OUT/runtime/, OUT/runtime.tar.zst and OUT/receipt.json, all or nothing.
+require "digest"
+require "fileutils"
+require "json"
+require "open3"
+require "optparse"
+require "tmpdir"
+require_relative "native_runtime_inventory"
+
+ENTITLEMENTS = File.join(__dir__, "native-runtime-entitlements")
+MAC_TARGET = "aarch64-apple-darwin"
+WINDOWS_TARGET = "x86_64-pc-windows-msvc"
+GUEST_POLICY_MARKER = "computer-vm/guest-policy-runtime"
+ARCHIVE = "runtime.tar.zst"
+# An optional label file, so builds of the same input (proof runtimes N and N+1) differ in their
+# manifest digest.
+LABEL_FILE = "openbot-runtime-label.txt"
+LABEL = /\A[A-Za-z0-9._-]{1,64}\z/
+# zstd's window for --long=27 (128 MiB) is the largest a default decoder accepts.
+ZSTD_LEVEL = "-19"
+ZSTD_WINDOW = "--long=27"
+
+def usage
+    "Usage: ruby build-native-runtime.rb --input DIR --manifest-sha256 PIN " \
+        "--target #{PROFILES.keys.join('|')} --sign adhoc|developer-id:IDENTITY|none --out DIR [--label TEXT]"
+end
+
+def run(*command, env: {})
+    stdout, stderr, status = Open3.capture3(env, *command)
+    abort "#{command.first} failed (#{status.exitstatus}): #{(stderr + stdout).strip}" unless status.success?
+    stdout
+end
+
+MACH_O_THIN = [[0xcf, 0xfa, 0xed, 0xfe], [0xce, 0xfa, 0xed, 0xfe]].freeze
+MACH_O_FAT = [[0xca, 0xfe, 0xba, 0xbe], [0xca, 0xfe, 0xba, 0xbf]].freeze
+
+# A Mach-O file, thin or universal. A universal header names at most a few architectures, which
+# tells it apart from a Java class file (same magic, then a version of 45 or more).
+def mach_o?(path)
+    head = File.binread(path, 8)
+    return false unless head && head.bytesize == 8
+    magic = head[0, 4].bytes
+    MACH_O_THIN.include?(magic) || (MACH_O_FAT.include?(magic) && head[4, 4].unpack1("N").between?(1, 32))
+end
+
+# A `bun build --compile` program, and Bun itself, carry a __BUN segment and run JavaScriptCore.
+def bun_program?(path)
+    header = File.binread(path, 32)
+    return false unless header.bytesize == 32 && header[0, 4].bytes == MACH_O_THIN.first
+    commands = File.binread(path, header[20, 4].unpack1("V"), 32)
+    commands.to_s.include?("__BUN\0")
+end
+
+def entitlements_for(relative, path)
+    name = if File.basename(relative).start_with?("qemu-system-")
+        "qemu"
+    elsif bun_program?(path)
+        "bun"
+    else
+        "default"
+    end
+    File.join(ENTITLEMENTS, "#{name}.plist")
+end
+
+# A Developer ID build signs with the hardened runtime and a secure timestamp, as notarization
+# requires. An ad hoc build leaves the hardened runtime off: its library validation admits only
+# libraries with the program's Team ID, and an ad hoc signature has none, so QEMU and PostgreSQL
+# could not load their own bundled libraries.
+def sign_mac_tree(tree, identity)
+    adhoc = identity == "-"
+    options = adhoc ? ["--timestamp=none"] : ["--options", "runtime", "--timestamp"]
+    signed = 0
+    Dir.glob("**/*", File::FNM_DOTMATCH, base: tree).sort.each do |relative|
+        path = File.join(tree, relative)
+        next unless File.lstat(path).file? && mach_o?(path)
+
+        mode = File.stat(path).mode & 0o777
+        File.chmod(mode | 0o200, path)
+        run("codesign", "--force", "--sign", identity, *options,
+            "--entitlements", entitlements_for(relative, path), path)
+        File.chmod(mode, path)
+        run("codesign", "--verify", "--strict", path)
+        signed += 1
+    end
+    signed
+end
+
+def tar_flags
+    version, = Open3.capture3("tar", "--version")
+    if version.include?("GNU tar")
+        ["--owner=0", "--group=0", "--numeric-owner", "--no-xattrs", "--no-acls"]
+    else
+        ["--uid", "0", "--gid", "0", "--uname", "", "--gname", "",
+            "--no-xattrs", "--no-acls", "--no-fflags", "--no-mac-metadata"]
+    end
+end
+
+options = {}
+parser = OptionParser.new do |opts|
+    opts.banner = usage
+    opts.on("--input DIR") { |value| options[:input] = value }
+    opts.on("--manifest-sha256 PIN") { |value| options[:pin] = value }
+    opts.on("--target TARGET") { |value| options[:target] = value }
+    opts.on("--sign MODE") { |value| options[:sign] = value }
+    opts.on("--out DIR") { |value| options[:out] = value }
+    opts.on("--label TEXT") { |value| options[:label] = value }
+end
+begin
+    parser.parse!(ARGV)
+rescue OptionParser::ParseError => error
+    abort "#{error.message}\n#{usage}"
+end
+missing = %i[input pin target sign out].reject { |key| options[key] }
+abort "Missing #{missing.map { |key| "--#{key == :pin ? 'manifest-sha256' : key}" }.join(', ')}\n#{usage}" unless missing.empty?
+abort "Unexpected arguments: #{ARGV.join(' ')}\n#{usage}" unless ARGV.empty?
+abort "--manifest-sha256 must be a lowercase SHA-256" unless SHA256.match?(options[:pin])
+target = options[:target]
+abort "Unsupported --target #{target}" unless PROFILES.key?(target)
+label = options[:label]
+abort "--label must be 1 to 64 letters, digits, dots, dashes or underscores" if label && !LABEL.match?(label)
+
+sign = options[:sign]
+identity = case sign
+when "adhoc" then "-"
+when /\Adeveloper-id:(.+)\z/ then Regexp.last_match(1)
+when "none" then nil
+else abort "Unsupported --sign #{sign}\n#{usage}"
+end
+if target == MAC_TARGET && identity.nil?
+    abort "An Apple Silicon runtime must be signed: use --sign adhoc or --sign developer-id:IDENTITY"
+end
+if target == WINDOWS_TARGET && identity
+    abort "A Windows runtime is signed by the signing workflow (Authenticode); build it with --sign none"
+end
+
+source = File.realpath(options[:input])
+output = File.expand_path(options[:out])
+if File.exist?(output)
+    abort "The output must be an empty directory: #{output}" unless File.directory?(output) && Dir.empty?(output)
+end
+if output == source || output.start_with?("#{source}/")
+    abort "The output must be outside the input tree"
+end
+
+# 1. Verify the input.
+input_manifest_bytes = read_pinned(File.join(source, MANIFEST), options[:pin], "bundled manifest")
+manifest = verify_manifest(input_manifest_bytes)
+abort "The bundled manifest is for #{manifest.fetch('target')}, which does not match --target #{target}" unless
+    manifest.fetch("target") == target
+input_records = manifest.fetch("files")
+verify_inventory(source, input_records)
+
+# Group and others may read the runtime, never write it: Desktop refuses a writable resource.
+File.umask(0o022)
+FileUtils.mkdir_p(output)
+Dir.mktmpdir(".build-native-runtime-", output) do |work|
+    # 2. The thin tree: the input without the guest. Modes keep the owner's bits and lose
+    # group and other write.
+    tree = File.join(work, "runtime")
+    FileUtils.cp_r(source, tree)
+    FileUtils.rm_f(File.join(tree, GUEST))
+    records = input_records.reject { |path, _record| path == GUEST }
+    records.each_key do |relative|
+        File.chmod(File.stat(File.join(source, relative)).mode & 0o755, File.join(tree, relative))
+    end
+    Dir.glob("**/", base: tree).each { |relative| File.chmod(0o755, File.join(tree, relative)) }
+    File.chmod(0o755, tree)
+    File.unlink(File.join(tree, MANIFEST))
+    verify_inventory(tree, records)
+
+    # 3. Sign. The sizes and digests of signed files change here, so step 4 records them anew.
+    signed = identity ? sign_mac_tree(tree, identity) : 0
+
+    if label
+        abort "The input already holds #{LABEL_FILE}" if records.key?(LABEL_FILE)
+        File.binwrite(File.join(tree, LABEL_FILE), "#{label}\n")
+        File.chmod(0o644, File.join(tree, LABEL_FILE))
+        records = records.merge(LABEL_FILE => { "executable" => false })
+    end
+
+    # 4. A manifest over the signed bytes, in the format the Desktop verifier reads.
+    runtime_records = records.keys.sort.to_h do |relative|
+        [relative, {
+            "sha256" => Digest::SHA256.file(File.join(tree, relative)).hexdigest,
+            "executable" => records.fetch(relative).fetch("executable"),
+        }]
+    end
+    runtime_manifest_bytes = JSON.pretty_generate(manifest.merge("files" => runtime_records)) + "\n"
+    runtime_manifest_sha256 = Digest::SHA256.hexdigest(runtime_manifest_bytes)
+    File.binwrite(File.join(tree, MANIFEST), runtime_manifest_bytes)
+    File.chmod(0o644, File.join(tree, MANIFEST))
+    checked = JSON.parse(read_pinned(File.join(tree, MANIFEST), runtime_manifest_sha256, "runtime manifest"))
+    verify_inventory(tree, checked.fetch("files"))
+    abort "The runtime manifest names a guest or a guest policy" if
+        checked.fetch("files").key?(GUEST) || checked.fetch("files").key?(POLICY)
+
+    # 5. Archive: the tree's entries at the archive root, without owners or extended attributes.
+    tar = File.join(work, "runtime.tar")
+    archive = File.join(work, ARCHIVE)
+    entries = Dir.children(tree).sort
+    run("tar", "-c", "-f", tar, *tar_flags, "-C", tree, *entries, env: { "COPYFILE_DISABLE" => "1" })
+    run("zstd", "-q", ZSTD_LEVEL, ZSTD_WINDOW, "-T0", "-o", archive, tar)
+    File.unlink(tar)
+
+    firmware = PROFILES.fetch(target).fetch(:data).first
+    marker = File.join(tree, GUEST_POLICY_MARKER)
+    receipt = {
+        "target" => target,
+        "provider" => manifest.fetch("provider"),
+        "intelligence_commit" => manifest.fetch("intelligence_commit"),
+        "label" => label,
+        "input_manifest_sha256" => options[:pin],
+        "manifest_sha256" => runtime_manifest_sha256,
+        "file_count" => runtime_records.size,
+        "signing" => identity ? sign.split(":").first : "none",
+        "signed_mach_o" => signed,
+        "format" => "tar.zst",
+        "sha256" => Digest::SHA256.file(archive).hexdigest,
+        "byte_length" => File.size(archive),
+        "provides" => {
+            "firmware" => runtime_records.fetch(firmware).fetch("sha256"),
+            "boot_policy" => File.file?(marker) ? File.read(marker).strip : nil,
+        },
+    }
+    receipt_bytes = JSON.pretty_generate(receipt) + "\n"
+    File.binwrite(File.join(work, "receipt.json"), receipt_bytes)
+
+    File.rename(tree, File.join(output, "runtime"))
+    File.rename(archive, File.join(output, ARCHIVE))
+    File.rename(File.join(work, "receipt.json"), File.join(output, "receipt.json"))
+    puts receipt_bytes
+end

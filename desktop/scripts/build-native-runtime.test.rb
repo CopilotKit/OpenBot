@@ -1,0 +1,260 @@
+require "digest"
+require "fileutils"
+require "json"
+require "open3"
+require "rbconfig"
+require "tmpdir"
+
+SCRIPT = File.join(__dir__, "build-native-runtime.rb")
+GUEST = "computer-vm/base.qcow2"
+MARKER = "computer-vm/guest-policy-runtime"
+MAC_PROGRAM = "openbot/bin/openbot"
+MAC_FIRMWARE = "computer-vm/share/edk2-aarch64-code.fd"
+MAC_EXECUTABLES = %w[
+    computer-vm/bin/qemu-system-aarch64 computer-vm/bin/qemu-img
+    database/bin/postgres intelligence/bin/intelligence-api openbot/bin/openbot
+].freeze
+MAC_DATA = [GUEST, MAC_FIRMWARE, "computer-vm/share/edk2-arm-vars.fd", MARKER].freeze
+WINDOWS_EXECUTABLES = %w[
+    computer-vm/bin/qemu-system-x86_64.exe computer-vm/bin/qemu-img.exe database/bin/postgres.exe
+    intelligence/bin/intelligence-api.exe openbot/bin/openbot.exe intelligence/bin/psql.exe
+    intelligence/bin/graphile-migrate.exe intelligence/bin/buffer-guard.exe
+    intelligence/bin/learning-queue-migrate.exe openbot/bin/esbuild.exe
+].freeze
+WINDOWS_FIRMWARE = "computer-vm/share/edk2-x86_64-code.fd"
+WINDOWS_DATA = [WINDOWS_FIRMWARE, "computer-vm/share/edk2-i386-vars.fd", MARKER].freeze
+# A real Mach-O program to sign: the system's `true`, which runs and exits 0.
+SYSTEM_PROGRAM = "/usr/bin/true"
+
+def assert(condition, message)
+    raise message unless condition
+end
+
+def digest(path)
+    Digest::SHA256.file(path).hexdigest
+end
+
+def fixture_file(root, name, bytes, mode = 0o644)
+    path = File.join(root, name)
+    FileUtils.mkdir_p(File.dirname(path))
+    File.binwrite(path, bytes)
+    File.chmod(mode, path)
+    path
+end
+
+# A bundled resource tree and its manifest. `programs` maps a path to the bytes it holds.
+def bundled_tree(source, target, executables, data, programs: {})
+    records = (executables + data).to_h do |name|
+        executable = executables.include?(name)
+        bytes = programs.fetch(name) { name == MARKER ? "stock-qemu-egress-v1\n" : "fixture bytes for #{name}\n" }
+        path = fixture_file(source, name, bytes, executable ? 0o755 : 0o644)
+        [name, { "sha256" => digest(path), "executable" => executable }]
+    end
+    manifest = {
+        "version" => 1, "target" => target, "provider" => "embedded-postgres",
+        "intelligence_commit" => "a" * 40, "files" => records.sort.to_h,
+    }
+    yield manifest if block_given?
+    path = fixture_file(source, "manifest.json", JSON.pretty_generate(manifest) + "\n")
+    [records, digest(path)]
+end
+
+def build(source, pin, target, sign, output, label: nil)
+    command = [RbConfig.ruby, SCRIPT, "--input", source, "--manifest-sha256", pin,
+        "--target", target, "--sign", sign, "--out", output]
+    command += ["--label", label] if label
+    Open3.capture3(*command)
+end
+
+# Checks a built tree against its manifest and receipt the way a consumer would.
+def recheck(output)
+    tree = File.join(output, "runtime")
+    receipt = JSON.parse(File.binread(File.join(output, "receipt.json")))
+    manifest_path = File.join(tree, "manifest.json")
+    assert(digest(manifest_path) == receipt.fetch("manifest_sha256"), "The receipt does not name the manifest")
+    files = JSON.parse(File.binread(manifest_path)).fetch("files")
+    assert(files.keys.sort == files_under(tree) - ["manifest.json"], "The manifest does not name exactly the tree")
+    files.each do |name, record|
+        assert(digest(File.join(tree, name)) == record.fetch("sha256"), "#{name} does not match its manifest record")
+    end
+    receipt
+end
+
+def files_under(root)
+    Dir.glob("**/*", File::FNM_DOTMATCH, base: root).reject { |name| File.directory?(File.join(root, name)) }.sort
+end
+
+def unpack(archive, destination)
+    FileUtils.mkdir_p(destination)
+    tar = File.join(destination, "..", "#{File.basename(destination)}.tar")
+    _, stderr, status = Open3.capture3("zstd", "-q", "-d", "--long=27", "-o", tar, archive)
+    assert(status.success?, "The archive is not zstd: #{stderr}")
+    _, stderr, status = Open3.capture3("tar", "-x", "-f", tar, "-C", destination)
+    assert(status.success?, "The archive is not tar: #{stderr}")
+    File.unlink(tar)
+end
+
+def mac?
+    RbConfig::CONFIG["host_os"].include?("darwin")
+end
+
+Dir.mktmpdir("openbot-native-runtime-test-") do |root|
+    # An Apple Silicon runtime, signed ad hoc. Run on a Mac: it signs a real Mach-O file.
+    if mac?
+        source = File.join(root, "mac-input")
+        programs = { MAC_PROGRAM => File.binread(SYSTEM_PROGRAM) }
+        records, pin = bundled_tree(source, "aarch64-apple-darwin", MAC_EXECUTABLES, MAC_DATA, programs: programs)
+        output = File.join(root, "mac-output")
+        stdout, stderr, status = build(source, pin, "aarch64-apple-darwin", "adhoc", output)
+        assert(status.success?, "Expected an Apple Silicon runtime: #{stderr}")
+        tree = File.join(output, "runtime")
+        assert(files_under(output) - files_under(tree).map { |name| "runtime/#{name}" } ==
+            %w[receipt.json runtime.tar.zst], "The output holds more than the tree, archive and receipt")
+        assert(!File.exist?(File.join(tree, GUEST)), "The runtime carries the guest")
+        assert(!File.exist?(File.join(tree, "computer-vm/guest-delivery.json")), "The runtime carries a guest policy")
+
+        manifest_path = File.join(tree, "manifest.json")
+        manifest = JSON.parse(File.binread(manifest_path))
+        expected_names = records.keys - [GUEST]
+        assert(manifest.keys.sort == %w[files intelligence_commit provider target version] &&
+            manifest.values_at("version", "target", "provider", "intelligence_commit") ==
+            [1, "aarch64-apple-darwin", "embedded-postgres", "a" * 40], "The runtime manifest header changed")
+        assert(manifest.fetch("files").keys == expected_names.sort, "The manifest does not name exactly the kept files")
+        assert(files_under(tree) == (expected_names + ["manifest.json"]).sort, "The tree holds undeclared files")
+        manifest.fetch("files").each do |name, record|
+            assert(record == { "sha256" => digest(File.join(tree, name)), "executable" => records.fetch(name).fetch("executable") },
+                "The manifest record for #{name} does not describe the built bytes")
+            assert((File.stat(File.join(tree, name)).mode & 0o022).zero?, "#{name} is writable by others")
+        end
+        program = File.join(tree, MAC_PROGRAM)
+        assert(digest(program) != records.fetch(MAC_PROGRAM).fetch("sha256"), "The program was not signed")
+        assert(digest(File.join(source, MAC_PROGRAM)) == records.fetch(MAC_PROGRAM).fetch("sha256"),
+            "The build changed its input")
+        _, stderr, status = Open3.capture3("codesign", "--verify", "--strict", program)
+        assert(status.success?, "The signed program does not verify: #{stderr}")
+        _, details, = Open3.capture3("codesign", "-d", "--verbose=2", program)
+        # Ad hoc signing leaves the hardened runtime off: its library validation would refuse the
+        # runtime's own ad hoc libraries (no Team ID).
+        assert(details.include?("flags=0x2(adhoc)"), "The program is not signed ad hoc without the hardened runtime: #{details}")
+        _, _, status = Open3.capture3(program)
+        assert(status.success?, "The signed program no longer runs")
+        puts "PASS an Apple Silicon runtime is signed, re-manifested over the signed bytes and leaves its input alone"
+
+        archive = File.join(output, "runtime.tar.zst")
+        unpacked = File.join(root, "mac-unpacked")
+        unpack(archive, unpacked)
+        assert(files_under(unpacked) == files_under(tree), "The archive does not hold exactly the tree")
+        files_under(tree).each do |name|
+            assert(digest(File.join(unpacked, name)) == digest(File.join(tree, name)), "Archived bytes differ: #{name}")
+        end
+        receipt = JSON.parse(File.binread(File.join(output, "receipt.json")))
+        expected_receipt = {
+            "target" => "aarch64-apple-darwin",
+            "provider" => "embedded-postgres",
+            "intelligence_commit" => "a" * 40,
+            "label" => nil,
+            "input_manifest_sha256" => pin,
+            "manifest_sha256" => digest(manifest_path),
+            "file_count" => expected_names.size,
+            "signing" => "adhoc",
+            "signed_mach_o" => 1,
+            "format" => "tar.zst",
+            "sha256" => digest(archive),
+            "byte_length" => File.size(archive),
+            "provides" => {
+                "firmware" => digest(File.join(tree, MAC_FIRMWARE)),
+                "boot_policy" => "stock-qemu-egress-v1",
+            },
+        }
+        assert(receipt == expected_receipt, "The receipt is wrong: #{receipt} != #{expected_receipt}")
+        assert(JSON.parse(stdout) == expected_receipt, "The reported receipt is wrong: #{stdout}")
+        puts "PASS the archive holds exactly the tree and the receipt describes it"
+
+        _, stderr, status = build(source, pin, "aarch64-apple-darwin", "adhoc", output)
+        assert(!status.success? && stderr.include?("empty"), "A second build wrote over the first")
+        assert(digest(archive) == expected_receipt.fetch("sha256"), "A refused build changed the earlier archive")
+        puts "PASS an existing build is preserved"
+
+        refused = File.join(root, "mac-unsigned")
+        _, stderr, status = build(source, pin, "aarch64-apple-darwin", "none", refused)
+        assert(!status.success? && stderr.include?("must be signed") && !File.exist?(File.join(refused, "runtime")),
+            "An unsigned Apple Silicon runtime was built")
+        puts "PASS an Apple Silicon runtime must be signed"
+    else
+        puts "SKIP the Apple Silicon signing cases need macOS codesign"
+    end
+
+    # A Windows runtime, unsigned, as the local proof builds it. Its bytes do not change.
+    source = File.join(root, "windows-input")
+    records, pin = bundled_tree(source, "x86_64-pc-windows-msvc", WINDOWS_EXECUTABLES, WINDOWS_DATA)
+    output = File.join(root, "windows-output")
+    _, stderr, status = build(source, pin, "x86_64-pc-windows-msvc", "none", output)
+    assert(status.success?, "Expected an unsigned Windows runtime: #{stderr}")
+    tree = File.join(output, "runtime")
+    manifest = JSON.parse(File.binread(File.join(tree, "manifest.json")))
+    assert(manifest.fetch("files") == records.sort.to_h, "An unsigned Windows runtime changed its records")
+    receipt = JSON.parse(File.binread(File.join(output, "receipt.json")))
+    assert(receipt.fetch("signing") == "none" && receipt.fetch("signed_mach_o").zero? &&
+        receipt.fetch("provides") == { "firmware" => digest(File.join(tree, WINDOWS_FIRMWARE)), "boot_policy" => "stock-qemu-egress-v1" },
+        "The Windows receipt is wrong: #{receipt}")
+    unpacked = File.join(root, "windows-unpacked")
+    unpack(File.join(output, "runtime.tar.zst"), unpacked)
+    assert(files_under(unpacked) == files_under(tree), "The Windows archive does not hold exactly the tree")
+    puts "PASS an unsigned Windows runtime keeps its bytes and records"
+
+    # Two labels on the same input give two runtimes with different manifest digests, each of
+    # which checks out against its own manifest (proof runtimes N and N+1 are built this way).
+    labelled = %w[proof-1 proof-2].map do |label|
+        out = File.join(root, "labelled-#{label}")
+        _, stderr, status = build(source, pin, "x86_64-pc-windows-msvc", "none", out, label: label)
+        assert(status.success?, "Expected a labelled runtime: #{stderr}")
+        receipt = recheck(out)
+        label_file = File.join(out, "runtime", "openbot-runtime-label.txt")
+        assert(File.binread(label_file) == "#{label}\n", "The label file does not hold the label")
+        assert(JSON.parse(File.binread(File.join(out, "runtime", "manifest.json")))
+            .fetch("files").fetch("openbot-runtime-label.txt").fetch("executable") == false,
+            "The label file is not declared as data")
+        assert(receipt.fetch("label") == label, "The receipt does not record the label")
+        receipt
+    end
+    digests = labelled.map { |receipt| receipt.fetch("manifest_sha256") }
+    assert(digests.uniq.size == 2 && !digests.include?(recheck(output).fetch("manifest_sha256")),
+        "Labels did not give distinct manifest digests: #{digests}")
+    assert(labelled.map { |receipt| receipt.fetch("sha256") }.uniq.size == 2, "Labels did not give distinct archives")
+    puts "PASS two labels give two manifest digests that both re-check"
+    _, stderr, status = build(source, pin, "x86_64-pc-windows-msvc", "none", File.join(root, "bad-label"), label: "a b")
+    assert(!status.success? && stderr.include?("--label") && !File.exist?(File.join(root, "bad-label")),
+        "A label with a space was accepted")
+    puts "PASS a label outside the allowed characters is refused"
+
+    # Inputs and options the build must refuse, leaving no output behind.
+    refuse = lambda do |name, expected, target: "x86_64-pc-windows-msvc", sign: "none", pin_for: nil, &tweak|
+        input = File.join(root, "#{name}-input")
+        _, real_pin = bundled_tree(input, "x86_64-pc-windows-msvc", WINDOWS_EXECUTABLES, WINDOWS_DATA) do |doc|
+            tweak&.call(doc, input)
+        end
+        out = File.join(root, "#{name}-output")
+        stdout, stderr, status = build(input, pin_for || real_pin, target, sign, out)
+        assert(!status.success?, "#{name}: the build was accepted: #{stdout}")
+        assert(stderr.include?(expected), "#{name}: expected #{expected.inspect}, got #{stderr.strip.inspect}")
+        assert(!File.exist?(out) || Dir.empty?(out), "#{name}: a refused build left a partial result")
+        puts "PASS #{name} is refused"
+    end
+    refuse.call("manifest with another pin", "does not match the approved SHA-256", pin_for: "0" * 64)
+    refuse.call("manifest for another target", "does not match --target", target: "aarch64-apple-darwin", sign: "adhoc")
+    refuse.call("ad hoc Windows signing", "Windows runtime is signed by the signing workflow", sign: "adhoc")
+    refuse.call("unknown signing", "--sign", sign: "sometimes")
+    refuse.call("manifest naming a guest policy", "already names a guest policy") do |doc, input|
+        path = fixture_file(input, "computer-vm/guest-delivery.json", "{}\n")
+        doc["files"]["computer-vm/guest-delivery.json"] = { "sha256" => digest(path), "executable" => false }
+    end
+    refuse.call("changed input bytes", "Resource SHA-256 mismatch: openbot/bin/esbuild.exe") do |_doc, input|
+        fixture_file(input, "openbot/bin/esbuild.exe", "changed\n", 0o755)
+    end
+    refuse.call("undeclared input file", "Undeclared resource: openbot/bin/extra") do |_doc, input|
+        fixture_file(input, "openbot/bin/extra", "extra\n")
+    end
+    refuse.call("missing required program", "Missing required executable openbot/bin/esbuild.exe") do |doc|
+        doc["files"]["openbot/bin/esbuild.exe"]["executable"] = false
+    end
+end
