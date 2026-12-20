@@ -221,6 +221,23 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
             "An input with a binary for macOS #{newer} was not refused by name: #{stderr}")
         puts "PASS an Apple Silicon input with a binary for a newer macOS than the native minimum is refused"
 
+        # A binary that declares the minimum but calls a system API newer than it (GLib's pipe2,
+        # macOS 27 and later in the SDK) weak-imports it: NULL on the minimum macOS, a crash when
+        # called. The build refuses it and names the file and the symbol; a binary with no such
+        # call is not named.
+        weak = mac_program(root, "weak-pipe2", NATIVE_MINIMUM, flags: ["-Wno-unguarded-availability-new"],
+            code: "#include <unistd.h>\nint main(void) { int fds[2]; return pipe2(fds, 0); }\n")
+        source = File.join(root, "mac-weak-input")
+        programs = { MAC_PROGRAM => weak, "database/bin/postgres" => File.binread(floor) }
+        _, pin = bundled_tree(source, "aarch64-apple-darwin", MAC_EXECUTABLES, MAC_DATA, programs: programs)
+        refused = File.join(root, "mac-weak")
+        _, stderr, status = build(source, pin, "aarch64-apple-darwin", "adhoc", refused)
+        assert(!status.success? && stderr.include?("#{MAC_PROGRAM}: _pipe2 (from libSystem)") &&
+            stderr.include?("minimum macOS #{NATIVE_MINIMUM}") && !stderr.include?("database/bin/postgres") &&
+            !File.exist?(File.join(refused, "runtime")),
+            "An input that weak-imports pipe2 was not refused by name: #{stderr}")
+        puts "PASS an Apple Silicon input that weak-imports a system API newer than the native minimum is refused"
+
         # Nothing Homebrew built may ship: a program that loads a library from a Homebrew prefix, a
         # library copied out of a keg (its formula's Cellar path is still in it), and a Computer
         # binary with no recorded origin are each refused by name. A clean program is not named.

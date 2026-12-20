@@ -110,6 +110,13 @@ LICENSE_FILE = /\A(?:COPYING|LICEN[CS]E|COPYRIGHT|README\.license)/i
 # QEMU's configure also needs tomli on the Xcode Python (3.9).
 BUILD_TOOLS = %w[meson==1.10.1 ninja==1.13.0 packaging==25.0 tomli==2.2.1].freeze
 SDK_FFI = "usr/include/ffi"
+# Built against the newest SDK for an older minimum, a call to an API above the minimum compiles
+# to a weak import that is NULL on the older macOS. These make such a call, outside an
+# availability check, a compile error in every source build (configure probes that include the
+# SDK header then find the API absent). build-native-runtime.rb's weak-import check backs this up.
+AVAILABILITY_FLAGS = %w[-Werror=unguarded-availability-new -Werror=unguarded-availability].freeze
+# GLib functions newer than the native minimum that GLib's probes would find anyway (see glib).
+GLIB_ABSENT_FUNCTIONS = %w[pipe2].freeze
 
 def usage
     "Usage: ruby rebuild-native-mac-input.rb --input DIR --manifest-sha256 PIN --out DIR --cache DIR"
@@ -173,7 +180,7 @@ def build_computer(cache, minimum)
     prefix = File.join(cache, "prefix-#{target}")
     work = File.join(cache, "build-#{target}")
     stamp = File.join(prefix, ".built")
-    pins = JSON.generate([SOURCES, QEMU_CONFIGURE])
+    pins = JSON.generate([SOURCES, QEMU_CONFIGURE, AVAILABILITY_FLAGS, GLIB_ABSENT_FUNCTIONS])
     return [prefix, work] if File.file?(stamp) && File.read(stamp) == pins
 
     logs = File.join(cache, "logs-#{target}")
@@ -192,13 +199,13 @@ def build_computer(cache, minimum)
     File.write(File.join(pkgconfig, "libffi.pc"),
         "Name: libffi\nDescription: libffi from the macOS SDK\nVersion: 3.4.0\n" \
         "Libs: -lffi\nCflags: -I#{File.join(sdk, SDK_FFI)}\n")
-    flags = "-mmacosx-version-min=#{target}"
+    flags = "-mmacosx-version-min=#{target} #{AVAILABILITY_FLAGS.join(' ')}"
     env = {
         "MACOSX_DEPLOYMENT_TARGET" => target,
         "CFLAGS" => "-O2 #{flags}",
         "CXXFLAGS" => "-O2 #{flags}",
         "OBJCFLAGS" => "-O2 #{flags}",
-        "LDFLAGS" => flags,
+        "LDFLAGS" => "-mmacosx-version-min=#{target}",
         # The system toolchain first; pkg-config may come from Homebrew, as a build tool only.
         "PATH" => "#{File.join(tools, 'bin')}:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin",
         # Only these libraries, never the build Mac's own Homebrew ones.
@@ -211,8 +218,9 @@ def build_computer(cache, minimum)
     # Each component once per source pin (QEMU: and per configure line), in order.
     step = lambda do |name, &build|
         done = File.join(prefix, ".built-#{name}")
-        pin = SOURCES.fetch(name).fetch(:sha256)
+        pin = "#{SOURCES.fetch(name).fetch(:sha256)} #{AVAILABILITY_FLAGS.join(' ')}"
         pin += " #{QEMU_CONFIGURE.join(' ')}" if name == "qemu"
+        pin += " absent: #{GLIB_ABSENT_FUNCTIONS.join(' ')}" if name == "glib"
         next if File.file?(done) && File.read(done) == pin
 
         source = unpack(fetch(cache, name, SOURCES.fetch(name)), File.join(work, name))
@@ -240,6 +248,18 @@ def build_computer(cache, minimum)
         run("make", "-C", "intl", "install", env: env, chdir: runtime, log: log)
     end
     step.call("glib") do |source, log|
+        # GLib probes each function with its own prototype, not the SDK header, so the probe
+        # finds an API newer than the minimum (pipe2: macOS 27 and later in the SDK) and the
+        # library then weak-imports it: NULL on any older macOS, a crash at QEMU's start. Those
+        # probes are taken out; GLib falls back to what the minimum has (pipe and fcntl).
+        build_file = File.join(source, "meson.build")
+        text = File.read(build_file)
+        GLIB_ABSENT_FUNCTIONS.each do |function|
+            entry = "  '#{function}',\n"
+            abort "GLib's meson.build no longer probes #{function} once; check its fallback" unless text.scan(entry).size == 1
+            text = text.sub(entry, "")
+        end
+        File.write(build_file, text)
         # No translations, and libintl (static) found in the prefix only.
         intl = env.merge("CPATH" => File.join(prefix, "include"), "LIBRARY_PATH" => File.join(prefix, "lib"))
         meson_build(source, prefix, intl, log, "-Ddefault_library=shared", "-Dnls=disabled", "-Dtests=false",
@@ -482,8 +502,9 @@ Dir.mktmpdir(".rebuild-native-mac-input-", output) do |work|
     # 2. The Computer.
     written = rebuild_computer(tree, prefix, sources_dir)
 
-    # 3. The floor and the Homebrew check, then the manifest over the new bytes.
+    # 3. The floor, weak-import and Homebrew checks, then the manifest over the new bytes.
     check_mac_floor(tree, minimum, "The rebuilt input")
+    check_mac_weak_imports(tree, minimum, "The rebuilt input")
     check_no_homebrew(tree, "The rebuilt input", skip: [MANIFEST, GUEST])
     files = Dir.glob("**/*", File::FNM_DOTMATCH, base: tree).sort.select do |relative|
         relative != MANIFEST && File.lstat(File.join(tree, relative)).file?

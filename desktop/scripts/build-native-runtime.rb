@@ -171,6 +171,8 @@ verify_inventory(source, input_records)
 # one, and the app would install a runtime it cannot start. rebuild-native-mac-input.rb makes an
 # input that passes.
 check_mac_floor(source, native_mac_minimum, "The input") if target == MAC_TARGET
+# Nor may any call a system API newer than that minimum: it is a weak import, NULL there.
+check_mac_weak_imports(source, native_mac_minimum, "The input") if target == MAC_TARGET
 # Nothing in the runtime may be built by Homebrew or copied from it (the guest never ships here).
 check_no_homebrew(source, "The input", skip: [MANIFEST, GUEST]) if target == MAC_TARGET
 

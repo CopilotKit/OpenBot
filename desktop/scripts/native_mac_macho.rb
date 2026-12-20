@@ -1,4 +1,5 @@
 require "json"
+require "open3"
 
 # Mach-O reading shared by build-native-runtime.rb and rebuild-native-mac-input.rb: the minimum
 # macOS each binary declares, the native app's minimum, and the Bun program payload.
@@ -105,6 +106,60 @@ def check_mac_floor(tree, minimum, label)
     lines = violations.map { |relative, version| "  #{relative}: #{version ? format_macos_version(version) : 'no minimum'}" }
     abort "#{label} has #{violations.size} Mach-O file(s) that need a newer macOS than the native " \
         "minimum #{format_macos_version(minimum)} (#{NATIVE_MAC_OVERLAY}):\n#{lines.join("\n")}"
+end
+
+# A binary's minimum macOS does not stop it from calling an API that is newer than that minimum:
+# built against a newer SDK, the call becomes a weak import, which resolves to NULL on the older
+# macOS and crashes when called (GLib's `pipe2`, macOS 27+, on macOS 13). So no shipped Mach-O may weak-import
+# a symbol from a system library (/usr/lib, /System), except those proven present on the native
+# minimum. Each entry names its proof.
+SYSTEM_LIBRARY = %r{\A(?:/usr/lib/|/System/)}
+SYSTEM_WEAK_IMPORTS_ALLOWED = {
+    # Kerberos (database/lib/libkrb5) marks it weak itself. In <voucher/ipc_pthread_priority.h>
+    # since macOS 10.10; dlsym finds it on macOS 13.7.8 (the macOS 13 proof host).
+    "_voucher_mach_msg_set" => "macOS 10.10",
+}.freeze
+
+# The library a dyld_info "(from NAME)" means: its install name's file name up to the first dot.
+def library_leaf(path)
+    File.basename(path).split(".", 2).first
+end
+
+# Every weak import of `path` from a system library: [[symbol, library leaf]]. Needs Xcode's
+# dyld_info; with no way to read the imports the check fails rather than pass unseen.
+def system_weak_imports(path)
+    system = mach_o_library_paths(path).filter_map do |name, library|
+        library_leaf(library) if name != "LC_ID_DYLIB" && name != "LC_RPATH" && SYSTEM_LIBRARY.match?(library)
+    end
+    output, status = Open3.capture2e("xcrun", "dyld_info", "-imports", path)
+    abort "Could not read the imports of #{path} with dyld_info: #{output.strip}" unless status.success?
+    output.lines.filter_map do |line|
+        match = /\A\s*0x\h+\s+(\S+)\s+\[weak-import\]\s+\(from ([^)]+)\)/.match(line)
+        [match[1], match[2]] if match && system.include?(match[2])
+    end.uniq
+end
+
+# Every Mach-O under `tree` with a system weak import that is not proven present on the minimum:
+# [[relative path, ["symbol (from library)"]]].
+def weak_import_violations(tree)
+    Dir.glob("**/*", File::FNM_DOTMATCH, base: tree).sort.filter_map do |relative|
+        path = File.join(tree, relative)
+        next unless File.lstat(path).file? && !mach_o_slices(path).empty?
+
+        found = system_weak_imports(path).reject { |symbol, _| SYSTEM_WEAK_IMPORTS_ALLOWED.key?(symbol) }
+        [relative, found.map { |symbol, library| "#{symbol} (from #{library})" }] unless found.empty?
+    end
+end
+
+def check_mac_weak_imports(tree, minimum, label)
+    violations = weak_import_violations(tree)
+    return if violations.empty?
+
+    lines = violations.map { |relative, symbols| "  #{relative}: #{symbols.join(', ')}" }
+    abort "#{label} has #{violations.size} Mach-O file(s) that weak-import a system symbol not proven " \
+        "present on the native minimum macOS #{format_macos_version(minimum)}; on an older macOS it is " \
+        "NULL and the call crashes. Build them so they cannot use APIs above the minimum " \
+        "(rebuild-native-mac-input.rb):\n#{lines.join("\n")}"
 end
 
 # Homebrew provenance. Nothing the native Mac app ships, or the runtime it downloads, may be built
