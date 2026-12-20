@@ -48,10 +48,10 @@ jobs:
         id: checkout
         continue-on-error: true
         with: &sweep-checkout
-          # Main's history without its files' contents: what the push changed comes from git, not
-          # the API (scripts/guards-on-tip.ts, changedOnMain).
+          # Main's history, whole: what the push changed comes from git, not the API
+          # (scripts/guards-on-tip.ts, changedOnMain). Never a partial clone
+          # (scripts/no-partial-clones.test.ts).
           fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
       # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
       # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
