@@ -7,26 +7,31 @@ import * as zod from "zod";
  * Return one page of everything a Bot was given: each action of an app, each skill, and each other Bot it may hand work to. An action carries what it does while its app offers it. One the app no longer lists is kept but not offered, and its action is null. Reading the list also gives the Bot what OpenBot gives every Bot, such as Routines. Anybody who can use the Bot may list them. Grants come in order of their id. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what a Bot may use
  */
+export const listBotGrantsPathOrganizationIdMin = 1;
+
+export const listBotGrantsPathBotIdMin = 1;
 
 export const listBotGrantsPathBotIdRegExp = new RegExp("\\S");
 
 export const ListBotGrantsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listBotGrantsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(listBotGrantsPathBotIdMin)
     .regex(listBotGrantsPathBotIdRegExp)
     .describe("The Bot's id."),
 });
 
 export const listBotGrantsQueryLimitDefault = 50;
+export const listBotGrantsQueryLimitMin = 1;
 export const listBotGrantsQueryLimitMax = 100;
 
+export const listBotGrantsQueryCursorMin = 1;
 export const listBotGrantsQueryCursorMax = 4096;
 
 export const listBotGrantsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -38,13 +43,13 @@ export const ListBotGrantsQueryParams = zod.object({
     .describe("Only grants of this kind."),
   limit: zod
     .int()
-    .min(1)
+    .min(listBotGrantsQueryLimitMin)
     .max(listBotGrantsQueryLimitMax)
     .default(listBotGrantsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listBotGrantsQueryCursorMin)
     .max(listBotGrantsQueryCursorMax)
     .regex(listBotGrantsQueryCursorRegExp)
     .optional()
@@ -52,6 +57,16 @@ export const ListBotGrantsQueryParams = zod.object({
       "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
     ),
 });
+
+export const listBotGrantsResponseGrantsItemIdMin = 1;
+
+export const listBotGrantsResponseGrantsItemRefMin = 1;
+
+export const listBotGrantsResponseGrantsItemActionOneAppIdMin = 1;
+
+export const listBotGrantsResponseGrantsItemActionOneNameMin = 1;
+
+export const listBotGrantsResponseGrantsItemSkillOneSlugMin = 1;
 
 export const listBotGrantsResponseNextCursorMax = 4096;
 
@@ -66,7 +81,7 @@ export const ListBotGrantsResponse = zod.object({
         .object({
           id: zod
             .string()
-            .min(1)
+            .min(listBotGrantsResponseGrantsItemIdMin)
             .describe(
               "The grant's address: action:<app id>:<action name>, skill:<slug> or bot:<Bot id>.",
             ),
@@ -77,7 +92,7 @@ export const ListBotGrantsResponse = zod.object({
             ),
           ref: zod
             .string()
-            .min(1)
+            .min(listBotGrantsResponseGrantsItemRefMin)
             .describe(
               "What it names: an action as <app id>/<action name>, a skill's slug, or a Bot's id.",
             ),
@@ -85,8 +100,12 @@ export const ListBotGrantsResponse = zod.object({
             .union([
               zod
                 .object({
-                  appId: zod.string().min(1),
-                  name: zod.string().min(1),
+                  appId: zod
+                    .string()
+                    .min(listBotGrantsResponseGrantsItemActionOneAppIdMin),
+                  name: zod
+                    .string()
+                    .min(listBotGrantsResponseGrantsItemActionOneNameMin),
                   description: zod.string(),
                   destructive: zod
                     .boolean()
@@ -109,7 +128,9 @@ export const ListBotGrantsResponse = zod.object({
             .union([
               zod
                 .object({
-                  slug: zod.string().min(1),
+                  slug: zod
+                    .string()
+                    .min(listBotGrantsResponseGrantsItemSkillOneSlugMin),
                   title: zod.string(),
                   summary: zod.string(),
                 })
@@ -135,34 +156,39 @@ export const ListBotGrantsResponse = zod.object({
  * Return the first page of what each Bot named in the body was given, in one request, for a screen that shows many Bots at once: each Bot's page is the one listBotGrants answers with no cursor, with the same kind and limit. A Bot whose list goes on past it carries a nextCursor that listBotGrants takes for that Bot. Unlike listBotGrants it gives a Bot nothing: it reads what each holds now. A Bot the caller can't use, or that doesn't exist, is left out rather than refused, and the Bots are in no particular order. The ids ride in the body because a hundred of them would make an address longer than proxies carry. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the grants again.
  * @summary Read what several Bots may use
  */
+export const readBotGrantsPathOrganizationIdMin = 1;
 
 export const ReadBotGrantsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(readBotGrantsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const readBotGrantsHeaderIdempotencyKeyMin = 1;
 export const readBotGrantsHeaderIdempotencyKeyMax = 128;
 
 export const ReadBotGrantsHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(readBotGrantsHeaderIdempotencyKeyMin)
     .max(readBotGrantsHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const readBotGrantsBodyBotIdsItemMin = 1;
 export const readBotGrantsBodyBotIdsItemMax = 200;
 
 export const readBotGrantsBodyBotIdsItemRegExp = new RegExp("\\S");
+export const readBotGrantsBodyBotIdsMin = 1;
 export const readBotGrantsBodyBotIdsMax = 100;
 
 export const readBotGrantsBodyLimitDefault = 50;
+export const readBotGrantsBodyLimitMin = 1;
 export const readBotGrantsBodyLimitMax = 100;
 
 export const ReadBotGrantsBody = zod.object({
@@ -170,11 +196,11 @@ export const ReadBotGrantsBody = zod.object({
     .array(
       zod
         .string()
-        .min(1)
+        .min(readBotGrantsBodyBotIdsItemMin)
         .max(readBotGrantsBodyBotIdsItemMax)
         .regex(readBotGrantsBodyBotIdsItemRegExp),
     )
-    .min(1)
+    .min(readBotGrantsBodyBotIdsMin)
     .max(readBotGrantsBodyBotIdsMax)
     .describe("The Bots to read, by id, at most 100. Repeats count once."),
   kind: zod
@@ -185,11 +211,23 @@ export const ReadBotGrantsBody = zod.object({
     ),
   limit: zod
     .int()
-    .min(1)
+    .min(readBotGrantsBodyLimitMin)
     .max(readBotGrantsBodyLimitMax)
     .default(readBotGrantsBodyLimitDefault)
     .describe("The most grants of each Bot, as listBotGrants's limit."),
 });
+
+export const readBotGrantsResponseBotsItemBotIdMin = 1;
+
+export const readBotGrantsResponseBotsItemGrantsItemIdMin = 1;
+
+export const readBotGrantsResponseBotsItemGrantsItemRefMin = 1;
+
+export const readBotGrantsResponseBotsItemGrantsItemActionOneAppIdMin = 1;
+
+export const readBotGrantsResponseBotsItemGrantsItemActionOneNameMin = 1;
+
+export const readBotGrantsResponseBotsItemGrantsItemSkillOneSlugMin = 1;
 
 export const readBotGrantsResponseBotsItemNextCursorMax = 4096;
 
@@ -202,14 +240,14 @@ export const ReadBotGrantsResponse = zod.object({
     .array(
       zod
         .object({
-          botId: zod.string().min(1),
+          botId: zod.string().min(readBotGrantsResponseBotsItemBotIdMin),
           grants: zod
             .array(
               zod
                 .object({
                   id: zod
                     .string()
-                    .min(1)
+                    .min(readBotGrantsResponseBotsItemGrantsItemIdMin)
                     .describe(
                       "The grant's address: action:<app id>:<action name>, skill:<slug> or bot:<Bot id>.",
                     ),
@@ -220,7 +258,7 @@ export const ReadBotGrantsResponse = zod.object({
                     ),
                   ref: zod
                     .string()
-                    .min(1)
+                    .min(readBotGrantsResponseBotsItemGrantsItemRefMin)
                     .describe(
                       "What it names: an action as <app id>/<action name>, a skill's slug, or a Bot's id.",
                     ),
@@ -228,8 +266,16 @@ export const ReadBotGrantsResponse = zod.object({
                     .union([
                       zod
                         .object({
-                          appId: zod.string().min(1),
-                          name: zod.string().min(1),
+                          appId: zod
+                            .string()
+                            .min(
+                              readBotGrantsResponseBotsItemGrantsItemActionOneAppIdMin,
+                            ),
+                          name: zod
+                            .string()
+                            .min(
+                              readBotGrantsResponseBotsItemGrantsItemActionOneNameMin,
+                            ),
                           description: zod.string(),
                           destructive: zod
                             .boolean()
@@ -254,7 +300,11 @@ export const ReadBotGrantsResponse = zod.object({
                     .union([
                       zod
                         .object({
-                          slug: zod.string().min(1),
+                          slug: zod
+                            .string()
+                            .min(
+                              readBotGrantsResponseBotsItemGrantsItemSkillOneSlugMin,
+                            ),
                           title: zod.string(),
                           summary: zod.string(),
                         })
@@ -286,53 +336,62 @@ export const ReadBotGrantsResponse = zod.object({
  * Turn several of one app's actions on and off for a Bot as one change, or none of them: one that can't be made refuses them all, and problems says which. Each action is checked as replaceBotGrant and deleteBotGrant check it, and an action turned on must be one the app offers now. The audit trail records the change once, with the sentence it was chosen from when it was described in English (translateBotGrants). An administrator may turn actions on and off. A Bot's owner may only turn on actions of their own app.
  * @summary Change a Bot's actions in one app at once
  */
+export const batchUpdateBotGrantsPathOrganizationIdMin = 1;
+
+export const batchUpdateBotGrantsPathBotIdMin = 1;
 
 export const batchUpdateBotGrantsPathBotIdRegExp = new RegExp("\\S");
 
 export const BatchUpdateBotGrantsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(batchUpdateBotGrantsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(batchUpdateBotGrantsPathBotIdMin)
     .regex(batchUpdateBotGrantsPathBotIdRegExp)
     .describe("The Bot's id."),
 });
 
+export const batchUpdateBotGrantsHeaderIdempotencyKeyMin = 1;
 export const batchUpdateBotGrantsHeaderIdempotencyKeyMax = 128;
 
 export const BatchUpdateBotGrantsHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(batchUpdateBotGrantsHeaderIdempotencyKeyMin)
     .max(batchUpdateBotGrantsHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const batchUpdateBotGrantsBodyAppIdMin = 1;
 export const batchUpdateBotGrantsBodyAppIdMax = 200;
 
 export const batchUpdateBotGrantsBodyAppIdRegExp = new RegExp("\\S");
+export const batchUpdateBotGrantsBodyAddItemMin = 1;
 export const batchUpdateBotGrantsBodyAddItemMax = 300;
 
 export const batchUpdateBotGrantsBodyAddItemRegExp = new RegExp("\\S");
 export const batchUpdateBotGrantsBodyAddMax = 2000;
 
+export const batchUpdateBotGrantsBodyRemoveItemMin = 1;
 export const batchUpdateBotGrantsBodyRemoveItemMax = 300;
 
 export const batchUpdateBotGrantsBodyRemoveItemRegExp = new RegExp("\\S");
 export const batchUpdateBotGrantsBodyRemoveMax = 2000;
 
+export const batchUpdateBotGrantsBodyAuthoringTextMin = 1;
 export const batchUpdateBotGrantsBodyAuthoringTextMax = 2000;
 
 export const batchUpdateBotGrantsBodyAuthoringTextRegExp = new RegExp(
   "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
 );
+export const batchUpdateBotGrantsBodyApprovalMembersItemValueMin = 1;
 export const batchUpdateBotGrantsBodyApprovalMembersItemValueMax = 320;
 
 export const batchUpdateBotGrantsBodyApprovalMembersItemValueRegExp =
@@ -343,14 +402,14 @@ export const BatchUpdateBotGrantsBody = zod
   .object({
     appId: zod
       .string()
-      .min(1)
+      .min(batchUpdateBotGrantsBodyAppIdMin)
       .max(batchUpdateBotGrantsBodyAppIdMax)
       .regex(batchUpdateBotGrantsBodyAppIdRegExp),
     add: zod
       .array(
         zod
           .string()
-          .min(1)
+          .min(batchUpdateBotGrantsBodyAddItemMin)
           .max(batchUpdateBotGrantsBodyAddItemMax)
           .regex(batchUpdateBotGrantsBodyAddItemRegExp),
       )
@@ -360,7 +419,7 @@ export const BatchUpdateBotGrantsBody = zod
       .array(
         zod
           .string()
-          .min(1)
+          .min(batchUpdateBotGrantsBodyRemoveItemMin)
           .max(batchUpdateBotGrantsBodyRemoveItemMax)
           .regex(batchUpdateBotGrantsBodyRemoveItemRegExp),
       )
@@ -371,7 +430,7 @@ export const BatchUpdateBotGrantsBody = zod
         source: zod.enum(["english"]),
         text: zod
           .string()
-          .min(1)
+          .min(batchUpdateBotGrantsBodyAuthoringTextMin)
           .max(batchUpdateBotGrantsBodyAuthoringTextMax)
           .regex(batchUpdateBotGrantsBodyAuthoringTextRegExp),
       })
@@ -389,7 +448,7 @@ export const BatchUpdateBotGrantsBody = zod
               kind: zod.enum(["user", "group", "team"]),
               value: zod
                 .string()
-                .min(1)
+                .min(batchUpdateBotGrantsBodyApprovalMembersItemValueMin)
                 .max(batchUpdateBotGrantsBodyApprovalMembersItemValueMax)
                 .regex(batchUpdateBotGrantsBodyApprovalMembersItemValueRegExp),
             }),
@@ -416,38 +475,44 @@ export const BatchUpdateBotGrantsResponse = zod.object({
  * Turn a description in English of what a Bot may do in one app into an exact set of that app's actions. OpenBot's model chooses them, they are checked against what the app offers now, and a second call that never sees the description says what the set lets the Bot do. Nothing is saved: batchUpdateBotGrants saves the set. The audit trail records the description and what it became. Only an administrator may ask.
  * @summary Choose a Bot's actions in one app from a description
  */
+export const translateBotGrantsPathOrganizationIdMin = 1;
+
+export const translateBotGrantsPathBotIdMin = 1;
 
 export const translateBotGrantsPathBotIdRegExp = new RegExp("\\S");
 
 export const TranslateBotGrantsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(translateBotGrantsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(translateBotGrantsPathBotIdMin)
     .regex(translateBotGrantsPathBotIdRegExp)
     .describe("The Bot's id."),
 });
 
+export const translateBotGrantsHeaderIdempotencyKeyMin = 1;
 export const translateBotGrantsHeaderIdempotencyKeyMax = 128;
 
 export const TranslateBotGrantsHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(translateBotGrantsHeaderIdempotencyKeyMin)
     .max(translateBotGrantsHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const translateBotGrantsBodyAppIdMin = 1;
 export const translateBotGrantsBodyAppIdMax = 200;
 
 export const translateBotGrantsBodyAppIdRegExp = new RegExp("\\S");
+export const translateBotGrantsBodyTextMin = 1;
 export const translateBotGrantsBodyTextMax = 1000;
 
 export const translateBotGrantsBodyTextRegExp = new RegExp(
@@ -457,12 +522,12 @@ export const translateBotGrantsBodyTextRegExp = new RegExp(
 export const TranslateBotGrantsBody = zod.object({
   appId: zod
     .string()
-    .min(1)
+    .min(translateBotGrantsBodyAppIdMin)
     .max(translateBotGrantsBodyAppIdMax)
     .regex(translateBotGrantsBodyAppIdRegExp),
   text: zod
     .string()
-    .min(1)
+    .min(translateBotGrantsBodyTextMin)
     .max(translateBotGrantsBodyTextMax)
     .regex(translateBotGrantsBodyTextRegExp)
     .describe(
@@ -522,35 +587,40 @@ export const TranslateBotGrantsResponse = zod.object({
  * Say what a set of one app's actions would change for a Bot against what it has now, and what that would have meant for its recent calls to the app: actions it used that the set takes away, and actions it was refused that the set gives. Nothing is saved. report is null where OpenBot keeps no audit trail it can read. Only an administrator may ask.
  * @summary Test a Bot's actions in one app against its recent calls
  */
+export const replayBotGrantsPathOrganizationIdMin = 1;
+
+export const replayBotGrantsPathBotIdMin = 1;
 
 export const replayBotGrantsPathBotIdRegExp = new RegExp("\\S");
 
 export const ReplayBotGrantsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(replayBotGrantsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(replayBotGrantsPathBotIdMin)
     .regex(replayBotGrantsPathBotIdRegExp)
     .describe("The Bot's id."),
 });
 
+export const replayBotGrantsHeaderIdempotencyKeyMin = 1;
 export const replayBotGrantsHeaderIdempotencyKeyMax = 128;
 
 export const ReplayBotGrantsHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(replayBotGrantsHeaderIdempotencyKeyMin)
     .max(replayBotGrantsHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const replayBotGrantsBodyAppIdMin = 1;
 export const replayBotGrantsBodyAppIdMax = 200;
 
 export const replayBotGrantsBodyAppIdRegExp = new RegExp("\\S");
@@ -561,7 +631,7 @@ export const replayBotGrantsBodyGrantsMax = 2000;
 export const ReplayBotGrantsBody = zod.object({
   appId: zod
     .string()
-    .min(1)
+    .min(replayBotGrantsBodyAppIdMin)
     .max(replayBotGrantsBodyAppIdMax)
     .regex(replayBotGrantsBodyAppIdRegExp),
   grants: zod
@@ -728,8 +798,12 @@ export const ReplayBotGrantsResponse = zod.object({
  * Give a Bot one thing to use, or keep what it has. An administrator may give a Bot an action of an app OpenBot has added, even one the app no longer lists, any skill, or another Bot to hand work to. A Bot's owner may give it their own skill, or one action their own app offers now when the app is open to owners; that action runs on the account of whoever asks. For an action of an app with one shared account, approval says who may have the Bot use that account. Without it, an administrator's grant approves the people who can use the Bot now, unless an administrator already chose. Recorded on the audit trail.
  * @summary Give a Bot an action, a skill or another Bot
  */
+export const replaceBotGrantPathOrganizationIdMin = 1;
+
+export const replaceBotGrantPathBotIdMin = 1;
 
 export const replaceBotGrantPathBotIdRegExp = new RegExp("\\S");
+export const replaceBotGrantPathGrantIdMin = 1;
 export const replaceBotGrantPathGrantIdMax = 512;
 
 export const replaceBotGrantPathGrantIdRegExp = new RegExp(
@@ -739,18 +813,18 @@ export const replaceBotGrantPathGrantIdRegExp = new RegExp(
 export const ReplaceBotGrantParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(replaceBotGrantPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(replaceBotGrantPathBotIdMin)
     .regex(replaceBotGrantPathBotIdRegExp)
     .describe("The Bot's id."),
   grantId: zod
     .string()
-    .min(1)
+    .min(replaceBotGrantPathGrantIdMin)
     .max(replaceBotGrantPathGrantIdMax)
     .regex(replaceBotGrantPathGrantIdRegExp)
     .describe(
@@ -758,18 +832,20 @@ export const ReplaceBotGrantParams = zod.object({
     ),
 });
 
+export const replaceBotGrantHeaderIdempotencyKeyMin = 1;
 export const replaceBotGrantHeaderIdempotencyKeyMax = 128;
 
 export const ReplaceBotGrantHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(replaceBotGrantHeaderIdempotencyKeyMin)
     .max(replaceBotGrantHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const replaceBotGrantBodyApprovalMembersItemValueMin = 1;
 export const replaceBotGrantBodyApprovalMembersItemValueMax = 320;
 
 export const replaceBotGrantBodyApprovalMembersItemValueRegExp = new RegExp(
@@ -789,7 +865,7 @@ export const ReplaceBotGrantBody = zod
               kind: zod.enum(["user", "group", "team"]),
               value: zod
                 .string()
-                .min(1)
+                .min(replaceBotGrantBodyApprovalMembersItemValueMin)
                 .max(replaceBotGrantBodyApprovalMembersItemValueMax)
                 .regex(replaceBotGrantBodyApprovalMembersItemValueRegExp),
             }),
@@ -805,11 +881,21 @@ export const ReplaceBotGrantBody = zod
     "What a grant may carry. Only an administrator's grant of an action of an app with one shared account reads it.",
   );
 
+export const replaceBotGrantResponseIdMin = 1;
+
+export const replaceBotGrantResponseRefMin = 1;
+
+export const replaceBotGrantResponseActionOneAppIdMin = 1;
+
+export const replaceBotGrantResponseActionOneNameMin = 1;
+
+export const replaceBotGrantResponseSkillOneSlugMin = 1;
+
 export const ReplaceBotGrantResponse = zod
   .object({
     id: zod
       .string()
-      .min(1)
+      .min(replaceBotGrantResponseIdMin)
       .describe(
         "The grant's address: action:<app id>:<action name>, skill:<slug> or bot:<Bot id>.",
       ),
@@ -820,7 +906,7 @@ export const ReplaceBotGrantResponse = zod
       ),
     ref: zod
       .string()
-      .min(1)
+      .min(replaceBotGrantResponseRefMin)
       .describe(
         "What it names: an action as <app id>/<action name>, a skill's slug, or a Bot's id.",
       ),
@@ -828,8 +914,8 @@ export const ReplaceBotGrantResponse = zod
       .union([
         zod
           .object({
-            appId: zod.string().min(1),
-            name: zod.string().min(1),
+            appId: zod.string().min(replaceBotGrantResponseActionOneAppIdMin),
+            name: zod.string().min(replaceBotGrantResponseActionOneNameMin),
             description: zod.string(),
             destructive: zod
               .boolean()
@@ -850,7 +936,7 @@ export const ReplaceBotGrantResponse = zod
       .union([
         zod
           .object({
-            slug: zod.string().min(1),
+            slug: zod.string().min(replaceBotGrantResponseSkillOneSlugMin),
             title: zod.string(),
             summary: zod.string(),
           })
@@ -865,8 +951,12 @@ export const ReplaceBotGrantResponse = zod
  * Take one action, skill or Bot from a Bot. An administrator may take any of them, including one whose app or skill is gone. A Bot's owner may take their own skill from it, and takes back the actions they gave with takeBackBotApp. Routines can't be taken. In OpenBot Personal neither can an app's actions or another Bot, since every Bot has them. Recorded on the audit trail. A grant the Bot doesn't have is not found.
  * @summary Take something from a Bot
  */
+export const deleteBotGrantPathOrganizationIdMin = 1;
+
+export const deleteBotGrantPathBotIdMin = 1;
 
 export const deleteBotGrantPathBotIdRegExp = new RegExp("\\S");
+export const deleteBotGrantPathGrantIdMin = 1;
 export const deleteBotGrantPathGrantIdMax = 512;
 
 export const deleteBotGrantPathGrantIdRegExp = new RegExp(
@@ -876,18 +966,18 @@ export const deleteBotGrantPathGrantIdRegExp = new RegExp(
 export const DeleteBotGrantParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(deleteBotGrantPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(deleteBotGrantPathBotIdMin)
     .regex(deleteBotGrantPathBotIdRegExp)
     .describe("The Bot's id."),
   grantId: zod
     .string()
-    .min(1)
+    .min(deleteBotGrantPathGrantIdMin)
     .max(deleteBotGrantPathGrantIdMax)
     .regex(deleteBotGrantPathGrantIdRegExp)
     .describe(
@@ -895,12 +985,13 @@ export const DeleteBotGrantParams = zod.object({
     ),
 });
 
+export const deleteBotGrantHeaderIdempotencyKeyMin = 1;
 export const deleteBotGrantHeaderIdempotencyKeyMax = 128;
 
 export const DeleteBotGrantHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(deleteBotGrantHeaderIdempotencyKeyMin)
     .max(deleteBotGrantHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -913,26 +1004,31 @@ export const DeleteBotGrantResponse = zod.void();
  * Return one page of the apps a Bot was given, each as it stands for the person asking: ready to use, waiting on their own account, waiting on an administrator, or turned off, with the next step and whose it is. An app removed after its actions were given is listed as turned off. Anybody who can use the Bot may list them. Apps come in order of their title, and by id among apps with the same title. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a Bot's apps
  */
+export const listBotAppsPathOrganizationIdMin = 1;
+
+export const listBotAppsPathBotIdMin = 1;
 
 export const listBotAppsPathBotIdRegExp = new RegExp("\\S");
 
 export const ListBotAppsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listBotAppsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(listBotAppsPathBotIdMin)
     .regex(listBotAppsPathBotIdRegExp)
     .describe("The Bot's id."),
 });
 
 export const listBotAppsQueryLimitDefault = 50;
+export const listBotAppsQueryLimitMin = 1;
 export const listBotAppsQueryLimitMax = 100;
 
+export const listBotAppsQueryCursorMin = 1;
 export const listBotAppsQueryCursorMax = 4096;
 
 export const listBotAppsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -940,13 +1036,13 @@ export const listBotAppsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const ListBotAppsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listBotAppsQueryLimitMin)
     .max(listBotAppsQueryLimitMax)
     .default(listBotAppsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listBotAppsQueryCursorMin)
     .max(listBotAppsQueryCursorMax)
     .regex(listBotAppsQueryCursorRegExp)
     .optional()
@@ -954,6 +1050,8 @@ export const ListBotAppsQueryParams = zod.object({
       "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
     ),
 });
+
+export const listBotAppsResponseAppsItemIdMin = 1;
 
 export const listBotAppsResponseNextCursorMax = 4096;
 
@@ -968,7 +1066,7 @@ export const ListBotAppsResponse = zod.object({
         .object({
           id: zod
             .string()
-            .min(1)
+            .min(listBotAppsResponseAppsItemIdMin)
             .describe("The app's id, or the one turning it on would give it."),
           title: zod.string().describe("The app's own name, such as Gmail."),
           logo: zod.string().nullable(),
@@ -1121,8 +1219,12 @@ export const ListBotAppsResponse = zod.object({
  * Return one app as it stands for the person asking on this Bot, whether or not the Bot was given it, so a client can say it is turned off or not given and offer the step that fixes it. The app's name is read too, as well as its id. With actions, the app is read for those actions: a Bot that was given the app but not every one of them reads as not_granted, or owner_grantable where the person asking may give them, and requestKind is grant. Anybody who can use the Bot may read it.
  * @summary Read one app as a Bot has it
  */
+export const getBotAppPathOrganizationIdMin = 1;
+
+export const getBotAppPathBotIdMin = 1;
 
 export const getBotAppPathBotIdRegExp = new RegExp("\\S");
+export const getBotAppPathAppIdMin = 1;
 export const getBotAppPathAppIdMax = 200;
 
 export const getBotAppPathAppIdRegExp = new RegExp("\\S");
@@ -1130,18 +1232,18 @@ export const getBotAppPathAppIdRegExp = new RegExp("\\S");
 export const GetBotAppParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getBotAppPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(getBotAppPathBotIdMin)
     .regex(getBotAppPathBotIdRegExp)
     .describe("The Bot's id."),
   appId: zod
     .string()
-    .min(1)
+    .min(getBotAppPathAppIdMin)
     .max(getBotAppPathAppIdMax)
     .regex(getBotAppPathAppIdRegExp)
     .describe(
@@ -1149,9 +1251,11 @@ export const GetBotAppParams = zod.object({
     ),
 });
 
+export const getBotAppQueryActionsItemMin = 1;
 export const getBotAppQueryActionsItemMax = 300;
 
 export const getBotAppQueryActionsItemRegExp = new RegExp("\\S");
+export const getBotAppQueryActionsMin = 1;
 export const getBotAppQueryActionsMax = 50;
 
 export const GetBotAppQueryParams = zod.object({
@@ -1159,11 +1263,11 @@ export const GetBotAppQueryParams = zod.object({
     .array(
       zod
         .string()
-        .min(1)
+        .min(getBotAppQueryActionsItemMin)
         .max(getBotAppQueryActionsItemMax)
         .regex(getBotAppQueryActionsItemRegExp),
     )
-    .min(1)
+    .min(getBotAppQueryActionsMin)
     .max(getBotAppQueryActionsMax)
     .optional()
     .describe(
@@ -1171,11 +1275,13 @@ export const GetBotAppQueryParams = zod.object({
     ),
 });
 
+export const getBotAppResponseIdMin = 1;
+
 export const GetBotAppResponse = zod
   .object({
     id: zod
       .string()
-      .min(1)
+      .min(getBotAppResponseIdMin)
       .describe("The app's id, or the one turning it on would give it."),
     title: zod.string().describe("The app's own name, such as Gmail."),
     logo: zod.string().nullable(),
@@ -1315,8 +1421,12 @@ export const GetBotAppResponse = zod
  * Return one app as it stands for the person asking on this Bot, read for the actions named, as getBotApp does with its actions, but with the actions in the body rather than the address: a Bot that was given the app but not every one of them reads as not_granted, or owner_grantable where the person asking may give them, and requestKind is grant. The app's name is read too, as well as its id. It writes nothing and keeps no answer: sending it again with the same Idempotency-Key reads the app again. Anybody who can use the Bot may read it.
  * @summary Read one app as a Bot has it, for the actions named in the body
  */
+export const readBotAppPathOrganizationIdMin = 1;
+
+export const readBotAppPathBotIdMin = 1;
 
 export const readBotAppPathBotIdRegExp = new RegExp("\\S");
+export const readBotAppPathAppIdMin = 1;
 export const readBotAppPathAppIdMax = 200;
 
 export const readBotAppPathAppIdRegExp = new RegExp("\\S");
@@ -1324,18 +1434,18 @@ export const readBotAppPathAppIdRegExp = new RegExp("\\S");
 export const ReadBotAppParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(readBotAppPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(readBotAppPathBotIdMin)
     .regex(readBotAppPathBotIdRegExp)
     .describe("The Bot's id."),
   appId: zod
     .string()
-    .min(1)
+    .min(readBotAppPathAppIdMin)
     .max(readBotAppPathAppIdMax)
     .regex(readBotAppPathAppIdRegExp)
     .describe(
@@ -1343,21 +1453,24 @@ export const ReadBotAppParams = zod.object({
     ),
 });
 
+export const readBotAppHeaderIdempotencyKeyMin = 1;
 export const readBotAppHeaderIdempotencyKeyMax = 128;
 
 export const ReadBotAppHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(readBotAppHeaderIdempotencyKeyMin)
     .max(readBotAppHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const readBotAppBodyActionsItemMin = 1;
 export const readBotAppBodyActionsItemMax = 300;
 
 export const readBotAppBodyActionsItemRegExp = new RegExp("\\S");
+export const readBotAppBodyActionsMin = 1;
 export const readBotAppBodyActionsMax = 50;
 
 export const ReadBotAppBody = zod.object({
@@ -1365,22 +1478,24 @@ export const ReadBotAppBody = zod.object({
     .array(
       zod
         .string()
-        .min(1)
+        .min(readBotAppBodyActionsItemMin)
         .max(readBotAppBodyActionsItemMax)
         .regex(readBotAppBodyActionsItemRegExp),
     )
-    .min(1)
+    .min(readBotAppBodyActionsMin)
     .max(readBotAppBodyActionsMax)
     .describe(
       "Actions of the app the Bot needs, written <app id>/<action name>, at most 50. One the app doesn't offer is left out.",
     ),
 });
 
+export const readBotAppResponseIdMin = 1;
+
 export const ReadBotAppResponse = zod
   .object({
     id: zod
       .string()
-      .min(1)
+      .min(readBotAppResponseIdMin)
       .describe("The app's id, or the one turning it on would give it."),
     title: zod.string().describe("The app's own name, such as Gmail."),
     logo: zod.string().nullable(),
@@ -1520,8 +1635,12 @@ export const ReadBotAppResponse = zod
  * Give a Bot you own one of your apps: every action it has, or where the organization's apps are locked down (getAppsSetting), the actions that only read, or every action of Routines. Actions that change something still ask first wherever the approval rules say so. They run on the account of whoever asks the Bot. The app must be turned on and open to owners, which it is unless an administrator closed it, and an administrator must not have turned this off for you. A Bot that already has the app gets nothing more, and given is empty. With actions, the Bot is given those actions of the app instead, and only the ones it doesn't have yet are listed in given. Recorded on the audit trail.
  * @summary Give your own app to a Bot you own
  */
+export const giveBotAppPathOrganizationIdMin = 1;
+
+export const giveBotAppPathBotIdMin = 1;
 
 export const giveBotAppPathBotIdRegExp = new RegExp("\\S");
+export const giveBotAppPathAppIdMin = 1;
 export const giveBotAppPathAppIdMax = 200;
 
 export const giveBotAppPathAppIdRegExp = new RegExp("\\S");
@@ -1529,18 +1648,18 @@ export const giveBotAppPathAppIdRegExp = new RegExp("\\S");
 export const GiveBotAppParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(giveBotAppPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(giveBotAppPathBotIdMin)
     .regex(giveBotAppPathBotIdRegExp)
     .describe("The Bot's id."),
   appId: zod
     .string()
-    .min(1)
+    .min(giveBotAppPathAppIdMin)
     .max(giveBotAppPathAppIdMax)
     .regex(giveBotAppPathAppIdRegExp)
     .describe(
@@ -1548,21 +1667,24 @@ export const GiveBotAppParams = zod.object({
     ),
 });
 
+export const giveBotAppHeaderIdempotencyKeyMin = 1;
 export const giveBotAppHeaderIdempotencyKeyMax = 128;
 
 export const GiveBotAppHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(giveBotAppHeaderIdempotencyKeyMin)
     .max(giveBotAppHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const giveBotAppBodyActionsItemMin = 1;
 export const giveBotAppBodyActionsItemMax = 300;
 
 export const giveBotAppBodyActionsItemRegExp = new RegExp("\\S");
+export const giveBotAppBodyActionsMin = 1;
 export const giveBotAppBodyActionsMax = 50;
 
 export const GiveBotAppBody = zod.object({
@@ -1570,11 +1692,11 @@ export const GiveBotAppBody = zod.object({
     .array(
       zod
         .string()
-        .min(1)
+        .min(giveBotAppBodyActionsItemMin)
         .max(giveBotAppBodyActionsItemMax)
         .regex(giveBotAppBodyActionsItemRegExp),
     )
-    .min(1)
+    .min(giveBotAppBodyActionsMin)
     .max(giveBotAppBodyActionsMax)
     .optional()
     .describe(
@@ -1594,8 +1716,12 @@ export const GiveBotAppResponse = zod.object({
  * Take back what you gave a Bot you own in one app. Anything an administrator gave it stays. Recorded on the audit trail.
  * @summary Take back an app you gave a Bot you own
  */
+export const takeBackBotAppPathOrganizationIdMin = 1;
+
+export const takeBackBotAppPathBotIdMin = 1;
 
 export const takeBackBotAppPathBotIdRegExp = new RegExp("\\S");
+export const takeBackBotAppPathAppIdMin = 1;
 export const takeBackBotAppPathAppIdMax = 200;
 
 export const takeBackBotAppPathAppIdRegExp = new RegExp("\\S");
@@ -1603,18 +1729,18 @@ export const takeBackBotAppPathAppIdRegExp = new RegExp("\\S");
 export const TakeBackBotAppParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(takeBackBotAppPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(takeBackBotAppPathBotIdMin)
     .regex(takeBackBotAppPathBotIdRegExp)
     .describe("The Bot's id."),
   appId: zod
     .string()
-    .min(1)
+    .min(takeBackBotAppPathAppIdMin)
     .max(takeBackBotAppPathAppIdMax)
     .regex(takeBackBotAppPathAppIdRegExp)
     .describe(
@@ -1622,12 +1748,13 @@ export const TakeBackBotAppParams = zod.object({
     ),
 });
 
+export const takeBackBotAppHeaderIdempotencyKeyMin = 1;
 export const takeBackBotAppHeaderIdempotencyKeyMax = 128;
 
 export const TakeBackBotAppHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(takeBackBotAppHeaderIdempotencyKeyMin)
     .max(takeBackBotAppHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1644,8 +1771,12 @@ export const TakeBackBotAppResponse = zod.object({
  * Do in one step what approving a request for this app on this Bot would do: turn the app on if it is off, give the Bot every action of it (the actions that only read where the organization's apps are locked down), or confirm the app's shared account is connected. With actions, the Bot is given those actions of the app instead, including to a Bot that already has some of the app. The audit trail reads as a request filed and approved by the same person. When it can't be done here, nothing is left waiting and the answer says what is missing. An administrator may do it for any Bot. While the organization's apps are open (getAppsSetting), so may anybody who may give that Bot its apps, as with giveBotApp; connecting a shared account stays an administrator's.
  * @summary Turn an app on and give it to a Bot
  */
+export const approveBotAppPathOrganizationIdMin = 1;
+
+export const approveBotAppPathBotIdMin = 1;
 
 export const approveBotAppPathBotIdRegExp = new RegExp("\\S");
+export const approveBotAppPathAppIdMin = 1;
 export const approveBotAppPathAppIdMax = 200;
 
 export const approveBotAppPathAppIdRegExp = new RegExp("\\S");
@@ -1653,18 +1784,18 @@ export const approveBotAppPathAppIdRegExp = new RegExp("\\S");
 export const ApproveBotAppParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(approveBotAppPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(approveBotAppPathBotIdMin)
     .regex(approveBotAppPathBotIdRegExp)
     .describe("The Bot's id."),
   appId: zod
     .string()
-    .min(1)
+    .min(approveBotAppPathAppIdMin)
     .max(approveBotAppPathAppIdMax)
     .regex(approveBotAppPathAppIdRegExp)
     .describe(
@@ -1672,21 +1803,24 @@ export const ApproveBotAppParams = zod.object({
     ),
 });
 
+export const approveBotAppHeaderIdempotencyKeyMin = 1;
 export const approveBotAppHeaderIdempotencyKeyMax = 128;
 
 export const ApproveBotAppHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(approveBotAppHeaderIdempotencyKeyMin)
     .max(approveBotAppHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const approveBotAppBodyActionsItemMin = 1;
 export const approveBotAppBodyActionsItemMax = 300;
 
 export const approveBotAppBodyActionsItemRegExp = new RegExp("\\S");
+export const approveBotAppBodyActionsMin = 1;
 export const approveBotAppBodyActionsMax = 50;
 
 export const ApproveBotAppBody = zod.object({
@@ -1694,11 +1828,11 @@ export const ApproveBotAppBody = zod.object({
     .array(
       zod
         .string()
-        .min(1)
+        .min(approveBotAppBodyActionsItemMin)
         .max(approveBotAppBodyActionsItemMax)
         .regex(approveBotAppBodyActionsItemRegExp),
     )
-    .min(1)
+    .min(approveBotAppBodyActionsMin)
     .max(approveBotAppBodyActionsMax)
     .optional()
     .describe(
@@ -1706,13 +1840,17 @@ export const ApproveBotAppBody = zod.object({
     ),
 });
 
+export const approveBotAppResponseAppAccessRequestIdMin = 1;
+
+export const approveBotAppResponseAppAccessRequestAppIdMin = 1;
+
 export const approveBotAppResponseAppAccessRequestNoteMax = 500;
 
 export const ApproveBotAppResponse = zod.object({
   appAccessRequest: zod
     .object({
-      id: zod.string().min(1),
-      appId: zod.string().min(1),
+      id: zod.string().min(approveBotAppResponseAppAccessRequestIdMin),
+      appId: zod.string().min(approveBotAppResponseAppAccessRequestAppIdMin),
       appTitle: zod.string(),
       kind: zod
         .enum(["enable", "grant", "connect_shared"])
@@ -1765,7 +1903,9 @@ export const ApproveBotAppResponse = zod.object({
  * Return the teams the app is granted to, by id. A person in one of those teams, or in a team beneath one, may give the app to a Bot they own without an access request, and the Bot may use it only while they stay in such a team; nobody else in the organization may give it to their own Bot. Only an admin of the organization may read them.
  * @summary Read the teams the app is granted to
  */
+export const getAppTeamGrantsPathOrganizationIdMin = 1;
 
+export const getAppTeamGrantsPathAppIdMin = 1;
 export const getAppTeamGrantsPathAppIdMax = 200;
 
 export const getAppTeamGrantsPathAppIdRegExp = new RegExp("\\S");
@@ -1773,13 +1913,13 @@ export const getAppTeamGrantsPathAppIdRegExp = new RegExp("\\S");
 export const GetAppTeamGrantsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getAppTeamGrantsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(getAppTeamGrantsPathAppIdMin)
     .max(getAppTeamGrantsPathAppIdMax)
     .regex(getAppTeamGrantsPathAppIdRegExp)
     .describe(
@@ -1797,7 +1937,9 @@ export const GetAppTeamGrantsResponse = zod
  * Grant the app to exactly these teams of the organization, taking it from any team left out. An empty list takes it from every team. A person in one of those teams, or in a team beneath one, may give the app to a Bot they own without an access request, and the Bot may use it only while they stay in such a team; nobody else in the organization may give it to their own Bot. A team of another organization is not found. Only an admin of the organization may do this. Recorded on the audit trail.
  * @summary Grant an app to teams
  */
+export const replaceAppTeamGrantsPathOrganizationIdMin = 1;
 
+export const replaceAppTeamGrantsPathAppIdMin = 1;
 export const replaceAppTeamGrantsPathAppIdMax = 200;
 
 export const replaceAppTeamGrantsPathAppIdRegExp = new RegExp("\\S");
@@ -1805,13 +1947,13 @@ export const replaceAppTeamGrantsPathAppIdRegExp = new RegExp("\\S");
 export const ReplaceAppTeamGrantsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(replaceAppTeamGrantsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(replaceAppTeamGrantsPathAppIdMin)
     .max(replaceAppTeamGrantsPathAppIdMax)
     .regex(replaceAppTeamGrantsPathAppIdRegExp)
     .describe(
@@ -1819,18 +1961,20 @@ export const ReplaceAppTeamGrantsParams = zod.object({
     ),
 });
 
+export const replaceAppTeamGrantsHeaderIdempotencyKeyMin = 1;
 export const replaceAppTeamGrantsHeaderIdempotencyKeyMax = 128;
 
 export const ReplaceAppTeamGrantsHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(replaceAppTeamGrantsHeaderIdempotencyKeyMin)
     .max(replaceAppTeamGrantsHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const replaceAppTeamGrantsBodyTeamsItemMin = 1;
 export const replaceAppTeamGrantsBodyTeamsItemMax = 200;
 
 export const replaceAppTeamGrantsBodyTeamsItemRegExp = new RegExp(
@@ -1843,7 +1987,7 @@ export const ReplaceAppTeamGrantsBody = zod.object({
     .array(
       zod
         .string()
-        .min(1)
+        .min(replaceAppTeamGrantsBodyTeamsItemMin)
         .max(replaceAppTeamGrantsBodyTeamsItemMax)
         .regex(replaceAppTeamGrantsBodyTeamsItemRegExp),
     )
@@ -1861,7 +2005,9 @@ export const ReplaceAppTeamGrantsResponse = zod
  * Grant the app to the teams named in addTeams and take it from the ones named in removeTeams, and leave every other team as it is, so a team another admin granted or took it from since the caller read the list stays as they left it. A team already granted it, or one taken from that wasn't, changes nothing. A team added that is not one of this organization is not found. Only an admin of the organization may do this. Recorded on the audit trail. getDeployment says listEntryChanges where this is served.
  * @summary Grant an app to some teams, or take it from some
  */
+export const updateAppTeamGrantsPathOrganizationIdMin = 1;
 
+export const updateAppTeamGrantsPathAppIdMin = 1;
 export const updateAppTeamGrantsPathAppIdMax = 200;
 
 export const updateAppTeamGrantsPathAppIdRegExp = new RegExp("\\S");
@@ -1869,13 +2015,13 @@ export const updateAppTeamGrantsPathAppIdRegExp = new RegExp("\\S");
 export const UpdateAppTeamGrantsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(updateAppTeamGrantsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(updateAppTeamGrantsPathAppIdMin)
     .max(updateAppTeamGrantsPathAppIdMax)
     .regex(updateAppTeamGrantsPathAppIdRegExp)
     .describe(
@@ -1883,18 +2029,20 @@ export const UpdateAppTeamGrantsParams = zod.object({
     ),
 });
 
+export const updateAppTeamGrantsHeaderIdempotencyKeyMin = 1;
 export const updateAppTeamGrantsHeaderIdempotencyKeyMax = 128;
 
 export const UpdateAppTeamGrantsHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(updateAppTeamGrantsHeaderIdempotencyKeyMin)
     .max(updateAppTeamGrantsHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const updateAppTeamGrantsBodyAddTeamsItemMin = 1;
 export const updateAppTeamGrantsBodyAddTeamsItemMax = 200;
 
 export const updateAppTeamGrantsBodyAddTeamsItemRegExp = new RegExp(
@@ -1902,6 +2050,7 @@ export const updateAppTeamGrantsBodyAddTeamsItemRegExp = new RegExp(
 );
 export const updateAppTeamGrantsBodyAddTeamsMax = 100;
 
+export const updateAppTeamGrantsBodyRemoveTeamsItemMin = 1;
 export const updateAppTeamGrantsBodyRemoveTeamsItemMax = 200;
 
 export const updateAppTeamGrantsBodyRemoveTeamsItemRegExp = new RegExp(
@@ -1915,7 +2064,7 @@ export const UpdateAppTeamGrantsBody = zod
       .array(
         zod
           .string()
-          .min(1)
+          .min(updateAppTeamGrantsBodyAddTeamsItemMin)
           .max(updateAppTeamGrantsBodyAddTeamsItemMax)
           .regex(updateAppTeamGrantsBodyAddTeamsItemRegExp),
       )
@@ -1926,7 +2075,7 @@ export const UpdateAppTeamGrantsBody = zod
       .array(
         zod
           .string()
-          .min(1)
+          .min(updateAppTeamGrantsBodyRemoveTeamsItemMin)
           .max(updateAppTeamGrantsBodyRemoveTeamsItemMax)
           .regex(updateAppTeamGrantsBodyRemoveTeamsItemRegExp),
       )
@@ -1948,7 +2097,9 @@ export const UpdateAppTeamGrantsResponse = zod
  * Return one page of the apps a person could give Bots they own: turned on, open to owners, and connected by them where the app runs on each person's own account. Empty when an administrator turned this off for them. Only the person themselves may list them. Apps come in order of their title, and by id among apps with the same title. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the apps a person could give their own Bots
  */
+export const listGiveableAppsPathOrganizationIdMin = 1;
 
+export const listGiveableAppsPathPersonIdMin = 1;
 export const listGiveableAppsPathPersonIdMax = 200;
 
 export const listGiveableAppsPathPersonIdRegExp = new RegExp("\\S");
@@ -1956,13 +2107,13 @@ export const listGiveableAppsPathPersonIdRegExp = new RegExp("\\S");
 export const ListGiveableAppsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listGiveableAppsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(listGiveableAppsPathPersonIdMin)
     .max(listGiveableAppsPathPersonIdMax)
     .regex(listGiveableAppsPathPersonIdRegExp)
     .describe(
@@ -1971,8 +2122,10 @@ export const ListGiveableAppsParams = zod.object({
 });
 
 export const listGiveableAppsQueryLimitDefault = 50;
+export const listGiveableAppsQueryLimitMin = 1;
 export const listGiveableAppsQueryLimitMax = 100;
 
+export const listGiveableAppsQueryCursorMin = 1;
 export const listGiveableAppsQueryCursorMax = 4096;
 
 export const listGiveableAppsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -1980,13 +2133,13 @@ export const listGiveableAppsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const ListGiveableAppsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listGiveableAppsQueryLimitMin)
     .max(listGiveableAppsQueryLimitMax)
     .default(listGiveableAppsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listGiveableAppsQueryCursorMin)
     .max(listGiveableAppsQueryCursorMax)
     .regex(listGiveableAppsQueryCursorRegExp)
     .optional()
@@ -1994,6 +2147,8 @@ export const ListGiveableAppsQueryParams = zod.object({
       "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
     ),
 });
+
+export const listGiveableAppsResponseAppsItemIdMin = 1;
 
 export const listGiveableAppsResponseNextCursorMax = 4096;
 
@@ -2006,7 +2161,7 @@ export const ListGiveableAppsResponse = zod.object({
     .array(
       zod
         .object({
-          id: zod.string().min(1),
+          id: zod.string().min(listGiveableAppsResponseAppsItemIdMin),
           title: zod.string(),
           logo: zod.string().nullable(),
           account: zod

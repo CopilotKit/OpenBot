@@ -47,11 +47,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -112,10 +146,21 @@ export const getListBotFoldersQueryKey = (
   organizationId: string,
   params?: ListBotFoldersParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bot-folders`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listBotFolders>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotFolderForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListBotFoldersQueryOptions = <
@@ -156,7 +201,13 @@ export const getListBotFoldersQueryOptions = <
     Awaited<ReturnType<typeof listBotFolders>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotFolders>>,
+      TError
+    >;
+  };
 };
 
 export type ListBotFoldersQueryResult = NonNullable<
@@ -171,6 +222,10 @@ export type ListBotFoldersQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the folders in the Org library, which every member of the organization sees, and the caller's own folders in My bots, which nobody else sees. Library folders come first, then the caller's, each in the order they were created. Each folder says how many Bots the caller can see in it and in every folder under it, and whether the caller may change it. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin (getDeployment's botAdmin) it answers 403 BOT_ADMIN_OFF.
+ * @summary List the Bot folders the caller can see
+ */
 export function useListBotFolders<
   TData = Awaited<ReturnType<typeof listBotFolders>>,
   TError =
@@ -200,8 +255,16 @@ export function useListBotFolders<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotFolders>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the folders in the Org library, which every member of the organization sees, and the caller's own folders in My bots, which nobody else sees. Library folders come first, then the caller's, each in the order they were created. Each folder says how many Bots the caller can see in it and in every folder under it, and whether the caller may change it. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin (getDeployment's botAdmin) it answers 403 BOT_ADMIN_OFF.
+ * @summary List the Bot folders the caller can see
+ */
 export function useListBotFolders<
   TData = Awaited<ReturnType<typeof listBotFolders>>,
   TError =
@@ -231,35 +294,16 @@ export function useListBotFolders<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListBotFolders<
-  TData = Awaited<ReturnType<typeof listBotFolders>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotFolderForbiddenResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListBotFoldersParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listBotFolders>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotFolders>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the folders in the Org library, which every member of the organization sees, and the caller's own folders in My bots, which nobody else sees. Library folders come first, then the caller's, each in the order they were created. Each folder says how many Bots the caller can see in it and in every folder under it, and whether the caller may change it. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin (getDeployment's botAdmin) it answers 403 BOT_ADMIN_OFF.
  * @summary List the Bot folders the caller can see
  */
-
 export function useListBotFolders<
   TData = Awaited<ReturnType<typeof listBotFolders>>,
   TError =
@@ -281,7 +325,42 @@ export function useListBotFolders<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotFolders>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the folders in the Org library, which every member of the organization sees, and the caller's own folders in My bots, which nobody else sees. Library folders come first, then the caller's, each in the order they were created. Each folder says how many Bots the caller can see in it and in every folder under it, and whether the caller may change it. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin (getDeployment's botAdmin) it answers 403 BOT_ADMIN_OFF.
+ * @summary List the Bot folders the caller can see
+ */
+export function useListBotFolders<
+  TData = Awaited<ReturnType<typeof listBotFolders>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotFolderForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListBotFoldersParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listBotFolders>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotFolders>>,
+    TError
+  >;
 } {
   const queryOptions = getListBotFoldersQueryOptions(
     organizationId,
@@ -292,7 +371,13 @@ export function useListBotFolders<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotFolders>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -311,35 +396,14 @@ export const createBotFolder = async (
   headers: CreateBotFolderHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotFolderResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotFolderResponse>(getCreateBotFolderUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(createBotFolderRequest),
   });
 };
@@ -412,6 +476,7 @@ export type CreateBotFolderMutationVariables = {
 };
 
 /**
+ * Create a folder in the Org library or in the caller's own My bots, at the top of it or inside another folder of the same place. Only an admin of the organization adds to the Org library; anybody makes folders in their own My bots. A folder sits at most 8 deep. Names need not be unique. A repeated request with the same Idempotency-Key and body returns the first result. Outside Bot admin it answers 403 BOT_ADMIN_OFF.
  * @summary Create a Bot folder
  */
 export const useCreateBotFolder = <
@@ -462,37 +527,16 @@ export const updateBotFolder = async (
   headers: UpdateBotFolderHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotFolderResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotFolderResponse>(
     getUpdateBotFolderUrl(organizationId, folderId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateBotFolderRequest),
     },
   );
@@ -573,6 +617,7 @@ export type UpdateBotFolderMutationVariables = {
 };
 
 /**
+ * Rename a folder, move it into another folder of the same place, or move it to the top of its place with a null parentId. A field that is absent stays as it is. A folder can't move into itself, into a folder under it, or to the other place: a library folder stays in the Org library and a My bots folder in My bots. Only an admin of the organization changes a library folder; only its owner changes a My bots folder, and anybody else's is not found. Outside Bot admin it answers 403 BOT_ADMIN_OFF.
  * @summary Rename or move a Bot folder
  */
 export const useUpdateBotFolder = <
@@ -622,31 +667,10 @@ export const deleteBotFolder = async (
   headers: DeleteBotFolderHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getDeleteBotFolderUrl(organizationId, folderId), {
     ...options,
     method: "DELETE",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -718,6 +742,7 @@ export type DeleteBotFolderMutationVariables = {
 };
 
 /**
+ * Delete a folder. Nothing in it is deleted: its Bots and the folders inside it move up into its parent, or to the top of its place when it has none. Only an admin of the organization deletes a library folder; only its owner deletes a My bots folder, and anybody else's is not found. Deleting a folder that is not there changes nothing. Outside Bot admin it answers 403 BOT_ADMIN_OFF.
  * @summary Delete a Bot folder
  */
 export const useDeleteBotFolder = <
@@ -788,10 +813,21 @@ export const getListBotPlacesQueryKey = (
   organizationId: string,
   params?: ListBotPlacesParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bot-places`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listBotPlaces>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotFolderForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListBotPlacesQueryOptions = <
@@ -832,7 +868,13 @@ export const getListBotPlacesQueryOptions = <
     Awaited<ReturnType<typeof listBotPlaces>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotPlaces>>,
+      TError
+    >;
+  };
 };
 
 export type ListBotPlacesQueryResult = NonNullable<
@@ -847,6 +889,10 @@ export type ListBotPlacesQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the places of the Bots the caller can see that sit in the Org library, and of the caller's own Bots that sit in one of their My bots folders, in the order of the Bots' ids. A Bot the caller owns that is listed nowhere here sits at the top of their My bots. A Bot the caller can use that is neither theirs nor in the Org library is listed nowhere here either: a client shows it as shared with them. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin it answers 403 BOT_ADMIN_OFF.
+ * @summary List where the caller's Bots sit
+ */
 export function useListBotPlaces<
   TData = Awaited<ReturnType<typeof listBotPlaces>>,
   TError =
@@ -876,8 +922,16 @@ export function useListBotPlaces<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotPlaces>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the places of the Bots the caller can see that sit in the Org library, and of the caller's own Bots that sit in one of their My bots folders, in the order of the Bots' ids. A Bot the caller owns that is listed nowhere here sits at the top of their My bots. A Bot the caller can use that is neither theirs nor in the Org library is listed nowhere here either: a client shows it as shared with them. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin it answers 403 BOT_ADMIN_OFF.
+ * @summary List where the caller's Bots sit
+ */
 export function useListBotPlaces<
   TData = Awaited<ReturnType<typeof listBotPlaces>>,
   TError =
@@ -907,35 +961,16 @@ export function useListBotPlaces<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListBotPlaces<
-  TData = Awaited<ReturnType<typeof listBotPlaces>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotFolderForbiddenResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListBotPlacesParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listBotPlaces>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotPlaces>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the places of the Bots the caller can see that sit in the Org library, and of the caller's own Bots that sit in one of their My bots folders, in the order of the Bots' ids. A Bot the caller owns that is listed nowhere here sits at the top of their My bots. A Bot the caller can use that is neither theirs nor in the Org library is listed nowhere here either: a client shows it as shared with them. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin it answers 403 BOT_ADMIN_OFF.
  * @summary List where the caller's Bots sit
  */
-
 export function useListBotPlaces<
   TData = Awaited<ReturnType<typeof listBotPlaces>>,
   TError =
@@ -957,7 +992,42 @@ export function useListBotPlaces<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotPlaces>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the places of the Bots the caller can see that sit in the Org library, and of the caller's own Bots that sit in one of their My bots folders, in the order of the Bots' ids. A Bot the caller owns that is listed nowhere here sits at the top of their My bots. A Bot the caller can use that is neither theirs nor in the Org library is listed nowhere here either: a client shows it as shared with them. A missing cursor starts at the first page and nextCursor null ends the list. Outside Bot admin it answers 403 BOT_ADMIN_OFF.
+ * @summary List where the caller's Bots sit
+ */
+export function useListBotPlaces<
+  TData = Awaited<ReturnType<typeof listBotPlaces>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotFolderForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListBotPlacesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listBotPlaces>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotPlaces>>,
+    TError
+  >;
 } {
   const queryOptions = getListBotPlacesQueryOptions(
     organizationId,
@@ -968,7 +1038,13 @@ export function useListBotPlaces<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotPlaces>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -988,35 +1064,14 @@ export const placeBot = async (
   headers: PlaceBotHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotPlaceResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotPlaceResponse>(getPlaceBotUrl(organizationId, botId), {
     ...options,
     method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(placeBotRequest),
   });
 };
@@ -1090,6 +1145,7 @@ export type PlaceBotMutationVariables = {
 };
 
 /**
+ * Put a Bot the caller can see in the Org library, at its top or in one of its folders, or in My bots. Only an admin of the organization puts a Bot in the Org library, moves it inside it or takes it out. In My bots a Bot sits in its owner's My bots: its owner puts it at the top or in one of their own folders, and an admin who takes somebody else's Bot out of the Org library puts it back at the top of its owner's My bots (folderId null). A Bot nobody owns, such as one OpenBot made for everyone, only sits in the Org library. Moving a Bot never changes who can see or use it. Putting a Bot where it already is changes nothing. Outside Bot admin it answers 403 BOT_ADMIN_OFF.
  * @summary Move a Bot to a folder
  */
 export const usePlaceBot = <

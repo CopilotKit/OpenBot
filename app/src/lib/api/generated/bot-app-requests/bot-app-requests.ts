@@ -41,11 +41,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -94,9 +128,20 @@ export const getGetBotAppRequestsQueryKey = (
   organizationId: string,
   botId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/app-requests`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotAppRequests>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAppRequestsForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotAppRequestsQueryOptions = <
@@ -147,7 +192,13 @@ export const getGetBotAppRequestsQueryOptions = <
     Awaited<ReturnType<typeof getBotAppRequests>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotAppRequests>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotAppRequestsQueryResult = NonNullable<
@@ -162,6 +213,10 @@ export type GetBotAppRequestsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the requests waiting for apps this Bot doesn't have, one group per app with everybody who asked, oldest first, and the groups approved or declined in the last 30 days, newest first, at most 20. Only the Bot's owner, a Bot admin or an organization admin may read them. Each group says whether the caller may approve or decline it. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+ * @summary Read the app requests for a Bot
+ */
 export function useGetBotAppRequests<
   TData = Awaited<ReturnType<typeof getBotAppRequests>>,
   TError =
@@ -195,8 +250,16 @@ export function useGetBotAppRequests<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotAppRequests>>,
+    TError
+  >;
 };
+/**
+ * Return the requests waiting for apps this Bot doesn't have, one group per app with everybody who asked, oldest first, and the groups approved or declined in the last 30 days, newest first, at most 20. Only the Bot's owner, a Bot admin or an organization admin may read them. Each group says whether the caller may approve or decline it. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+ * @summary Read the app requests for a Bot
+ */
 export function useGetBotAppRequests<
   TData = Awaited<ReturnType<typeof getBotAppRequests>>,
   TError =
@@ -230,39 +293,16 @@ export function useGetBotAppRequests<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotAppRequests<
-  TData = Awaited<ReturnType<typeof getBotAppRequests>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotAppRequestsForbiddenResponse
-    | BotNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getBotAppRequests>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotAppRequests>>,
+    TError
+  >;
 };
 /**
+ * Return the requests waiting for apps this Bot doesn't have, one group per app with everybody who asked, oldest first, and the groups approved or declined in the last 30 days, newest first, at most 20. Only the Bot's owner, a Bot admin or an organization admin may read them. Each group says whether the caller may approve or decline it. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
  * @summary Read the app requests for a Bot
  */
-
 export function useGetBotAppRequests<
   TData = Awaited<ReturnType<typeof getBotAppRequests>>,
   TError =
@@ -288,7 +328,46 @@ export function useGetBotAppRequests<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotAppRequests>>,
+    TError
+  >;
+};
+/**
+ * Return the requests waiting for apps this Bot doesn't have, one group per app with everybody who asked, oldest first, and the groups approved or declined in the last 30 days, newest first, at most 20. Only the Bot's owner, a Bot admin or an organization admin may read them. Each group says whether the caller may approve or decline it. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+ * @summary Read the app requests for a Bot
+ */
+export function useGetBotAppRequests<
+  TData = Awaited<ReturnType<typeof getBotAppRequests>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAppRequestsForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotAppRequests>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotAppRequests>>,
+    TError
+  >;
 } {
   const queryOptions = getGetBotAppRequestsQueryOptions(
     organizationId,
@@ -299,7 +378,13 @@ export function useGetBotAppRequests<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotAppRequests>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -322,37 +407,16 @@ export const approveBotAppRequest = async (
   headers: ApproveBotAppRequestHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotAppRequestDecision> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotAppRequestDecision>(
     getApproveBotAppRequestUrl(organizationId, botId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botAppRequestApproval),
     },
   );
@@ -438,6 +502,7 @@ export type ApproveBotAppRequestMutationVariables = {
 };
 
 /**
+ * Approve everybody waiting for one app on this Bot, as one decision: the app is turned on for the organization where it isn't yet, added to the Bot, and every action that changes something is set to Ask first on this Bot. Each person signs in to the app with their own account. Only an organization admin may approve, because it reaches the whole organization. Everybody who asked is told it was approved. Recorded on the audit trail. A change the app can't take yet (a set-up only an admin can finish) is refused, and the requests keep waiting.
  * @summary Approve an app request for a Bot
  */
 export const useApproveBotAppRequest = <
@@ -493,37 +558,16 @@ export const declineBotAppRequest = async (
   headers: DeclineBotAppRequestHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotAppRequestDecision> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotAppRequestDecision>(
     getDeclineBotAppRequestUrl(organizationId, botId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botAppRequestDecline),
     },
   );
@@ -605,6 +649,7 @@ export type DeclineBotAppRequestMutationVariables = {
 };
 
 /**
+ * Decline everybody waiting for one app on this Bot, as one decision, with an optional note that everybody who asked is told. Nothing about the app or the Bot changes, and anybody may ask again later. The Bot's owner, a Bot admin or an organization admin may decline. Recorded on the audit trail.
  * @summary Decline an app request for a Bot
  */
 export const useDeclineBotAppRequest = <
@@ -662,9 +707,19 @@ export const getBotAdminAppRequests = async (
 };
 
 export const getGetBotAdminAppRequestsQueryKey = (organizationId: string) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bot-admin/app-requests`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotAdminAppRequests>>,
+    | UnauthenticatedResponse
+    | BotAppRequestsForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotAdminAppRequestsQueryOptions = <
@@ -708,7 +763,13 @@ export const getGetBotAdminAppRequestsQueryOptions = <
     Awaited<ReturnType<typeof getBotAdminAppRequests>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotAdminAppRequests>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotAdminAppRequestsQueryResult = NonNullable<
@@ -722,6 +783,10 @@ export type GetBotAdminAppRequestsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the app requests waiting on every Bot the caller manages, for Bot admin home: all of the organization's Bots for an organization admin, and otherwise the Bots the caller owns or is a Bot admin of. One group per Bot and app, oldest first, at most 100, with how many groups wait in all; and the groups decided in the last 30 days, newest first, at most 20. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+ * @summary Read the app requests for every Bot you manage
+ */
 export function useGetBotAdminAppRequests<
   TData = Awaited<ReturnType<typeof getBotAdminAppRequests>>,
   TError =
@@ -753,8 +818,16 @@ export function useGetBotAdminAppRequests<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotAdminAppRequests>>,
+    TError
+  >;
 };
+/**
+ * Return the app requests waiting on every Bot the caller manages, for Bot admin home: all of the organization's Bots for an organization admin, and otherwise the Bots the caller owns or is a Bot admin of. One group per Bot and app, oldest first, at most 100, with how many groups wait in all; and the groups decided in the last 30 days, newest first, at most 20. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+ * @summary Read the app requests for every Bot you manage
+ */
 export function useGetBotAdminAppRequests<
   TData = Awaited<ReturnType<typeof getBotAdminAppRequests>>,
   TError =
@@ -786,37 +859,16 @@ export function useGetBotAdminAppRequests<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotAdminAppRequests<
-  TData = Awaited<ReturnType<typeof getBotAdminAppRequests>>,
-  TError =
-    | UnauthenticatedResponse
-    | BotAppRequestsForbiddenResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getBotAdminAppRequests>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotAdminAppRequests>>,
+    TError
+  >;
 };
 /**
+ * Return the app requests waiting on every Bot the caller manages, for Bot admin home: all of the organization's Bots for an organization admin, and otherwise the Bots the caller owns or is a Bot admin of. One group per Bot and app, oldest first, at most 100, with how many groups wait in all; and the groups decided in the last 30 days, newest first, at most 20. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
  * @summary Read the app requests for every Bot you manage
  */
-
 export function useGetBotAdminAppRequests<
   TData = Awaited<ReturnType<typeof getBotAdminAppRequests>>,
   TError =
@@ -840,7 +892,44 @@ export function useGetBotAdminAppRequests<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotAdminAppRequests>>,
+    TError
+  >;
+};
+/**
+ * Return the app requests waiting on every Bot the caller manages, for Bot admin home: all of the organization's Bots for an organization admin, and otherwise the Bots the caller owns or is a Bot admin of. One group per Bot and app, oldest first, at most 100, with how many groups wait in all; and the groups decided in the last 30 days, newest first, at most 20. Outside Bot admin's gate this is 403 BOT_ADMIN_OFF.
+ * @summary Read the app requests for every Bot you manage
+ */
+export function useGetBotAdminAppRequests<
+  TData = Awaited<ReturnType<typeof getBotAdminAppRequests>>,
+  TError =
+    | UnauthenticatedResponse
+    | BotAppRequestsForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotAdminAppRequests>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotAdminAppRequests>>,
+    TError
+  >;
 } {
   const queryOptions = getGetBotAdminAppRequestsQueryOptions(
     organizationId,
@@ -850,7 +939,13 @@ export function useGetBotAdminAppRequests<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotAdminAppRequests>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

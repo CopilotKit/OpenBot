@@ -66,11 +66,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -128,10 +162,21 @@ export const getListCheckInsQueryKey = (
   organizationId: string,
   params?: ListCheckInsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/check-ins`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listCheckIns>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListCheckInsQueryOptions = <
@@ -172,7 +217,13 @@ export const getListCheckInsQueryOptions = <
     Awaited<ReturnType<typeof listCheckIns>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listCheckIns>>,
+      TError
+    >;
+  };
 };
 
 export type ListCheckInsQueryResult = NonNullable<
@@ -187,6 +238,10 @@ export type ListCheckInsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the caller's own check-ins, newest first, each with how its last check-in ended, and whether an administrator allows the caller's Bots to check in at all. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List check-ins
+ */
 export function useListCheckIns<
   TData = Awaited<ReturnType<typeof listCheckIns>>,
   TError =
@@ -216,8 +271,12 @@ export function useListCheckIns<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCheckIns>>, TError>;
 };
+/**
+ * Return one page of the caller's own check-ins, newest first, each with how its last check-in ended, and whether an administrator allows the caller's Bots to check in at all. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List check-ins
+ */
 export function useListCheckIns<
   TData = Awaited<ReturnType<typeof listCheckIns>>,
   TError =
@@ -247,35 +306,12 @@ export function useListCheckIns<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListCheckIns<
-  TData = Awaited<ReturnType<typeof listCheckIns>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListCheckInsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listCheckIns>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCheckIns>>, TError>;
 };
 /**
+ * Return one page of the caller's own check-ins, newest first, each with how its last check-in ended, and whether an administrator allows the caller's Bots to check in at all. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List check-ins
  */
-
 export function useListCheckIns<
   TData = Awaited<ReturnType<typeof listCheckIns>>,
   TError =
@@ -297,7 +333,34 @@ export function useListCheckIns<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCheckIns>>, TError>;
+};
+/**
+ * Return one page of the caller's own check-ins, newest first, each with how its last check-in ended, and whether an administrator allows the caller's Bots to check in at all. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List check-ins
+ */
+export function useListCheckIns<
+  TData = Awaited<ReturnType<typeof listCheckIns>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListCheckInsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listCheckIns>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listCheckIns>>, TError>;
 } {
   const queryOptions = getListCheckInsQueryOptions(
     organizationId,
@@ -308,7 +371,13 @@ export function useListCheckIns<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listCheckIns>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -343,37 +412,16 @@ export const createCheckIn = async (
   params?: CreateCheckInParams,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<CheckInResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<CheckInResponse>(
     getCreateCheckInUrl(organizationId, params),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(createCheckInRequest),
     },
   );
@@ -448,6 +496,7 @@ export type CreateCheckInMutationVariables = {
 };
 
 /**
+ * Have a Bot check in for the caller on one thing, in a conversation they share. A check-in on a thing the Bot already watches (the same link, or the same subject) is turned back on with what was sent, which is what accepting a Bot's offer means. With refuseExisting=true that one is refused instead, for a screen that asked for a new one. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Turn on a check-in
  */
 export const useCreateCheckIn = <
@@ -498,37 +547,16 @@ export const updateCheckIn = async (
   headers: UpdateCheckInHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<CheckInResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<CheckInResponse>(
     getUpdateCheckInUrl(organizationId, checkInId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateCheckInRequest),
     },
   );
@@ -609,6 +637,7 @@ export type UpdateCheckInMutationVariables = {
 };
 
 /**
+ * Change one of the caller's check-ins: pause or resume it with enabled, how often it runs, or what it looks for. Only the fields sent change.
  * @summary Change a check-in
  */
 export const useUpdateCheckIn = <
@@ -658,31 +687,10 @@ export const deleteCheckIn = async (
   headers: DeleteCheckInHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getDeleteCheckInUrl(organizationId, checkInId), {
     ...options,
     method: "DELETE",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -754,6 +762,7 @@ export type DeleteCheckInMutationVariables = {
 };
 
 /**
+ * Remove one of the caller's check-ins. The Bot stops looking; items it already raised stay until they are started or hidden.
  * @summary Remove a check-in
  */
 export const useDeleteCheckIn = <
@@ -800,33 +809,12 @@ export const runCheckIn = async (
   headers: RunCheckInHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<CheckInRunAnswer> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<CheckInRunAnswer>(
     getRunCheckInUrl(organizationId, checkInId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -901,6 +889,7 @@ export type RunCheckInMutationVariables = {
 };
 
 /**
+ * Have the Bot check in now. The answer says whether it was queued, or skipped at once for the reason a scheduled check-in would have been skipped anyway. When one is running already, none more starts and the answer gives that one (`look`), to watch; when one ran in the last ten minutes, it gives that one, to read, and says when to look again.
  * @summary Run a check-in now
  */
 export const useRunCheckIn = <
@@ -975,10 +964,21 @@ export const getListCheckInItemsQueryKey = (
   organizationId: string,
   params?: ListCheckInItemsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/check-in-items`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listCheckInItems>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListCheckInItemsQueryOptions = <
@@ -1025,7 +1025,13 @@ export const getListCheckInItemsQueryOptions = <
     Awaited<ReturnType<typeof listCheckInItems>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listCheckInItems>>,
+      TError
+    >;
+  };
 };
 
 export type ListCheckInItemsQueryResult = NonNullable<
@@ -1040,6 +1046,10 @@ export type ListCheckInItemsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the open items the caller's Bots raised in their check-ins, newest first: what each is, why it was raised and where the Bot read it. Starting or hiding an item takes it off this list. With botId, only the items that Bot raised. A server from before botId answers every Bot's, so a client keeps its own check on each item's botId. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what check-ins found
+ */
 export function useListCheckInItems<
   TData = Awaited<ReturnType<typeof listCheckInItems>>,
   TError =
@@ -1073,8 +1083,16 @@ export function useListCheckInItems<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listCheckInItems>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the open items the caller's Bots raised in their check-ins, newest first: what each is, why it was raised and where the Bot read it. Starting or hiding an item takes it off this list. With botId, only the items that Bot raised. A server from before botId answers every Bot's, so a client keeps its own check on each item's botId. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what check-ins found
+ */
 export function useListCheckInItems<
   TData = Awaited<ReturnType<typeof listCheckInItems>>,
   TError =
@@ -1108,39 +1126,16 @@ export function useListCheckInItems<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListCheckInItems<
-  TData = Awaited<ReturnType<typeof listCheckInItems>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListCheckInItemsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listCheckInItems>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listCheckInItems>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the open items the caller's Bots raised in their check-ins, newest first: what each is, why it was raised and where the Bot read it. Starting or hiding an item takes it off this list. With botId, only the items that Bot raised. A server from before botId answers every Bot's, so a client keeps its own check on each item's botId. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what check-ins found
  */
-
 export function useListCheckInItems<
   TData = Awaited<ReturnType<typeof listCheckInItems>>,
   TError =
@@ -1166,7 +1161,46 @@ export function useListCheckInItems<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listCheckInItems>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the open items the caller's Bots raised in their check-ins, newest first: what each is, why it was raised and where the Bot read it. Starting or hiding an item takes it off this list. With botId, only the items that Bot raised. A server from before botId answers every Bot's, so a client keeps its own check on each item's botId. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what check-ins found
+ */
+export function useListCheckInItems<
+  TData = Awaited<ReturnType<typeof listCheckInItems>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListCheckInItemsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listCheckInItems>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listCheckInItems>>,
+    TError
+  >;
 } {
   const queryOptions = getListCheckInItemsQueryOptions(
     organizationId,
@@ -1177,7 +1211,13 @@ export function useListCheckInItems<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listCheckInItems>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1211,9 +1251,20 @@ export const getGetCheckInItemQueryKey = (
   organizationId: string,
   checkInItemId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/check-in-items/${checkInItemId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getCheckInItem>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInItemNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetCheckInItemQueryOptions = <
@@ -1263,7 +1314,13 @@ export const getGetCheckInItemQueryOptions = <
     Awaited<ReturnType<typeof getCheckInItem>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getCheckInItem>>,
+      TError
+    >;
+  };
 };
 
 export type GetCheckInItemQueryResult = NonNullable<
@@ -1278,6 +1335,10 @@ export type GetCheckInItemQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one of the caller's items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it. Somebody else's item is not found.
+ * @summary Get one item
+ */
 export function useGetCheckInItem<
   TData = Awaited<ReturnType<typeof getCheckInItem>>,
   TError =
@@ -1307,8 +1368,16 @@ export function useGetCheckInItem<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getCheckInItem>>,
+    TError
+  >;
 };
+/**
+ * Return one of the caller's items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it. Somebody else's item is not found.
+ * @summary Get one item
+ */
 export function useGetCheckInItem<
   TData = Awaited<ReturnType<typeof getCheckInItem>>,
   TError =
@@ -1338,35 +1407,16 @@ export function useGetCheckInItem<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetCheckInItem<
-  TData = Awaited<ReturnType<typeof getCheckInItem>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | CheckInItemNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  checkInItemId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getCheckInItem>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getCheckInItem>>,
+    TError
+  >;
 };
 /**
+ * Return one of the caller's items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it. Somebody else's item is not found.
  * @summary Get one item
  */
-
 export function useGetCheckInItem<
   TData = Awaited<ReturnType<typeof getCheckInItem>>,
   TError =
@@ -1388,7 +1438,42 @@ export function useGetCheckInItem<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getCheckInItem>>,
+    TError
+  >;
+};
+/**
+ * Return one of the caller's items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it. Somebody else's item is not found.
+ * @summary Get one item
+ */
+export function useGetCheckInItem<
+  TData = Awaited<ReturnType<typeof getCheckInItem>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInItemNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  checkInItemId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCheckInItem>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getCheckInItem>>,
+    TError
+  >;
 } {
   const queryOptions = getGetCheckInItemQueryOptions(
     organizationId,
@@ -1399,7 +1484,13 @@ export function useGetCheckInItem<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getCheckInItem>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1421,33 +1512,12 @@ export const startCheckInItem = async (
   headers: StartCheckInItemHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<StartedCheckInItem> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<StartedCheckInItem>(
     getStartCheckInItemUrl(organizationId, checkInItemId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1528,6 +1598,7 @@ export type StartCheckInItemMutationVariables = {
 };
 
 /**
+ * Start an item: its Bot takes it on as a task in a conversation of its own, as the caller's own turn, so anything it sends or changes still asks first. Starting an item that was started already answers the task the first start opened. One that is no longer open, or is somebody else's, is refused.
  * @summary Start an item as a task
  */
 export const useStartCheckInItem = <
@@ -1579,37 +1650,16 @@ export const workOnCheckInItem = async (
   workOnCheckInItemRequest?: WorkOnCheckInItemRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<CheckInItemWork> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<CheckInItemWork>(
     getWorkOnCheckInItemUrl(organizationId, checkInItemId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(workOnCheckInItemRequest),
     },
   );
@@ -1695,6 +1745,7 @@ export type WorkOnCheckInItemMutationVariables = {
 };
 
 /**
+ * Start an item the way this server takes work on. Where the server runs tasks in conversations of their own, it becomes a task, as startCheckInItem makes one, and `task` names it. Where it does not, no task is made: the item is started, and `conversation` names a new conversation of the caller's own with the item's Bot, made for this item alone (the item's `conversationId` from then on), and the message to send there as the caller's own, so the Bot works on it in that conversation like any other request. Each item gets its own, so the work on one never shares a conversation with another's. A server from before answered the caller's one conversation with the Bot, shared by every item. Sent `startInConversation`, the server starts the Bot on the item in that conversation itself, nothing is sent in the caller's name, and `conversation.started` says so; sent it again for an item already started in its own conversation, the server starts nothing more and answers that same conversation, `started` true. Any other item that is no longer open, or one that is somebody else's, is refused.
  * @summary Work on an item
  */
 export const useWorkOnCheckInItem = <
@@ -1745,33 +1796,12 @@ export const dismissCheckInItem = async (
   headers: DismissCheckInItemHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<CheckInItemResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<CheckInItemResponse>(
     getDismissCheckInItemUrl(organizationId, checkInItemId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1850,6 +1880,7 @@ export type DismissCheckInItemMutationVariables = {
 };
 
 /**
+ * Hide an item. It leaves the list, and later check-ins do not raise the same thing again for 30 days. One that is no longer open, or is somebody else's, is refused.
  * @summary Hide an item
  */
 export const useDismissCheckInItem = <
@@ -1903,37 +1934,16 @@ export const giveCheckInItemFeedback = async (
   headers: GiveCheckInItemFeedbackHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<CheckInItemResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<CheckInItemResponse>(
     getGiveCheckInItemFeedbackUrl(organizationId, checkInItemId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(checkInItemFeedbackRequest),
     },
   );
@@ -2015,6 +2025,7 @@ export type GiveCheckInItemFeedbackMutationVariables = {
 };
 
 /**
+ * Say whether an item was useful, and for Not useful, optionally why. What was said becomes a line of the item's Bot's note for the caller (getCheckInNote), which every later check-in of that Bot reads. Useful leaves the item open. Not useful also hides it, as dismissCheckInItem does. Saying it again replaces what was said before. An item that is somebody else's is refused.
  * @summary Say whether an item was useful
  */
 export const useGiveCheckInItemFeedback = <
@@ -2076,9 +2087,20 @@ export const getGetCheckInNoteQueryKey = (
   organizationId: string,
   botId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/check-in-note`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getCheckInNote>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetCheckInNoteQueryOptions = <
@@ -2123,7 +2145,13 @@ export const getGetCheckInNoteQueryOptions = <
     Awaited<ReturnType<typeof getCheckInNote>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getCheckInNote>>,
+      TError
+    >;
+  };
 };
 
 export type GetCheckInNoteQueryResult = NonNullable<
@@ -2138,6 +2166,10 @@ export type GetCheckInNoteQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Read the caller's note for one Bot: what is and isn't worth raising for them, in plain lines. Each Useful, Not useful, hide and start adds a line, and the caller may rewrite it. Every check-in of that Bot for the caller reads it. Empty until something was said or written.
+ * @summary Read what a Bot has learned
+ */
 export function useGetCheckInNote<
   TData = Awaited<ReturnType<typeof getCheckInNote>>,
   TError =
@@ -2167,8 +2199,16 @@ export function useGetCheckInNote<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getCheckInNote>>,
+    TError
+  >;
 };
+/**
+ * Read the caller's note for one Bot: what is and isn't worth raising for them, in plain lines. Each Useful, Not useful, hide and start adds a line, and the caller may rewrite it. Every check-in of that Bot for the caller reads it. Empty until something was said or written.
+ * @summary Read what a Bot has learned
+ */
 export function useGetCheckInNote<
   TData = Awaited<ReturnType<typeof getCheckInNote>>,
   TError =
@@ -2198,35 +2238,16 @@ export function useGetCheckInNote<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetCheckInNote<
-  TData = Awaited<ReturnType<typeof getCheckInNote>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | CheckInBotNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getCheckInNote>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getCheckInNote>>,
+    TError
+  >;
 };
 /**
+ * Read the caller's note for one Bot: what is and isn't worth raising for them, in plain lines. Each Useful, Not useful, hide and start adds a line, and the caller may rewrite it. Every check-in of that Bot for the caller reads it. Empty until something was said or written.
  * @summary Read what a Bot has learned
  */
-
 export function useGetCheckInNote<
   TData = Awaited<ReturnType<typeof getCheckInNote>>,
   TError =
@@ -2248,7 +2269,42 @@ export function useGetCheckInNote<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getCheckInNote>>,
+    TError
+  >;
+};
+/**
+ * Read the caller's note for one Bot: what is and isn't worth raising for them, in plain lines. Each Useful, Not useful, hide and start adds a line, and the caller may rewrite it. Every check-in of that Bot for the caller reads it. Empty until something was said or written.
+ * @summary Read what a Bot has learned
+ */
+export function useGetCheckInNote<
+  TData = Awaited<ReturnType<typeof getCheckInNote>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCheckInNote>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getCheckInNote>>,
+    TError
+  >;
 } {
   const queryOptions = getGetCheckInNoteQueryOptions(
     organizationId,
@@ -2259,7 +2315,13 @@ export function useGetCheckInNote<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getCheckInNote>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2282,37 +2344,16 @@ export const updateCheckInNote = async (
   headers: UpdateCheckInNoteHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<CheckInNoteResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<CheckInNoteResponse>(
     getUpdateCheckInNoteUrl(organizationId, botId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateCheckInNoteRequest),
     },
   );
@@ -2394,6 +2435,7 @@ export type UpdateCheckInNoteMutationVariables = {
 };
 
 /**
+ * Replace the caller's note for one Bot with their own words. The next check-in of that Bot reads it as written. Later Useful, Not useful, hide and start answers add lines after it. Empty clears it.
  * @summary Rewrite what a Bot has learned
  */
 export const useUpdateCheckInNote = <
@@ -2455,9 +2497,20 @@ export const getGetCheckInPauseQueryKey = (
   organizationId: string,
   botId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/check-in-pause`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getCheckInPause>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetCheckInPauseQueryOptions = <
@@ -2506,7 +2559,13 @@ export const getGetCheckInPauseQueryOptions = <
     Awaited<ReturnType<typeof getCheckInPause>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getCheckInPause>>,
+      TError
+    >;
+  };
 };
 
 export type GetCheckInPauseQueryResult = NonNullable<
@@ -2521,6 +2580,10 @@ export type GetCheckInPauseQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Whether this Bot's check-ins are paused for the caller because nothing it raised got an answer for 14 days: no Useful, Not useful, hide, start or work on it. A paused Bot doesn't check in until the caller turns it back on (deleteCheckInPause). pause is null while it isn't paused.
+ * @summary Read whether a Bot's check-ins are paused
+ */
 export function useGetCheckInPause<
   TData = Awaited<ReturnType<typeof getCheckInPause>>,
   TError =
@@ -2554,8 +2617,16 @@ export function useGetCheckInPause<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getCheckInPause>>,
+    TError
+  >;
 };
+/**
+ * Whether this Bot's check-ins are paused for the caller because nothing it raised got an answer for 14 days: no Useful, Not useful, hide, start or work on it. A paused Bot doesn't check in until the caller turns it back on (deleteCheckInPause). pause is null while it isn't paused.
+ * @summary Read whether a Bot's check-ins are paused
+ */
 export function useGetCheckInPause<
   TData = Awaited<ReturnType<typeof getCheckInPause>>,
   TError =
@@ -2589,39 +2660,16 @@ export function useGetCheckInPause<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetCheckInPause<
-  TData = Awaited<ReturnType<typeof getCheckInPause>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | CheckInBotNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getCheckInPause>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getCheckInPause>>,
+    TError
+  >;
 };
 /**
+ * Whether this Bot's check-ins are paused for the caller because nothing it raised got an answer for 14 days: no Useful, Not useful, hide, start or work on it. A paused Bot doesn't check in until the caller turns it back on (deleteCheckInPause). pause is null while it isn't paused.
  * @summary Read whether a Bot's check-ins are paused
  */
-
 export function useGetCheckInPause<
   TData = Awaited<ReturnType<typeof getCheckInPause>>,
   TError =
@@ -2647,7 +2695,46 @@ export function useGetCheckInPause<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getCheckInPause>>,
+    TError
+  >;
+};
+/**
+ * Whether this Bot's check-ins are paused for the caller because nothing it raised got an answer for 14 days: no Useful, Not useful, hide, start or work on it. A paused Bot doesn't check in until the caller turns it back on (deleteCheckInPause). pause is null while it isn't paused.
+ * @summary Read whether a Bot's check-ins are paused
+ */
+export function useGetCheckInPause<
+  TData = Awaited<ReturnType<typeof getCheckInPause>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | CheckInBotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getCheckInPause>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getCheckInPause>>,
+    TError
+  >;
 } {
   const queryOptions = getGetCheckInPauseQueryOptions(
     organizationId,
@@ -2658,7 +2745,13 @@ export function useGetCheckInPause<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getCheckInPause>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2680,31 +2773,10 @@ export const deleteCheckInPause = async (
   headers: DeleteCheckInPauseHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getDeleteCheckInPauseUrl(organizationId, botId), {
     ...options,
     method: "DELETE",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -2777,6 +2849,7 @@ export type DeleteCheckInPauseMutationVariables = {
 };
 
 /**
+ * Turn back on a Bot's check-ins that were paused for the caller because nothing it raised got an answer. They run on their own schedules again, and the 14 days count from now. Nothing to turn back on answers the same.
  * @summary Turn a paused Bot's check-ins back on
  */
 export const useDeleteCheckInPause = <
@@ -2853,10 +2926,21 @@ export const getGetCheckInUsageQueryKey = (
   organizationId: string,
   params?: GetCheckInUsageParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/check-in-usage`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getCheckInUsage>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetCheckInUsageQueryOptions = <
@@ -2902,7 +2986,13 @@ export const getGetCheckInUsageQueryOptions = <
     Awaited<ReturnType<typeof getCheckInUsage>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getCheckInUsage>>,
+      TError
+    >;
+  };
 };
 
 export type GetCheckInUsageQueryResult = NonNullable<
@@ -2917,6 +3007,10 @@ export type GetCheckInUsageQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return, per Bot in the organization, over the last 7 or 30 days: how its check-ins ended, what they raised, what people did with it and how many notices carried it, with the organization's daily limit in force. Counts only: no item's title, source or person. Only an administrator of the organization may read it.
+ * @summary Read how check-ins are going
+ */
 export function useGetCheckInUsage<
   TData = Awaited<ReturnType<typeof getCheckInUsage>>,
   TError =
@@ -2950,8 +3044,16 @@ export function useGetCheckInUsage<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getCheckInUsage>>,
+    TError
+  >;
 };
+/**
+ * Return, per Bot in the organization, over the last 7 or 30 days: how its check-ins ended, what they raised, what people did with it and how many notices carried it, with the organization's daily limit in force. Counts only: no item's title, source or person. Only an administrator of the organization may read it.
+ * @summary Read how check-ins are going
+ */
 export function useGetCheckInUsage<
   TData = Awaited<ReturnType<typeof getCheckInUsage>>,
   TError =
@@ -2985,39 +3087,16 @@ export function useGetCheckInUsage<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetCheckInUsage<
-  TData = Awaited<ReturnType<typeof getCheckInUsage>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: GetCheckInUsageParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getCheckInUsage>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getCheckInUsage>>,
+    TError
+  >;
 };
 /**
+ * Return, per Bot in the organization, over the last 7 or 30 days: how its check-ins ended, what they raised, what people did with it and how many notices carried it, with the organization's daily limit in force. Counts only: no item's title, source or person. Only an administrator of the organization may read it.
  * @summary Read how check-ins are going
  */
-
 export function useGetCheckInUsage<
   TData = Awaited<ReturnType<typeof getCheckInUsage>>,
   TError =
@@ -3043,7 +3122,46 @@ export function useGetCheckInUsage<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getCheckInUsage>>,
+    TError
+  >;
+};
+/**
+ * Return, per Bot in the organization, over the last 7 or 30 days: how its check-ins ended, what they raised, what people did with it and how many notices carried it, with the organization's daily limit in force. Counts only: no item's title, source or person. Only an administrator of the organization may read it.
+ * @summary Read how check-ins are going
+ */
+export function useGetCheckInUsage<
+  TData = Awaited<ReturnType<typeof getCheckInUsage>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: GetCheckInUsageParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getCheckInUsage>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getCheckInUsage>>,
+    TError
+  >;
 } {
   const queryOptions = getGetCheckInUsageQueryOptions(
     organizationId,
@@ -3054,7 +3172,13 @@ export function useGetCheckInUsage<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getCheckInUsage>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

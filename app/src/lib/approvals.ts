@@ -47,6 +47,11 @@ import { inBackground } from "@/lib/in-background";
 import { hinted } from "@/lib/live/hinted";
 import { optimistically } from "@/lib/optimistic";
 import { taskKeys } from "@/lib/tasks/queries";
+import type {
+  ApprovalRuleChange,
+  UpdateApprovalPreferencesRequest,
+  UpdateApprovalSettingsRequest,
+} from "@/lib/api/generated/model";
 
 /** The person asking: every approval, question, preference and rule here is their own. */
 const ME = "me";
@@ -747,9 +752,15 @@ export const setApprovalPreferences = (input: {
   /** The mode to work in, or null to follow the organization's default. */
   mode?: ApprovalMode | null;
 }) =>
-  updateApprovalPreferences(organizationId(), ME, input, once(), {
-    fallback: "Your approval preference could not be saved.",
-  });
+  updateApprovalPreferences(
+    organizationId(),
+    ME,
+    input as UpdateApprovalPreferencesRequest,
+    once(),
+    {
+      fallback: "Your approval preference could not be saved.",
+    },
+  );
 export const createApprovalRule = (input: ApprovalRuleInput) =>
   createPersonApprovalRule(organizationId(), ME, input, once(), {
     fallback: "The rule could not be saved.",
@@ -763,9 +774,14 @@ export const setTeamApprovalSettings = (input: {
   defaultMode?: ApprovalMode | null;
   autoModeAvailable?: boolean;
 }) =>
-  updateApprovalSettings(organizationId(), input, once(), {
-    fallback: "The organization setting could not be saved.",
-  });
+  updateApprovalSettings(
+    organizationId(),
+    input as UpdateApprovalSettingsRequest,
+    once(),
+    {
+      fallback: "The organization setting could not be saved.",
+    },
+  );
 export const createTeamApprovalRule = (input: ApprovalRuleInput) =>
   createOrganizationRule(organizationId(), input, once(), {
     fallback: "The organization rule could not be saved.",
@@ -802,16 +818,29 @@ export const updateApprovalRule = (
   id: string,
   input: Partial<ApprovalRuleInput>,
 ) =>
-  updatePersonApprovalRule(organizationId(), ME, id, input, once(), {
-    fallback: "The rule could not be changed.",
-  });
+  updatePersonApprovalRule(
+    organizationId(),
+    ME,
+    id,
+    input as ApprovalRuleChange,
+    once(),
+    {
+      fallback: "The rule could not be changed.",
+    },
+  );
 export const updateTeamApprovalRule = (
   id: string,
   input: Partial<ApprovalRuleInput>,
 ) =>
-  updateOrganizationRule(organizationId(), id, input, once(), {
-    fallback: "The organization rule could not be changed.",
-  });
+  updateOrganizationRule(
+    organizationId(),
+    id,
+    input as ApprovalRuleChange,
+    once(),
+    {
+      fallback: "The organization rule could not be changed.",
+    },
+  );
 
 /** The inbox's key, which every approval write invalidates: requests, rules and settings alike. */
 export const approvalsKey = approvalKeys.all;
