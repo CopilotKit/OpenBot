@@ -7,7 +7,8 @@
 #
 # Steps (spec section 7.1, steps 1-5):
 #   1. Verify the input: the pinned manifest, then every file's SHA-256 and mode. On Apple
-#      Silicon, every Mach-O must load on the native app's minimum macOS.
+#      Silicon, every Mach-O must load on the native app's minimum macOS, and no file may come
+#      from Homebrew.
 #   2. Copy it with portable Ruby and drop the guest. The guest policy never enters the runtime.
 #   3. Sign every Mach-O file (Apple Silicon), each with its own entitlements, and check it
 #      (hardened runtime for Developer ID; see sign_mac_tree for ad hoc).
@@ -170,6 +171,8 @@ verify_inventory(source, input_records)
 # one, and the app would install a runtime it cannot start. rebuild-native-mac-input.rb makes an
 # input that passes.
 check_mac_floor(source, native_mac_minimum, "The input") if target == MAC_TARGET
+# Nothing in the runtime may be built by Homebrew or copied from it (the guest never ships here).
+check_no_homebrew(source, "The input", skip: [MANIFEST, GUEST]) if target == MAC_TARGET
 
 # Group and others may read the runtime, never write it: Desktop refuses a writable resource.
 File.umask(0o022)

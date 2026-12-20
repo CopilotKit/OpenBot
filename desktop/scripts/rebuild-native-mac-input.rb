@@ -1,19 +1,26 @@
-# Rebuilds the parts of the Apple Silicon native input that its build Mac made too new, so every
-# binary in the runtime loads on the native app's minimum macOS (the native overlay's
+# Rebuilds the parts of the Apple Silicon native input that its build Mac took from Homebrew or made
+# too new, so every binary in the runtime comes from an upstream release or an upstream source build,
+# and loads on the native app's minimum macOS (the native overlay's
 # bundle.macOS.minimumSystemVersion).
 #
 #   ruby rebuild-native-mac-input.rb --input DIR --manifest-sha256 PIN --out DIR --cache DIR
 #
-# The input is the bundled resource tree build-native-runtime.rb takes. A Mac's Homebrew builds
-# for that Mac's own macOS, and Homebrew now publishes bottles only for the newest macOS, so:
+# The input is the bundled resource tree build-native-runtime.rb takes. Homebrew may build nothing
+# that ships (its bottles are built for the newest macOS only, and the rule is upstream only), so:
 #   1. Bun: the official Bun release (built for macOS 13.0) replaces intelligence/bin/bun, and each
 #      `bun build --compile` program keeps its module graph but gets the official Bun under it.
 #      The graph is moved byte for byte, so the program is the one that was approved; the Bun
 #      versions must match, which step 1 checks.
-#   2. GLib, PCRE2, zstd and libunistring: built from pinned sources for the native minimum, with
-#      their install names pointing beside them, as the input's other libraries do.
-#   3. The new tree must pass the same floor check build-native-runtime.rb makes; then its
+#   2. The Computer (computer-vm/): QEMU and the libraries it loads are built from pinned upstream
+#      sources for the native minimum, with only what the Computer uses (HVF, user networking,
+#      virtio, qcow2): pixman, libslirp and libintl link in statically, and GLib, PCRE2, zstd and
+#      libfdt (dtc always builds it shared) sit beside QEMU with install names that point there. The firmware comes from the same QEMU
+#      release. Its notices, provenance.json and SHA256SUMS are written anew; qemu-egress (built
+#      from this repository) and the policy markers are kept.
+#   3. The new tree must pass the floor and Homebrew checks build-native-runtime.rb makes; then its
 #      manifest is written over the new bytes. Executable flags and every other file are kept.
+# Build tools may come from anywhere, Homebrew included (pkg-config); meson and ninja come from a
+# private venv. Nothing they are or link ships.
 # Writes OUT/embedded-postgres/ and OUT/receipt.json. CACHE keeps downloads and builds between runs.
 require "digest"
 require "fileutils"
@@ -30,32 +37,78 @@ BUN_RELEASE = {
     url: "https://github.com/oven-sh/bun/releases/download/bun-v#{BUN_VERSION}/bun-darwin-aarch64.zip",
     sha256: "c240d7f0ccb90c263a849fcdb09b7ee62630d921348ed6aafda86b9d577bc510",
 }.freeze
+# In build order. Each pin is the upstream release's own (QEMU's is signed by its release key,
+# dtc's and pixman's match their published sums).
 SOURCES = {
     "pcre2" => {
+        version: "10.49",
         url: "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.tar.bz2",
         sha256: "53c156e1ba416a20da8e65395daa132da0d80e76910424caca3fcdae7831d384",
     },
     "zstd" => {
+        version: "1.6.0",
         url: "https://github.com/meta/zstd/archive/refs/tags/v1.6.0.tar.gz",
         sha256: "289bb207935e5b4f241239f9832e665fa6b9636c3f87f479e125371e13842b8e",
     },
-    "libunistring" => {
-        url: "https://ftp.gnu.org/gnu/libunistring/libunistring-1.5.tar.gz",
-        sha256: "5b0ecd46cbf225375f20ab4056197e66a7ac590e2684c069af407ae3383c9d81",
+    "gettext" => {
+        version: "1.0",
+        url: "https://ftp.gnu.org/gnu/gettext/gettext-1.0.tar.xz",
+        sha256: "71132a3fb71e68245b8f2ac4e9e97137d3e5c02f415636eb508ae607bc01add7",
     },
     "glib" => {
+        version: "2.90.3",
         url: "https://download.gnome.org/sources/glib/2.90/glib-2.90.3.tar.xz",
         sha256: "03210c169b2e5f122fd7e12070c7423f4fbf9139cecdeb9c6a11ef4d46773574",
     },
+    "dtc" => {
+        version: "1.7.2",
+        url: "https://www.kernel.org/pub/software/utils/dtc/dtc-1.7.2.tar.xz",
+        sha256: "92d8ca769805ae1f176204230438fe52808f4e1c7944053c9eec0e649b237539",
+    },
+    "pixman" => {
+        version: "0.46.4",
+        url: "https://cairographics.org/releases/pixman-0.46.4.tar.gz",
+        sha256: "d09c44ebc3bd5bee7021c79f922fe8fb2fb57f7320f55e97ff9914d2346a591c",
+    },
+    "libslirp" => {
+        version: "4.9.1",
+        url: "https://gitlab.freedesktop.org/slirp/libslirp/-/archive/v4.9.1/libslirp-v4.9.1.tar.gz",
+        sha256: "3970542143b7c11e6a09a4d2b50f30a133473c41f15ed0bdcc3b7a1c450d9a5c",
+    },
+    "qemu" => {
+        version: "10.2.0",
+        url: "https://download.qemu.org/qemu-10.2.0.tar.xz",
+        sha256: "9e30ad1b8b9f7b4463001582d1ab297f39cfccea5d08540c0ca6d6672785883a",
+    },
 }.freeze
-# The libraries step 2 replaces, all beside QEMU.
-LIBRARY_DIR = "computer-vm/lib"
-LIBRARIES = %w[
-    libglib-2.0.0.dylib libgobject-2.0.0.dylib libgio-2.0.0.dylib libgmodule-2.0.0.dylib
-    libpcre2-8.0.dylib libzstd.1.dylib libunistring.5.dylib
+# The smallest QEMU the Computer runs on (native_computer_vm.rs): aarch64 `virt` under HVF, user
+# networking (slirp) and a unix-socket stream netdev, virtio block, net, serial and SCSI, pflash
+# firmware, QMP, qcow2 with zstd; qemu-img for its overlays. No display, audio, VNC, TLS, SSH,
+# curl, USB or image codecs.
+# The default device set stays: `virt` and the virtio devices are in it, and trimming it breaks
+# QEMU's own link (ACPI needs CXL).
+QEMU_CONFIGURE = %w[
+    --target-list=aarch64-softmmu --without-default-features
+    --enable-system --enable-tools --enable-hvf --enable-tcg --enable-slirp --enable-zstd
+    --enable-fdt=system --enable-pixman --audio-drv-list= --disable-docs --disable-guest-agent
+    --disable-install-blobs
 ].freeze
-BUILD_TOOLS = %w[meson==1.10.1 ninja==1.13.0 packaging==25.0].freeze
-GETTEXT = "/opt/homebrew/opt/gettext"
+# What the Computer reads from computer-vm/share, all from QEMU's pc-bios.
+FIRMWARE = {
+    "edk2-aarch64-code.fd" => "edk2-aarch64-code.fd.bz2",
+    "edk2-arm-vars.fd" => "edk2-arm-vars.fd.bz2",
+    "edk2-licenses.txt" => "edk2-licenses.txt",
+    "efi-virtio.rom" => "efi-virtio.rom",
+    "pxe-virtio.rom" => "pxe-virtio.rom",
+}.freeze
+COMPUTER = "computer-vm"
+QEMU_PROGRAMS = %w[qemu-system-aarch64 qemu-img].freeze
+# Kept as they are: built from this repository (qemu-egress) or written by the input's stager.
+COMPUTER_KEPT = %w[bin/qemu-egress guest-policy-runtime recorder-runtime base.qcow2].freeze
+EGRESS_ORIGIN = "desktop/native-vnext/qemu-egress in this repository (go build)"
+LICENSE_FILE = /\A(?:COPYING|LICEN[CS]E|COPYRIGHT|README\.license)/i
+# QEMU's configure also needs tomli on the Xcode Python (3.9).
+BUILD_TOOLS = %w[meson==1.10.1 ninja==1.13.0 packaging==25.0 tomli==2.2.1].freeze
 SDK_FFI = "usr/include/ffi"
 
 def usage
@@ -106,22 +159,31 @@ def official_bun(cache)
     [bun, unsigned]
 end
 
-# Builds the four libraries for `minimum` into CACHE/prefix-MINIMUM, once.
-def build_libraries(cache, minimum)
+def meson_build(source, prefix, env, log, *options)
+    run("meson", "setup", "build", "--prefix=#{prefix}", "--libdir=lib", "--buildtype=release",
+        "--wrap-mode=nofallback", *options, env: env, chdir: source, log: log)
+    run("meson", "compile", "-C", "build", env: env, chdir: source, log: log)
+    run("meson", "install", "-C", "build", env: env, chdir: source, log: log)
+end
+
+# Builds QEMU and its libraries for `minimum` into CACHE/prefix-MINIMUM, once per set of pins.
+# Returns [prefix, CACHE/build-MINIMUM] (the unpacked sources, for their notices).
+def build_computer(cache, minimum)
     target = format_macos_version(minimum)
     prefix = File.join(cache, "prefix-#{target}")
+    work = File.join(cache, "build-#{target}")
     stamp = File.join(prefix, ".built")
-    return prefix if File.file?(stamp) && File.read(stamp) == JSON.generate(SOURCES)
+    pins = JSON.generate([SOURCES, QEMU_CONFIGURE])
+    return [prefix, work] if File.file?(stamp) && File.read(stamp) == pins
 
-    abort "Building GLib needs gettext's libintl at #{GETTEXT} (brew install gettext)" unless
-        File.file?(File.join(GETTEXT, "lib/libintl.8.dylib"))
     logs = File.join(cache, "logs-#{target}")
     FileUtils.mkdir_p(logs)
-    work = File.join(cache, "build-#{target}")
     tools = File.join(cache, "build-tools")
-    unless File.executable?(File.join(tools, "bin/meson"))
-        run("/usr/bin/python3", "-m", "venv", tools)
+    tools_stamp = File.join(tools, ".installed")
+    unless File.file?(tools_stamp) && File.read(tools_stamp) == BUILD_TOOLS.join(" ")
+        run("/usr/bin/python3", "-m", "venv", tools) unless File.executable?(File.join(tools, "bin/pip"))
         run(File.join(tools, "bin/pip"), "install", "--quiet", *BUILD_TOOLS, log: File.join(logs, "tools.log"))
+        File.write(tools_stamp, BUILD_TOOLS.join(" "))
     end
     sdk = run("xcrun", "--show-sdk-path").strip
     # The SDK has libffi but no pkg-config file for it; GLib finds it through this one.
@@ -135,21 +197,27 @@ def build_libraries(cache, minimum)
         "MACOSX_DEPLOYMENT_TARGET" => target,
         "CFLAGS" => "-O2 #{flags}",
         "CXXFLAGS" => "-O2 #{flags}",
+        "OBJCFLAGS" => "-O2 #{flags}",
         "LDFLAGS" => flags,
+        # The system toolchain first; pkg-config may come from Homebrew, as a build tool only.
         "PATH" => "#{File.join(tools, 'bin')}:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin",
         # Only these libraries, never the build Mac's own Homebrew ones.
         "PKG_CONFIG_LIBDIR" => "#{File.join(prefix, 'lib/pkgconfig')}:#{pkgconfig}",
         "PKG_CONFIG_PATH" => "",
+        "CPATH" => "",
+        "LIBRARY_PATH" => "",
     }
     jobs = run("sysctl", "-n", "hw.ncpu").strip
-    # Each library once per source pin; GLib last, over PCRE2.
+    # Each component once per source pin (QEMU: and per configure line), in order.
     step = lambda do |name, &build|
         done = File.join(prefix, ".built-#{name}")
-        next if File.file?(done) && File.read(done) == SOURCES.fetch(name).fetch(:sha256)
+        pin = SOURCES.fetch(name).fetch(:sha256)
+        pin += " #{QEMU_CONFIGURE.join(' ')}" if name == "qemu"
+        next if File.file?(done) && File.read(done) == pin
 
         source = unpack(fetch(cache, name, SOURCES.fetch(name)), File.join(work, name))
         build.call(source, File.join(logs, "#{name}.log"))
-        File.write(done, SOURCES.fetch(name).fetch(:sha256))
+        File.write(done, pin)
     end
 
     step.call("pcre2") do |source, log|
@@ -158,46 +226,185 @@ def build_libraries(cache, minimum)
         run("make", "install", env: env, chdir: source, log: log)
     end
     step.call("zstd") do |source, log|
-        run("make", "-j#{jobs}", "-C", "lib", "lib-release", env: env, chdir: source, log: log)
+        # PREFIX at build time too: zstd's install name comes from it.
+        run("make", "-j#{jobs}", "-C", "lib", "lib-release", "PREFIX=#{prefix}", env: env, chdir: source, log: log)
         run("make", "-C", "lib", "install", "PREFIX=#{prefix}", env: env, chdir: source, log: log)
     end
-    step.call("libunistring") do |source, log|
-        run("./configure", "--prefix=#{prefix}", "--disable-static", env: env, chdir: source, log: log)
-        run("make", "-j#{jobs}", env: env, chdir: source, log: log)
-        run("make", "install", env: env, chdir: source, log: log)
+    step.call("gettext") do |source, log|
+        # Only libintl, static: GLib links it in, so no libintl ships on its own.
+        runtime = File.join(source, "gettext-runtime")
+        run("./configure", "--prefix=#{prefix}", "--disable-shared", "--enable-static", "--with-included-gettext",
+            "--disable-java", "--disable-csharp", "--disable-libasprintf", "--without-libiconv-prefix",
+            "--without-libintl-prefix", env: env, chdir: runtime, log: log)
+        run("make", "-j#{jobs}", "-C", "intl", env: env, chdir: runtime, log: log)
+        run("make", "-C", "intl", "install", env: env, chdir: runtime, log: log)
     end
     step.call("glib") do |source, log|
-        # GLib's meson looks for libintl with the compiler's own search paths.
-        intl = env.merge("CPATH" => File.join(GETTEXT, "include"), "LIBRARY_PATH" => File.join(GETTEXT, "lib"))
-        run("meson", "setup", "build", "--prefix=#{prefix}", "--libdir=lib", "--buildtype=release",
-            "--wrap-mode=nofallback", "-Ddefault_library=shared", "-Dtests=false", "-Dintrospection=disabled",
-            "-Ddtrace=disabled", "-Dsystemtap=disabled", "-Dman-pages=disabled", "-Ddocumentation=false",
-            env: intl, chdir: source, log: log)
-        run("meson", "compile", "-C", "build", env: intl, chdir: source, log: log)
-        run("meson", "install", "-C", "build", env: intl, chdir: source, log: log)
+        # No translations, and libintl (static) found in the prefix only.
+        intl = env.merge("CPATH" => File.join(prefix, "include"), "LIBRARY_PATH" => File.join(prefix, "lib"))
+        meson_build(source, prefix, intl, log, "-Ddefault_library=shared", "-Dnls=disabled", "-Dtests=false",
+            "-Dintrospection=disabled", "-Ddtrace=disabled", "-Dsystemtap=disabled", "-Dman-pages=disabled",
+            "-Ddocumentation=false")
+    end
+    step.call("dtc") do |source, log|
+        meson_build(source, prefix, env, log, "-Ddefault_library=static", "-Dtools=false", "-Dpython=disabled",
+            "-Dtests=false", "-Dvalgrind=disabled", "-Dyaml=disabled")
+    end
+    step.call("pixman") do |source, log|
+        meson_build(source, prefix, env, log, "-Ddefault_library=static", "-Dtests=disabled", "-Ddemos=disabled",
+            "-Dgtk=disabled", "-Dlibpng=disabled", "-Dopenmp=disabled")
+    end
+    step.call("libslirp") do |source, log|
+        meson_build(source, prefix, env, log, "-Ddefault_library=static")
+    end
+    step.call("qemu") do |source, log|
+        # QEMU looks for libfdt with the compiler's own search paths.
+        local = env.merge("CPATH" => File.join(prefix, "include"), "LIBRARY_PATH" => File.join(prefix, "lib"))
+        run("./configure", "--prefix=#{prefix}", *QEMU_CONFIGURE, env: local, chdir: source, log: log)
+        run("make", "-j#{jobs}", env: local, chdir: source, log: log)
+        run("make", "install", env: local, chdir: source, log: log)
     end
 
-    File.write(stamp, JSON.generate(SOURCES))
-    prefix
+    File.write(stamp, pins)
+    [prefix, work]
 end
 
-# A built library, made to load from beside its caller like the rest of the input's libraries.
-def place_library(built, destination, prefix)
+# The prefix's own libraries a binary loads (absolute install names under the prefix).
+def prefix_dependencies(path, prefix)
+    run("otool", "-L", path).lines.drop(1).filter_map do |line|
+        dependency = line.strip.split(" (").first
+        next if dependency == File.join(prefix, "lib", File.basename(path)) && path.end_with?(".dylib")
+        next if dependency.start_with?("/usr/lib/", "/System/", "@loader_path/")
+        abort "#{File.basename(path)} links #{dependency}, which the runtime does not carry" unless
+            dependency.start_with?("#{prefix}/lib/")
+
+        dependency
+    end
+end
+
+# A built binary, made to load its libraries from computer-vm/lib, like the input's: a program by
+# @loader_path/../lib, a library by @loader_path. No rpath survives.
+def place_binary(built, destination, prefix, library)
     FileUtils.cp(File.realpath(built), destination)
     File.chmod(0o755, destination)
     name = File.basename(destination)
-    run("install_name_tool", "-id", "@loader_path/#{name}", destination)
-    run("otool", "-L", destination).lines.drop(2).each do |line|
-        dependency = line.strip.split(" (").first
-        next if dependency.start_with?("/usr/lib/", "/System/", "@loader_path/")
-
-        if dependency.start_with?("#{prefix}/lib/", "#{GETTEXT}/lib/")
-            run("install_name_tool", "-change", dependency, "@loader_path/#{File.basename(dependency)}", destination)
-        else
-            abort "#{name} links #{dependency}, which the runtime does not carry"
-        end
+    run("install_name_tool", "-id", "@loader_path/#{name}", destination) if library
+    prefix_dependencies(destination, prefix).each do |dependency|
+        reach = library ? "@loader_path" : "@loader_path/../lib"
+        run("install_name_tool", "-change", dependency, "#{reach}/#{File.basename(dependency)}", destination)
+    end
+    mach_o_library_paths(destination).each do |command, path|
+        run("install_name_tool", "-delete_rpath", path, destination) if command == "LC_RPATH"
     end
     run("codesign", "--force", "--sign", "-", "--timestamp=none", destination)
+end
+
+# The libraries the QEMU programs load, transitively, by their name in the prefix.
+def library_closure(prefix)
+    pending = QEMU_PROGRAMS.map { |program| File.join(prefix, "bin", program) }
+    seen = {}
+    until pending.empty?
+        prefix_dependencies(pending.shift, prefix).each do |dependency|
+            name = File.basename(dependency)
+            next if seen.key?(name)
+
+            seen[name] = File.join(prefix, "lib", name)
+            abort "The build has no #{dependency}" unless File.file?(seen[name])
+            pending << seen[name]
+        end
+    end
+    seen
+end
+
+# Rebuilds TREE/computer-vm from the build in `prefix`. Returns the relative paths it wrote.
+def rebuild_computer(tree, prefix, sources_dir)
+    computer = File.join(tree, COMPUTER)
+    kept = COMPUTER_KEPT.to_h { |relative| [relative, File.join(computer, relative)] }.select { |_, path| File.file?(path) }
+    abort "The input has no #{COMPUTER}/bin/qemu-egress" unless kept.key?("bin/qemu-egress")
+    staged = File.join(tree, ".#{COMPUTER}-kept")
+    FileUtils.mkdir_p(staged)
+    kept.each_key { |relative| FileUtils.mkdir_p(File.dirname(File.join(staged, relative))) }
+    kept.each { |relative, path| File.rename(path, File.join(staged, relative)) }
+    FileUtils.rm_rf(computer)
+    File.rename(staged, computer)
+    %w[bin lib share notices].each { |directory| FileUtils.mkdir_p(File.join(computer, directory)) }
+
+    QEMU_PROGRAMS.each do |program|
+        place_binary(File.join(prefix, "bin", program), File.join(computer, "bin", program), prefix, false)
+    end
+    library_closure(prefix).each do |name, built|
+        place_binary(built, File.join(computer, "lib", name), prefix, true)
+    end
+
+    # The firmware, from the same QEMU release.
+    pc_bios = File.join(sources_dir, "qemu", "pc-bios")
+    FIRMWARE.each do |name, source|
+        destination = File.join(computer, "share", name)
+        if source.end_with?(".bz2")
+            File.binwrite(destination, run("bunzip2", "-c", File.join(pc_bios, source)))
+        else
+            FileUtils.cp(File.join(pc_bios, source), destination)
+        end
+        File.chmod(0o644, destination)
+    end
+
+    # Each component's licence files, from its own source.
+    SOURCES.each_key do |name|
+        notices = File.join(computer, "notices", name)
+        FileUtils.mkdir_p(notices)
+        found = Dir.children(File.join(sources_dir, name)).sort.select do |file|
+            LICENSE_FILE.match?(file) && File.file?(File.join(sources_dir, name, file))
+        end
+        abort "#{name} has no licence file" if found.empty?
+        found.each do |file|
+            FileUtils.cp(File.join(sources_dir, name, file), File.join(notices, file))
+            File.chmod(0o644, File.join(notices, file))
+        end
+    end
+
+    files = Dir.glob("{bin,lib}/*", base: computer).sort.to_h do |relative|
+        origin = if relative == "bin/qemu-egress"
+            EGRESS_ORIGIN
+        elsif relative.start_with?("bin/")
+            SOURCES.fetch("qemu").fetch(:url)
+        else
+            library_origin(relative)
+        end
+        [relative, { "origin" => origin, "sha256" => Digest::SHA256.file(File.join(computer, relative)).hexdigest }]
+    end
+    provenance = {
+        "qemu" => SOURCES.fetch("qemu").fetch(:version),
+        "target" => MAC_TARGET,
+        "built_by" => "desktop/scripts/rebuild-native-mac-input.rb",
+        "qemu_configure" => QEMU_CONFIGURE,
+        "sources" => SOURCES.transform_values { |source| source.slice(:version, :url, :sha256).transform_keys(&:to_s) },
+        "files" => files,
+        "firmware" => FIRMWARE.keys.to_h do |name|
+            [name, { "origin" => SOURCES.fetch("qemu").fetch(:url),
+                     "sha256" => Digest::SHA256.file(File.join(computer, "share", name)).hexdigest }]
+        end,
+    }
+    File.write(File.join(computer, "provenance.json"), JSON.pretty_generate(provenance) + "\n")
+    sums = Dir.glob("**/*", base: computer).sort.select do |relative|
+        File.file?(File.join(computer, relative)) && !%w[SHA256SUMS base.qcow2].include?(relative)
+    end
+    File.write(File.join(computer, "SHA256SUMS"),
+        sums.map { |relative| "#{Digest::SHA256.file(File.join(computer, relative)).hexdigest}  #{relative}\n" }.join)
+    %w[provenance.json SHA256SUMS].each { |name| File.chmod(0o644, File.join(computer, name)) }
+    Dir.glob("#{COMPUTER}/**/*", base: tree).sort.select { |relative| File.file?(File.join(tree, relative)) } -
+        kept.keys.map { |relative| File.join(COMPUTER, relative) }
+end
+
+# The source a library in computer-vm/lib was built from.
+def library_origin(relative)
+    name = case File.basename(relative)
+    when /\Alibpcre2/ then "pcre2"
+    when /\Alibzstd/ then "zstd"
+    when /\Alibfdt/ then "dtc"
+    when /\Alib(?:glib|gobject|gio|gmodule|gthread)-2\.0/ then "glib"
+    else abort "#{relative}: no pinned source builds it"
+    end
+    SOURCES.fetch(name).fetch(:url)
 end
 
 options = {}
@@ -247,7 +454,7 @@ bun_programs.each do |relative|
         version == BUN_VERSION
 end
 
-prefix = build_libraries(cache, minimum)
+prefix, sources_dir = build_computer(cache, minimum)
 
 File.umask(0o022)
 FileUtils.mkdir_p(output)
@@ -272,30 +479,29 @@ Dir.mktmpdir(".rebuild-native-mac-input-", output) do |work|
         changed << relative
     end
 
-    # 2. The libraries.
-    LIBRARIES.each do |name|
-        relative = File.join(LIBRARY_DIR, name)
-        abort "The input carries no #{relative}" unless records.key?(relative)
-        destination = File.join(tree, relative)
-        mode = File.stat(destination).mode & 0o777
-        place_library(File.join(prefix, "lib", name), destination, prefix)
-        File.chmod(mode, destination)
-        changed << relative
-    end
+    # 2. The Computer.
+    written = rebuild_computer(tree, prefix, sources_dir)
 
-    # 3. The floor, then the manifest over the new bytes.
+    # 3. The floor and the Homebrew check, then the manifest over the new bytes.
     check_mac_floor(tree, minimum, "The rebuilt input")
-    new_records = records.keys.sort.to_h do |relative|
-        [relative, {
-            "sha256" => Digest::SHA256.file(File.join(tree, relative)).hexdigest,
-            "executable" => records.fetch(relative).fetch("executable"),
-        }]
+    check_no_homebrew(tree, "The rebuilt input", skip: [MANIFEST, GUEST])
+    files = Dir.glob("**/*", File::FNM_DOTMATCH, base: tree).sort.select do |relative|
+        relative != MANIFEST && File.lstat(File.join(tree, relative)).file?
+    end
+    new_records = files.to_h do |relative|
+        path = File.join(tree, relative)
+        executable = records.key?(relative) && !written.include?(relative) ? records.fetch(relative).fetch("executable") : !mach_o_slices(path).empty?
+        [relative, { "sha256" => Digest::SHA256.file(path).hexdigest, "executable" => executable }]
     end
     manifest_bytes = JSON.pretty_generate(manifest.merge("files" => new_records)) + "\n"
     File.binwrite(File.join(tree, MANIFEST), manifest_bytes)
     File.chmod(0o644, File.join(tree, MANIFEST))
     verify_inventory(tree, new_records)
 
+    removed = records.keys - new_records.keys
+    changed += (new_records.keys - records.keys) + new_records.keys.select do |relative|
+        records.key?(relative) && records.fetch(relative).fetch("sha256") != new_records.fetch(relative).fetch("sha256")
+    end
     receipt = {
         "target" => MAC_TARGET,
         "minimum_macos" => format_macos_version(minimum),
@@ -303,7 +509,9 @@ Dir.mktmpdir(".rebuild-native-mac-input-", output) do |work|
         "manifest_sha256" => Digest::SHA256.hexdigest(manifest_bytes),
         "bun" => { "version" => BUN_VERSION, "sha256" => BUN_RELEASE.fetch(:sha256) },
         "sources" => SOURCES.transform_values { |source_pin| source_pin.fetch(:sha256) },
-        "changed" => changed.sort,
+        "qemu_configure" => QEMU_CONFIGURE,
+        "changed" => changed.uniq.sort,
+        "removed" => removed.sort,
     }
     receipt_bytes = JSON.pretty_generate(receipt) + "\n"
     File.binwrite(File.join(work, "receipt.json"), receipt_bytes)

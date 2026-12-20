@@ -101,19 +101,29 @@ end
 
 # A real Mach-O program that runs and exits 0, built to load on macOS `minimum`. The system's own
 # programs need the build Mac's macOS, so they are no stand-in for a runtime binary.
-def mac_program(root, name, minimum)
+def mac_program(root, name, minimum, code: "int main(void) { return 0; }\n", flags: [])
     path = File.join(root, name)
-    _, stderr, status = Open3.capture3("cc", "-x", "c", "-", "-mmacosx-version-min=#{minimum}", "-o", path,
-        stdin_data: "int main(void) { return 0; }\n")
+    _, stderr, status = Open3.capture3("cc", *flags, "-x", "c", "-", "-mmacosx-version-min=#{minimum}", "-o", path,
+        stdin_data: code)
     assert(status.success?, "Could not build a test program for macOS #{minimum}: #{stderr}")
     File.binread(path)
+end
+
+# A program that names a path in its bytes, as a search path or a panic location does.
+def program_naming(root, name, minimum, *paths)
+    strings = paths.map { |path| "\"#{path}\"" }.join(", ")
+    mac_program(root, name, minimum,
+        code: "const char *volatile paths[] = { #{strings} };\nint main(void) { return paths[0] == 0; }\n")
 end
 
 Dir.mktmpdir("openbot-native-runtime-test-") do |root|
     # An Apple Silicon runtime, signed ad hoc. Run on a Mac: it signs a real Mach-O file.
     if mac?
         source = File.join(root, "mac-input")
-        programs = { MAC_PROGRAM => mac_program(root, "floor-program", NATIVE_MINIMUM) }
+        # Homebrew as a build tool leaves harmless paths behind, which the build accepts: a search
+        # path, and the Rust toolchain's own source in a panic location.
+        programs = { MAC_PROGRAM => program_naming(root, "floor-program", NATIVE_MINIMUM, "/opt/homebrew/bin/docker",
+            "/opt/homebrew/Cellar/rust/1.92.0/lib/rustlib/src/rust/library/core/src/panicking.rs") }
         records, pin = bundled_tree(source, "aarch64-apple-darwin", MAC_EXECUTABLES, MAC_DATA, programs: programs)
         output = File.join(root, "mac-output")
         stdout, stderr, status = build(source, pin, "aarch64-apple-darwin", "adhoc", output)
@@ -210,6 +220,47 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
             !File.exist?(File.join(refused, "runtime")),
             "An input with a binary for macOS #{newer} was not refused by name: #{stderr}")
         puts "PASS an Apple Silicon input with a binary for a newer macOS than the native minimum is refused"
+
+        # Nothing Homebrew built may ship: a program that loads a library from a Homebrew prefix, a
+        # library copied out of a keg (its formula's Cellar path is still in it), and a Computer
+        # binary with no recorded origin are each refused by name. A clean program is not named.
+        library = File.join(root, "libfixture.dylib")
+        mac_program(root, "libfixture.dylib", NATIVE_MINIMUM, code: "int fixture(void) { return 0; }\n",
+            flags: ["-dynamiclib", "-install_name", "/opt/homebrew/opt/fixture/lib/libfixture.dylib"])
+        linked = mac_program(root, "homebrew-linked", NATIVE_MINIMUM,
+            code: "int fixture(void);\nint main(void) { return fixture(); }\n", flags: [library])
+        bottled = program_naming(root, "bottled", NATIVE_MINIMUM, "/opt/homebrew/Cellar/qemu/10.2.0/share/qemu")
+        source = File.join(root, "mac-homebrew-input")
+        programs = {
+            MAC_PROGRAM => linked,
+            "intelligence/bin/intelligence-api" => bottled,
+            "computer-vm/bin/qemu-img" => File.binread(floor),
+            "database/bin/postgres" => File.binread(floor),
+        }
+        _, pin = bundled_tree(source, "aarch64-apple-darwin", MAC_EXECUTABLES, MAC_DATA, programs: programs)
+        refused = File.join(root, "mac-homebrew")
+        _, stderr, status = build(source, pin, "aarch64-apple-darwin", "adhoc", refused)
+        assert(!status.success? &&
+            stderr.include?("#{MAC_PROGRAM}: LC_LOAD_DYLIB /opt/homebrew/opt/fixture/lib/libfixture.dylib") &&
+            stderr.include?("intelligence/bin/intelligence-api: built in or copied from Homebrew's qemu keg") &&
+            stderr.include?("computer-vm/bin/qemu-img: no origin in computer-vm/provenance.json") &&
+            !stderr.include?("database/bin/postgres") && !File.exist?(File.join(refused, "runtime")),
+            "An input with Homebrew files was not refused by name: #{stderr}")
+        puts "PASS an Apple Silicon input that ships anything Homebrew built is refused, file by file"
+
+        # The same Computer binary, recorded with its upstream origin and digest, passes.
+        programs.delete(MAC_PROGRAM)
+        programs.delete("intelligence/bin/intelligence-api")
+        provenance = { "files" => { "bin/qemu-img" => {
+            "origin" => "https://download.qemu.org/qemu-10.2.0.tar.xz", "sha256" => digest(floor),
+        } } }
+        programs["computer-vm/provenance.json"] = JSON.generate(provenance)
+        source = File.join(root, "mac-upstream-input")
+        _, pin = bundled_tree(source, "aarch64-apple-darwin", MAC_EXECUTABLES, MAC_DATA + ["computer-vm/provenance.json"],
+            programs: programs)
+        _, stderr, status = build(source, pin, "aarch64-apple-darwin", "adhoc", File.join(root, "mac-upstream"))
+        assert(status.success?, "An input whose Computer binary has its upstream origin was refused: #{stderr}")
+        puts "PASS an Apple Silicon input whose Computer binaries record their upstream origin is built"
     else
         puts "SKIP the Apple Silicon signing cases need macOS codesign"
     end

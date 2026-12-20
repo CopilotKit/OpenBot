@@ -659,6 +659,8 @@ jobs:
             app="$mount/OpenBot.app"
             test ! -e "$app/Contents/Resources/native-vnext"
             test -z "$(find "$app" -name '*.qcow2' -print -quit)"
+            # Nothing in it was built by Homebrew or copied from it (Homebrew may only build it).
+            ruby desktop/scripts/check-no-homebrew.rb "$app"
             "$app/Contents/MacOS/openbot-desktop" --self-contained-native-preflight
           fi
       # Named by architecture because both builds produce `OpenBot.app.tar.gz`, and latest.json

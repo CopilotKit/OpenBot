@@ -107,6 +107,119 @@ def check_mac_floor(tree, minimum, label)
         "minimum #{format_macos_version(minimum)} (#{NATIVE_MAC_OVERLAY}):\n#{lines.join("\n")}"
 end
 
+# Homebrew provenance. Nothing the native Mac app ships, or the runtime it downloads, may be built
+# by Homebrew or copied from it: every binary is an upstream release or built from upstream source
+# by our own script. Homebrew build tools are fine, as for the Regular app.
+# A shipped Homebrew file shows itself by a library path under a Homebrew prefix (its install name,
+# a library it loads, an rpath), or by the keg it was built for: a bottle keeps its formula's
+# Cellar or opt path (QEMU's data directory, for one), and the input's provenance records name it.
+# Search paths such as /opt/homebrew/bin, and the Rust or Go toolchain's own source paths in panic
+# messages, name no keg of a shipped formula and pass.
+DYLIB_PATH_COMMANDS = {
+    0xc => "LC_LOAD_DYLIB",
+    0xd => "LC_ID_DYLIB",
+    0x20 => "LC_LAZY_LOAD_DYLIB",
+    0x80000018 => "LC_LOAD_WEAK_DYLIB",
+    0x8000001c => "LC_RPATH",
+    0x8000001f => "LC_REEXPORT_DYLIB",
+    0x80000023 => "LC_LOAD_UPWARD_DYLIB",
+}.freeze
+# Homebrew's prefixes: Apple silicon, Intel (macOS ships nothing under /usr/local) and Linux.
+HOMEBREW_PATH = %r{\A(?:/opt/homebrew(?:/|\z)|/usr/local/|/home/linuxbrew/)}
+# A keg path: <prefix>/Cellar/<formula>/ or <prefix>/opt/<formula>/.
+HOMEBREW_KEG = %r{(?:/opt/homebrew|/usr/local|/home/linuxbrew/\.linuxbrew)/(?:Cellar|opt)/([A-Za-z0-9@._+-]+)/}n
+# Toolchains whose own paths a build leaves in panic and debug strings; they ship nothing.
+HOMEBREW_TOOLCHAINS = %w[rust rustup rustup-init go llvm].freeze
+SCAN_CHUNK = 8 * 1024 * 1024
+SCAN_OVERLAP = 256
+
+# Every library path a Mach-O names, in all its slices: [[command name, path]].
+def mach_o_library_paths(path)
+    mach_o_slices(path).flat_map do |offset, _length|
+        mach_o_load_commands(path, offset).filter_map do |cmd, bytes, _at|
+            name = DYLIB_PATH_COMMANDS[cmd]
+            next unless name
+
+            start = bytes[8, 4].unpack1("V")
+            next unless start.between?(12, bytes.bytesize - 1)
+
+            [name, bytes[start..].split("\0", 2).first]
+        end
+    end.uniq
+end
+
+# The Homebrew formulas (other than toolchains) whose keg paths appear in the file's bytes.
+def homebrew_kegs(path)
+    found = []
+    File.open(path, "rb") do |file|
+        tail = "".b
+        while (chunk = file.read(SCAN_CHUNK))
+            window = tail + chunk
+            window.scan(HOMEBREW_KEG) { |(formula)| found << formula }
+            tail = window.byteslice([window.bytesize - SCAN_OVERLAP, 0].max, SCAN_OVERLAP)
+        end
+    end
+    (found.uniq - HOMEBREW_TOOLCHAINS).map { |formula| formula.dup.force_encoding("UTF-8") }.sort
+end
+
+# The Computer's binaries carry their origin: computer-vm/provenance.json names, for each Mach-O
+# under computer-vm/, the upstream release or source it came from (and its SHA-256 before the
+# runtime build signs it). A file it does not name, or says came from Homebrew, is refused.
+COMPUTER_DIR = "computer-vm"
+COMPUTER_PROVENANCE = "computer-vm/provenance.json"
+
+def computer_provenance_reasons(tree)
+    reasons = Hash.new { |hash, key| hash[key] = [] }
+    path = File.join(tree, COMPUTER_PROVENANCE)
+    records = File.file?(path) ? JSON.parse(File.read(path)) : {}
+    # An older input recorded each file's Homebrew keg as `source_files.*.installed_file`.
+    (records["source_files"] || {}).each do |relative, record|
+        installed = record["installed_file"].to_s
+        reasons[File.join(COMPUTER_DIR, relative)] << "recorded as copied from #{installed}" if
+            HOMEBREW_PATH.match?(installed) || installed.include?("/Cellar/")
+    end
+    files = records["files"] || {}
+    Dir.glob("#{COMPUTER_DIR}/**/*", File::FNM_DOTMATCH, base: tree).sort.each do |relative|
+        file = File.join(tree, relative)
+        next unless File.lstat(file).file? && !mach_o_slices(file).empty?
+
+        record = files[relative.delete_prefix("#{COMPUTER_DIR}/")]
+        if !record
+            reasons[relative] << "no origin in #{COMPUTER_PROVENANCE}" unless reasons.key?(relative)
+        elsif HOMEBREW_PATH.match?(record["origin"].to_s) || record["origin"].to_s.include?("/Cellar/")
+            reasons[relative] << "recorded origin is Homebrew: #{record['origin']}"
+        end
+    end
+    reasons
+end
+
+# Every file under `tree` that shows Homebrew provenance: [[relative path, [reasons]]]. `skip`
+# names files that never ship (the guest image, which the runtime drops).
+def homebrew_provenance(tree, skip: [])
+    origin = File.directory?(File.join(tree, COMPUTER_DIR)) ? computer_provenance_reasons(tree) : {}
+    Dir.glob("**/*", File::FNM_DOTMATCH, base: tree).sort.filter_map do |relative|
+        path = File.join(tree, relative)
+        next if skip.include?(relative) || !File.lstat(path).file?
+
+        reasons = mach_o_library_paths(path).filter_map do |name, library|
+            "#{name} #{library}" if HOMEBREW_PATH.match?(library)
+        end
+        kegs = homebrew_kegs(path)
+        reasons << "built in or copied from Homebrew's #{kegs.join(', ')} keg" unless kegs.empty?
+        reasons += origin.fetch(relative, [])
+        [relative, reasons] unless reasons.empty?
+    end
+end
+
+def check_no_homebrew(tree, label, skip: [])
+    findings = homebrew_provenance(tree, skip: skip)
+    return if findings.empty?
+
+    lines = findings.map { |relative, reasons| "  #{relative}: #{reasons.join('; ')}" }
+    abort "#{label} has #{findings.size} file(s) from Homebrew. Every file must come from an upstream " \
+        "release or an upstream source build (rebuild-native-mac-input.rb):\n#{lines.join("\n")}"
+end
+
 # The `__BUN,__bun` section of a thin Mach-O: [segment command offset, section offset, file offset, size].
 def bun_section(path)
     return nil unless File.binread(path, 4)&.bytes == MACH_O_THIN_MAGIC
