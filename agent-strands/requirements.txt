@@ -1149,15 +1149,15 @@ jsonschema-specifications==2025.9.1 \
     --hash=sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe \
     --hash=sha256:b540987f239e745613c7a9176f3edb72b832a4ac465cf02712288397832b5e8d
     # via jsonschema
-litellm==1.105.7 \
-    --hash=sha256:0b4fc0a10f169b0e4267eca5fc10fba5761c363e0352eaa6a2f8f51d403e10a5 \
-    --hash=sha256:1767478f082cd1d311ece801c2c88054002b89ed4970c3ec6f0bdfac00b1b7cd \
-    --hash=sha256:3195cffd85d3e9dc8e21fad8a69abc4cc38d7d03902d6123f50a6adc8945a44a \
-    --hash=sha256:40310aaaee2385df1afc9c91d0a0bd61884a8d2940b91e3d5d7739a4dac6b2dd \
-    --hash=sha256:6f942c5e4f877a42ba943b8328aab911cdf6087cb87a8a4d487cc9f5550f8796 \
-    --hash=sha256:8b3bcb6bf68cf7f2f4f45a692cb26a703676fc79d080ad6dbb97f8371ee18911 \
-    --hash=sha256:b8f4f61e71ceb8156632f277aa750bd55c979b2ce5ea27ebe14b1c7dd37018ad \
-    --hash=sha256:c174ac888622603c4de8e6ec247f4a1f4f950beb2a0dab3292c37421dc3df22f
+litellm==1.108.33 \
+    --hash=sha256:1ab42630e84d692288d68b8b7ab6d11682cb0e823939fab8196e276499e8d5b9 \
+    --hash=sha256:309b3595b58276e67c31078835b4ddd09f2f3595171471894e070194d70f944d \
+    --hash=sha256:7720f9f3e1ef088406da6e4682925424a504dd148b51a0239d4d02f72cddfd2a \
+    --hash=sha256:94241a678f611238941cfbfe9086693c8f577e6c6c171eed8fb68ddab653305f \
+    --hash=sha256:bd4dbdd76279e47a83ea52d6232fe86223853ab8254d82dce99a8b9c87e2b356 \
+    --hash=sha256:cdbe28776a52beee6b881f080b4ae0eb82a4f91f28f298853c42d39c2f8396ac \
+    --hash=sha256:fb5824c088e545cc244dd02b8657444fe79aef71256bb19972507a98e2eb4e66 \
+    --hash=sha256:fb914570a731628d0f77ba8177d00ed6f304140d425f30ff8c6c8c204aa3f146
     # via -r requirements.in
 markupsafe==3.0.4 \
     --hash=sha256:007e1ffd9bf65bb6ee96df7b258fc632a4868dd5566037986c64781f35a36e98 \
@@ -2346,6 +2346,7 @@ typing-extensions==4.16.0 \
     #   fastapi
     #   httpx2
     #   huggingface-hub
+    #   litellm
     #   mcp
     #   mcp-types
     #   openai
