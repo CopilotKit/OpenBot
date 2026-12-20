@@ -176,6 +176,7 @@ impl Intelligence {
         if matches!(verifier.status(root, prior.as_deref())?, Status::Missing) {
             return Err(enrollment_blocker(host, root));
         }
+        renew_evaluation_if_due(&verifier, root, prior.as_deref())?;
         let license = verifier.verify_for_launch(root, prior.as_deref())?;
         if prior.is_none() {
             let mut file = private_record(&org_file)?;
@@ -183,6 +184,7 @@ impl Intelligence {
                 .map_err(lifecycle)?;
             file.sync_all().map_err(lifecycle)?;
         }
+        let evidence = evaluation_evidence(root, &id, &license.organization_id)?;
         let password = credential(root, "NATIVE_INTELLIGENCE_DATABASE_PASSWORD", || {
             random_hex()
         })?;
@@ -292,6 +294,10 @@ impl Intelligence {
             pair("DATABASE_URL", runtime),
             pair("LEARNING_QUEUE_DATABASE_URL", runtime),
             pair("OTEL_SDK_DISABLED", "true"),
+            // A local evaluation licence runs only on the installation that wrote this evidence
+            // (Intelligence `assertLocalDemoRuntime`). An operator-issued licence ignores it.
+            pair("APP_LOCAL_DEMO_IDENTITY_FILE", spelled(&evidence)),
+            pair("APP_LOCAL_DEMO_NATIVE_INSTALLATION", &id),
         ]);
         if let Some(capture_port) = capture_port {
             env.extend([
@@ -527,6 +533,62 @@ fn prepare_database(
         org,
         bootstrap_config(org),
     )
+}
+
+/**
+Renew a held local evaluation licence that ends within 15 days, or has ended, before Start uses it,
+as Regular renews its stack's (`local renew`). Without an agreement accepted: CopilotKit renews then
+only where it asks for no acceptance, and otherwise the account step asks the person. A renewal that
+does not happen leaves a licence that still works in place; one that has ended stops Start with
+the way back.
+*/
+fn renew_evaluation_if_due(
+    verifier: &Verifier,
+    root: &Path,
+    prior: Option<&str>,
+) -> Result<(), Problem> {
+    let Some(due) =
+        verifier.evaluation_renewal_due(root, prior, time::OffsetDateTime::now_utc())?
+    else {
+        return Ok(());
+    };
+    let renewed = crate::native_operator_license_commands::obtain_evaluation_license(
+        root,
+        verifier,
+        Some(&due.token),
+        None,
+        "native-start-licence-renewal",
+    );
+    match renewed {
+        Ok(crate::native_operator_license_commands::Obtained::Imported(_)) => Ok(()),
+        Ok(_) | Err(_) if due.still_valid => Ok(()),
+        _ => Err(Problem::refusal(
+            "The evaluation license has ended. Open OpenBot setup and sign in to CopilotKit to renew it.",
+        )),
+    }
+}
+
+/// Desktop-written evidence that a local evaluation licence runs on this native installation:
+/// its installation id and the licence's organization (Intelligence `localDemoNativeIdentitySchema`).
+fn evaluation_evidence(root: &Path, installation: &str, org: &str) -> Result<PathBuf, Problem> {
+    let path = root.join(".openbot-local-evaluation-identity.json");
+    let evidence = json!({
+        "version": 1,
+        "runtime": "native-desktop",
+        "stackId": installation,
+        "organizationId": org,
+    })
+    .to_string();
+    match fs::read_to_string(&path) {
+        Ok(held) if held == evidence => return Ok(path),
+        Ok(_) => fs::remove_file(&path).map_err(lifecycle)?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(lifecycle(error)),
+    }
+    let mut file = private_record(&path)?;
+    file.write_all(evidence.as_bytes()).map_err(lifecycle)?;
+    file.sync_all().map_err(lifecycle)?;
+    Ok(path)
 }
 
 /// The bootstrap input: the licensed organization and its one scoped Desktop project.
