@@ -65,11 +65,19 @@ const LOCK_WAIT: Duration = Duration::from_secs(30);
 #[cfg(test)]
 const LOCK_WAIT: Duration = Duration::from_secs(5);
 
+/// Test seam type for `BEFORE_RUNTIME_RENAME`.
+#[cfg(test)]
+type RenameHook = Box<dyn FnOnce(&Path)>;
+
 #[cfg(test)]
 thread_local! {
     /// Test seam: runs once in `acquire_verified` after the part's files are in place and
     /// before it is recorded, to put another store handle in that window.
     static AFTER_INSTALL: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+    /// Test seam: runs once in `install_runtime` just before the staged tree is renamed into
+    /// place, with the staging path, to see the tree as the rename finds it.
+    static BEFORE_RUNTIME_RENAME: std::cell::RefCell<Option<RenameHook>> =
         const { std::cell::RefCell::new(None) };
     /// Test seam: the next I/O at the named site fails with this error, as a failing disk would.
     static IO_FAULT: std::cell::RefCell<Option<(&'static str, io::ErrorKind)>> =
@@ -1695,6 +1703,10 @@ impl PartStore {
                     self.kind.as_str()
                 )));
             }
+            // An install stopped between its rename and the root's seal left the root writable.
+            if self.kind == PartKind::Runtime {
+                seal_root(&path)?;
+            }
             state
         } else {
             let partial = self.directory.join(format!("{asset}.partial"));
@@ -1750,9 +1762,9 @@ impl PartStore {
     }
 
     /// Unpack the verified archive into a fresh private staging directory, check the tree, make
-    /// it read-only and rename it into place. Staging is never resumed: on any failure it is
-    /// deleted. Returns STATE_LOCK, taken before the rename: the caller records the part before
-    /// it lets `clean` run.
+    /// its contents read-only, rename it into place and then seal its root. Staging is never
+    /// resumed: on any failure it is deleted. Returns STATE_LOCK, taken before the rename: the
+    /// caller records the part before it lets `clean` run.
     fn install_runtime(
         &self,
         descriptor: &VerifiedDescriptor,
@@ -1783,7 +1795,14 @@ impl PartStore {
         if fs::symlink_metadata(target).is_ok() {
             remove_tree(target)?;
         }
+        #[cfg(test)]
+        if let Some(hook) = BEFORE_RUNTIME_RENAME.with(|hook| hook.borrow_mut().take()) {
+            hook(&staging);
+        }
+        // The root is still writable here: macOS 13 renames no directory its owner cannot write
+        // (the rename rewrites its `..`). It is sealed once in place, before it is recorded.
         fs::rename(&staging, target)?;
+        seal_root(target)?;
         remove_file(archive)?;
         self.sync_directory()?;
         Ok(state)
@@ -2485,8 +2504,9 @@ fn check_runtime_tree(
     Ok(())
 }
 
-/// Make a verified runtime tree read-only: files 0400 (0500 executable), directories 0500
-/// (Windows: the read-only attribute on files).
+/// Make a verified runtime tree's contents read-only: files 0400 (0500 executable), directories
+/// below the root 0500 (Windows: the read-only attribute on files). The root stays writable so it
+/// can still be renamed into place on macOS 13; `seal_root` seals it there.
 fn seal_tree(directory: &Path) -> Result<(), DeliveryError> {
     let mut directories = vec![directory.to_path_buf()];
     let mut index = 0;
@@ -2518,12 +2538,25 @@ fn seal_tree(directory: &Path) -> Result<(), DeliveryError> {
             }
         }
     }
-    // Deepest first, so each directory is still writable while its children are sealed.
+    // Deepest first, so each directory is still writable while its children are sealed. The
+    // root (first) is left for `seal_root`.
     #[cfg(unix)]
-    for directory in directories.iter().rev() {
+    for directory in directories.iter().skip(1).rev() {
         use std::os::unix::fs::PermissionsExt as _;
         fs::set_permissions(directory, fs::Permissions::from_mode(0o500))?;
     }
+    Ok(())
+}
+
+/// Seal the root of a runtime tree that is in place: 0500. Its contents are already sealed.
+fn seal_root(directory: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        fs::set_permissions(directory, fs::Permissions::from_mode(0o500))?;
+    }
+    #[cfg(not(unix))]
+    let _ = directory;
     Ok(())
 }
 

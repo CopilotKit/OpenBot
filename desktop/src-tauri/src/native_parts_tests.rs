@@ -744,6 +744,86 @@ fn a_runtime_unpacks_read_only_into_its_manifest_directory() {
     assert_eq!((cached.sequence, cached.identity), (1, manifest));
 }
 
+/// macOS 13 refuses to rename a directory its owner cannot write (the rename rewrites its `..`):
+/// a runtime sealed before its rename never installs there. macOS 26 and later allow it, so the
+/// order is asserted directly: the staged root is still writable when it is renamed, and the
+/// whole tree is read-only once it is installed.
+#[test]
+#[cfg(unix)]
+fn a_runtime_is_renamed_into_place_before_its_root_is_sealed() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new("rename-then-seal");
+    let (archive, manifest) = fixture.version("one");
+    let seen: std::rc::Rc<std::cell::RefCell<Option<(u32, u32)>>> = Default::default();
+    let record = seen.clone();
+    BEFORE_RUNTIME_RENAME.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(move |staging: &Path| {
+            let mode =
+                |path: &Path| fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777;
+            *record.borrow_mut() = Some((mode(staging), mode(&staging.join("bin"))));
+        }));
+    });
+    let ready = fixture.install(1, &archive, &manifest).unwrap();
+    let (root, inner) = seen
+        .borrow()
+        .expect("the runtime was never renamed into place");
+    assert_eq!(
+        root & 0o700,
+        0o700,
+        "the staged root was {root:o} when renamed: macOS 13 refuses that rename"
+    );
+    assert_eq!(
+        inner, 0o500,
+        "the tree's contents are sealed before the rename"
+    );
+    let mode = |path: &Path| fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&ready.path), 0o500);
+    assert_eq!(mode(&ready.path.join("bin")), 0o500);
+    assert_eq!(mode(&ready.path.join("bin/server")), 0o500);
+}
+
+/// An install stopped between the rename and the root's seal leaves a checked tree with a
+/// writable root and no record. The next acquire finds it ready, seals its root and records it.
+#[test]
+#[cfg(unix)]
+fn an_install_stopped_before_the_root_seal_is_sealed_when_found() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fixture = Fixture::new("interrupted-seal");
+    let (archive, manifest) = fixture.version("one");
+    let asset = sha(&archive);
+    let descriptor = fixture
+        .policy
+        .verify(
+            PartKind::Runtime,
+            &signed(
+                &fixture.key,
+                &runtime_payload(1, &manifest, &asset, archive.len() as u64),
+            ),
+        )
+        .unwrap();
+    let partial = fixture.store.directory.join(format!("{asset}.partial"));
+    open_private(&partial, true)
+        .unwrap()
+        .write_all(&archive)
+        .unwrap();
+    let path = fixture.store.ready_path(descriptor.part_identity());
+    drop(
+        fixture
+            .store
+            .install_runtime(&descriptor, &partial, &path, &hash_tree)
+            .unwrap(),
+    );
+    // The stop: the root is still writable and nothing records the part.
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    let ready = fixture
+        .store
+        .acquire_verified(descriptor, &VERIFY, &(), &[])
+        .unwrap();
+    assert_eq!(ready.path, path);
+    let mode = fs::symlink_metadata(&path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o500);
+}
+
 #[test]
 #[cfg(unix)]
 fn switch_keeps_one_previous_and_clean_deletes_the_rest() {
