@@ -1314,6 +1314,71 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
     }
   }, 45_000);
 
+  /**
+   * Reported on the native Self-Contained build on a Mac: the window could not be dragged from
+   * anywhere on this step. The title bar is an overlay with no title text, so the page names its
+   * own handles (`dragRegions.ts`). A press in the window's top strip, beside the window's buttons
+   * and across the page, must land where Tauri's drag script (tauri 2, window/scripts/drag.js)
+   * moves the window from.
+   */
+  test("the window's top strip drags the window on a Mac", async () => {
+    const page = await browser.newPage({
+      viewport: { width: 1000, height: 800 },
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15",
+    });
+    try {
+      await open(page);
+      await page.evaluate(() => {
+        globalThis.__workbench?.setAnswer("native_operator_license_status", {
+          mode: "value",
+          value: { status: "missing" },
+        });
+      });
+      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await page
+        .getByLabel("Operator-issued license", { exact: true })
+        .waitFor();
+      await settled(page);
+      const points: [number, number][] = [];
+      for (const y of [12, 30, 48])
+        for (const x of [110, 300, 500, 700, 900]) points.push([x, y]);
+      const missed = await page.evaluate((at) => {
+        const DRAG = "data-tauri-drag-region";
+        const CONTROL_TAGS = new Set([
+          "A",
+          "BUTTON",
+          "INPUT",
+          "SELECT",
+          "TEXTAREA",
+          "LABEL",
+          "SUMMARY",
+        ]);
+        // As Tauri's drag script decides a press: from the element pressed outward.
+        const drags = (target: Element | null) => {
+          for (let el = target; el; el = el.parentElement) {
+            const attr = el.getAttribute(DRAG);
+            if (attr === "false") return false;
+            if (attr === "deep") return true;
+            if ((attr === "" || attr === "true") && el === target) return true;
+            if (CONTROL_TAGS.has(el.tagName)) return false;
+          }
+          return false;
+        };
+        return at
+          .filter(([x, y]) => !drags(document.elementFromPoint(x, y)))
+          .map(([x, y]) => {
+            const hit = document.elementFromPoint(x, y);
+            return `${x},${y} ${hit?.tagName.toLowerCase()}.${hit?.className}`;
+          });
+      }, points);
+      console.log(`top-strip presses that do not drag: ${JSON.stringify(missed)}`);
+      expect(missed).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   test("the connected path never requests an operator license", async () => {
     const page = await browser.newPage({
       viewport: { width: 900, height: 750 },
