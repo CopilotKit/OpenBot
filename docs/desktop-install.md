@@ -127,7 +127,7 @@ first screen and keeps its finished install.
 
 ### Native Self-Contained on Apple silicon
 
-A package built for the native profile runs the same window with three differences. The
+A package built for the native profile runs the same window with these differences. The
 person-facing steps are in [Set up OpenBot Desktop with a deployment
 license](using-openbot.md#set-up-openbot-desktop-with-a-deployment-license).
 
@@ -138,9 +138,24 @@ license](using-openbot.md#set-up-openbot-desktop-with-a-deployment-license).
   image, which downloads on first Start. On the screen shown when switching from a saved
   connection, the disk line waits until that flag is read, so a native Mac never shows 20 GB first
   (`desktop/src/Welcome.tsx`).
-- **Deployment license instead of Account.** When the shell's
-  `native_operator_license_status` answers with a status, the Account step becomes **Deployment license**
-  (`desktop/src/NativeOperatorLicense.tsx`). While Install prepares, or after preparation fails,
+- **Account gets the evaluation license.** When the shell's `native_operator_license_status`
+  answers with a status, the Account step is `desktop/src/NativeEvaluationAccount.tsx`. A valid
+  license goes straight to AI. Otherwise it is Regular's sign-in and agreement
+  (`CopilotKitAccount`, without the apps step, which native does not have). On a native host
+  `sign_in_to_copilotkit` and `local_eval_terms` run the bundled CLI with no engine
+  (`local native-license --terms`). Once signed in and agreed, the window waits for preparation and
+  calls `native_evaluation_license` with the accepted version. The shell runs `local native-license
+  --license-file` (with `--previous-license-file` when an evaluation license is held), imports the
+  result into the native license store, and removes the file. A blocked answer
+  (`authentication_required`, `eula_acceptance_required`, `eula_unavailable`) is shown with
+  **Try again** and **Sign in again**. Each Start renews an evaluation license that has 15 days or
+  fewer left (`native_intelligence::renew_evaluation_if_due`, no acceptance sent). A renewal that
+  fails keeps a license that still works; an ended one stops Start. Start writes
+  `.openbot-local-evaluation-identity.json` (installation id and organization, 0600) and passes it
+  to Intelligence as `APP_LOCAL_DEMO_IDENTITY_FILE` with `APP_LOCAL_DEMO_NATIVE_INSTALLATION`, which
+  Intelligence requires to run an evaluation license natively.
+- **Deployment license, the alternative.** **I have an operator-issued license** on the Account
+  step opens **Deployment license** (`desktop/src/NativeOperatorLicense.tsx`). While Install prepares, or after preparation fails,
   the screen is **Getting OpenBot ready on this computer** and says "Preparing the local
   installation…": the **Deployment license** heading and its instruction show only with the field.
   Then it takes the **Operator-issued license** and **Import license**

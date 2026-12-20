@@ -814,15 +814,29 @@ restart** brings the new version of both.
 ## Set up OpenBot Desktop with a deployment license
 
 Some OpenBot Desktop builds for Apple silicon Macs run OpenBot (Self-Contained) natively, with
-no container engine. In place of the account step, they ask for a deployment license that your
-operator issued for the installation. Setup goes like this:
+no container engine. They get their license the same way as other builds: you sign in to
+CopilotKit and accept the evaluation agreement, and OpenBot gets the free 30-day license for you.
+If your operator issued a license for the installation, you can use it instead. Setup goes like
+this:
 
 1. **Where OpenBot runs.** Choose **OpenBot (Self-Contained)**. Under **What this computer needs**,
    these builds ask for **10 GB of free disk space for setup** on a first setup. Other builds,
    Windows, and a Mac where this installation was already prepared ask for **20 GB of free disk
    space**. Press **Install**. The installer does not include the Computer image. OpenBot
-   downloads it at the first Start (step 4).
-2. **Deployment license.** First the screen says **Getting OpenBot ready on this computer** and
+   downloads it at the first Start (step 5).
+2. **Account.** OpenBot opens CopilotKit's sign-in in your browser. Approve it. If the evaluation
+   agreement shows, read it and press **Accept**. OpenBot then gets the free 30-day license
+   ("Getting your free license from CopilotKit…") and goes on to AI. If OpenBot is still getting
+   ready on this computer, the screen says "You’re signed in. Getting OpenBot ready on this
+   computer…" until it is. If CopilotKit does not issue the license, the screen says why: press
+   **Try again**, or **Sign in again** to start the step over. A license this computer already has
+   skips this step. Each Start renews the license when 15 days or fewer are left, with no sign-in
+   when CopilotKit allows it. If a license has ended and can't be renewed at Start, Start says so:
+   open setup again and sign in.
+
+   To use a license your operator issued, press **I have an operator-issued license** on this step
+   and go on as below.
+3. **Deployment license.** First the screen says **Getting OpenBot ready on this computer** and
    "Preparing the local installation…" while OpenBot downloads what it needs. Then the
    **Deployment license** screen shows. Paste the license your operator issued into **Operator-issued license** and press
    **Import license**. Once it says "Deployment license verified.", press **Continue**. If the saved
@@ -841,8 +855,8 @@ operator issued for the installation. Setup goes like this:
    a license was verified before, and you can import again. If a check was running during the
    import, **Retry** also shows, to check again. The reason the import failed stays on the screen
    until you import again.
-3. **AI.** Choose an AI provider and give its key, as on any other setup.
-4. **Finishing setup.** OpenBot starts its local services ("Starting the local services…"). When it
+4. **AI.** Choose an AI provider and give its key, as on any other setup.
+5. **Finishing setup.** OpenBot starts its local services ("Starting the local services…"). When it
    says "OpenBot's local services are running.", press **Open OpenBot**. The usage-data choice is on
    this screen too. If starting fails, the screen says why, with **Retry**, or **Back** to change
    the AI provider.

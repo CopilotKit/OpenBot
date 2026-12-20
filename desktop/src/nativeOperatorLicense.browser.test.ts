@@ -163,6 +163,19 @@ async function importLicense(page: Page) {
   await page.getByRole("button", { name: "Import license" }).click();
 }
 
+/**
+ * Install as someone who chose their operator's license on the account step before: the step opens
+ * on the operator license screen, with no CopilotKit sign-in or status read of its own first
+ * (`desktop/src/NativeEvaluationAccount.tsx`). `nativeEvaluationAccount.browser.test.ts` covers the
+ * choice itself.
+ */
+async function installWithOperatorLicense(page: Page) {
+  await page.evaluate(() =>
+    localStorage.setItem("openbot.nativeLicense.operator", "1"),
+  );
+  await page.getByRole("button", { name: "Install", exact: true }).click();
+}
+
 const REFUSED = "The license was refused.";
 const UNREADABLE = "The license store could not be read.";
 
@@ -193,9 +206,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
             },
           });
         });
-        await page
-          .getByRole("button", { name: "Install", exact: true })
-          .click();
+        await installWithOperatorLicense(page);
         await page
           .getByRole("heading", { name: "Deployment license" })
           .waitFor();
@@ -363,7 +374,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
           },
         });
       });
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await installWithOperatorLicense(page);
       expect(await untilLatestReadSettles(page)).toBeTruthy();
       await settled(page);
       const during = await shown(page);
@@ -417,7 +428,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
               : { status: "missing" },
         });
       });
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await installWithOperatorLicense(page);
       const failure = page.getByText("The license store could not be read.", {
         exact: true,
       });
@@ -479,7 +490,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
           },
         });
       });
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await installWithOperatorLicense(page);
       const failure = page.getByText("The license store could not be read.", {
         exact: true,
       });
@@ -532,7 +543,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
             shell.__statusHung ? new Promise(() => {}) : { status: "missing" },
         });
       });
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await installWithOperatorLicense(page);
       const retry = page.getByRole("button", { name: "Retry", exact: true });
       try {
         await retry.waitFor({ timeout: 20_000 });
@@ -588,7 +599,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
           },
         });
       });
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await installWithOperatorLicense(page);
       const silence = page.getByText(
         "OpenBot did not hear back from the local installation.",
         { exact: true },
@@ -651,9 +662,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
             value: { status: "valid", expiresAt: "2040-02-01T00:00:00Z" },
           });
         }, late === "never answers");
-        await page
-          .getByRole("button", { name: "Install", exact: true })
-          .click();
+        await installWithOperatorLicense(page);
         const field = page.getByLabel("Operator-issued license", {
           exact: true,
         });
@@ -788,9 +797,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
           read,
           imports: [{ ms: importMs, ending: { status: "valid" } }],
         });
-        await page
-          .getByRole("button", { name: "Install", exact: true })
-          .click();
+        await installWithOperatorLicense(page);
         await importLicense(page);
         const seen = await untilOrder(page, order.length);
         // A read that never answers: past its own 10-second wait.
@@ -854,7 +861,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
           problem: { said: "The license was refused." },
         });
       });
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await installWithOperatorLicense(page);
       const field = page.getByLabel("Operator-issued license", { exact: true });
       await field.waitFor();
       const readInFlight = () =>
@@ -925,7 +932,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
           { ms: 300, ending: { fails: REFUSED } },
         ],
       });
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await installWithOperatorLicense(page);
       await importLicense(page);
       expect(await untilOrder(page, 3)).toEqual([
         "import started",
@@ -968,7 +975,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
         read: { ms: 1_500, ending: { status: "expired" } },
         imports: [{ ms: 2_000, ending: { fails: REFUSED } }],
       });
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await installWithOperatorLicense(page);
       await importLicense(page);
       const seen = await untilOrder(page, 4);
       const after = await shown(page);
@@ -1004,7 +1011,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
         read: { ms: 200, ending: { status: "expired" } },
         imports: [{ ms: 0, ending: { status: "valid" } }],
       });
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await installWithOperatorLicense(page);
       await importLicense(page);
       const seen = await untilOrder(page, 4);
       const after = await shown(page);
@@ -1039,7 +1046,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
         read: { ms: 200, ending: { status: "preparing" } },
         imports: [{ ms: 2_500, ending: { fails: REFUSED } }],
       });
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await installWithOperatorLicense(page);
       await importLicense(page);
       const seen = await untilOrder(page, 4);
       const after = await shown(page);
@@ -1077,7 +1084,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
         read: { ms: 200, ending: { fails: UNREADABLE } },
         imports: [{ ms: 2_500, ending: { fails: REFUSED } }],
       });
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await installWithOperatorLicense(page);
       await importLicense(page);
       const seen = await untilOrder(page, 4);
       const after = await shown(page);
@@ -1109,7 +1116,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
         read: { ms: 0, ending: { status: "missing" } },
         imports: [{ ms: 300, ending: { fails: REFUSED } }],
       });
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await installWithOperatorLicense(page);
       // Preparation is over and its status read has answered: no read is in flight.
       expect(await untilOrder(page, "read answered")).toContain("read started");
       expect(await untilLatestReadSettles(page)).toBe("resolved");
@@ -1151,7 +1158,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
           { ms: 4_000, ending: { fails: REFUSED } },
         ],
       });
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await installWithOperatorLicense(page);
       await importLicense(page);
       expect(await untilOrder(page, 2)).toEqual([
         "import started",
@@ -1197,7 +1204,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
         imports: [{ ms: 13_500, ending: { fails: REFUSED } }],
       });
       await noteTimeouts(page);
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await installWithOperatorLicense(page);
       await importLicense(page);
       const seen = await untilOrder(page, "import failed");
       const after = await shown(page);
@@ -1239,7 +1246,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
         read: { ms: 200, ending: { status: "preparing" } },
         imports: [{ ms: 0, ending: { status: "valid" } }],
       });
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await installWithOperatorLicense(page);
       const seen = await untilOrder(page, "read answered");
       const after = await shown(page);
       console.log(
@@ -1289,7 +1296,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
         imports: [{ ms: 0, ending: { status: "valid" } }],
       });
       await noteTimeouts(page);
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await installWithOperatorLicense(page);
       const silence = page.getByText(
         "OpenBot did not hear back from the local installation.",
         { exact: true },
@@ -1335,7 +1342,7 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
           value: { status: "missing" },
         });
       });
-      await page.getByRole("button", { name: "Install", exact: true }).click();
+      await installWithOperatorLicense(page);
       await page
         .getByLabel("Operator-issued license", { exact: true })
         .waitFor();

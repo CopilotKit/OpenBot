@@ -135,7 +135,16 @@ export function CopilotKitAccount({
   engineSettled = true,
   engineUpdating = false,
   retried = 0,
+  connectsApps = true,
+  alternative,
 }: {
+  /** Another way through this step, offered below its own actions on every screen of it. */
+  alternative?: ReactNode;
+  /**
+   * Signed in and agreed, connect this installation's apps before moving on. Native Self-Contained
+   * has no automatic app setup yet (`connect_copilotkit_apps` refuses it), so it moves on at once.
+   */
+  connectsApps?: boolean;
   /** The installation folder the apps are connected for. */
   root: string;
   /**
@@ -217,6 +226,10 @@ export function CopilotKitAccount({
   /** Signed in and agreed: connect this installation's apps, then move on. */
   const connectApps = useCallback(
     (version: string | null) => {
+      if (!connectsApps) {
+        finish(version);
+        return;
+      }
       setSeen({ at: "apps", version });
       const started = connectCopilotKitApps(installation.current);
       attempt.current = started.attempt;
@@ -233,7 +246,7 @@ export function CopilotKitAccount({
         },
       );
     },
-    [finish],
+    [finish, connectsApps],
   );
 
   /** When the account check first found no engine answering, while it waits for one. */
@@ -699,6 +712,7 @@ export function CopilotKitAccount({
             >
               {interaction}
               {actions}
+              {alternative}
             </div>
           </div>
         </div>
