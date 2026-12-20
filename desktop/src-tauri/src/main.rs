@@ -27,11 +27,27 @@ mod key_menu;
 // Windows: the Computer launcher only, until its Intelligence and OpenBot sidecars exist there.
 #[cfg_attr(target_os = "windows", allow(dead_code))]
 mod native_computer_vm;
+#[cfg(all(
+    openbot_native_proof,
+    any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )
+))]
+mod native_headless;
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "windows", target_arch = "x86_64")
 ))]
 mod native_intelligence;
+// Other platforms (Linux): no native backend, so its Start and update paths have no caller there.
+#[cfg_attr(
+    not(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )),
+    allow(dead_code)
+)]
 mod native_lifecycle;
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
@@ -47,6 +63,14 @@ mod native_qemu_egress;
 ))]
 #[cfg_attr(target_os = "windows", allow(dead_code))]
 mod native_qemu_guest_ready;
+mod native_snapshot;
+#[cfg_attr(
+    not(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )),
+    allow(dead_code)
+)]
 mod native_vnext;
 mod notice;
 mod outside_links;
@@ -64,6 +88,8 @@ mod zoom;
 mod native_lifecycle_tests;
 #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
 mod native_operator_license_ipc_tests;
+#[cfg(test)]
+mod native_parts_bin_tests;
 #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
 mod native_preflight_tests;
 #[cfg(test)]
@@ -99,7 +125,7 @@ type AnswerPrompt = Box<dyn FnMut(&app_update::Prompt) -> bool + Send>;
 
 #[derive(Default)]
 struct Shell {
-    native_vnext: std::sync::OnceLock<Result<Option<native_vnext::Profile>, Problem>>,
+    native_host: std::sync::OnceLock<Result<Option<native_vnext::NativeHost>, Problem>>,
     #[cfg(any(
         all(target_os = "macos", target_arch = "aarch64"),
         all(target_os = "windows", target_arch = "x86_64")
@@ -2018,47 +2044,212 @@ enum EngineProbeError {
 
 fn native_build_selected<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
     app.try_state::<Shell>()
-        .and_then(|shell| shell.inner().native_vnext.get())
-        .map_or_else(native_vnext::selected_build, |profile| {
-            !matches!(profile, Ok(None))
+        .and_then(|shell| shell.inner().native_host.get())
+        .map_or_else(native_vnext::selected_build, |host| {
+            !matches!(host, Ok(None))
         })
 }
 
-fn native_profile<R: tauri::Runtime>(
+/// The native build, when a parts policy is compiled in. It holds no runtime: resolve that at
+/// each use with `native_vnext::Runtime::active` (or `active_manifest_only`).
+fn native_host<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
-) -> Result<Option<&native_vnext::Profile>, Problem> {
+) -> Result<Option<&native_vnext::NativeHost>, Problem> {
     match app
         .state::<Shell>()
         .inner()
-        .native_vnext
-        .get_or_init(native_vnext::from_build)
+        .native_host
+        .get_or_init(native_vnext::NativeHost::from_build)
     {
-        Ok(profile) => Ok(profile.as_ref()),
+        Ok(host) => Ok(host.as_ref()),
         Err(problem) => Err(problem.clone()),
     }
 }
 
-/// Whether this build runs the legacy container engine. A native profile has its own stop
+/// Whether this build runs the legacy container engine. A native build has its own stop
 /// (`stop_native_intelligence`) and must never stop the legacy app's containers.
 fn legacy_engine_profile(shell: &Shell) -> bool {
     matches!(
-        shell.native_vnext.get_or_init(native_vnext::from_build),
+        shell
+            .native_host
+            .get_or_init(native_vnext::NativeHost::from_build),
         Ok(None)
     )
+}
+
+/// The backend runtime for this Start (spec §4 Start, step 1): the one the active record names,
+/// fully checked, with no network. Only when it is missing or fails the check does the parts
+/// store select one again, which downloads it. Prepare made the first one ready.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn start_native_runtime(
+    host: &native_vnext::NativeHost,
+    newest: bool,
+) -> Result<native_vnext::Runtime, Problem> {
+    // Spec §5's selection rule: before Start, the active record moves to the newest ready runtime
+    // (one an update check made ready). A rollback's second Start keeps the record it put back.
+    let found = if newest {
+        native_lifecycle::switch_runtime_to_newest(host)
+    } else {
+        native_vnext::Runtime::active(host)
+    };
+    match found {
+        Ok(Some(runtime)) => return Ok(runtime),
+        Ok(None) => {}
+        Err(problem) => log::warn!(
+            "[native parts] the active backend runtime failed its check, selecting again: {}",
+            problem.detail.as_deref().unwrap_or(&problem.said)
+        ),
+    }
+    native_lifecycle::select_runtime(host, &native_lifecycle::RuntimeProgress::default())
+}
+
+/// Prepare's work, without a window: the Prepare command and the proof build's headless setup
+/// (`native_headless`) both run this, under the startup lock Start, Stop and Quit also take.
+fn prepare_native(
+    shell: &Shell,
+    host: &native_vnext::NativeHost,
+    root: &Path,
+) -> Result<(), Problem> {
+    let _startup = shell.startup.lock().unwrap();
+    if shell.updating.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(Problem::refusal(
+            "OpenBot is updating. Wait for it to finish before preparing.",
+        ));
+    }
+    let selected = shell.selected_root.lock().unwrap().clone();
+    if let Some(selected) = &selected {
+        host.root(Some(selected))?;
+    }
+    host.report(Some(root))?;
+    // A provider this build cannot prepare is refused before any download or folder.
+    native_lifecycle::ensure_provider(host)?;
+    native_lifecycle::prepare(host, root, &native_lifecycle::RuntimeProgress::default())
+}
+
+/// Start's work, without a window: the Start command and the proof build's headless setup both
+/// run this, under the startup lock (`native_start_locked`). Launches the backend from the
+/// active runtime (downloading it again if it is missing or damaged), then OpenBot and its
+/// Computer (downloading the image on first Start).
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn start_native(
+    shell: &Shell,
+    host: &native_vnext::NativeHost,
+    root: &Path,
+    model: ChosenModel,
+) -> Result<(), Problem> {
+    let root = host.root(Some(root))?;
+    let mut owned = shell.native_intelligence.lock().unwrap();
+    if let Some(intelligence) = owned.as_mut() {
+        return start_native_openbot(shell, intelligence, &root, model);
+    }
+    if !native_lifecycle::prepared_at(&root, host, None)? {
+        return Err(native_lifecycle::enrollment_blocker(host, &root));
+    }
+    // Spec §5–6: a switch that stopped part way is put back first; then each part moves to its
+    // newest ready version, and a runtime new to this database gets a snapshot before it migrates.
+    native_lifecycle::put_back_interrupted_update(&root, host)?;
+    let before = native_lifecycle::ActiveParts::read(host)?;
+    // A switch that fails part way puts the records back: the database was not touched.
+    let runtime = start_native_runtime(host, true).inspect_err(|_| before.put_back(host))?;
+    let guest = native_computer_vm::switch_guest_to_newest(host, &runtime, &root)
+        .inspect_err(|_| before.put_back(host))?;
+    let update =
+        native_lifecycle::PartUpdate::begin(host, &root, before, &runtime, guest.as_ref())?;
+    let started = launch_native(shell, &mut owned, host, runtime, &root, model.clone());
+    let Some(update) = update else {
+        return started;
+    };
+    match started {
+        Ok(()) => {
+            update.succeeded(host, &root);
+            Ok(())
+        }
+        // Rollback (spec §5 step 6): stop what started, put the previous parts and the database
+        // back, and start the previous parts.
+        Err(problem) => {
+            if let Some(mut running) = owned.take() {
+                if let Err(stop) = running.stop() {
+                    log::error!(
+                        "[native update] could not stop the failed Start: {}",
+                        stop.said
+                    );
+                }
+            }
+            update.roll_back(host, &root, &problem)?;
+            let runtime = start_native_runtime(host, false)?;
+            native_lifecycle::relaunchable(&root, host, &runtime, problem)?;
+            launch_native(shell, &mut owned, host, runtime, &root, model)
+        }
+    }
+}
+
+/// Launch the backend from `runtime` into `owned`, then OpenBot and its Computer.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn launch_native(
+    shell: &Shell,
+    owned: &mut Option<native_intelligence::Intelligence>,
+    host: &native_vnext::NativeHost,
+    runtime: native_vnext::Runtime,
+    root: &Path,
+    model: ChosenModel,
+) -> Result<(), Problem> {
+    let intelligence = owned.insert(native_intelligence::Intelligence::launch(
+        host, runtime, root,
+    )?);
+    remember_selected_root(shell, root);
+    start_native_openbot(shell, intelligence, root, model)
+}
+
+/// OpenBot and its Computer, on the running backend `intelligence`.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn start_native_openbot(
+    shell: &Shell,
+    intelligence: &mut native_intelligence::Intelligence,
+    root: &Path,
+    model: ChosenModel,
+) -> Result<(), Problem> {
+    let model = start_stack_credential(root, model)?;
+    let mut stored_front = shell.native_front.lock().unwrap();
+    if stored_front.is_none() {
+        let front = openbot_desktop_lib::native_owned_front::NativeOwnedFront::reserve().map_err(
+            |error| {
+                Problem::with(
+                    "Could not reserve the native OpenBot address.",
+                    error.to_string(),
+                )
+            },
+        )?;
+        *stored_front = Some(std::sync::Arc::new(front));
+    }
+    let front = stored_front.as_ref().unwrap().clone();
+    drop(stored_front);
+    intelligence.start_openbot(root, model, front)
 }
 
 fn native_preflight<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     requested: Option<&Path>,
 ) -> Result<Option<native_vnext::Preflight>, Problem> {
-    let Some(profile) = native_profile(app)? else {
+    let Some(host) = native_host(app)? else {
         return Ok(None);
     };
     let selected = app.state::<Shell>().selected_root.lock().unwrap().clone();
     if let Some(root) = &selected {
-        profile.root(Some(root))?;
+        host.root(Some(root))?;
     }
-    profile.report(requested.or(selected.as_deref())).map(Some)
+    host.report(requested.or(selected.as_deref())).map(Some)
 }
 
 /**
@@ -3208,7 +3399,7 @@ fn hold_below_security_floor<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             let native = !legacy_engine_profile(&app.state::<Shell>());
             // Its stop is said in its own folder, not the legacy default one.
             let root = native
-                .then(|| native_profile(&app).ok().flatten()?.root(None).ok())
+                .then(|| native_host(&app).ok().flatten()?.root(None).ok())
                 .flatten()
                 .unwrap_or_else(|| selected_root_or_default(&app));
             if native || deployment::installed(&root).is_some() {
@@ -3295,14 +3486,15 @@ fn watch_security_floor<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
 }
 
-/// Check for a newer signed Computer image at launch and every 12 to 18 minutes after, on the
-/// same cadence as the security floor (a schedule of its own): the native package has no app
-/// updater of its own. A newer image is
-/// downloaded beside the running Computer, and the next Start boots it.
-fn watch_guest_updates<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+/// Check for a newer signed backend runtime and Computer image at launch and every 12 to 18
+/// minutes after, on the same cadence as the security floor (a schedule of its own). The app
+/// itself updates from its own feed (`watch_for_app_updates`; a native build's is its native feed,
+/// see `signed-build.ts`). A newer part is downloaded beside the running one, and the next Start
+/// (Restart = Stop, then Start) switches to it (spec §5).
+fn watch_part_updates<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let handle = app.clone();
     let watching = std::thread::Builder::new()
-        .name("openbot-guest-updates".into())
+        .name("openbot-part-updates".into())
         .spawn(move || {
             app_update::watch(
                 app_update::Schedule::new(app_update::EVERY),
@@ -3311,38 +3503,51 @@ fn watch_guest_updates<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
                     std::thread::sleep(tick);
                     true
                 },
-                || refresh_native_guest(&handle),
+                || refresh_native_parts(&handle),
             )
         });
     if let Err(error) = watching {
-        log::error!("[guest] could not start checking for Computer image updates: {error}");
+        log::error!(
+            "[native parts] could not start checking for backend and Computer updates: {error}"
+        );
     }
 }
 
-/// Download a newer signed Computer image for a prepared thin native installation, if the feed
-/// has one. Blocking: the schedule's thread, or one of its own when somebody checks for updates.
-fn refresh_native_guest<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+/// Download a newer signed backend runtime, then Computer image, for a prepared thin native
+/// installation, if the feed has them. Blocking: the schedule's thread, or one of its own when
+/// somebody checks for updates.
+fn refresh_native_parts<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     #[cfg(any(
         all(target_os = "macos", target_arch = "aarch64"),
         all(target_os = "windows", target_arch = "x86_64")
     ))]
     {
-        let Ok(Some(profile)) = native_profile(app) else {
+        let Ok(Some(host)) = native_host(app) else {
             return;
         };
         let selected = app.state::<Shell>().selected_root.lock().unwrap().clone();
-        let refreshed = profile
-            .root(selected.as_deref())
-            .and_then(|root| native_computer_vm::refresh_guest(profile, &root));
-        match refreshed {
-            Ok(Some(sequence)) => {
-                log::info!("[guest] Computer image sequence {sequence} is ready for the next Start")
+        let root = match host.root(selected.as_deref()) {
+            Ok(root) => root,
+            Err(problem) => {
+                log::warn!(
+                    "[native parts] could not check for updates: {}",
+                    problem.detail.unwrap_or(problem.said)
+                );
+                return;
             }
-            Ok(None) => log::info!("[guest] no newer Computer image"),
-            Err(problem) => log::warn!(
-                "[guest] could not check for a newer Computer image: {}",
-                problem.detail.unwrap_or(problem.said)
-            ),
+        };
+        let (runtime, guest) = native_lifecycle::refresh_parts(host, &root);
+        for (part, refreshed) in [("backend runtime", runtime), ("Computer image", guest)] {
+            match refreshed {
+                Ok(Some(sequence)) => log::info!(
+                    "[native parts] {part} sequence {sequence} is ready: Restart to update OpenBot"
+                ),
+                Ok(None) => log::info!("[native parts] no newer {part}"),
+                Err(problem) => log::warn!(
+                    "[native parts] could not check for a newer {part}: {}",
+                    problem.detail.unwrap_or(problem.said)
+                ),
+            }
         }
     }
     #[cfg(not(any(
@@ -3799,9 +4004,10 @@ async fn check_app_update_now<R: tauri::Runtime>(
     // Somebody asked about updates: the security floor is read again too, beside the feed.
     let floor = app.clone();
     std::thread::spawn(move || read_security_floor(&floor));
-    // And a newer Computer image, for the next Start of a thin native installation.
-    let guest = app.clone();
-    std::thread::spawn(move || refresh_native_guest(&guest));
+    // And a newer backend runtime and Computer image, for the next Start of a thin native
+    // installation.
+    let parts = app.clone();
+    std::thread::spawn(move || refresh_native_parts(&parts));
     let handle = app.clone();
     let asked = tauri::async_runtime::spawn_blocking(move || {
         // Bounded by the release the company's OpenBot runs now, as the schedule's reads are.
@@ -4784,21 +4990,13 @@ where
     F: FnOnce(Option<harness::HarnessChoice>) -> Fut,
     Fut: std::future::Future<Output = Result<Option<harness::HarnessChoice>, Problem>>,
 {
-    if native_profile(app)?.is_some() {
+    if native_host(app)?.is_some() {
         desktop_connected::local_only(app)?;
         let root = stack::root_from(root);
         let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            let shell = app.state::<Shell>();
-            let _startup = shell.startup.lock().unwrap();
-            if shell.updating.load(std::sync::atomic::Ordering::SeqCst) {
-                return Err(Problem::refusal(
-                    "OpenBot is updating. Wait for it to finish before preparing.",
-                ));
-            }
-            native_preflight(&app, Some(&root))?;
-            let profile = native_profile(&app)?.expect("the selected native profile cannot change");
-            native_lifecycle::prepare(profile, &root)
+            let host = native_host(&app)?.expect("the selected native build cannot change");
+            prepare_native(&app.state::<Shell>(), host, &root)
         })
         .await
         .map_err(|error| {
@@ -6174,8 +6372,8 @@ async fn start_stack<R: tauri::Runtime>(
     // converts to the plain half, so a path without its own sentence reads as it always did.
 ) -> Result<(), openbot_desktop_lib::problem::Problem> {
     desktop_connected::local_only(&app)?;
-    if let Some(profile) = native_profile(&app)? {
-        let root = profile.root(Some(&stack::root_from(&root)))?;
+    if let Some(host) = native_host(&app)? {
+        let root = host.root(Some(&stack::root_from(&root)))?;
         #[cfg(any(
             all(target_os = "macos", target_arch = "aarch64"),
             all(target_os = "windows", target_arch = "x86_64")
@@ -6202,38 +6400,13 @@ async fn start_stack<R: tauri::Runtime>(
                             "Finish updating OpenBot before starting native services.",
                         ));
                     }
-                    let profile = native_profile(&app)?.expect("verified profile cannot change");
-                    let root = profile.root(Some(&root))?;
+                    let host = native_host(&app)?.expect("the native build cannot change");
                     if harness.is_some() {
                         return Err(Problem::refusal(
                             "This native preview uses OpenBot’s built-in Bot.",
                         ));
                     }
-                    let mut owned = shell.native_intelligence.lock().unwrap();
-                    if owned.is_none() {
-                        if !native_lifecycle::prepared_at(&root, profile)? {
-                            return Err(native_lifecycle::enrollment_blocker(profile, &root));
-                        }
-                        *owned = Some(native_intelligence::Intelligence::launch(profile, &root)?);
-                        remember_selected_root(&shell, &root);
-                    }
-                    let intelligence = owned.as_mut().expect("native backend is owned");
-                    let model = start_stack_credential(&root, model)?;
-                    let mut stored_front = shell.native_front.lock().unwrap();
-                    if stored_front.is_none() {
-                        let front =
-                            openbot_desktop_lib::native_owned_front::NativeOwnedFront::reserve()
-                                .map_err(|error| {
-                                    Problem::with(
-                                        "Could not reserve the native OpenBot address.",
-                                        error.to_string(),
-                                    )
-                                })?;
-                        *stored_front = Some(std::sync::Arc::new(front));
-                    }
-                    let front = stored_front.as_ref().unwrap().clone();
-                    drop(stored_front);
-                    intelligence.start_openbot(profile, &root, model, front)
+                    start_native(&shell, host, &root, model)
                 })
             })
             .await;
@@ -6246,7 +6419,7 @@ async fn start_stack<R: tauri::Runtime>(
             all(target_os = "macos", target_arch = "aarch64"),
             all(target_os = "windows", target_arch = "x86_64")
         )))]
-        return Err(native_lifecycle::enrollment_blocker(profile, &root));
+        return Err(native_lifecycle::enrollment_blocker(host, &root));
     }
     let asked = std::time::Instant::now();
     // The choices, never the values: which provider and how, not the key or the address.
@@ -9041,7 +9214,7 @@ async fn show_openbot<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<(),
     }
     let shown = tauri::async_runtime::spawn_blocking(move || {
         if native_build_selected(&app) {
-            native_profile(&app)?;
+            native_host(&app)?;
             #[cfg(any(
                 all(target_os = "macos", target_arch = "aarch64"),
                 all(target_os = "windows", target_arch = "x86_64")
@@ -11754,9 +11927,8 @@ async fn desktop_status_for<R: tauri::Runtime>(
         return Ok(desktop_connected::status(&app));
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let native = native_profile(&app).and_then(|profile| {
-            profile
-                .map(|profile| read_native_desktop_status(&app, profile))
+        let native = native_host(&app).and_then(|host| {
+            host.map(|host| read_native_desktop_status(&app, host))
                 .transpose()
         });
         match native {
@@ -11775,11 +11947,11 @@ async fn desktop_status_for<R: tauri::Runtime>(
 
 fn read_native_desktop_status<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
-    profile: &native_vnext::Profile,
+    host: &native_vnext::NativeHost,
 ) -> Result<DesktopStatus, Problem> {
     let shell = app.state::<Shell>();
     let selected = shell.selected_root.lock().unwrap().clone();
-    let root = profile.root(selected.as_deref())?;
+    let root = host.root(selected.as_deref())?;
     let mut status = DesktopStatus::of_the_app_alone(app);
     status.native = Some(true);
     status.root = root.display().to_string();
@@ -12424,7 +12596,7 @@ where
 #[tauri::command]
 async fn already_running<R: tauri::Runtime>(app: tauri::AppHandle<R>, root: String) -> bool {
     // Connected to an OpenBot that runs elsewhere, none here is looked for.
-    if desktop_connected::is_connected(&app) || !matches!(native_profile(&app), Ok(None)) {
+    if desktop_connected::is_connected(&app) || !matches!(native_host(&app), Ok(None)) {
         return false;
     }
     tauri::async_runtime::spawn_blocking(move || already_running_now(&app, &root))
@@ -12929,7 +13101,7 @@ fn last_failure_now<R: tauri::Runtime>(
     if let Some(problem) = shell.last_failure.lock().unwrap().take() {
         return Some(problem);
     }
-    if !matches!(native_profile(app), Ok(None)) {
+    if !matches!(native_host(app), Ok(None)) {
         return None;
     }
     let _startup = shell.startup.lock().unwrap();
@@ -12946,8 +13118,8 @@ fn last_failure_now<R: tauri::Runtime>(
 
 #[tauri::command]
 fn default_root<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<String, Problem> {
-    let root = match native_profile(&app)? {
-        Some(profile) => profile.root(None)?,
+    let root = match native_host(&app)? {
+        Some(host) => host.root(None)?,
         None => stack::default_root(),
     };
     Ok(root.to_string_lossy().into_owned())
@@ -12956,8 +13128,8 @@ fn default_root<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<String, P
 #[tauri::command]
 fn selected_root<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> Result<Option<String>, Problem> {
     let selected = app.state::<Shell>().selected_root.lock().unwrap().clone();
-    let selected = match (native_profile(&app)?, selected) {
-        (Some(profile), Some(root)) => Some(profile.root(Some(&root))?),
+    let selected = match (native_host(&app)?, selected) {
+        (Some(host), Some(root)) => Some(host.root(Some(&root))?),
         (_, selected) => selected,
     };
     Ok(selected.map(|root| root.to_string_lossy().into_owned()))
@@ -12979,11 +13151,11 @@ fn already_configured<R: tauri::Runtime>(
     let preflight = native_preflight(&app, Some(&setup_root))?;
     let mut configured = already_configured_for_root(root);
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) && preflight.is_some() {
-        if let Some(profile) =
-            native_profile(&app)?.filter(|profile| profile.provider_name() == "embedded-postgres")
+        if let Some(host) =
+            native_host(&app)?.filter(|host| host.provider_name() == "embedded-postgres")
         {
             configured.native_mac_fresh_setup =
-                (!native_lifecycle::prepared_at(&setup_root, profile)?).then_some(true);
+                (!native_lifecycle::prepared_at(&setup_root, host, None)?).then_some(true);
         }
     }
     configured.auto_start = !app
@@ -13295,7 +13467,7 @@ async fn run_local_eval<R: tauri::Runtime>(
         all(target_os = "macos", target_arch = "aarch64"),
         all(target_os = "windows", target_arch = "x86_64")
     ))]
-    if native_profile(&app)
+    if native_host(&app)
         .map_err(|_| local_eval::Failure::Unverified)?
         .is_some()
     {
@@ -13965,14 +14137,14 @@ async fn set_up_local_eval<R: tauri::Runtime>(
     accepted_eula_version: Option<String>,
 ) -> Result<local_eval::Report, SetupError> {
     let root = stack::root_from(&root);
-    if let Some(profile) = native_profile(&app).map_err(SetupError::Unrecorded)? {
+    if let Some(host) = native_host(&app).map_err(SetupError::Unrecorded)? {
         desktop_connected::local_only(&app).map_err(SetupError::Unrecorded)?;
         #[cfg(any(
             all(target_os = "macos", target_arch = "aarch64"),
             all(target_os = "windows", target_arch = "x86_64")
         ))]
         {
-            let validated = profile.root(Some(&root)).map_err(SetupError::Unrecorded)?;
+            let validated = host.root(Some(&root)).map_err(SetupError::Unrecorded)?;
             return native_intelligence_command(
                 app,
                 Some(validated),
@@ -13987,7 +14159,7 @@ async fn set_up_local_eval<R: tauri::Runtime>(
             all(target_os = "windows", target_arch = "x86_64")
         )))]
         return Err(SetupError::Unrecorded(
-            native_lifecycle::enrollment_blocker(profile, &root),
+            native_lifecycle::enrollment_blocker(host, &root),
         ));
     }
     need_legacy_local_eval(&app, Some(&root))?;
@@ -14287,10 +14459,10 @@ async fn native_intelligence_command<R: tauri::Runtime>(
                 "Update OpenBot before starting its local backend.",
             ));
         }
-        let profile = native_profile(&app)?.expect("verified profile cannot change");
-        let root = profile.root(selected.as_deref())?;
+        let host = native_host(&app)?.expect("the native build cannot change");
+        let root = host.root(selected.as_deref())?;
         if let Some(expected) = expected_stack.as_ref() {
-            if native_lifecycle::installation_id(&root, profile)?.as_deref()
+            if native_lifecycle::installation_id(&root, host, None)?.as_deref()
                 != Some(expected.as_str())
             {
                 return Err(Problem::refusal(
@@ -14302,10 +14474,27 @@ async fn native_intelligence_command<R: tauri::Runtime>(
         match action {
             local_eval::Action::Start => {
                 if owned.is_none() {
-                    if !native_lifecycle::prepared_at(&root, profile)? {
-                        return Err(native_lifecycle::enrollment_blocker(profile, &root));
+                    if !native_lifecycle::prepared_at(&root, host, None)? {
+                        return Err(native_lifecycle::enrollment_blocker(host, &root));
                     }
-                    *owned = Some(native_intelligence::Intelligence::launch(profile, &root)?);
+                    // Spec §6, as the full Start: an update that stopped part way is put back
+                    // before the backend takes writes on its half-migrated database.
+                    native_lifecycle::put_back_interrupted_update(&root, host)?;
+                    // The backend alone, on the active runtime: switching to newer parts (with
+                    // its snapshot and rollback) belongs to the full Start (`start_native`).
+                    let runtime = start_native_runtime(host, false)?;
+                    // A runtime that has not migrated this database yet needs a snapshot first,
+                    // and a rollback if it fails: only the full Start has them.
+                    if native_lifecycle::pinned_runtime(&root, host)?.as_deref()
+                        != Some(runtime.manifest_sha256())
+                    {
+                        return Err(Problem::refusal(
+                            "Start OpenBot to finish its update before starting its local backend alone.",
+                        ));
+                    }
+                    *owned = Some(native_intelligence::Intelligence::launch(
+                        host, runtime, &root,
+                    )?);
                     remember_selected_root(&shell, &root);
                 }
                 owned.as_mut().unwrap().report()
@@ -14401,7 +14590,7 @@ async fn connect_copilotkit_apps<R: tauri::Runtime>(
 ) -> Result<(), Problem> {
     if native_build_selected(&app) {
         desktop_connected::local_only(&app)?;
-        native_profile(&app)?;
+        native_host(&app)?;
         return Err(Problem::refusal(
             "Automatic app setup is unavailable for this native installation.",
         ));
@@ -14493,7 +14682,7 @@ async fn connect_local_eval<R: tauri::Runtime>(
 ) -> Result<local_eval::Connection, ConnectError> {
     if native_build_selected(&app) {
         desktop_connected::local_only(&app).map_err(ConnectError::Unconnected)?;
-        native_profile(&app).map_err(ConnectError::Unconnected)?;
+        native_host(&app).map_err(ConnectError::Unconnected)?;
         return Err(ConnectError::Unconnected(Problem::refusal(
             "Connecting a separate backend is unavailable for this native installation.",
         )));
@@ -14657,7 +14846,7 @@ async fn list_local_eval<R: tauri::Runtime>(
 ) -> Result<local_eval::Listing, local_eval::Failure> {
     if native_build_selected(&app) {
         desktop_connected::local_only(&app).map_err(|_| local_eval::Failure::Unavailable)?;
-        native_profile(&app).map_err(|_| local_eval::Failure::Unverified)?;
+        native_host(&app).map_err(|_| local_eval::Failure::Unverified)?;
         return Err(local_eval::Failure::Unavailable);
     }
     let listing =
@@ -17575,7 +17764,7 @@ fn initialize_local_installation<R: tauri::Runtime>(
     }
     // A native package or folder problem is the setup window's to show: every native command
     // that window calls returns it. Ending setup here would exit with no window at all.
-    let native = match native_profile(app) {
+    let native = match native_host(app) {
         Ok(native) => native,
         Err(problem) => {
             log::warn!("[launch] {}", logging::Failure::described(&problem));
@@ -17588,9 +17777,9 @@ fn initialize_local_installation<R: tauri::Runtime>(
         .ok()
         .filter(|_| !connected)
         .and_then(|config| preparation::selected_root(&config));
-    if let Some(profile) = native {
-        profile.check_bundle_id(&app.config().identifier)?;
-        match profile.root(selected.as_deref()) {
+    if let Some(host) = native {
+        host.check_bundle_id(&app.config().identifier)?;
+        match host.root(selected.as_deref()) {
             Ok(root) if !connected => remember_selected_root(&app.state::<Shell>(), &root),
             Ok(_) => {}
             Err(problem) => log::warn!("[launch] {}", logging::Failure::described(&problem)),
@@ -17626,9 +17815,8 @@ fn main() {
         .get(1)
         .is_some_and(|argument| argument == "--self-contained-native-preflight")
     {
-        let checked = native_vnext::from_build().and_then(|profile| {
-            profile
-                .ok_or_else(|| Problem::refusal("This build has no bundled native profile."))?
+        let checked = native_vnext::NativeHost::from_build().and_then(|host| {
+            host.ok_or_else(|| Problem::refusal("This build has no native parts policy."))?
                 .report(None)
         });
         match checked {
@@ -17645,6 +17833,34 @@ fn main() {
             }
         }
         return;
+    }
+    // Proof builds only: Prepare, license import and Start with no window, before the
+    // single-instance plugin or a WebView (`native_headless`).
+    #[cfg(all(
+        openbot_native_proof,
+        any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        )
+    ))]
+    if args
+        .get(1)
+        .is_some_and(|argument| argument == native_headless::FLAG)
+    {
+        std::process::exit(native_headless::setup(&args[2..]));
+    }
+    #[cfg(all(
+        openbot_native_proof,
+        any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        )
+    ))]
+    if args
+        .get(1)
+        .is_some_and(|argument| argument == native_headless::UPDATE_FLAG)
+    {
+        std::process::exit(native_headless::update(&args[2..]));
     }
     // Windows opening a notification's link: pass the foreground on, before the single-instance plugin
     // hands the link to the OpenBot already running and this launch exits. See `notice.rs`.
@@ -18081,7 +18297,7 @@ fn main() {
             remember_setup_url(app.handle())?;
             // After the setup page's address is known, which the notice is shown at.
             watch_security_floor(app.handle());
-            watch_guest_updates(app.handle());
+            watch_part_updates(app.handle());
             if let Some(main) = app.get_webview_window("main") {
                 match_title_bar(&main.as_ref().window(), WindowPage::Setup);
             }
