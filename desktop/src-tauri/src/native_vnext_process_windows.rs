@@ -391,10 +391,28 @@ pub fn open_private_file(path: &Path, create: bool) -> io::Result<fs::File> {
 
 /// Whether `path` (a file or directory, not a link) is held privately by the current user.
 pub fn is_owner_only(path: &Path) -> bool {
-    let Ok(handles) = open_local_path(path, path.is_dir()) else {
-        return false;
+    owner_only(path).unwrap_or(false)
+}
+
+/// `is_owner_only`, telling a refusal from a check that could not run. `Ok(false)`: the path is a
+/// link, the wrong type, not a local NTFS path, or not held privately by the current user. `Err`:
+/// the path or its owner and DACL could not be read now (access denied, I/O error), so nothing
+/// about it is decided.
+pub fn owner_only(path: &Path) -> io::Result<bool> {
+    // The checks below refuse with `PermissionDenied` or `InvalidInput`; a failed Windows call
+    // is wrapped as `Other`.
+    let refused = |error: io::Error| match error.kind() {
+        io::ErrorKind::PermissionDenied | io::ErrorKind::InvalidInput => Ok(false),
+        _ => Err(error),
     };
-    verify_owner_only(handle(handles.last().unwrap()), path.is_dir()).is_ok()
+    let handles = match open_local_path(path, path.is_dir()) {
+        Ok(handles) => handles,
+        Err(error) => return refused(error),
+    };
+    match verify_owner_only(handle(handles.last().unwrap()), path.is_dir()) {
+        Ok(()) => Ok(true),
+        Err(error) => refused(error),
+    }
 }
 
 fn current_user_sid_string() -> io::Result<String> {

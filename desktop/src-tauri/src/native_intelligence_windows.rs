@@ -11,7 +11,7 @@ use crate::{
     native_lifecycle::{
         create_private, private_record, WINDOWS_CLUSTER_OWNER, WINDOWS_CLUSTER_PASSWORD,
     },
-    native_vnext::Profile,
+    native_vnext::Runtime,
 };
 use openbot_desktop_lib::{native_vnext_process, problem::Problem, quiet, vault};
 use sha2::{Digest, Sha256};
@@ -86,7 +86,7 @@ pub(crate) struct Postgres {
 }
 
 impl Postgres {
-    pub(crate) fn start(profile: &Profile, root: &Path, psql: &Path) -> Result<Self, Problem> {
+    pub(crate) fn start(profile: &Runtime, root: &Path, psql: &Path) -> Result<Self, Problem> {
         let program = profile.verified_resource("database/bin/postgres.exe", true)?;
         let admin = vault::recall(root, WINDOWS_CLUSTER_PASSWORD)?
             .map(Zeroizing::new)
@@ -407,7 +407,7 @@ impl Steps<'_> {
 /// `migrate.sh` step by step, then the runtime login and `bootstrap-self-hosted.sh`'s SQL.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn prepare_database(
-    profile: &Profile,
+    profile: &Runtime,
     root: &Path,
     scratch: &Path,
     owner: &str,
