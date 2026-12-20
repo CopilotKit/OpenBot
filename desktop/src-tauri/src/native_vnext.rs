@@ -190,7 +190,7 @@ fn read_fault_said(kind: io::ErrorKind, problem: Problem) -> Fault {
 /// Prepare and Start found no active runtime.
 pub(super) fn no_runtime() -> Problem {
     Problem::with(
-        "OpenBot has no backend runtime yet.",
+        "OpenBot hasn't finished setting up on this computer yet.",
         "No backend runtime is active under OpenBot-native/parts/runtime.",
     )
 }

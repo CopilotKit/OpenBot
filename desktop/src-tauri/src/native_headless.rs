@@ -148,7 +148,7 @@ fn ready(shell: &Shell) -> Result<(), Problem> {
         .report()?;
     if report.readiness != Readiness::Ready || report.licence != Licence::Valid {
         return Err(Problem::with(
-            "The native backend is not ready.",
+            "OpenBot started but isn't ready.",
             format!(
                 "readiness {:?}, licence {:?}",
                 report.readiness, report.licence

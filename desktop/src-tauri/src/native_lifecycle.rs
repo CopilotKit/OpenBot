@@ -763,7 +763,7 @@ impl PartUpdate {
                     Some(now) => Some((record.clone(), now.current.sequence)),
                     None => {
                         return given_back(Problem::plain(
-                            "OpenBot couldn't read the backend version it switched to, so the update didn't start.",
+                            "OpenBot couldn't read the version it switched to, so the update didn't start.",
                         ))
                     }
                 }
