@@ -1562,7 +1562,12 @@ fn a_newer_windows_build_repins_the_installation_an_older_build_prepared() {
 #[test]
 fn saved_connected_startup_ignores_missing_native_resources() {
     let resources = test_support::temp_root("missing-native-resources");
+    // Windows refuses a runtime directory that is not owner-only before it reads the manifest, so
+    // the directory is made private there: the absent manifest stays the only thing wrong.
+    #[cfg(unix)]
     fs::create_dir_all(&resources).unwrap();
+    #[cfg(windows)]
+    openbot_desktop_lib::native_vnext_process::create_private_directory(&resources).unwrap();
     // A well-formed SHA-256 pin, so the absent manifest is the only thing wrong.
     let pin = "669b9163dd5917cd0a583cf85ff186cc7d69175fec9cb33dcdfe7be423b56b45";
     let missing = native_vnext::Runtime::verify(&resources, pin, "embedded-postgres")
