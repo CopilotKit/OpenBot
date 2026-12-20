@@ -14,6 +14,8 @@
  * This is a prompt, written for a model, not copy a person reads.
  */
 
+import { HTML_PICTURES_RULE } from "./html-design-guide";
+
 /**
  * When to draw, and where. Sent on every run offered the catalog.
  *
@@ -66,6 +68,11 @@ Follow the supplied A2UI protocol, including version 1.0 on every operation. Rev
 /**
  * What a run offered the native catalog is told of the HTML design guide, in its place: the guide
  * is for sandboxed HTML only, and is read on request (`read_guide('html')`).
+ *
+ * WITH THE ONE LIMIT A BOT CAN'T DRAW AROUND (20 Dec 2026). A Bot that drew HTML without reading the
+ * guide put photos from the web in it, which the frame refuses, and every picture was an empty grey
+ * box. So the guide's rule about pictures from other websites is said here too, word for word
+ * (`HTML_PICTURES_RULE`), with where a photo from the web does show: render_ui's Image, which holds it
+ * behind Show image (`app/src/lib/copilot/a2ui-media.tsx`).
  */
-export const HTML_GUIDE_POINTER =
-  "Sandboxed HTML (generateSandboxedUi or HtmlView), not native A2UI drawn with render_ui, follows OpenBot's HTML design rules: read them with read_guide('html') before you draw it.";
+export const HTML_GUIDE_POINTER = `Sandboxed HTML (generateSandboxedUi or HtmlView), not native A2UI drawn with render_ui, follows OpenBot's HTML design rules: read them with read_guide('html') before you draw it. In it: ${HTML_PICTURES_RULE} For a photo from the web, draw it with render_ui's Image, where the person can show it.`;
