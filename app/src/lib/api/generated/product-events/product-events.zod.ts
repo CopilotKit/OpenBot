@@ -62,12 +62,13 @@ export const RecordAppOpenResponse = zod.void();
  * Tell OpenBot Cloud which visit to OpenBot's website brought a new OpenBot Desktop installation, so the installation's later sign-in to OpenBot Cloud can be counted for the campaign that brought it. On its first launch, while the person shares usage data, OpenBot Desktop opens the website's welcome page once with the installation's random usage-data id. The page sends that id here, with the first visit it kept, only after the person accepts attribution on the website (no choice yet counts as no): without that it sends nothing, and with attribution accepted and no visit kept it sends the id alone, so an installation is counted even when the website kept no visit for it (which does not mean no campaign brought it). Nobody is signed in, so the report names nobody: OpenBot attaches no person and no organization to it. When the installation's first sign-in to OpenBot Cloud reports the same id (recordDesktopInstallation), OpenBot joins the two once and says so with its product telemetry, whichever arrives second: OpenBot Desktop reports the installation only when the person signs in, never when a launch resumes a saved sign-in, so OpenBot Cloud keeps that sign-in for 30 days and a report that arrives after it joins at once. The first report for an installation is the one kept: a later one is accepted and changes nothing. A report that never joins is deleted after 30 days; one that joined is then cut down to the installation id, when it joined and the account's id, and kept until the account is deleted, so a report or a sign-in after that never counts the installation again. OpenBot Cloud only, with its product telemetry on: anywhere else, and on OpenBot Cloud with telemetry off, a valid report is accepted and dropped. It is best effort: the page sends it once with keepalive, waits on nothing, and shows nothing whatever the answer. Only the website's own origin may send it from a browser: a browser on any other site is refused with 403, and the answer carries CORS headers for the website alone. A body over 4 KiB (4,096 bytes of UTF-8 JSON) is refused with 413; the website fits what it kept under that before it sends. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either. The Idempotency-Key is required as on every write, and the answer is never kept.
  * @summary Record which visit to OpenBot's website brought a new OpenBot Desktop installation
  */
+export const recordFirstTouchHeaderIdempotencyKeyMin = 1;
 export const recordFirstTouchHeaderIdempotencyKeyMax = 128;
 
 export const RecordFirstTouchHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(recordFirstTouchHeaderIdempotencyKeyMin)
     .max(recordFirstTouchHeaderIdempotencyKeyMax)
     .describe(
       "Made by the page for each report, 1 to 128 characters, as on every write. Nothing is kept under it: the answer is never replayed, and the same key with another body is no conflict. A report is told from another by its installation, and the first report for an installation is the one kept, so one sent twice changes nothing while the first is kept: 30 days, or, once it joined, until the account is deleted. One sent after an unjoined report was deleted is kept as a new one.",
@@ -81,66 +82,79 @@ export const recordFirstTouchBodyDownloadIdRegExp = new RegExp(
   "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$",
 );
 export const recordFirstTouchBodyHutkRegExp = new RegExp("^[0-9a-fA-F]{32}$");
+export const recordFirstTouchBodyFirstTouchUtmSourceMin = 1;
 export const recordFirstTouchBodyFirstTouchUtmSourceMax = 150;
 
 export const recordFirstTouchBodyFirstTouchUtmSourceRegExp = new RegExp(
   "^[^\\x00-\\x1F\\x7F-\\x9F]+$",
 );
+export const recordFirstTouchBodyFirstTouchUtmMediumMin = 1;
 export const recordFirstTouchBodyFirstTouchUtmMediumMax = 150;
 
 export const recordFirstTouchBodyFirstTouchUtmMediumRegExp = new RegExp(
   "^[^\\x00-\\x1F\\x7F-\\x9F]+$",
 );
+export const recordFirstTouchBodyFirstTouchUtmCampaignMin = 1;
 export const recordFirstTouchBodyFirstTouchUtmCampaignMax = 150;
 
 export const recordFirstTouchBodyFirstTouchUtmCampaignRegExp = new RegExp(
   "^[^\\x00-\\x1F\\x7F-\\x9F]+$",
 );
+export const recordFirstTouchBodyFirstTouchUtmTermMin = 1;
 export const recordFirstTouchBodyFirstTouchUtmTermMax = 150;
 
 export const recordFirstTouchBodyFirstTouchUtmTermRegExp = new RegExp(
   "^[^\\x00-\\x1F\\x7F-\\x9F]+$",
 );
+export const recordFirstTouchBodyFirstTouchUtmContentMin = 1;
 export const recordFirstTouchBodyFirstTouchUtmContentMax = 150;
 
 export const recordFirstTouchBodyFirstTouchUtmContentRegExp = new RegExp(
   "^[^\\x00-\\x1F\\x7F-\\x9F]+$",
 );
+export const recordFirstTouchBodyFirstTouchGclidMin = 1;
 export const recordFirstTouchBodyFirstTouchGclidMax = 256;
 
 export const recordFirstTouchBodyFirstTouchGclidRegExp = new RegExp(
   "^[A-Za-z0-9._~-]+$",
 );
+export const recordFirstTouchBodyFirstTouchGbraidMin = 1;
 export const recordFirstTouchBodyFirstTouchGbraidMax = 256;
 
 export const recordFirstTouchBodyFirstTouchGbraidRegExp = new RegExp(
   "^[A-Za-z0-9._~-]+$",
 );
+export const recordFirstTouchBodyFirstTouchWbraidMin = 1;
 export const recordFirstTouchBodyFirstTouchWbraidMax = 256;
 
 export const recordFirstTouchBodyFirstTouchWbraidRegExp = new RegExp(
   "^[A-Za-z0-9._~-]+$",
 );
+export const recordFirstTouchBodyFirstTouchFbclidMin = 1;
 export const recordFirstTouchBodyFirstTouchFbclidMax = 256;
 
 export const recordFirstTouchBodyFirstTouchFbclidRegExp = new RegExp(
   "^[A-Za-z0-9._~-]+$",
 );
+export const recordFirstTouchBodyFirstTouchLiFatIdMin = 1;
 export const recordFirstTouchBodyFirstTouchLiFatIdMax = 256;
 
 export const recordFirstTouchBodyFirstTouchLiFatIdRegExp = new RegExp(
   "^[A-Za-z0-9._~-]+$",
 );
+export const recordFirstTouchBodyFirstTouchRdtCidMin = 1;
 export const recordFirstTouchBodyFirstTouchRdtCidMax = 256;
 
 export const recordFirstTouchBodyFirstTouchRdtCidRegExp = new RegExp(
   "^[A-Za-z0-9._~-]+$",
 );
+export const recordFirstTouchBodyFirstTouchLandingPathMin = 1;
 export const recordFirstTouchBodyFirstTouchLandingPathMax = 256;
 
 export const recordFirstTouchBodyFirstTouchLandingPathRegExp = new RegExp(
   "^/(?:[A-Za-z0-9._~!$&'()*+,;=:/-]|%(?!40)[0-9A-Fa-f]{2})*$",
 );
+export const recordFirstTouchBodyFirstTouchReferrerHostMin = 1;
 export const recordFirstTouchBodyFirstTouchReferrerHostMax = 253;
 
 export const recordFirstTouchBodyFirstTouchReferrerHostRegExp = new RegExp(
@@ -177,7 +191,7 @@ export const RecordFirstTouchBody = zod
       .object({
         utmSource: zod
           .string()
-          .min(1)
+          .min(recordFirstTouchBodyFirstTouchUtmSourceMin)
           .max(recordFirstTouchBodyFirstTouchUtmSourceMax)
           .regex(recordFirstTouchBodyFirstTouchUtmSourceRegExp)
           .optional()
@@ -186,7 +200,7 @@ export const RecordFirstTouchBody = zod
           ),
         utmMedium: zod
           .string()
-          .min(1)
+          .min(recordFirstTouchBodyFirstTouchUtmMediumMin)
           .max(recordFirstTouchBodyFirstTouchUtmMediumMax)
           .regex(recordFirstTouchBodyFirstTouchUtmMediumRegExp)
           .optional()
@@ -195,7 +209,7 @@ export const RecordFirstTouchBody = zod
           ),
         utmCampaign: zod
           .string()
-          .min(1)
+          .min(recordFirstTouchBodyFirstTouchUtmCampaignMin)
           .max(recordFirstTouchBodyFirstTouchUtmCampaignMax)
           .regex(recordFirstTouchBodyFirstTouchUtmCampaignRegExp)
           .optional()
@@ -204,7 +218,7 @@ export const RecordFirstTouchBody = zod
           ),
         utmTerm: zod
           .string()
-          .min(1)
+          .min(recordFirstTouchBodyFirstTouchUtmTermMin)
           .max(recordFirstTouchBodyFirstTouchUtmTermMax)
           .regex(recordFirstTouchBodyFirstTouchUtmTermRegExp)
           .optional()
@@ -213,7 +227,7 @@ export const RecordFirstTouchBody = zod
           ),
         utmContent: zod
           .string()
-          .min(1)
+          .min(recordFirstTouchBodyFirstTouchUtmContentMin)
           .max(recordFirstTouchBodyFirstTouchUtmContentMax)
           .regex(recordFirstTouchBodyFirstTouchUtmContentRegExp)
           .optional()
@@ -222,7 +236,7 @@ export const RecordFirstTouchBody = zod
           ),
         gclid: zod
           .string()
-          .min(1)
+          .min(recordFirstTouchBodyFirstTouchGclidMin)
           .max(recordFirstTouchBodyFirstTouchGclidMax)
           .regex(recordFirstTouchBodyFirstTouchGclidRegExp)
           .optional()
@@ -231,7 +245,7 @@ export const RecordFirstTouchBody = zod
           ),
         gbraid: zod
           .string()
-          .min(1)
+          .min(recordFirstTouchBodyFirstTouchGbraidMin)
           .max(recordFirstTouchBodyFirstTouchGbraidMax)
           .regex(recordFirstTouchBodyFirstTouchGbraidRegExp)
           .optional()
@@ -240,7 +254,7 @@ export const RecordFirstTouchBody = zod
           ),
         wbraid: zod
           .string()
-          .min(1)
+          .min(recordFirstTouchBodyFirstTouchWbraidMin)
           .max(recordFirstTouchBodyFirstTouchWbraidMax)
           .regex(recordFirstTouchBodyFirstTouchWbraidRegExp)
           .optional()
@@ -249,7 +263,7 @@ export const RecordFirstTouchBody = zod
           ),
         fbclid: zod
           .string()
-          .min(1)
+          .min(recordFirstTouchBodyFirstTouchFbclidMin)
           .max(recordFirstTouchBodyFirstTouchFbclidMax)
           .regex(recordFirstTouchBodyFirstTouchFbclidRegExp)
           .optional()
@@ -258,7 +272,7 @@ export const RecordFirstTouchBody = zod
           ),
         liFatId: zod
           .string()
-          .min(1)
+          .min(recordFirstTouchBodyFirstTouchLiFatIdMin)
           .max(recordFirstTouchBodyFirstTouchLiFatIdMax)
           .regex(recordFirstTouchBodyFirstTouchLiFatIdRegExp)
           .optional()
@@ -267,7 +281,7 @@ export const RecordFirstTouchBody = zod
           ),
         rdtCid: zod
           .string()
-          .min(1)
+          .min(recordFirstTouchBodyFirstTouchRdtCidMin)
           .max(recordFirstTouchBodyFirstTouchRdtCidMax)
           .regex(recordFirstTouchBodyFirstTouchRdtCidRegExp)
           .optional()
@@ -276,7 +290,7 @@ export const RecordFirstTouchBody = zod
           ),
         landingPath: zod
           .string()
-          .min(1)
+          .min(recordFirstTouchBodyFirstTouchLandingPathMin)
           .max(recordFirstTouchBodyFirstTouchLandingPathMax)
           .regex(recordFirstTouchBodyFirstTouchLandingPathRegExp)
           .optional()
@@ -285,7 +299,7 @@ export const RecordFirstTouchBody = zod
           ),
         referrerHost: zod
           .string()
-          .min(1)
+          .min(recordFirstTouchBodyFirstTouchReferrerHostMin)
           .max(recordFirstTouchBodyFirstTouchReferrerHostMax)
           .regex(recordFirstTouchBodyFirstTouchReferrerHostRegExp)
           .optional()
