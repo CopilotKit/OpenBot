@@ -23,8 +23,9 @@ WINDOWS_EXECUTABLES = %w[
 ].freeze
 WINDOWS_FIRMWARE = "computer-vm/share/edk2-x86_64-code.fd"
 WINDOWS_DATA = [WINDOWS_FIRMWARE, "computer-vm/share/edk2-i386-vars.fd", MARKER].freeze
-# A real Mach-O program to sign: the system's `true`, which runs and exits 0.
-SYSTEM_PROGRAM = "/usr/bin/true"
+# The native app's minimum macOS. Every Mach-O in a Mac runtime must load on it.
+NATIVE_MINIMUM = JSON.parse(File.read(File.join(__dir__, "../src-tauri/tauri.native-vnext-macos.conf.json")))
+    .dig("bundle", "macOS", "minimumSystemVersion")
 
 def assert(condition, message)
     raise message unless condition
@@ -98,11 +99,21 @@ def mac?
     RbConfig::CONFIG["host_os"].include?("darwin")
 end
 
+# A real Mach-O program that runs and exits 0, built to load on macOS `minimum`. The system's own
+# programs need the build Mac's macOS, so they are no stand-in for a runtime binary.
+def mac_program(root, name, minimum)
+    path = File.join(root, name)
+    _, stderr, status = Open3.capture3("cc", "-x", "c", "-", "-mmacosx-version-min=#{minimum}", "-o", path,
+        stdin_data: "int main(void) { return 0; }\n")
+    assert(status.success?, "Could not build a test program for macOS #{minimum}: #{stderr}")
+    File.binread(path)
+end
+
 Dir.mktmpdir("openbot-native-runtime-test-") do |root|
     # An Apple Silicon runtime, signed ad hoc. Run on a Mac: it signs a real Mach-O file.
     if mac?
         source = File.join(root, "mac-input")
-        programs = { MAC_PROGRAM => File.binread(SYSTEM_PROGRAM) }
+        programs = { MAC_PROGRAM => mac_program(root, "floor-program", NATIVE_MINIMUM) }
         records, pin = bundled_tree(source, "aarch64-apple-darwin", MAC_EXECUTABLES, MAC_DATA, programs: programs)
         output = File.join(root, "mac-output")
         stdout, stderr, status = build(source, pin, "aarch64-apple-darwin", "adhoc", output)
@@ -180,6 +191,25 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
         assert(!status.success? && stderr.include?("must be signed") && !File.exist?(File.join(refused, "runtime")),
             "An unsigned Apple Silicon runtime was built")
         puts "PASS an Apple Silicon runtime must be signed"
+
+        # A binary built for a newer macOS than the native minimum cannot load there: the build
+        # refuses the input and names the file and the version it needs.
+        newer = "#{NATIVE_MINIMUM.split('.').first.to_i + 1}.0"
+        floor = File.join(root, "floor-program")
+        too_new = File.join(root, "too-new-program")
+        _, stderr, status = Open3.capture3("vtool", "-set-build-version", "macos", newer, newer, "-replace",
+            "-output", too_new, floor)
+        assert(status.success?, "Could not make a program for macOS #{newer}: #{stderr}")
+        source = File.join(root, "mac-too-new-input")
+        programs = { MAC_PROGRAM => File.binread(too_new), "database/bin/postgres" => File.binread(floor) }
+        _, pin = bundled_tree(source, "aarch64-apple-darwin", MAC_EXECUTABLES, MAC_DATA, programs: programs)
+        refused = File.join(root, "mac-too-new")
+        _, stderr, status = build(source, pin, "aarch64-apple-darwin", "adhoc", refused)
+        assert(!status.success? && stderr.include?("#{MAC_PROGRAM}: #{newer}") &&
+            stderr.include?("native minimum #{NATIVE_MINIMUM}") && !stderr.include?("database/bin/postgres") &&
+            !File.exist?(File.join(refused, "runtime")),
+            "An input with a binary for macOS #{newer} was not refused by name: #{stderr}")
+        puts "PASS an Apple Silicon input with a binary for a newer macOS than the native minimum is refused"
     else
         puts "SKIP the Apple Silicon signing cases need macOS codesign"
     end

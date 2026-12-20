@@ -6,7 +6,8 @@
 #       --sign adhoc|developer-id:IDENTITY|none --out DIR [--label TEXT]
 #
 # Steps (spec section 7.1, steps 1-5):
-#   1. Verify the input: the pinned manifest, then every file's SHA-256 and mode.
+#   1. Verify the input: the pinned manifest, then every file's SHA-256 and mode. On Apple
+#      Silicon, every Mach-O must load on the native app's minimum macOS.
 #   2. Copy it with portable Ruby and drop the guest. The guest policy never enters the runtime.
 #   3. Sign every Mach-O file (Apple Silicon), each with its own entitlements, and check it
 #      (hardened runtime for Developer ID; see sign_mac_tree for ad hoc).
@@ -20,6 +21,7 @@ require "json"
 require "open3"
 require "optparse"
 require "tmpdir"
+require_relative "native_mac_macho"
 require_relative "native_runtime_inventory"
 
 ENTITLEMENTS = File.join(__dir__, "native-runtime-entitlements")
@@ -164,6 +166,10 @@ abort "The bundled manifest is for #{manifest.fetch('target')}, which does not m
     manifest.fetch("target") == target
 input_records = manifest.fetch("files")
 verify_inventory(source, input_records)
+# Every Mach-O must load on the native app's minimum macOS: dyld refuses a binary built for a newer
+# one, and the app would install a runtime it cannot start. rebuild-native-mac-input.rb makes an
+# input that passes.
+check_mac_floor(source, native_mac_minimum, "The input") if target == MAC_TARGET
 
 # Group and others may read the runtime, never write it: Desktop refuses a writable resource.
 File.umask(0o022)
