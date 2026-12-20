@@ -59,10 +59,10 @@ jobs:
       contents: read
       # To rerun the run's failed jobs.
       actions: write
-      # To find the culprit commit's pull request.
-      pull-requests: read
-      # To comment on that pull request (a pull request's comments are an issue's).
-      issues: write
+      # To find the culprit commit's pull request, and comment on it. `gh pr comment` is GraphQL's
+      # addComment on the pull request, which needs pull-requests write: issues write is refused with
+      # "Resource not accessible by integration" (scripts/token-permissions.test.ts).
+      pull-requests: write
     steps:
       # The commit this file came from, never `main`, which can move on before this step runs
       # (scripts/workflow-script-commit.test.ts).
