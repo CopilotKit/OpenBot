@@ -3912,6 +3912,109 @@ pub fn terms(cli: &PinnedCli, limits: Limits, cancel: &Cancel) -> Result<Terms, 
     normalize_terms(code, &bytes)
 }
 
+/// The evaluation agreement for the native Self-Contained runtime: `onboard local-terms`'s answer,
+/// in its shape, without its Docker preflight, since native runs no container engine.
+pub const NATIVE_TERMS_ARGUMENTS: [&str; 4] = ["local", "native-license", "--terms", "--json"];
+
+/// `NATIVE_TERMS_ARGUMENTS` against the installed CLI, after any call already running.
+pub fn native_terms_installed(attempt: &str) -> Result<Terms, Failure> {
+    let attempt = Attempt::register(attempt);
+    one_at_a_time(&attempt.0, Limits::for_action(Action::Status), |limits| {
+        let cli = installed()?;
+        let (code, bytes) = execute(&cli, &NATIVE_TERMS_ARGUMENTS, None, limits, &attempt.0)?;
+        normalize_terms(code, &bytes)
+    })
+}
+
+/**
+`local native-license`: the 30-day local evaluation licence for the native Self-Contained runtime,
+written by the CLI into `license_file` and never printed. With `previous`, it renews that licence,
+as `local renew` renews a stack's. The agreement version is passed only when the person accepted it
+in OpenBot's window (`renew_arguments` says why).
+*/
+pub fn native_license_arguments<'a>(
+    license_file: &'a str,
+    previous: Option<&'a str>,
+    accepted: Option<&'a EulaVersion>,
+) -> Vec<&'a str> {
+    let mut arguments = vec!["local", "native-license", "--license-file", license_file];
+    if let Some(previous) = previous {
+        arguments.extend(["--previous-license-file", previous]);
+    }
+    if let Some(version) = accepted {
+        arguments.extend(["--accept-eula-version", version.as_str()]);
+    }
+    arguments.push("--json");
+    arguments
+}
+
+/// How `local native-license` ended, when it ended as its contract says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NativeLicense {
+    /// The licence is in the file.
+    Written,
+    /// Nothing was requested or written; `reason` is the CLI's (`authentication_required`,
+    /// `eula_acceptance_required`, ...).
+    Blocked { reason: String },
+}
+
+/// `local native-license`'s one line of JSON: 0 `completed` with the file written, 2 `blocked`.
+pub fn normalize_native_license(exit_code: i32, stdout: &[u8]) -> Result<NativeLicense, Failure> {
+    if exit_code != 0 && exit_code != 2 {
+        return Err(Failure::UnexpectedExit);
+    }
+    if stdout.len() > MAX_OUTPUT {
+        return Err(Failure::OutputLimit);
+    }
+    let text_out = std::str::from_utf8(stdout).map_err(|_| Failure::InvalidJson)?;
+    let wire: Value = serde_json::from_str(text_out.trim()).map_err(|_| Failure::InvalidJson)?;
+    let wire = object(&wire)?;
+    if wire.get("command").and_then(Value::as_str) != Some("local native-license") {
+        return Err(Failure::UnexpectedCommand);
+    }
+    match (exit_code, wire.get("status").and_then(Value::as_str)) {
+        (0, Some("completed"))
+            if wire
+                .get("license")
+                .and_then(|license| license.get("licenseFileWritten"))
+                .and_then(Value::as_bool)
+                == Some(true) =>
+        {
+            Ok(NativeLicense::Written)
+        }
+        (2, Some("blocked")) => Ok(NativeLicense::Blocked {
+            reason: wire
+                .get("nextAction")
+                .and_then(|next| next.get("reason"))
+                .and_then(Value::as_str)
+                .filter(|reason| reason.len() <= 64)
+                .ok_or(Failure::ContractMismatch)?
+                .to_owned(),
+        }),
+        _ => Err(Failure::ContractMismatch),
+    }
+}
+
+/// `local native-license` against the installed CLI, after any call already running.
+pub fn native_license_installed(
+    attempt: &str,
+    license_file: &std::path::Path,
+    previous: Option<&std::path::Path>,
+    accepted: Option<&EulaVersion>,
+) -> Result<NativeLicense, Failure> {
+    let license_file = license_file.to_str().ok_or(Failure::Spawn)?;
+    let previous = previous
+        .map(|path| path.to_str().ok_or(Failure::Spawn))
+        .transpose()?;
+    let attempt = Attempt::register(attempt);
+    one_at_a_time(&attempt.0, Limits::for_renew(), |limits| {
+        let cli = installed()?;
+        let arguments = native_license_arguments(license_file, previous, accepted);
+        let (code, bytes) = execute(&cli, &arguments, None, limits, &attempt.0)?;
+        normalize_native_license(code, &bytes)
+    })
+}
+
 /// `local connect` in `installation`, the folder `local setup` created the stack for.
 pub fn connect(
     cli: &PinnedCli,
@@ -8920,6 +9023,51 @@ mod tests {
         );
         // The attempt is gone however the call ended.
         assert!(!in_flight().iter().any(|(id, _, _)| id == "no-cli-attempt"));
+    }
+
+    #[test]
+    fn native_license_reads_only_its_own_contract() {
+        let accepted = EulaVersion::parse("2026-01").unwrap();
+        assert_eq!(
+            native_license_arguments("/l", Some("/p"), Some(&accepted)),
+            [
+                "local",
+                "native-license",
+                "--license-file",
+                "/l",
+                "--previous-license-file",
+                "/p",
+                "--accept-eula-version",
+                "2026-01",
+                "--json"
+            ]
+        );
+        assert_eq!(
+            native_license_arguments("/l", None, None),
+            ["local", "native-license", "--license-file", "/l", "--json"]
+        );
+        let written = br#"{"version":1,"command":"local native-license","status":"completed","license":{"licenseFileWritten":true,"renewed":true},"nextAction":null,"error":null,"diagnostics":[]}"#;
+        assert_eq!(
+            normalize_native_license(0, written),
+            Ok(NativeLicense::Written)
+        );
+        let blocked = br#"{"version":1,"command":"local native-license","status":"blocked","license":null,"nextAction":{"reason":"authentication_required"},"error":null,"diagnostics":[]}"#;
+        assert_eq!(
+            normalize_native_license(2, blocked),
+            Ok(NativeLicense::Blocked {
+                reason: "authentication_required".into()
+            })
+        );
+        // A completed run that wrote nothing, another command's answer, or any other exit is never
+        // taken as a licence.
+        let unwritten = br#"{"version":1,"command":"local native-license","status":"completed","license":{"licenseFileWritten":false},"nextAction":null,"error":null,"diagnostics":[]}"#;
+        assert!(normalize_native_license(0, unwritten).is_err());
+        let other = br#"{"version":1,"command":"local renew","status":"completed","license":{"licenseFileWritten":true},"nextAction":null,"error":null,"diagnostics":[]}"#;
+        assert!(normalize_native_license(0, other).is_err());
+        assert_eq!(
+            normalize_native_license(1, written),
+            Err(Failure::UnexpectedExit)
+        );
     }
 
     #[test]

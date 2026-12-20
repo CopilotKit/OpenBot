@@ -4,6 +4,7 @@ use crate::{
     on_setup_page, Shell,
 };
 use openbot_desktop_lib::{
+    local_eval,
     native_operator_license::{Status, Verifier},
     problem::Problem,
 };
@@ -58,6 +59,132 @@ pub(super) async fn native_operator_license_import<R: tauri::Runtime>(
     })
     .await
     .map_err(|_| could_not_check())?
+}
+
+/**
+The native Self-Contained account step's licence, as Regular's account step gets one: the 30-day
+local evaluation licence from CopilotKit, for the account the person signed in with, under the
+agreement they accepted in the window (`accepted_eula_version`, only ever from their click). A held
+evaluation licence is renewed rather than replaced. Imported into the native licence store, where
+Start reads it, exactly as a pasted operator licence is.
+*/
+#[tauri::command]
+pub(super) async fn native_evaluation_license<R: tauri::Runtime>(
+    window: WebviewWindow<R>,
+    attempt: String,
+    accepted_eula_version: Option<String>,
+) -> Result<Status, Problem> {
+    require_setup_page(&window)?;
+    let accepted = accepted_eula_version
+        .as_deref()
+        .map(local_eval::EulaVersion::parse)
+        .transpose()
+        .map_err(|_| Problem::refusal("OpenBot could not read the accepted agreement."))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let (root, verifier) = prepared_license(&window)?.ok_or_else(|| {
+            Problem::refusal("Prepare the native installation before getting a license.")
+        })?;
+        // Renew any held evaluation licence, whatever is left of it: Ops renews one it issued
+        // even after it has expired.
+        let previous = verifier
+            .held_evaluation(&root, None)?
+            .map(|(held, _)| held.token);
+        match obtain_evaluation_license(
+            &root,
+            &verifier,
+            previous.as_ref(),
+            accepted.as_ref(),
+            &attempt,
+        )? {
+            Obtained::Imported(status) => Ok(status),
+            Obtained::Blocked(reason) => Err(blocked_problem(&reason)),
+        }
+    })
+    .await
+    .map_err(|_| could_not_check())?
+}
+
+/// What asking the CLI for an evaluation licence came to.
+pub(super) enum Obtained {
+    Imported(Status),
+    /// The CLI requested nothing: the reason it gave.
+    Blocked(String),
+}
+
+/**
+Ask the bundled CLI for an evaluation licence (`local native-license`), renewing `previous` when
+given, and import what it wrote. The licence passes through a private folder in the installation
+only for the CLI's write, and both files are removed whatever happens.
+*/
+pub(super) fn obtain_evaluation_license(
+    root: &Path,
+    verifier: &Verifier,
+    previous: Option<&Zeroizing<String>>,
+    accepted: Option<&local_eval::EulaVersion>,
+    attempt: &str,
+) -> Result<Obtained, Problem> {
+    let exchange = root.join(".evaluation-license");
+    native_lifecycle::create_private(&exchange, true)?;
+    let license_file = exchange.join("license");
+    let previous_file = exchange.join("previous");
+    let clear = || {
+        let _ = std::fs::remove_file(&license_file);
+        let _ = std::fs::remove_file(&previous_file);
+    };
+    clear();
+    let result = (|| {
+        if let Some(previous) = previous {
+            let mut file = native_lifecycle::private_record(&previous_file)?;
+            std::io::Write::write_all(&mut file, previous.as_bytes())
+                .map_err(|_| could_not_get())?;
+        }
+        let outcome = local_eval::native_license_installed(
+            attempt,
+            &license_file,
+            previous.map(|_| previous_file.as_path()),
+            accepted,
+        )
+        .map_err(|failure| {
+            log::warn!("[licence] native evaluation licence not obtained: {failure:?}");
+            could_not_get()
+        })?;
+        match outcome {
+            local_eval::NativeLicense::Blocked { reason } => {
+                log::warn!("[licence] native evaluation licence blocked: {reason}");
+                Ok(Obtained::Blocked(reason))
+            }
+            local_eval::NativeLicense::Written => {
+                let token = Zeroizing::new(
+                    std::fs::read_to_string(&license_file).map_err(|_| could_not_get())?,
+                );
+                let status = verifier.import(root, token, None)?;
+                log::info!(
+                    "[licence] native evaluation licence {}",
+                    if previous.is_some() {
+                        "renewed"
+                    } else {
+                        "issued"
+                    }
+                );
+                Ok(Obtained::Imported(status))
+            }
+        }
+    })();
+    clear();
+    result
+}
+
+fn blocked_problem(reason: &str) -> Problem {
+    Problem::refusal(match reason {
+        "authentication_required" => "Sign in to CopilotKit, then try again.",
+        "eula_acceptance_required" => "Accept the current evaluation agreement, then try again.",
+        "eula_unavailable" => "No evaluation agreement is available right now. Contact CopilotKit.",
+        _ => "CopilotKit did not issue an evaluation license. Try again.",
+    })
+}
+
+fn could_not_get() -> Problem {
+    Problem::refusal("OpenBot could not get an evaluation license from CopilotKit.")
 }
 
 fn require_setup_page<R: tauri::Runtime>(window: &WebviewWindow<R>) -> Result<(), Problem> {

@@ -14224,12 +14224,18 @@ async fn sign_in_to_copilotkit<R: tauri::Runtime>(
     attempt: String,
     switch_account: Option<bool>,
 ) -> Result<local_eval::AccountSignIn, local_eval::Failure> {
-    need_legacy_local_eval(&app, None)?;
+    // Native Self-Contained signs in as Regular does, for its evaluation licence, with no engine.
+    let native = native_account(&app)?;
+    if !native {
+        need_legacy_local_eval(&app, None)?;
+    }
     let switch_account = switch_account == Some(true);
     let root = selected_root_or_default(&app);
     let started_app = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        know_cli_engine(&root);
+        if !native {
+            know_cli_engine(&root);
+        }
         // The person is in their browser for as long as this takes, minutes at times.
         log::info!("[account] browser sign-in started");
         desktop_telemetry::sign_in_started(&started_app);
@@ -14357,6 +14363,10 @@ async fn local_eval_terms(
     attempt: String,
     renewal: Option<bool>,
 ) -> Result<local_eval::Terms, local_eval::Failure> {
+    // Native Self-Contained reads the same agreement with no engine to wait for or measure.
+    if native_account(&app)? {
+        return native_terms(app, attempt).await;
+    }
     need_legacy_local_eval(&app, None)?;
     let renewal = renewal.unwrap_or(false);
     // Asked from a window that is not on screen, it is the Account step's wait asking again, never
@@ -14420,6 +14430,28 @@ fn selected_root_or_default<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Pat
     let shell = app.state::<Shell>();
     let selected = shell.selected_root.lock().unwrap().clone();
     selected.unwrap_or_else(stack::default_root)
+}
+
+/// The agreement for the native evaluation licence (`local_eval::native_terms_installed`).
+async fn native_terms(
+    app: tauri::AppHandle,
+    attempt: String,
+) -> Result<local_eval::Terms, local_eval::Failure> {
+    let terms =
+        tauri::async_runtime::spawn_blocking(move || local_eval::native_terms_installed(&attempt))
+            .await
+            .map_err(|_| local_eval::Failure::Spawn)?;
+    desktop_telemetry::finish_account_check(&app, terms)
+}
+
+/// The native Self-Contained build on its own installation: its account step signs in and reads
+/// the agreement for the evaluation licence (`native_evaluation_license`), with no engine.
+fn native_account<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<bool, local_eval::Failure> {
+    Ok(native_host(app)
+        .map_err(|_| local_eval::Failure::Unverified)?
+        .is_some())
 }
 
 fn need_legacy_local_eval<R: tauri::Runtime>(
@@ -18034,6 +18066,7 @@ fn main() {
             page_error,
             native_operator_license_commands::native_operator_license_status,
             native_operator_license_commands::native_operator_license_import,
+            native_operator_license_commands::native_evaluation_license,
             local_eval_terms,
             connect_copilotkit_apps,
             connect_local_eval,

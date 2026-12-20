@@ -69,7 +69,8 @@ fn operator_license_ipc_preserves_the_owned_installation() {
         .invoke_handler(tauri::generate_handler![
             default_root,
             native_operator_license_commands::native_operator_license_status,
-            native_operator_license_commands::native_operator_license_import
+            native_operator_license_commands::native_operator_license_import,
+            native_operator_license_commands::native_evaluation_license
         ])
         .build(context)
         .unwrap();
@@ -138,7 +139,7 @@ fn operator_license_ipc_preserves_the_owned_installation() {
         status().unwrap(),
         serde_json::json!({ "status": "missing" })
     );
-    for invalid in ["forged", "local-eval", "expired"] {
+    for invalid in ["forged", "unknown-purpose", "expired"] {
         assert!(import(invalid).is_err(), "{invalid} should be refused");
     }
     let outside = home.join("OpenBot");
@@ -178,6 +179,90 @@ fn operator_license_ipc_preserves_the_owned_installation() {
         "the persistent binding survives a missing token"
     );
     assert_eq!(import("renewal").unwrap()["status"], "valid");
+
+    // The account step's licence: the pinned CLI's `local native-license` writes the evaluation
+    // licence CopilotKit issued, and the setup IPC imports it into the same store.
+    let cli = home.join("cli");
+    fs::create_dir_all(&cli).unwrap();
+    let script = cli.join("copilotkit.sh");
+    fs::write(
+        &script,
+        format!(
+            r#"printf '%s\n' "$@" > '{calls}'
+license=; previous=
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --license-file) license="$2"; shift ;;
+        --previous-license-file) previous="$2"; shift ;;
+    esac
+    shift
+done
+if [ -f '{blocked}' ]; then
+    printf '%s\n' '{{"version":1,"command":"local native-license","status":"blocked","license":null,"nextAction":{{"reason":"eula_acceptance_required"}},"error":null,"diagnostics":[]}}'
+    exit 2
+fi
+if [ -n "$previous" ]; then cp "$previous" '{seen_previous}'; fi
+cp '{token}' "$license"
+printf '%s\n' '{{"version":1,"command":"local native-license","status":"completed","license":{{"licenseFileWritten":true,"renewed":false}},"nextAction":null,"error":null,"diagnostics":[]}}'
+"#,
+            calls = cli.join("calls").display(),
+            blocked = cli.join("blocked").display(),
+            seen_previous = cli.join("previous").display(),
+            token = fixture.join("local-eval").display(),
+        ),
+    )
+    .unwrap();
+    let digest = |path: &std::path::Path| format!("{:x}", Sha256::digest(fs::read(path).unwrap()));
+    std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_PROGRAM", "/bin/sh");
+    std::env::set_var(
+        "OPENBOT_DEV_LOCAL_EVAL_PROGRAM_SHA256",
+        digest(std::path::Path::new("/bin/sh")),
+    );
+    std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_ENTRY", &script);
+    std::env::set_var("OPENBOT_DEV_LOCAL_EVAL_ENTRY_SHA256", digest(&script));
+    let evaluation = |accepted: Option<&str>| {
+        invoke(
+            "native_evaluation_license",
+            serde_json::json!({ "attempt": uuid::Uuid::new_v4().to_string(), "acceptedEulaVersion": accepted }),
+        )
+    };
+    let calls = || fs::read_to_string(cli.join("calls")).unwrap();
+    // The operator licence held is not an evaluation licence: a new one is requested, under the
+    // agreement the person accepted.
+    assert_eq!(evaluation(Some("2026-01")).unwrap()["status"], "valid");
+    assert!(
+        calls().starts_with("local\nnative-license\n--license-file\n")
+            && !calls().contains("--previous-license-file")
+            && calls().ends_with("--accept-eula-version\n2026-01\n--json\n"),
+        "{}",
+        calls()
+    );
+    assert_eq!(
+        openbot_desktop_lib::vault::recall(&root, "NATIVE_OPERATOR_LICENSE")
+            .unwrap()
+            .unwrap(),
+        fs::read_to_string(fixture.join("local-eval")).unwrap(),
+        "the evaluation licence is held"
+    );
+    // Held, it is renewed: the CLI gets it as the previous licence, and never the exchange left.
+    assert_eq!(evaluation(None).unwrap()["status"], "valid");
+    assert!(calls().contains("--previous-license-file\n"), "{}", calls());
+    assert_eq!(
+        fs::read_to_string(cli.join("previous")).unwrap(),
+        fs::read_to_string(fixture.join("local-eval")).unwrap()
+    );
+    assert!(fs::read_dir(root.join(".evaluation-license"))
+        .unwrap()
+        .next()
+        .is_none());
+    // CopilotKit asks for the current agreement: nothing changes and the person is told.
+    let held = fs::read(&secret).unwrap();
+    fs::write(cli.join("blocked"), "").unwrap();
+    let refused = evaluation(None);
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(fs::read(&secret).unwrap(), held);
+    fs::remove_file(cli.join("blocked")).unwrap();
+
     let configuration = home.join("desktop-config");
     desktop_connected::use_for_test(
         app.handle(),
