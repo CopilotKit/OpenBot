@@ -223,13 +223,13 @@ test("the native Mac build compiles in its parts policy, carries no native-vnext
     }),
   ]);
   // The native overlay adds no resources: nothing native is packaged beside the app. Its only
-  // change is the minimum macOS: 13.5, the lowest the runtime it downloads runs on (QEMU and its
-  // libraries are built from source for macOS 13.5, the floor the stock app's bundled Node sets).
-  // build-native-runtime.rb refuses a runtime input with a binary that needs a newer macOS than
-  // this. Not the build Mac's own version: the app itself runs on what the stock app does.
+  // change is the minimum macOS: 15.0, the lowest proven on a real Mac with the runtime it
+  // downloads (QEMU and its libraries are built from source for it). build-native-runtime.rb
+  // refuses a runtime input with a binary that needs a newer macOS than this, or that calls a
+  // system API newer than it. Not the build Mac's own version.
   expect(
     JSON.parse(real("src-tauri/tauri.native-vnext-macos.conf.json")),
-  ).toEqual({ bundle: { macOS: { minimumSystemVersion: "13.5" } } });
+  ).toEqual({ bundle: { macOS: { minimumSystemVersion: "15.0" } } });
   const overlay = JSON.parse(readFileSync(join(dir, PINNED_OVERLAY), "utf8"));
   const stock = JSON.parse(real("src-tauri/tauri.macos-signing.conf.json"));
   // The stock key and archives; only the feed is the native one, never the stock or GitHub feed.

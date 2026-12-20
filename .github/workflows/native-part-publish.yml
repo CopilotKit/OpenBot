@@ -190,9 +190,9 @@ jobs:
     needs: check
     if: inputs.part == 'runtime' && inputs.mode == 'publish' && inputs.host_target == 'aarch64-apple-darwin'
     environment: macos-signing
-    # The runtime's binaries load on macOS 13.5, the native app's minimum, and none comes from
-    # Homebrew; build-native-runtime.rb refuses an input that breaks either (rebuild-native-mac-input.rb
-    # makes one that passes).
+    # The runtime's binaries load on macOS 15.0, the native app's minimum, call no system API newer
+    # than it, and none comes from Homebrew; build-native-runtime.rb refuses an input that breaks
+    # any of these (rebuild-native-mac-input.rb makes one that passes).
     runs-on: depot-macos-27
     timeout-minutes: 90
     permissions:
