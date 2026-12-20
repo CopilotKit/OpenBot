@@ -1372,7 +1372,9 @@ describe.skipIf(!asked)("the native Self-Contained license step", () => {
             return `${x},${y} ${hit?.tagName.toLowerCase()}.${hit?.className}`;
           });
       }, points);
-      console.log(`top-strip presses that do not drag: ${JSON.stringify(missed)}`);
+      console.log(
+        `top-strip presses that do not drag: ${JSON.stringify(missed)}`,
+      );
       expect(missed).toEqual([]);
     } finally {
       await page.close();
