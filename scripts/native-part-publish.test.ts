@@ -1156,13 +1156,16 @@ puts "{}"
   const live = JSON.stringify({ version: "2.1.0", platforms: {} });
 
   test("the step is told whether this is the target's first feed", () => {
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the workflow's own expression, unexpanded.
     expect(step?.env?.FIRST_ON_CHANNEL).toBe("${{ inputs.first_on_channel }}");
   });
 
   test("a live feed at a higher version is never replaced", async () => {
     const result = await publish({ live, firstOnChannel: false });
     expect(result.code).not.toBe(0);
-    expect(result.stderr).toContain("The feed serves 2.1.0; 2.0.0 is not higher");
+    expect(result.stderr).toContain(
+      "The feed serves 2.1.0; 2.0.0 is not higher",
+    );
     expect(result.served).toBe(live);
   });
 
@@ -1172,7 +1175,8 @@ puts "{}"
       // What a rollback leaves: the live feed served 2.0.0 again, and the run green.
       expect({ served: result.served, stdout: result.stdout }).toEqual({
         served: live,
-        stdout: "Uploaded native/desktop/aarch64-apple-darwin/2.0.0/OpenBot.app.tar.gz\n",
+        stdout:
+          "Uploaded native/desktop/aarch64-apple-darwin/2.0.0/OpenBot.app.tar.gz\n",
       });
       expect(result.code).not.toBe(0);
       expect(result.stderr).toContain(
@@ -1182,7 +1186,11 @@ puts "{}"
 
   for (const status of [403, 404])
     test(`a target's first feed goes out when the dispatch says so and the feed answers ${status}`, async () => {
-      const result = await publish({ live: null, status, firstOnChannel: true });
+      const result = await publish({
+        live: null,
+        status,
+        firstOnChannel: true,
+      });
       expect(result.stderr).toBe("");
       expect(result.code).toBe(0);
       expect(result.stdout).toContain(
@@ -1524,6 +1532,7 @@ describe("the desktop feed takes only a release build of the version it offers",
         step.uses?.startsWith("actions/upload-artifact@") &&
         step.if === collect?.if,
     );
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the workflow's own expression, unexpanded.
     expect(upload?.with?.name).toBe("${{ steps.collect.outputs.name }}");
     return {
       name: interpolate(upload?.with?.name ?? "", {
