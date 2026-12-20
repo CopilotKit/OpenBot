@@ -37,9 +37,9 @@ fn self_contained_preflight_uses_its_own_root_and_never_asks_an_engine() {
     fs::write(&source, "fn main() {}").unwrap();
     test_support::compile_fixture(&source, &program);
     let service_digest = format!("{:x}", Sha256::digest(fs::read(&program).unwrap()));
-    let run = |profile, provider: Option<&str>| {
+    let run = |host, provider: Option<&str>| {
         let shell = Shell::default();
-        assert!(shell.native_vnext.set(profile).is_ok());
+        assert!(shell.native_host.set(host).is_ok());
         let mut context = tauri::test::mock_context(tauri::test::noop_assets());
         if let Some(provider) = provider {
             context.config_mut().identifier =
@@ -111,8 +111,8 @@ fn self_contained_preflight_uses_its_own_root_and_never_asks_an_engine() {
                 !expected.exists(),
                 "preflight must not create an installation"
             );
-        } else if root.is_ok() {
-            assert_eq!(root.unwrap(), serde_json::json!(legacy));
+        } else if let Ok(root) = root {
+            assert_eq!(root, serde_json::json!(legacy));
             let configured =
                 invoke("already_configured", serde_json::json!({"root": legacy})).unwrap();
             assert!(configured.get("nativeMacFreshSetup").is_none());
@@ -167,13 +167,21 @@ fn self_contained_preflight_uses_its_own_root_and_never_asks_an_engine() {
         .unwrap();
         fs::write(bundle.join("manifest.json"), &manifest).unwrap();
         let pin = format!("{:x}", Sha256::digest(&manifest));
-        run(
-            native_vnext::Profile::verify(&bundle, &pin).map(Some),
-            Some(provider),
-        );
-        fs::remove_file(bundle.join(database)).unwrap();
-        run(native_vnext::Profile::verify(&bundle, &pin).map(Some), None);
+        let host = native_vnext::testing::host(provider);
+        let runtime = native_vnext::testing::activate(&host, &bundle, &pin);
+        run(Ok(Some(host)), Some(provider));
+        // A damaged runtime leaves the build native; it is refused where it would run.
+        fs::remove_file(runtime.join(database)).unwrap();
+        assert!(native_vnext::Runtime::active(&native_vnext::testing::host(provider)).is_err());
     }
+    // A native build whose parts policy cannot be read stays native and says so.
+    run(
+        Err(Problem::with(
+            "OpenBot cannot verify the bundled native package.",
+            "the compiled parts policy does not match the digest the build recorded",
+        )),
+        None,
+    );
     fs::remove_dir_all(&home).unwrap();
 }
 
@@ -325,18 +333,18 @@ impl NativeFixture {
         .unwrap();
         fs::write(bundle.join("manifest.json"), &manifest).unwrap();
         let pin = format!("{:x}", Sha256::digest(&manifest));
+        // The active runtime, where the parts store keeps it.
+        let host = native_vnext::testing::host("embedded-postgres");
+        let bundle = native_vnext::testing::activate(&host, &bundle, &pin);
         // Prepared as Prepare publishes it, with an operator license imported.
-        let root = native_vnext::Profile::verify(&bundle, &pin)
-            .unwrap()
-            .root(None)
-            .unwrap();
+        let root = host.root(None).unwrap();
         fs::create_dir_all(root.join("postgres")).unwrap();
         let record = root.join(".openbot-native-vnext.json");
         fs::write(
             &record,
             serde_json::to_vec(&serde_json::json!({
                 "version": 1, "provider": "embedded-postgres",
-                "manifest_sha256": pin, "installation_id": uuid::Uuid::new_v4().to_string()
+                "manifest_sha256": pin.clone(), "installation_id": uuid::Uuid::new_v4().to_string()
             }))
             .unwrap(),
         )
@@ -362,8 +370,9 @@ impl NativeFixture {
     /// A fresh run of the native app over this installation: nothing started yet, no floor known.
     fn app(&self) -> tauri::App<tauri::test::MockRuntime> {
         let shell = Shell::default();
-        let profile = native_vnext::Profile::verify(&self.bundle, &self.pin);
-        assert!(shell.native_vnext.set(profile.map(Some)).is_ok());
+        native_vnext::Runtime::verify(&self.bundle, &self.pin, "embedded-postgres").unwrap();
+        let host = native_vnext::testing::host("embedded-postgres");
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
         let mut context = tauri::test::mock_context(tauri::test::noop_assets());
         context.config_mut().identifier =
             "ai.copilotkit.openbot.desktop.native.embedded-postgres".into();
@@ -496,6 +505,105 @@ fn a_raised_security_floor_stops_a_running_native_installation() {
     );
 }
 
+/// The back end's own Start (`native_intelligence_command`, the one local_eval drives) keeps the
+/// update rules the full Start keeps (spec §6):
+/// 1. A complete snapshot left by an update that stopped part way is put back before the back end
+///    runs. Otherwise the back end takes writes on the half-migrated database, and the next full
+///    Start puts the old snapshot back over them.
+/// 2. A runtime that has not yet migrated this database (it is not the one the installation is
+///    pinned to) does not start here, where no snapshot is taken and nothing can roll back. That is
+///    the full Start's work.
+#[test]
+fn a_backend_only_start_puts_back_an_interrupted_update_and_never_migrates_unsnapshotted() {
+    if test_support::isolated_process(
+        "native_preflight_tests::a_backend_only_start_puts_back_an_interrupted_update_and_never_migrates_unsnapshotted",
+    ) {
+        return;
+    }
+    let fixture = NativeFixture::new("native-backend-start-update");
+    let start = |app: &tauri::App<tauri::test::MockRuntime>| {
+        tauri::async_runtime::block_on(native_intelligence_command(
+            app.handle().clone(),
+            None,
+            local_eval::Action::Start,
+            None,
+        ))
+    };
+
+    // 1. An update took its snapshot, began migrating, and the app died before it finished.
+    let marker = fixture.root.join("postgres").join("fixture-marker");
+    fs::write(&marker, "before the update").unwrap();
+    native_snapshot::take(&fixture.root).unwrap();
+    fs::write(&marker, "half migrated by the interrupted update").unwrap();
+    assert!(native_snapshot::interrupted(&fixture.root));
+    let app = fixture.app();
+    let started = start(&app);
+    let said = started
+        .as_ref()
+        .map(|_| "started")
+        .map_err(|problem| (&problem.said, &problem.detail));
+    let interrupted = native_snapshot::interrupted(&fixture.root);
+    let data = fs::read_to_string(&marker).unwrap();
+    println!("backend Start over an interrupted update: {said:?}; snapshot still complete: {interrupted}; database: {data:?}");
+    assert!(
+        !interrupted,
+        "the backend Start left the interrupted update's snapshot to be put back over its writes later"
+    );
+    assert_eq!(data, "before the update", "the snapshot was not put back");
+    assert!(started.is_ok(), "backend Start failed: {said:?}");
+    tauri::async_runtime::block_on(native_intelligence_command(
+        app.handle().clone(),
+        None,
+        local_eval::Action::Stop,
+        None,
+    ))
+    .unwrap();
+    assert!(fixture.running().is_empty());
+    fixture.forget_processes();
+
+    // 2. A newer runtime is active (an update check made it ready, or the active one failed its
+    // check and was selected again), but the database was last migrated by the fixture's runtime.
+    let host = native_vnext::testing::host("embedded-postgres");
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(&fs::read(fixture.bundle.join("manifest.json")).unwrap()).unwrap();
+    manifest["intelligence_commit"] = "b52a20fcccad2ae508f3c9ce909087c64854b559".into();
+    let manifest = serde_json::to_vec(&manifest).unwrap();
+    let newer = format!("{:x}", Sha256::digest(&manifest));
+    assert_ne!(newer, fixture.pin);
+    let tree = native_vnext::testing::activate_copy(&host, &fixture.bundle, &newer);
+    fs::write(tree.join("manifest.json"), &manifest).unwrap();
+    assert_eq!(
+        native_vnext::Runtime::active(&host)
+            .unwrap()
+            .unwrap()
+            .manifest_sha256(),
+        newer
+    );
+    let app = fixture.app();
+    let started = start(&app);
+    let said = started
+        .as_ref()
+        .map(|_| "started")
+        .map_err(|problem| (&problem.said, &problem.detail));
+    let pinned = native_lifecycle::pinned_runtime(&fixture.root, &host).unwrap();
+    let running = fixture.running();
+    println!(
+        "backend Start on a runtime new to this database: {said:?}; pinned to the newer runtime: {}; snapshot taken: {}; running: {running:?}",
+        pinned.as_deref() == Some(newer.as_str()),
+        native_snapshot::interrupted(&fixture.root)
+    );
+    assert_eq!(
+        pinned.as_deref(),
+        Some(fixture.pin.as_str()),
+        "the backend Start migrated the database to a new runtime with no snapshot to roll back to"
+    );
+    assert!(
+        started.is_err(),
+        "a runtime new to this database started without a snapshot"
+    );
+    assert!(running.is_empty() && !native_owned(&app));
+}
+
 /// A Start that read the floor before it rose must not launch once it holds the startup lock. The
 /// floor's stop runs once per run, and while that Start waits for the lock nothing of the
 /// installation runs yet, so the stop finds nothing to stop; a Start that then launched left the
@@ -589,9 +697,9 @@ type AssetRequests = std::sync::Arc<std::sync::Mutex<Vec<(Option<u64>, u64)>>>;
 
 const STOP_FIXTURE_ETAG: &str = "\"stop-fixture-guest\"";
 
-/// A loopback HTTPS guest source, trusted only through `OPENBOT_TEST_NATIVE_GUEST_CA`: it serves
-/// `descriptor` whole and trickles `asset`, resuming a range under its strong tag, as CloudFront
-/// does.
+/// A loopback HTTPS guest source, trusted only through its own root, `<home>/tls/ca.pem` (a test
+/// parts policy's `proof_root_ca`): it serves `descriptor` whole at `/descriptor.json` and
+/// trickles `asset` at any other path, resuming a range under its strong tag, as CloudFront does.
 fn trickling_guest_source(
     home: &Path,
     descriptor: impl Fn(&str) -> Vec<u8> + Send + Sync + 'static,
@@ -676,7 +784,6 @@ fn trickling_guest_source(
     openssl(&[
         "pkcs8", "-topk8", "-nocrypt", "-in", "leaf.key", "-outform", "DER", "-out", "leaf.p8",
     ]);
-    std::env::set_var("OPENBOT_TEST_NATIVE_GUEST_CA", tls.join("ca.pem"));
     let config = std::sync::Arc::new(
         rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(
             rustls::crypto::ring::default_provider(),
@@ -818,38 +925,49 @@ fn stop_and_quit_end_a_first_start_guest_download_at_once() {
     let asset: Vec<u8> = (0..16u32 << 20).map(|index| (index % 251) as u8).collect();
     let asset_sha = format!("{:x}", Sha256::digest(&asset));
     let asset_bytes = asset.len() as u64;
-    let key = ring::signature::Ed25519KeyPair::from_pkcs8(
-        ring::signature::Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new())
-            .unwrap()
-            .as_ref(),
-    )
-    .unwrap();
+    let key = std::sync::Arc::new(
+        ring::signature::Ed25519KeyPair::from_pkcs8(
+            ring::signature::Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new())
+                .unwrap()
+                .as_ref(),
+        )
+        .unwrap(),
+    );
     let codec = base64::engine::general_purpose::STANDARD;
     let public = codec.encode(key.public_key());
+    let sign = {
+        let key = key.clone();
+        move |payload: &[u8]| {
+            serde_json::to_vec(&serde_json::json!({
+                "payload": codec.encode(payload),
+                "signature": codec.encode(key.sign(payload)),
+            }))
+            .unwrap()
+        }
+    };
     let sign_sha = asset_sha.clone();
+    let sign_guest = sign.clone();
     let (origin, requests) = trickling_guest_source(
         &home,
         move |origin| {
-            let payload = serde_json::to_vec(&serde_json::json!({
-                "kind": "openbot-native-guest", "version": 1, "sequence": 1,
-                "minimum_eligible_sequence": 1, "channel": "stop-fixture",
-                "host_target": "aarch64-apple-darwin", "guest_target": "aarch64-unknown-linux-gnu",
-                "compatibility": {"minimum_launcher": 1, "firmware": "uefi-v1",
-                    "boot_policy": "boot-v1", "data_layout": "data-v1"},
-                "asset": {"byte_length": asset_bytes, "sha256": sign_sha,
-                    "uri": format!("{origin}/asset.qcow2")}
-            }))
-            .unwrap();
-            serde_json::to_vec(&serde_json::json!({
-                "payload": codec.encode(&payload),
-                "signature": codec.encode(key.sign(&payload)),
-            }))
-            .unwrap()
+            sign_guest(
+                &serde_json::to_vec(&serde_json::json!({
+                    "kind": "openbot-native-part", "version": 1, "part": "guest", "sequence": 1,
+                    "minimum_eligible_sequence": 1, "channel": "stop-fixture",
+                    "host_target": "aarch64-apple-darwin",
+                    "guest_target": "aarch64-unknown-linux-gnu",
+                    "compatibility": {"minimum_launcher": 1, "firmware": "uefi-v1",
+                        "boot_policy": "boot-v1", "data_layout": "data-v1"},
+                    "asset": {"byte_length": asset_bytes, "sha256": sign_sha,
+                        "uri": format!("{origin}/asset.qcow2"), "format": "qcow2"}
+                }))
+                .unwrap(),
+            )
         },
         std::sync::Arc::new(asset),
     );
 
-    // A thin native package: its Computer image comes from that source.
+    // A native package with no bundled Computer: its image comes from the parts feed.
     let bundle = home.join("bundle");
     let mut files = serde_json::Map::new();
     let mut declare = |relative: &str, contents: &[u8], executable: bool| {
@@ -876,16 +994,6 @@ fn stop_and_quit_end_a_first_start_guest_download_at_once() {
     }
     declare("computer-vm/share/edk2-aarch64-code.fd", b"code", false);
     declare("computer-vm/share/edk2-arm-vars.fd", b"vars", false);
-    let policy = serde_json::to_vec(&serde_json::json!({
-        "kind": "openbot-native-guest-policy", "version": 1, "keys": [public],
-        "origins": [origin], "descriptor_uri": format!("{origin}/descriptor.json"),
-        "channel": "stop-fixture", "host_target": "aarch64-apple-darwin",
-        "guest_target": "aarch64-unknown-linux-gnu",
-        "capabilities": {"launcher": 1, "firmware": "uefi-v1", "boot_policy": "boot-v1",
-            "data_layout": "data-v1"}
-    }))
-    .unwrap();
-    declare("computer-vm/guest-delivery.json", &policy, false);
     let manifest = serde_json::to_vec(&serde_json::json!({
         "version": 1, "target": "aarch64-apple-darwin", "provider": "embedded-postgres",
         "intelligence_commit": "a52a20fcccad2ae508f3c9ce909087c64854b559",
@@ -894,16 +1002,87 @@ fn stop_and_quit_end_a_first_start_guest_download_at_once() {
     .unwrap();
     fs::write(bundle.join("manifest.json"), &manifest).unwrap();
     let pin = format!("{:x}", Sha256::digest(&manifest));
-    let profile = || native_vnext::Profile::verify(&bundle, &pin).unwrap();
+    let profile = || native_vnext::Runtime::verify(&bundle, &pin, "embedded-postgres").unwrap();
     let root = home.join("installation");
     fs::create_dir_all(&root).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
     let root = root.canonicalize().unwrap();
 
+    // A build whose parts policy trusts that source, with the runtime above already ready in its
+    // parts store under its signed descriptor (what Prepare leaves): Start reads what the runtime
+    // provides from that descriptor to pick a compatible image.
+    std::env::set_var("HOME", &home);
+    let policy = || {
+        openbot_desktop_lib::native_parts::PartsPolicy::from_bytes(
+            &serde_json::to_vec(&serde_json::json!({
+                "kind": "openbot-native-parts-policy", "version": 1,
+                "provider": "embedded-postgres", "host_target": "aarch64-apple-darwin",
+                "channel": "stop-fixture", "keys": [public.clone()], "origins": [origin.clone()],
+                "descriptors": {"runtime": format!("{origin}/runtime-descriptor.json"),
+                    "guest": format!("{origin}/descriptor.json")},
+                "capabilities": {"launcher": 1, "database_layout": "pg18-v1",
+                    "guest_data_layout": "data-v1"},
+                "minimum_runtime_sequence": 1, "minimum_guest_sequence": 1,
+                "proof_root_ca": fs::read_to_string(home.join("tls/ca.pem")).unwrap()
+            }))
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let native = native_vnext::NativeHost::from_policy(policy()).unwrap();
+    fs::create_dir_all(native.parts_root().unwrap().parent().unwrap()).unwrap();
+    let runtime_store = native_lifecycle::part_store(
+        &native,
+        openbot_desktop_lib::native_parts::PartKind::Runtime,
+    )
+    .unwrap();
+    drop(runtime_store);
+    let runtime_payload = serde_json::to_vec(&serde_json::json!({
+        "kind": "openbot-native-part", "version": 1, "part": "runtime", "sequence": 1,
+        "minimum_eligible_sequence": 1, "channel": "stop-fixture",
+        "host_target": "aarch64-apple-darwin",
+        "compatibility": {"minimum_launcher": 1, "database_layout": "pg18-v1"},
+        "asset": {"byte_length": 1, "sha256": "1".repeat(64),
+            "uri": format!("{origin}/runtime.tar.zst"), "format": "tar.zst"},
+        "manifest_sha256": pin.clone(),
+        "provides": {"firmware": "uefi-v1", "boot_policy": "boot-v1"}
+    }))
+    .unwrap();
+    let runtime_parts = native.parts_root().unwrap().join("runtime");
+    let private = |path: PathBuf, contents: &[u8]| {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+            .unwrap();
+        std::io::Write::write_all(&mut file, contents).unwrap();
+    };
+    private(
+        runtime_parts.join("descriptor-1.json"),
+        &sign(&runtime_payload),
+    );
+    private(
+        runtime_parts.join("state.json"),
+        &serde_json::to_vec(&serde_json::json!({
+            "floor": 1,
+            "versions": {"1": {"descriptor": format!("{:x}", Sha256::digest(&runtime_payload)),
+                "identity": pin.clone()}}
+        }))
+        .unwrap(),
+    );
+
     let shell = std::sync::Arc::new(Shell::default());
-    assert!(shell.native_vnext.set(Ok(Some(profile()))).is_ok());
+    assert!(shell
+        .native_host
+        .set(Ok(Some(
+            native_vnext::NativeHost::from_policy(policy()).unwrap()
+        )))
+        .is_ok());
     assert!(!legacy_engine_profile(&shell));
-    let cache = root.join("guest-cache");
+    let native = std::sync::Arc::new(native);
+    let cache = runtime_parts.with_file_name("guest");
 
     // Each way to stop, while a first Start is part-way through the image.
     type Stop = fn(&Shell, &Path) -> Stopped;
@@ -914,9 +1093,11 @@ fn stop_and_quit_end_a_first_start_guest_download_at_once() {
     for (asked, (way, stop)) in ways.into_iter().enumerate() {
         let start = {
             let (shell, profile, root) = (shell.clone(), profile(), root.clone());
+            let native = native.clone();
             std::thread::spawn(move || {
                 native_start_locked(&shell, || {
-                    native_computer_vm::ManagedComputer::launch(
+                    native_computer_vm::ManagedComputer::launch_on(
+                        Some(&native),
                         &profile,
                         &root,
                         &"0".repeat(64),

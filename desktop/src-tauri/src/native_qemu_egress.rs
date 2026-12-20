@@ -1,6 +1,6 @@
 //! Direct ownership of the bundled Apple Silicon QEMU egress carrier.
 //!
-//! The VM launcher resolves the executable through its verified Profile and owns the working
+//! The VM launcher resolves the executable through its verified Runtime and owns the working
 //! directory and QEMU child. Carrier readiness is separate from guest policy admission.
 
 use std::{

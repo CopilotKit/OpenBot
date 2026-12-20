@@ -521,7 +521,7 @@ async fn enter(front: &Front, run: &Run, request: Request<Incoming>) -> Response
     let lifetime = SESSION_TTL.as_secs();
     let mut cookie = HeaderValue::from_str(&format!(
         "{}={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={lifetime}",
-        front.cookie_name, &*key
+        front.cookie_name, *key
     ))
     .unwrap();
     cookie.set_sensitive(true);

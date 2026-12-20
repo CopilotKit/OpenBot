@@ -41,22 +41,13 @@ fn patient(secs: u64) -> std::time::Duration {
     std::time::Duration::from_secs(secs.max(patience_secs()))
 }
 
+/// `OPENBOT_TEST_PARTS_POLICY`: a keyed parts policy whose feed is up and serves a runtime and a
+/// guest (`proof-runner.rb start`). Prepare downloads the runtime into the parts store.
 #[test]
-#[ignore = "requires a built native OpenBot bundle"]
+#[ignore = "requires a keyed parts policy and its feed serving a runtime and a guest"]
 fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
     #[cfg(unix)]
     openbot_desktop_lib::native_vnext_process::set_test_patience(patience_secs());
-    let bundle = std::env::var_os("OPENBOT_TEST_NATIVE_BUNDLE").expect("set the real bundle path");
-    #[cfg(unix)]
-    let resources = PathBuf::from(bundle).join("Contents/Resources/native-vnext");
-    // Windows: the installed application directory holds `native-vnext` beside the executable.
-    #[cfg(windows)]
-    let resources = PathBuf::from(bundle).join("native-vnext");
-    let manifest = fs::read(resources.join("manifest.json")).unwrap();
-    let profile =
-        native_vnext::Profile::verify(&resources, &format!("{:x}", Sha256::digest(manifest)))
-            .expect("the actual native resources should be valid");
-    let provider = profile.provider_name();
     // Run this case once per test process. Neither setup nor Start should run anything while the
     // verified bundle still requires the operator's credential.
     let home = test_support::temp_root("native-lifecycle");
@@ -76,8 +67,12 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
     }
     std::env::set_var("HOME", &home);
     std::env::set_var("OPENBOT_TEST_ENGINE_LOG", &command_log);
+    // A build that can download: Prepare puts the feed's runtime in this HOME's parts store.
+    let host = native_vnext::testing::feed_host();
+    let parts_host = native_vnext::testing::feed_host();
+    let provider = host.provider_name();
     let shell = Shell::default();
-    assert!(shell.native_vnext.set(Ok(Some(profile))).is_ok());
+    assert!(shell.native_host.set(Ok(Some(host))).is_ok());
     let app = tauri::test::mock_builder()
         .manage(shell)
         .invoke_handler(tauri::generate_handler![
@@ -160,7 +155,8 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             refusal["said"],
             "PGlite cannot apply the required backend migrations in this build. Use the embedded PostgreSQL build."
         );
-        assert!(!home.join("OpenBot-native").exists());
+        // No installation root was made.
+        assert!(!home.join("OpenBot-native/pglite").exists());
         assert!(!home.join("OpenBot").exists());
         assert!(!command_log.exists());
         println!("default root {root}; PGlite prepare refused before root creation: {refusal:?}");
@@ -183,14 +179,18 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
         );
     }
     prepare().unwrap();
+    // The runtime Prepare downloaded, from the parts store.
+    let runtime = native_vnext::testing::prepared_runtime(&parts_host);
     let directory = Path::new(root.as_str().unwrap());
     let record = directory.join(".openbot-native-vnext.json");
     let published = fs::read(&record).unwrap();
+    let prepared: serde_json::Value = serde_json::from_slice(&published).unwrap();
+    assert_eq!(prepared["manifest_sha256"], runtime.manifest_sha256());
     assert_eq!(
         fs::read_to_string(directory.join("postgres/PG_VERSION"))
             .unwrap()
             .trim(),
-        "16"
+        "18"
     );
     assert!(directory.join("postgres/global/pg_control").is_file());
     assert!(!directory.join("postgres/postmaster.pid").exists());
@@ -198,7 +198,6 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
     assert_eq!(fs::read(record).unwrap(), published);
     assert!(prepare_root_is_not_legacy(&home, directory));
     if let Some(path) = std::env::var_os("OPENBOT_TEST_NATIVE_LICENSE") {
-        let prepared: serde_json::Value = serde_json::from_slice(&published).unwrap();
         let prepared_id = &prepared["installation_id"];
         let _stop_on_panic = StopNativeOnPanic(|| {
             let _ = invoke(
@@ -215,7 +214,7 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             assert_eq!(url.scheme(), "http");
             aimock
         });
-        let profile = native_profile(app.handle()).unwrap().unwrap();
+        let profile = &runtime;
         let status = || invoke("native_operator_license_status", serde_json::json!({}));
         assert_eq!(status().unwrap()["status"], "missing");
         let license = zeroize::Zeroizing::new(fs::read_to_string(path).unwrap());
@@ -260,7 +259,7 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
                 fixture_computer_monitor(profile);
                 println!("ordinary native Desktop first Start owns the packaged QEMU Computer");
             } else if profile
-                .declares_resource("computer-vm/guest-delivery.json")
+                .declares_resource("computer-vm/bin/qemu-img")
                 .unwrap()
             {
                 prove_delivered_guest_boot(profile, Path::new(root.as_str().unwrap()));
@@ -444,7 +443,7 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             .unwrap();
             native_computer_vm::prove_loss(profile, directory, &token);
         }
-        fs::remove_dir_all(&home).unwrap();
+        native_vnext::testing::remove_home(&home);
         if let Some(outcome) = repeated_start {
             let problem =
                 outcome.expect_err("ordinary Start reported ready after its owned Computer exited");
@@ -476,10 +475,10 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             "harness": null, "model": { "provider": "openai", "login": "api-key" }
         }),
     );
-    println!("default root {root}; prepared and reused real bundled PostgreSQL 16 data; setup {setup:?}; start {start:?}");
+    println!("default root {root}; prepared and reused real bundled PostgreSQL 18 data; setup {setup:?}; start {start:?}");
     assert!(!home.join("OpenBot").exists());
     assert!(!command_log.exists());
-    fs::remove_dir_all(&home).unwrap();
+    native_vnext::testing::remove_home(&home);
     assert_eq!(
         setup.unwrap_err()["said"],
         "Import an operator-issued license before starting this native installation."
@@ -492,7 +491,7 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
 
 /// A thin package's first Start downloaded the signed guest, and that exact verified image
 /// backs the root overlay of the one owned QEMU/HVF process, with the separate data disk.
-fn prove_delivered_guest_boot(profile: &native_vnext::Profile, root: &Path) {
+fn prove_delivered_guest_boot(profile: &native_vnext::Runtime, root: &Path) {
     // Windows: the Computer records and launches with plain paths, not the verbatim root.
     #[cfg(windows)]
     let root = &native_computer_vm::plain(root);
@@ -504,7 +503,7 @@ fn prove_delivered_guest_boot(profile: &native_vnext::Profile, root: &Path) {
     let (downloaded, size) = native_computer_vm::guest_download_progress();
     println!("thin first Start guest download progress {downloaded} of {size} bytes");
     assert_eq!((downloaded, size), (length, length));
-    let cached = root.join(format!("guest-cache/{sha}.qcow2"));
+    let cached = root.join(format!("../parts/guest/{sha}.qcow2"));
     assert_eq!(fs::metadata(&cached).unwrap().len(), length);
     let state = root.join("computer-vm");
     let base = state.join(format!("base-{sha}.qcow2"));
@@ -613,7 +612,7 @@ fn live_fixture_children() -> Vec<(u32, PathBuf)> {
 }
 
 #[cfg(windows)]
-fn fixture_computer_monitor(_: &native_vnext::Profile) -> (u32, PathBuf) {
+fn fixture_computer_monitor(_: &native_vnext::Runtime) -> (u32, PathBuf) {
     panic!("the packaged-guest monitor probes run on macOS only")
 }
 
@@ -641,7 +640,7 @@ fn live_fixture_children() -> Vec<(u32, PathBuf)> {
 }
 
 #[cfg(unix)]
-fn fixture_computer_monitor(profile: &native_vnext::Profile) -> (u32, PathBuf) {
+fn fixture_computer_monitor(profile: &native_vnext::Runtime) -> (u32, PathBuf) {
     use std::os::unix::fs::FileTypeExt as _;
 
     let qemu = profile
@@ -1151,6 +1150,114 @@ fn prove_computer_socket_stopped(
     println!("ordinary Stop closed the live Computer socket {path} and refused a new upgrade with HTTP 503");
 }
 
+/// Prepare on a fresh home, through the window's own command, with this build's compiled parts
+/// policy and its feed up (a proof build: `proof-runner.rb start`). Prepare downloads, verifies
+/// and installs the backend runtime before it runs `initdb` from it; Start then stops only at the
+/// operator license. Set `OPENBOT_TEST_PARTS_HOME` to an empty directory. Unix only: its stand-in
+/// container tools are executable scripts.
+#[cfg(unix)]
+#[test]
+#[ignore = "requires a proof build's parts policy and its feed serving a runtime"]
+fn prepare_downloads_the_runtime_from_the_parts_feed() {
+    let home = PathBuf::from(std::env::var_os("OPENBOT_TEST_PARTS_HOME").expect("set the home"));
+    let home = home.canonicalize().unwrap();
+    assert!(
+        fs::read_dir(&home).unwrap().next().is_none(),
+        "the home must start empty"
+    );
+    std::env::set_var("HOME", &home);
+    // Container tools that only log: nothing here may reach a container engine.
+    let bin = home.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let command_log = home.join("container-tools.log");
+    for tool in ["docker", "podman", "k3d", "kubectl"] {
+        let file = bin.join(tool);
+        fs::write(&file, "#!/usr/bin/ruby --disable-gems\nFile.open(ENV.fetch('OPENBOT_TEST_ENGINE_LOG'),'a') { |log| log.puts $PROGRAM_NAME }\nexit 91\n").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    std::env::set_var("PATH", &bin);
+    std::env::set_var("OPENBOT_TEST_ENGINE_LOG", &command_log);
+
+    // This build's own compiled policy: the proof feed's.
+    let host = native_vnext::NativeHost::from_build()
+        .unwrap()
+        .expect("a build with a parts policy compiled in");
+    let parts = host.parts_root().unwrap();
+    let installation = home.join("OpenBot-native/embedded-postgres");
+    let shell = Shell::default();
+    assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+    let app = tauri::test::mock_builder()
+        .manage(shell)
+        .invoke_handler(tauri::generate_handler![
+            default_root,
+            prepare_installation,
+            start_stack
+        ])
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    *app.state::<Shell>().setup_url.lock().unwrap() = Some(window.url().unwrap().to_string());
+    let invoke = |command: &str, body| {
+        tauri::test::get_ipc_response(
+            &window,
+            tauri::webview::InvokeRequest {
+                cmd: command.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: "tauri://localhost".parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(body),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.into(),
+            },
+        )
+        .map(|response| response.deserialize::<serde_json::Value>().unwrap())
+    };
+
+    let root = invoke("default_root", serde_json::json!({})).unwrap();
+    assert_eq!(root, serde_json::json!(installation));
+    let began = std::time::Instant::now();
+    let prepared = invoke(
+        "prepare_installation",
+        serde_json::json!({"root": root, "harness": null}),
+    );
+    println!(
+        "FEED Prepare on a fresh home after {:.1} s: {prepared:?}",
+        began.elapsed().as_secs_f64()
+    );
+    prepared.expect("Prepare should download the runtime and prepare the installation");
+    let active: serde_json::Value =
+        serde_json::from_slice(&fs::read(parts.join("runtime/active.json")).unwrap()).unwrap();
+    println!("FEED runtime active.json: {active}");
+    let pin = active["current"]["identity"].as_str().unwrap().to_owned();
+    let record: serde_json::Value =
+        serde_json::from_slice(&fs::read(installation.join(".openbot-native-vnext.json")).unwrap())
+            .unwrap();
+    println!("FEED installation record: {record}");
+    assert_eq!(record["manifest_sha256"], pin.as_str());
+    assert!(parts.join(format!("runtime/{pin}/manifest.json")).is_file());
+    let version = fs::read_to_string(installation.join("postgres/PG_VERSION")).unwrap();
+    println!("FEED initdb made PG_VERSION {}", version.trim());
+    assert!(installation.join("postgres/global/pg_control").is_file());
+
+    // With the runtime active, Start resolves it again and stops only at the operator licence.
+    let started = invoke(
+        "start_stack",
+        serde_json::json!({
+            "root": root, "apiUrl": "", "gatewayWsUrl": "", "harness": null,
+            "model": {"provider": "openai", "login": "api-key"}
+        }),
+    );
+    println!("FEED Start before a license: {started:?}");
+    assert_eq!(
+        started.unwrap_err()["said"],
+        "Import an operator-issued license before starting this native installation."
+    );
+    assert!(!command_log.exists(), "a container tool ran");
+    assert!(!home.join("OpenBot").exists());
+}
+
 fn prepare_root_is_not_legacy(home: &Path, directory: &Path) -> bool {
     !home.join("OpenBot").exists()
         && directory
@@ -1218,16 +1325,16 @@ fn a_newer_native_build_launches_over_an_installation_an_older_build_prepared() 
         }))
         .unwrap();
         fs::write(bundle.join("manifest.json"), &manifest).unwrap();
-        let pin = format!("{:x}", Sha256::digest(&manifest));
-        let profile = native_vnext::Profile::verify(&bundle, &pin).unwrap();
-        (profile, pin)
+        (bundle, format!("{:x}", Sha256::digest(&manifest)))
     };
     let (old, old_pin) = build("build-a", "a52a20fcccad2ae508f3c9ce909087c64854b559");
     let (new, new_pin) = build("build-b", "b52a20fcccad2ae508f3c9ce909087c64854b559");
     assert_ne!(old_pin, new_pin);
+    let host = native_vnext::testing::host("embedded-postgres");
+    native_vnext::testing::activate(&host, &old, &old_pin);
 
-    // Build A's prepared installation, published the way Prepare publishes it.
-    let root = old.root(None).unwrap();
+    // Runtime A's prepared installation, published the way Prepare publishes it.
+    let root = host.root(None).unwrap();
     fs::create_dir_all(root.join("postgres")).unwrap();
     let record = root.join(".openbot-native-vnext.json");
     let id = uuid::Uuid::new_v4().to_string();
@@ -1248,14 +1355,16 @@ fn a_newer_native_build_launches_over_an_installation_an_older_build_prepared() 
         fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
     }
     assert_eq!(
-        native_lifecycle::installation_id(&root, &old).unwrap(),
+        native_lifecycle::installation_id(&root, &host, Some(&old_pin)).unwrap(),
         Some(id.clone())
     );
 
-    // Build B launches over it.
-    let launch = |profile| {
+    // Runtime B is downloaded and made active; the Desktop launches over A's installation.
+    native_vnext::testing::activate(&host, &new, &new_pin);
+    let launch = || {
         let shell = Shell::default();
-        assert!(shell.native_vnext.set(Ok(Some(profile))).is_ok());
+        let host = native_vnext::testing::host("embedded-postgres");
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
         let mut context = tauri::test::mock_context(tauri::test::noop_assets());
         context.config_mut().identifier =
             "ai.copilotkit.openbot.desktop.native.embedded-postgres".into();
@@ -1269,11 +1378,11 @@ fn a_newer_native_build_launches_over_an_installation_an_older_build_prepared() 
         let launched = initialize_local_installation(app.handle(), false);
         (app, launched)
     };
-    let (app, launched) = launch(new);
-    println!("build B launch over build A's prepared installation: {launched:?}");
+    let (app, launched) = launch();
+    println!("launch with runtime B over runtime A's prepared installation: {launched:?}");
     assert!(
         matches!(launched, Ok(None)),
-        "a newer native build must launch over the installation an older build prepared, got {launched:?}"
+        "a newer native runtime must launch over the installation an older one prepared, got {launched:?}"
     );
     let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
         .build()
@@ -1298,9 +1407,15 @@ fn a_newer_native_build_launches_over_an_installation_an_older_build_prepared() 
     let shown = status();
     println!("build B setup window license status: {shown:?}");
     assert_eq!(shown.unwrap(), serde_json::json!({"status": "missing"}));
-    let profile = native_profile(app.handle()).unwrap().unwrap();
+    // The launch takes no runtime: the record still names A until a Start or Prepare runs B.
+    let read: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    assert_eq!(read["manifest_sha256"], old_pin.as_str());
+    // A Start resolves the active runtime, B, and re-pins the installation to it.
+    let host = native_host(app.handle()).unwrap().unwrap();
+    let runtime = native_vnext::Runtime::active(host).unwrap().unwrap();
+    assert_eq!(runtime.manifest_sha256(), new_pin);
     assert_eq!(
-        native_lifecycle::installation_id(&root, profile).unwrap(),
+        native_lifecycle::installation_id(&root, host, Some(runtime.manifest_sha256())).unwrap(),
         Some(id.clone()),
         "the update keeps the same installation"
     );
@@ -1315,7 +1430,7 @@ fn a_newer_native_build_launches_over_an_installation_an_older_build_prepared() 
     // A root that is still unusable keeps the window and shows the problem there.
     fs::remove_file(&record).unwrap();
     fs::write(root.join("unrelated"), "not an installation").unwrap();
-    let (app, launched) = launch(old);
+    let (app, launched) = launch();
     println!("launch over a folder that already contains data: {launched:?}");
     assert!(matches!(launched, Ok(None)), "got {launched:?}");
     let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
@@ -1386,15 +1501,16 @@ fn a_newer_windows_build_repins_the_installation_an_older_build_prepared() {
         }))
         .unwrap();
         fs::write(bundle.join("manifest.json"), &manifest).unwrap();
-        let pin = format!("{:x}", Sha256::digest(&manifest));
-        (native_vnext::Profile::verify(&bundle, &pin).unwrap(), pin)
+        format!("{:x}", Sha256::digest(&manifest))
     };
-    let (old, old_pin) = build("build-a", "a52a20fcccad2ae508f3c9ce909087c64854b559");
-    let (new, new_pin) = build("build-b", "b52a20fcccad2ae508f3c9ce909087c64854b559");
+    let old_pin = build("build-a", "a52a20fcccad2ae508f3c9ce909087c64854b559");
+    let new_pin = build("build-b", "b52a20fcccad2ae508f3c9ce909087c64854b559");
     assert_ne!(old_pin, new_pin);
+    let host = native_vnext::testing::host("embedded-postgres");
+    let (old, new) = (Some(old_pin.as_str()), Some(new_pin.as_str()));
 
-    // Build A's prepared installation, in owner-only folders the way Prepare makes them.
-    let root = old.root(None).unwrap();
+    // Runtime A's prepared installation, in owner-only folders the way Prepare makes them.
+    let root = host.root(None).unwrap();
     native_lifecycle::create_private(root.parent().unwrap(), true).unwrap();
     native_lifecycle::create_private(&root, false).unwrap();
     native_lifecycle::create_private(&root.join("postgres"), false).unwrap();
@@ -1411,11 +1527,11 @@ fn a_newer_windows_build_repins_the_installation_an_older_build_prepared() {
     .unwrap();
     drop(file);
     assert_eq!(
-        native_lifecycle::installation_id(&root, &old).unwrap(),
+        native_lifecycle::installation_id(&root, &host, old).unwrap(),
         Some(id.clone())
     );
 
-    let taken = native_lifecycle::installation_id(&root, &new);
+    let taken = native_lifecycle::installation_id(&root, &host, new);
     println!("WIN_REPIN build B over build A's installation: {taken:?}");
     assert_eq!(
         taken.unwrap(),
@@ -1427,7 +1543,7 @@ fn a_newer_windows_build_repins_the_installation_an_older_build_prepared() {
     assert_eq!(kept["installation_id"], id.as_str());
     // The replaced record is still owner-only: the next launch reads it as an installation.
     assert_eq!(
-        native_lifecycle::installation_id(&root, &new).unwrap(),
+        native_lifecycle::installation_id(&root, &host, new).unwrap(),
         Some(id)
     );
     let left: Vec<_> = fs::read_dir(&root)
@@ -1449,7 +1565,7 @@ fn saved_connected_startup_ignores_missing_native_resources() {
     fs::create_dir_all(&resources).unwrap();
     // A well-formed SHA-256 pin, so the absent manifest is the only thing wrong.
     let pin = "669b9163dd5917cd0a583cf85ff186cc7d69175fec9cb33dcdfe7be423b56b45";
-    let missing = native_vnext::Profile::verify(&resources, pin)
+    let missing = native_vnext::Runtime::verify(&resources, pin, "embedded-postgres")
         .err()
         .expect("the manifest is missing");
     let detail = missing.detail.as_deref().unwrap_or_default();
@@ -1462,8 +1578,9 @@ fn saved_connected_startup_ignores_missing_native_resources() {
         detail.starts_with("manifest.json: ") && detail.contains(not_found),
         "expected the missing-manifest problem, got {missing:?}"
     );
+    // A native build whose host cannot be read: every native command returns this problem.
     let shell = Shell::default();
-    assert!(shell.native_vnext.set(Err(missing)).is_ok());
+    assert!(shell.native_host.set(Err(missing)).is_ok());
     let app = tauri::test::mock_builder()
         .manage(shell)
         .build(tauri::test::mock_context(tauri::test::noop_assets()))
@@ -1477,23 +1594,18 @@ fn saved_connected_startup_ignores_missing_native_resources() {
         initialize_local_installation(app.handle(), false),
         Ok(None)
     ));
-    assert!(native_profile(app.handle()).is_err());
+    assert!(native_host(app.handle()).is_err());
     fs::remove_dir_all(resources).unwrap();
 }
 
-/// The bundled profile prepares in full. The thin profile's signed guest source (the pinned G2
-/// fixture names a loopback feed that nothing serves here) cannot be reached, so its Prepare refuses
-/// with the download problem before any provider root, installation record or PostgreSQL data exist.
-/// `thin_guest_update_activates_on_next_start_with_data_kept` proves Prepare succeeds once the feed
-/// is reachable and trusted.
+/// With both signed sources up (`OPENBOT_TEST_PARTS_POLICY` and its feed), Prepare downloads the
+/// runtime and prepares in full. With the same policy's guest source on a closed port, Prepare
+/// refuses with the offline problem before any provider root, installation record or PostgreSQL
+/// data exist.
 #[cfg(unix)]
 #[test]
-#[ignore = "requires the independently pinned paired bundled and thin G2 resources"]
+#[ignore = "requires a keyed parts policy and its feed serving a runtime and a guest"]
 fn verified_thin_profile_refuses_prepare_while_its_guest_source_is_unreachable() {
-    const BUNDLED: &str = "b4bd4357e40825602abf79ff40e73dcd8dced0d08180458dab3b593def198525";
-    const THIN: &str = "0a8c1a30b0b9891b2cbcc2fc164858632361fdd9ec6879ef616c985777736a8a";
-
-    let fixture = PathBuf::from(std::env::var_os("OPENBOT_G4A_G2_PAIR").expect("paired G2 root"));
     let scratch = test_support::temp_root("g4a-profile-proof");
     fs::create_dir(&scratch).unwrap();
     fs::set_permissions(&scratch, fs::Permissions::from_mode(0o700)).unwrap();
@@ -1508,22 +1620,22 @@ fn verified_thin_profile_refuses_prepare_while_its_guest_source_is_unreachable()
     std::env::set_var("PATH", &bin);
     std::env::set_var("OPENBOT_TEST_ENGINE_LOG", &command_log);
     std::env::set_var("OPENBOT_TEST_NATIVE_REQUIRE_MANAGED", "1");
-    // No fixture authority: the thin feed must be neither reachable nor trusted.
-    std::env::remove_var("OPENBOT_TEST_NATIVE_GUEST_CA");
 
-    for (label, pin) in [("bundled", BUNDLED), ("thin", THIN)] {
+    for label in ["bundled", "thin"] {
         let home = scratch.join(label);
         fs::create_dir(&home).unwrap();
         std::env::set_var("HOME", &home);
-        let resources = fixture.join(label).join("embedded-postgres");
-        let profile =
-            native_vnext::Profile::verify(&resources, pin).expect("exact pinned G2 profile");
-        let preflight = serde_json::to_value(profile.report(None).unwrap()).unwrap();
+        let host = if label == "bundled" {
+            native_vnext::testing::feed_host()
+        } else {
+            native_vnext::testing::feed_host_without_guest_source()
+        };
+        let preflight = serde_json::to_value(host.report(None).unwrap()).unwrap();
         assert_eq!(preflight["kind"], "native-preflight");
         assert_eq!(preflight["provider"], "embedded-postgres");
         assert_eq!(preflight["setupPending"], true);
         let shell = Shell::default();
-        assert!(shell.native_vnext.set(Ok(Some(profile))).is_ok());
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
         let app = tauri::test::mock_builder()
             .manage(shell)
             .invoke_handler(tauri::generate_handler![
@@ -1620,32 +1732,33 @@ fn verified_thin_profile_refuses_prepare_while_its_guest_source_is_unreachable()
                 fs::read_to_string(directory.join("postgres/PG_VERSION"))
                     .unwrap()
                     .trim(),
-                "16"
+                "18"
             );
         } else {
             let refusal = preparation.expect_err("thin Prepare must refuse an unreachable feed");
             assert_eq!(
                 refusal["said"],
-                "OpenBot could not download its Computer. Check your connection and try again.",
+                native_lifecycle::OFFLINE,
                 "thin Prepare must refuse for its unreachable guest source, got {refusal:?}"
             );
             assert!(
-                !home.join("OpenBot-native").exists() && !record && !postgres,
+                !directory.exists() && !record && !postgres,
                 "thin Prepare must refuse before publishing any native state"
             );
         }
     }
+    native_vnext::testing::remove_home(&scratch);
 }
 
 /// A thin installation checks for a newer signed Computer image when somebody checks for updates,
 /// downloads it while the current Computer keeps running, and boots it at the next Start with the
 /// same data disk. With the feed offline, Start still boots the cached image.
+/// `OPENBOT_TEST_PARTS_POLICY`: the keyed parts policy of that feed, which also serves a runtime.
 #[cfg(unix)]
 #[test]
-#[ignore = "requires the thin fixture bundle and a local signed guest feed serving A, then B"]
+#[ignore = "requires a keyed parts policy and its feed serving a runtime and guest A, then B"]
 fn thin_guest_update_activates_on_next_start_with_data_kept() {
     let env = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
-    let bundle = PathBuf::from(env("OPENBOT_TEST_NATIVE_BUNDLE"));
     let sha_a = env("OPENBOT_TEST_NATIVE_GUEST_A_SHA256");
     let sha_b = env("OPENBOT_TEST_NATIVE_GUEST_B_SHA256");
     assert_ne!(sha_a, sha_b);
@@ -1658,21 +1771,14 @@ fn thin_guest_update_activates_on_next_start_with_data_kept() {
             .count()
     };
     assert_eq!(fs::read_to_string(&feed_mode).unwrap().trim(), "a");
-    let resources = bundle.join("Contents/Resources/native-vnext");
-    let manifest = fs::read(resources.join("manifest.json")).unwrap();
-    let profile =
-        native_vnext::Profile::verify(&resources, &format!("{:x}", Sha256::digest(manifest)))
-            .expect("the thin fixture resources should be valid");
-    assert!(!profile.declares_resource("computer-vm/base.qcow2").unwrap());
-    assert!(profile
-        .declares_resource("computer-vm/guest-delivery.json")
-        .unwrap());
     let home = test_support::temp_root("native-guest-update");
     fs::create_dir_all(home.join("bin")).unwrap();
     std::env::set_var("HOME", &home);
     std::env::set_var("PATH", home.join("bin"));
+    let host = native_vnext::testing::feed_host();
+    let parts_host = native_vnext::testing::feed_host();
     let shell = Shell::default();
-    assert!(shell.native_vnext.set(Ok(Some(profile))).is_ok());
+    assert!(shell.native_host.set(Ok(Some(host))).is_ok());
     let app = tauri::test::mock_builder()
         .manage(shell)
         .invoke_handler(tauri::generate_handler![default_root, prepare_installation])
@@ -1708,8 +1814,13 @@ fn thin_guest_update_activates_on_next_start_with_data_kept() {
         serde_json::json!({"root": root, "harness": null}),
     )
     .expect("thin Prepare should verify feed A");
+    let runtime = native_vnext::testing::prepared_runtime(&parts_host);
+    assert!(!runtime.declares_resource("computer-vm/base.qcow2").unwrap());
+    assert!(runtime
+        .declares_resource("computer-vm/bin/qemu-img")
+        .unwrap());
     let directory = PathBuf::from(root.as_str().unwrap());
-    let profile = native_profile(app.handle()).unwrap().unwrap();
+    let profile = &runtime;
     let token = native_intelligence::credential(
         &directory,
         "NATIVE_OPENBOT_COMPUTER_TOKEN",
@@ -1760,8 +1871,14 @@ fn thin_guest_update_activates_on_next_start_with_data_kept() {
             .unwrap_or_else(|| panic!("QEMU booted no known root overlay: {command}"))
     };
     let launch = || {
-        native_computer_vm::ManagedComputer::launch(profile, &directory, &token, None)
-            .expect("the managed Computer should start")
+        native_computer_vm::ManagedComputer::launch_on(
+            Some(&parts_host),
+            profile,
+            &directory,
+            &token,
+            None,
+        )
+        .expect("the managed Computer should start")
     };
     let file = "guest-update-marker.txt";
     let marker = format!(
@@ -1789,11 +1906,11 @@ fn thin_guest_update_activates_on_next_start_with_data_kept() {
     let asked = tauri::async_runtime::block_on(check_app_update_now(app.handle().clone()))
         .expect("Check for Updates should answer");
     println!("Check for Updates answered {asked:?}");
-    let cached_b = directory.join(format!("guest-cache/{sha_b}.qcow2"));
+    let cached_b = directory.join(format!("../parts/guest/{sha_b}.qcow2"));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(900);
     let quiet = std::time::Instant::now() + std::time::Duration::from_secs(60);
     let ready_b = loop {
-        let guest_state = fs::read_to_string(directory.join("guest-cache/state.json")).unwrap();
+        let guest_state = fs::read_to_string(directory.join("../parts/guest/state.json")).unwrap();
         let state: serde_json::Value = serde_json::from_str(&guest_state).unwrap();
         if state["versions"]["11"]["ready"] == true && cached_b.is_file() {
             break true;
@@ -1866,17 +1983,17 @@ fn thin_guest_update_activates_on_next_start_with_data_kept() {
     );
     computer.stop().unwrap();
     drop(computer);
-    fs::remove_dir_all(&home).unwrap();
+    native_vnext::testing::remove_home(&home);
 }
 
 /// Windows x64: a thin installation downloads a newer signed Computer image when somebody checks
 /// for updates, before any Start, and the next Start boots it from the cache with the feed offline.
+/// `OPENBOT_TEST_PARTS_POLICY`: the keyed parts policy of that feed, which also serves a runtime.
 #[cfg(windows)]
 #[test]
-#[ignore = "requires WHPX, the thin Windows fixture package and a loopback guest feed serving A, then B"]
+#[ignore = "requires WHPX, a keyed parts policy and its loopback feed serving a runtime and guest A, then B"]
 fn windows_thin_guest_update_downloads_at_update_time_and_boots_next_start() {
     let env = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
-    let bundle = PathBuf::from(env("OPENBOT_TEST_NATIVE_BUNDLE"));
     let sha = env("OPENBOT_TEST_NATIVE_GUEST_SHA256");
     let length: u64 = env("OPENBOT_TEST_NATIVE_GUEST_BYTES").parse().unwrap();
     let feed_mode = PathBuf::from(env("OPENBOT_TEST_NATIVE_GUEST_FEED_MODE"));
@@ -1888,17 +2005,13 @@ fn windows_thin_guest_update_downloads_at_update_time_and_boots_next_start() {
             .count()
     };
     assert_eq!(fs::read_to_string(&feed_mode).unwrap().trim(), "a");
-    let resources = bundle.join("native-vnext");
-    let manifest = fs::read(resources.join("manifest.json")).unwrap();
-    let profile =
-        native_vnext::Profile::verify(&resources, &format!("{:x}", Sha256::digest(manifest)))
-            .expect("the thin Windows fixture resources should be valid");
-    assert!(!profile.declares_resource("computer-vm/base.qcow2").unwrap());
     let home = test_support::temp_root("native-guest-update");
     fs::create_dir_all(&home).unwrap();
     std::env::set_var("HOME", &home);
+    let host = native_vnext::testing::feed_host();
+    let parts_host = native_vnext::testing::feed_host();
     let shell = Shell::default();
-    assert!(shell.native_vnext.set(Ok(Some(profile))).is_ok());
+    assert!(shell.native_host.set(Ok(Some(host))).is_ok());
     let app = tauri::test::mock_builder()
         .manage(shell)
         .invoke_handler(tauri::generate_handler![default_root, prepare_installation])
@@ -1928,9 +2041,11 @@ fn windows_thin_guest_update_downloads_at_update_time_and_boots_next_start() {
         serde_json::json!({"root": root, "harness": null}),
     )
     .expect("thin Prepare should verify feed A");
+    let runtime = native_vnext::testing::prepared_runtime(&parts_host);
+    assert!(!runtime.declares_resource("computer-vm/base.qcow2").unwrap());
     let directory = PathBuf::from(root.as_str().unwrap());
-    let profile = native_profile(app.handle()).unwrap().unwrap();
-    let cache = directory.join("guest-cache");
+    let profile = &runtime;
+    let cache = directory.join("../parts/guest");
     let cached = cache.join(format!("{sha}.qcow2"));
     assert!(!cached.exists(), "Prepare verifies A's descriptor only");
     println!(
@@ -1982,9 +2097,14 @@ fn windows_thin_guest_update_downloads_at_update_time_and_boots_next_start() {
     fs::write(&feed_mode, "offline\n").unwrap();
     let before = feed_requests();
     let token = native_computer_vm::random_hex();
-    let mut computer =
-        native_computer_vm::ManagedComputer::launch(profile, &directory, &token, None)
-            .expect("the next Start should boot the cached update");
+    let mut computer = native_computer_vm::ManagedComputer::launch_on(
+        Some(&parts_host),
+        profile,
+        &directory,
+        &token,
+        None,
+    )
+    .expect("the next Start should boot the cached update");
     let state = native_computer_vm::plain(&directory).join("computer-vm");
     let (pid, command) = owned_whpx_qemu(&state);
     assert!(command.contains("q35,accel=whpx"), "{command}");
@@ -2014,26 +2134,22 @@ fn windows_thin_guest_update_downloads_at_update_time_and_boots_next_start() {
     let _ = fs::remove_dir_all(&home);
 }
 
+/// `OPENBOT_TEST_PARTS_POLICY`: a keyed parts policy whose feed serves a runtime and a guest.
 #[cfg(unix)]
 #[test]
-#[ignore = "requires the thin fixture bundle and a local signed guest feed"]
+#[ignore = "requires a keyed parts policy and its feed serving a runtime and a guest"]
 fn thin_first_start_interrupted_after_data_format_starts_again() {
     use std::os::unix::fs::MetadataExt as _;
 
     openbot_desktop_lib::native_vnext_process::set_test_patience(patience_secs());
-    let bundle = PathBuf::from(std::env::var("OPENBOT_TEST_NATIVE_BUNDLE").unwrap());
-    let resources = bundle.join("Contents/Resources/native-vnext");
-    let manifest = fs::read(resources.join("manifest.json")).unwrap();
-    let profile =
-        native_vnext::Profile::verify(&resources, &format!("{:x}", Sha256::digest(manifest)))
-            .expect("the thin fixture resources should be valid");
-    assert!(!profile.declares_resource("computer-vm/base.qcow2").unwrap());
     let home = test_support::temp_root("native-guest-interrupted");
     fs::create_dir_all(home.join("bin")).unwrap();
     std::env::set_var("HOME", &home);
     std::env::set_var("PATH", home.join("bin"));
+    let host = native_vnext::testing::feed_host();
+    let parts_host = native_vnext::testing::feed_host();
     let shell = Shell::default();
-    assert!(shell.native_vnext.set(Ok(Some(profile))).is_ok());
+    assert!(shell.native_host.set(Ok(Some(host))).is_ok());
     let app = tauri::test::mock_builder()
         .manage(shell)
         .invoke_handler(tauri::generate_handler![default_root, prepare_installation])
@@ -2063,8 +2179,10 @@ fn thin_first_start_interrupted_after_data_format_starts_again() {
         serde_json::json!({"root": root, "harness": null}),
     )
     .expect("thin Prepare should verify the feed");
+    let runtime = native_vnext::testing::prepared_runtime(&parts_host);
+    assert!(!runtime.declares_resource("computer-vm/base.qcow2").unwrap());
     let directory = PathBuf::from(root.as_str().unwrap());
-    let profile = native_profile(app.handle()).unwrap().unwrap();
+    let profile = &runtime;
     let token = native_intelligence::credential(
         &directory,
         "NATIVE_OPENBOT_COMPUTER_TOKEN",
@@ -2084,8 +2202,14 @@ fn thin_first_start_interrupted_after_data_format_starts_again() {
     // First Start: stop QEMU hard once the guest has written its data disk, before readiness.
     let (killed, interrupted) = std::thread::scope(|scope| {
         let first = scope.spawn(|| {
-            native_computer_vm::ManagedComputer::launch(profile, &directory, &token, None)
-                .map(|_| ())
+            native_computer_vm::ManagedComputer::launch_on(
+                Some(&parts_host),
+                profile,
+                &directory,
+                &token,
+                None,
+            )
+            .map(|_| ())
         });
         let deadline = std::time::Instant::now() + patient(900);
         let mut baseline = None;
@@ -2130,14 +2254,19 @@ fn thin_first_start_interrupted_after_data_format_starts_again() {
 
     // Next Start must boot with a usable data disk, and that disk must keep its data afterwards.
     let started = std::time::Instant::now();
-    let mut computer =
-        native_computer_vm::ManagedComputer::launch(profile, &directory, &token, None)
-            .unwrap_or_else(|problem| {
-                panic!(
-                    "Start after the interrupted first Start failed after {} s: {problem:?}",
-                    started.elapsed().as_secs()
-                )
-            });
+    let mut computer = native_computer_vm::ManagedComputer::launch_on(
+        Some(&parts_host),
+        profile,
+        &directory,
+        &token,
+        None,
+    )
+    .unwrap_or_else(|problem| {
+        panic!(
+            "Start after the interrupted first Start failed after {} s: {problem:?}",
+            started.elapsed().as_secs()
+        )
+    });
     println!(
         "Start after the interrupted first Start: Ok in {} s",
         started.elapsed().as_secs()
@@ -2175,9 +2304,14 @@ fn thin_first_start_interrupted_after_data_format_starts_again() {
     drop(computer);
     assert!(directory.join("computer-vm/data.initialized").exists());
 
-    let mut computer =
-        native_computer_vm::ManagedComputer::launch(profile, &directory, &token, None)
-            .expect("restart over the initialized data disk");
+    let mut computer = native_computer_vm::ManagedComputer::launch_on(
+        Some(&parts_host),
+        profile,
+        &directory,
+        &token,
+        None,
+    )
+    .expect("restart over the initialized data disk");
     assert_eq!(fs::metadata(&data).unwrap().ino(), inode, "same data disk");
     assert_eq!(
         post(
@@ -2190,5 +2324,1020 @@ fn thin_first_start_interrupted_after_data_format_starts_again() {
     println!("restart kept the data disk and read the marker back");
     computer.stop().unwrap();
     drop(computer);
+    native_vnext::testing::remove_home(&home);
+}
+
+/// A Start that stopped after the runtime record moved (a crash after the switch, or a guest
+/// switch that failed) leaves the record on the new runtime while the database is still pinned to
+/// the old one. The next Start must still snapshot the database before the new runtime migrates
+/// it, and a failure must put both the database and the old runtime's record back (spec §5–6).
+#[cfg(unix)]
+#[test]
+fn a_start_after_the_runtime_record_already_moved_still_snapshots_first() {
+    use openbot_desktop_lib::native_parts::{self, ActiveRecord, PartKind, ReadyPartRef};
+    if test_support::isolated_process(
+        "native_lifecycle_tests::a_start_after_the_runtime_record_already_moved_still_snapshots_first",
+    ) {
+        return;
+    }
+    let home = test_support::temp_root("native-update-moved");
+    fs::create_dir_all(&home).unwrap();
+    std::env::set_var("HOME", &home);
+    let host = native_vnext::testing::host("embedded-postgres");
+    let parts = host.parts_root().unwrap();
+    // Two runtimes whose manifests differ, both installed in the parts store.
+    let old_tree = home.join("runtime-a");
+    let old_pin =
+        native_vnext::testing::fixture_tree(&old_tree, "embedded-postgres", &[("old", b"a")]);
+    native_vnext::testing::activate(&host, &old_tree, &old_pin);
+    let new_tree = home.join("runtime-b");
+    let new_pin =
+        native_vnext::testing::fixture_tree(&new_tree, "embedded-postgres", &[("new", b"b")]);
+    assert_ne!(old_pin, new_pin);
+    native_vnext::testing::activate(&host, &new_tree, &new_pin);
+    // The record as the earlier Start's switch left it: sequence 2 (new) active, 1 (old) previous.
+    let old = ReadyPartRef {
+        sequence: 1,
+        identity: old_pin.clone(),
+    };
+    native_parts::write_active(
+        &parts,
+        PartKind::Runtime,
+        &ActiveRecord {
+            current: ReadyPartRef {
+                sequence: 2,
+                identity: new_pin.clone(),
+            },
+            previous: Some(old.clone()),
+            failed: Default::default(),
+        },
+    )
+    .unwrap();
+
+    // The installation, prepared and last migrated by the old runtime.
+    let root = host.root(None).unwrap();
+    fs::create_dir_all(root.join("postgres/base/1")).unwrap();
+    fs::write(root.join("postgres/base/1/1259"), "rows before the update").unwrap();
+    let record = root.join(".openbot-native-vnext.json");
+    fs::write(
+        &record,
+        serde_json::to_vec(&serde_json::json!({
+            "version": 1, "provider": "embedded-postgres",
+            "manifest_sha256": old_pin, "installation_id": uuid::Uuid::new_v4().to_string()
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    for (path, mode) in [
+        (&root, 0o700),
+        (&root.join("postgres"), 0o700),
+        (&record, 0o600),
+    ] {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+    assert_eq!(
+        native_lifecycle::pinned_runtime(&root, &host).unwrap(),
+        Some(old_pin.clone())
+    );
+
+    // The next Start: nothing moves now, and the runtime it launches is the new one.
+    native_lifecycle::put_back_interrupted_update(&root, &host).unwrap();
+    let before = native_lifecycle::ActiveParts::read(&host).unwrap();
+    let runtime = native_vnext::Runtime::active(&host).unwrap().unwrap();
+    assert_eq!(runtime.manifest_sha256(), new_pin);
+    let update = native_lifecycle::PartUpdate::begin(&host, &root, before, &runtime, None).unwrap();
+    let snapshot = crate::native_snapshot::interrupted(&root);
+    println!(
+        "begin on a record already moved to {new_pin} (pin {old_pin}): update {}, snapshot {snapshot}",
+        if update.is_some() { "Some" } else { "None" }
+    );
+    assert!(
+        snapshot,
+        "the database must be snapshotted before a runtime it is not pinned to migrates it"
+    );
+    let update = update.expect("a Start on a runtime new to this database is an update");
+
+    // The new runtime migrates, then its Start fails: the database and the old record go back.
+    fs::write(root.join("postgres/base/1/1259"), "migrated").unwrap();
+    update
+        .roll_back(&host, &root, &Problem::plain("the new runtime failed"))
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(root.join("postgres/base/1/1259")).unwrap(),
+        "rows before the update"
+    );
+    assert!(!crate::native_snapshot::interrupted(&root));
+    let active = native_parts::read_active(&parts, PartKind::Runtime)
+        .unwrap()
+        .unwrap();
+    println!("after the rollback the runtime record is {active:?}");
+    assert_eq!(active.current, old);
+    assert!(active.failed.contains(&2));
     fs::remove_dir_all(&home).unwrap();
+}
+
+/// The installation's rows for the discard tests: a real PostgreSQL cluster when `bin` is a
+/// runtime's `database/bin`, else a file standing in for them.
+#[cfg(unix)]
+struct UpdateRows {
+    bin: Option<std::path::PathBuf>,
+    data: std::path::PathBuf,
+    socket: std::path::PathBuf,
+}
+
+#[cfg(unix)]
+impl UpdateRows {
+    const PORT: &'static str = "5447";
+
+    fn run(&self, program: &str, args: &[&std::ffi::OsStr]) -> String {
+        let bin = self.bin.as_ref().unwrap();
+        let output = std::process::Command::new(bin.join(program))
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.status.success(), "{program} failed: {text}");
+        text
+    }
+
+    fn sql(&self, sql: &str) -> String {
+        let data = self.data.clone();
+        let log = data.with_extension("log");
+        let options = format!(
+            "-k {} -p {} -c listen_addresses=",
+            self.socket.display(),
+            Self::PORT
+        );
+        self.run(
+            "pg_ctl",
+            &[
+                "-D".as_ref(),
+                data.as_os_str(),
+                "-l".as_ref(),
+                log.as_os_str(),
+                "-w".as_ref(),
+                "-o".as_ref(),
+                options.as_ref(),
+                "start".as_ref(),
+            ],
+        );
+        let socket = self.socket.clone();
+        let rows = self.run(
+            "psql",
+            &[
+                "-X".as_ref(),
+                "-A".as_ref(),
+                "-t".as_ref(),
+                "-h".as_ref(),
+                socket.as_os_str(),
+                "-p".as_ref(),
+                Self::PORT.as_ref(),
+                "-U".as_ref(),
+                "openbot".as_ref(),
+                "-d".as_ref(),
+                "postgres".as_ref(),
+                "-v".as_ref(),
+                "ON_ERROR_STOP=1".as_ref(),
+                "-c".as_ref(),
+                sql.as_ref(),
+            ],
+        );
+        self.stop();
+        rows.trim().to_string()
+    }
+
+    fn stop(&self) {
+        if self.bin.is_some() && self.data.join("postmaster.pid").exists() {
+            let data = self.data.clone();
+            self.run(
+                "pg_ctl",
+                &[
+                    "-D".as_ref(),
+                    data.as_os_str(),
+                    "-m".as_ref(),
+                    "fast".as_ref(),
+                    "-w".as_ref(),
+                    "stop".as_ref(),
+                ],
+            );
+        }
+    }
+
+    fn create(&self, row: &str) {
+        if self.bin.is_none() {
+            fs::create_dir_all(self.data.join("base/1")).unwrap();
+            fs::write(self.data.join("base/1/1259"), row).unwrap();
+            return;
+        }
+        let data = self.data.clone();
+        self.run(
+            "initdb",
+            &[
+                "-D".as_ref(),
+                data.as_os_str(),
+                "-U".as_ref(),
+                "openbot".as_ref(),
+                "-A".as_ref(),
+                "trust".as_ref(),
+                "--no-sync".as_ref(),
+            ],
+        );
+        self.sql(&format!(
+            "CREATE TABLE bots(id serial, name text); INSERT INTO bots(name) VALUES ('{row}');"
+        ));
+    }
+
+    /// A Start's migration: a row the running runtime adds.
+    fn add(&self, row: &str) {
+        if self.bin.is_none() {
+            let rows = self.read();
+            fs::write(self.data.join("base/1/1259"), format!("{rows},{row}")).unwrap();
+            return;
+        }
+        self.sql(&format!("INSERT INTO bots(name) VALUES ('{row}');"));
+    }
+
+    fn read(&self) -> String {
+        if self.bin.is_none() {
+            return fs::read_to_string(self.data.join("base/1/1259")).unwrap();
+        }
+        self.sql("SELECT string_agg(name, ',' ORDER BY id) FROM bots;")
+    }
+}
+
+#[cfg(unix)]
+impl Drop for UpdateRows {
+    fn drop(&mut self) {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.stop()));
+    }
+}
+
+/// An update whose Start succeeded but whose snapshot could not be dropped (here its folder could
+/// not be written; on Windows a scanner holding a file does the same) must never have that
+/// snapshot put back over the database the new runtime migrated, at the next Start or any later
+/// one. A genuinely interrupted update afterwards is still put back (spec §6).
+#[cfg(unix)]
+fn a_snapshot_left_by_a_successful_update_is_never_put_back(
+    test: &str,
+    bin: Option<std::path::PathBuf>,
+) {
+    use openbot_desktop_lib::native_parts::{self, ActiveRecord, PartKind, ReadyPartRef};
+    use openbot_desktop_lib::upgrade::PREVIOUS;
+    if test_support::isolated_process(test) {
+        return;
+    }
+    let home = test_support::temp_root("native-update-discard");
+    fs::create_dir_all(&home).unwrap();
+    std::env::set_var("HOME", &home);
+    let host = native_vnext::testing::host("embedded-postgres");
+    let parts = host.parts_root().unwrap();
+    // Two runtimes: 1 (old) previous, 2 (new) active, as Start's switch leaves them.
+    let old_tree = home.join("runtime-a");
+    let old_pin =
+        native_vnext::testing::fixture_tree(&old_tree, "embedded-postgres", &[("old", b"a")]);
+    native_vnext::testing::activate(&host, &old_tree, &old_pin);
+    let new_tree = home.join("runtime-b");
+    let new_pin =
+        native_vnext::testing::fixture_tree(&new_tree, "embedded-postgres", &[("new", b"b")]);
+    native_vnext::testing::activate(&host, &new_tree, &new_pin);
+    native_parts::write_active(
+        &parts,
+        PartKind::Runtime,
+        &ActiveRecord {
+            current: ReadyPartRef {
+                sequence: 2,
+                identity: new_pin.clone(),
+            },
+            previous: Some(ReadyPartRef {
+                sequence: 1,
+                identity: old_pin.clone(),
+            }),
+            failed: Default::default(),
+        },
+    )
+    .unwrap();
+
+    // The installation, prepared and last migrated by the old runtime.
+    let root = host.root(None).unwrap();
+    fs::create_dir_all(&root).unwrap();
+    let socket = test_support::temp_root("a2s");
+    fs::create_dir_all(&socket).unwrap();
+    let rows = UpdateRows {
+        bin,
+        data: root.join("postgres"),
+        socket: socket.clone(),
+    };
+    rows.create("before-update");
+    let record = root.join(".openbot-native-vnext.json");
+    fs::write(
+        &record,
+        serde_json::to_vec(&serde_json::json!({
+            "version": 1, "provider": "embedded-postgres",
+            "manifest_sha256": old_pin, "installation_id": uuid::Uuid::new_v4().to_string()
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    for (path, mode) in [
+        (&root, 0o700),
+        (&root.join("postgres"), 0o700),
+        (&record, 0o600),
+    ] {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+    let previous = root.join(PREVIOUS);
+    let pin = |digest: &str| {
+        native_lifecycle::installation_id(&root, &host, Some(digest)).unwrap();
+    };
+    let writable = |mode: u32| fs::set_permissions(&previous, fs::Permissions::from_mode(mode));
+    // A Start on the new runtime: snapshot, migrate (re-pin), answer, and drop the snapshot,
+    // which fails. `lock_stays`: the folder still cannot be written at the next Start.
+    let successful_update_whose_discard_fails = |row: &str, lock_stays: bool| {
+        native_lifecycle::put_back_interrupted_update(&root, &host).unwrap();
+        let before = native_lifecycle::ActiveParts::read(&host).unwrap();
+        let runtime = native_vnext::Runtime::active(&host).unwrap().unwrap();
+        let update = native_lifecycle::PartUpdate::begin(&host, &root, before, &runtime, None)
+            .unwrap()
+            .expect("a Start on a runtime new to this database is an update");
+        assert!(crate::native_snapshot::interrupted(&root));
+        rows.add(row);
+        pin(&new_pin);
+        writable(0o500).unwrap();
+        update.succeeded(&host, &root);
+        println!(
+            "update to {new_pin} succeeded, discard failed: snapshot left = {}",
+            crate::native_snapshot::interrupted(&root)
+        );
+        if !lock_stays {
+            writable(0o700).unwrap();
+        }
+        // The next Start.
+        let put_back = native_lifecycle::put_back_interrupted_update(&root, &host);
+        // The folder is gone when the Start dropped (or put back) the snapshot.
+        let _ = writable(0o700);
+        put_back.unwrap();
+        let now = rows.read();
+        println!("next Start (lock still there: {lock_stays}): the database holds {now}");
+        now
+    };
+
+    // 1. The folder can be written again by the next Start.
+    let now = successful_update_whose_discard_fails("migrated", false);
+    assert_eq!(
+        now, "before-update,migrated",
+        "the snapshot of a successful update was put back over the migrated database"
+    );
+    assert!(!crate::native_snapshot::interrupted(&root));
+    assert!(!previous.exists(), "the leftover snapshot is dropped");
+
+    // 2. The folder still cannot be written at the next Start: nothing is put back either.
+    pin(&old_pin);
+    let now = successful_update_whose_discard_fails("second-update", true);
+    assert_eq!(now, "before-update,migrated,second-update");
+
+    // 3. A genuinely interrupted update afterwards is still put back: its Start drops the
+    // leftover snapshot, takes its own, and stops before answering.
+    pin(&old_pin);
+    let before = native_lifecycle::ActiveParts::read(&host).unwrap();
+    let runtime = native_vnext::Runtime::active(&host).unwrap().unwrap();
+    let update = native_lifecycle::PartUpdate::begin(&host, &root, before, &runtime, None)
+        .unwrap()
+        .expect("a Start on a runtime new to this database is an update");
+    assert!(crate::native_snapshot::interrupted(&root));
+    rows.add("half-migrated");
+    drop(update);
+    native_lifecycle::put_back_interrupted_update(&root, &host).unwrap();
+    let now = rows.read();
+    println!("after an interrupted update the next Start put back: {now}");
+    assert_eq!(now, "before-update,migrated,second-update");
+    assert!(!previous.exists());
+
+    drop(rows);
+    fs::remove_dir_all(&socket).unwrap();
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_snapshot_left_by_a_successful_update_is_never_put_back_over_its_database() {
+    a_snapshot_left_by_a_successful_update_is_never_put_back(
+        "native_lifecycle_tests::a_snapshot_left_by_a_successful_update_is_never_put_back_over_its_database",
+        None,
+    );
+}
+
+/// As above, with a runtime's real PostgreSQL. `OPENBOT_TEST_RUNTIME_DIR`: a runtime tree
+/// (`database/bin/{initdb,pg_ctl,psql}`).
+#[cfg(unix)]
+#[test]
+#[ignore = "needs a runtime tree: OPENBOT_TEST_RUNTIME_DIR"]
+fn a_snapshot_left_by_a_successful_update_is_never_put_back_over_real_postgres() {
+    let runtime = std::path::PathBuf::from(std::env::var("OPENBOT_TEST_RUNTIME_DIR").unwrap());
+    a_snapshot_left_by_a_successful_update_is_never_put_back(
+        "native_lifecycle_tests::a_snapshot_left_by_a_successful_update_is_never_put_back_over_real_postgres",
+        Some(runtime.join("database/bin")),
+    );
+}
+
+/// An update whose Start succeeded but whose commit mark could not be written (here the
+/// installation root could not be written; ENOSPC or a scanner does the same) must still never
+/// have its snapshot put back: the next Start keeps every row written since the update.
+#[cfg(unix)]
+fn a_successful_update_whose_commit_mark_fails_is_never_put_back(
+    test: &str,
+    bin: Option<std::path::PathBuf>,
+) {
+    use openbot_desktop_lib::native_parts::{self, ActiveRecord, PartKind, ReadyPartRef};
+    if test_support::isolated_process(test) {
+        return;
+    }
+    let home = test_support::temp_root("native-update-unmarked");
+    fs::create_dir_all(&home).unwrap();
+    std::env::set_var("HOME", &home);
+    let host = native_vnext::testing::host("embedded-postgres");
+    let parts = host.parts_root().unwrap();
+    // Two runtimes: 1 (old) previous, 2 (new) active, as Start's switch leaves them.
+    let old_tree = home.join("runtime-a");
+    let old_pin =
+        native_vnext::testing::fixture_tree(&old_tree, "embedded-postgres", &[("old", b"a")]);
+    native_vnext::testing::activate(&host, &old_tree, &old_pin);
+    let new_tree = home.join("runtime-b");
+    let new_pin =
+        native_vnext::testing::fixture_tree(&new_tree, "embedded-postgres", &[("new", b"b")]);
+    native_vnext::testing::activate(&host, &new_tree, &new_pin);
+    native_parts::write_active(
+        &parts,
+        PartKind::Runtime,
+        &ActiveRecord {
+            current: ReadyPartRef {
+                sequence: 2,
+                identity: new_pin.clone(),
+            },
+            previous: Some(ReadyPartRef {
+                sequence: 1,
+                identity: old_pin.clone(),
+            }),
+            failed: Default::default(),
+        },
+    )
+    .unwrap();
+
+    // The installation, prepared and last migrated by the old runtime.
+    let root = host.root(None).unwrap();
+    fs::create_dir_all(&root).unwrap();
+    let socket = test_support::temp_root("l1s");
+    fs::create_dir_all(&socket).unwrap();
+    let rows = UpdateRows {
+        bin,
+        data: root.join("postgres"),
+        socket: socket.clone(),
+    };
+    rows.create("before-update");
+    let record = root.join(".openbot-native-vnext.json");
+    fs::write(
+        &record,
+        serde_json::to_vec(&serde_json::json!({
+            "version": 1, "provider": "embedded-postgres",
+            "manifest_sha256": old_pin, "installation_id": uuid::Uuid::new_v4().to_string()
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    for (path, mode) in [
+        (&root, 0o700),
+        (&root.join("postgres"), 0o700),
+        (&record, 0o600),
+    ] {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+    let writable_root = |mode: u32| fs::set_permissions(&root, fs::Permissions::from_mode(mode));
+
+    // A Start on the new runtime: snapshot, migrate (re-pin), answer. The root cannot be
+    // written while the update is committed, so the mark cannot be created.
+    native_lifecycle::put_back_interrupted_update(&root, &host).unwrap();
+    let before = native_lifecycle::ActiveParts::read(&host).unwrap();
+    let runtime = native_vnext::Runtime::active(&host).unwrap().unwrap();
+    let update = native_lifecycle::PartUpdate::begin(&host, &root, before, &runtime, None)
+        .unwrap()
+        .expect("a Start on a runtime new to this database is an update");
+    assert!(crate::native_snapshot::interrupted(&root));
+    rows.add("migrated");
+    native_lifecycle::installation_id(&root, &host, Some(&new_pin)).unwrap();
+    writable_root(0o500).unwrap();
+    update.succeeded(&host, &root);
+    writable_root(0o700).unwrap();
+    println!(
+        "update to {new_pin} succeeded, commit mark failed: mark present = {}, complete snapshot left = {}",
+        root.join(".openbot-native-update-committed").exists(),
+        crate::native_snapshot::interrupted(&root)
+    );
+
+    // OpenBot runs on the new runtime and writes more rows, then the next Start.
+    rows.add("after-update");
+    native_lifecycle::put_back_interrupted_update(&root, &host).unwrap();
+    let now = rows.read();
+    println!("next Start: the database holds {now}");
+    assert_eq!(
+        now, "before-update,migrated,after-update",
+        "the snapshot of a successful update was put back over the migrated database"
+    );
+    assert!(
+        !crate::native_snapshot::interrupted(&root),
+        "no complete snapshot remains"
+    );
+
+    // 2. Neither the mark nor the snapshot's record can be removed or written beside: the record
+    // is rewritten in place, and the next Start still keeps every row.
+    let previous = root.join(openbot_desktop_lib::upgrade::PREVIOUS);
+    let writable_previous =
+        |mode: u32| fs::set_permissions(&previous, fs::Permissions::from_mode(mode));
+    native_lifecycle::installation_id(&root, &host, Some(&old_pin)).unwrap();
+    let before = native_lifecycle::ActiveParts::read(&host).unwrap();
+    let update = native_lifecycle::PartUpdate::begin(&host, &root, before, &runtime, None)
+        .unwrap()
+        .expect("a Start on a runtime new to this database is an update");
+    assert!(crate::native_snapshot::interrupted(&root));
+    rows.add("second-update");
+    native_lifecycle::installation_id(&root, &host, Some(&new_pin)).unwrap();
+    writable_previous(0o500).unwrap();
+    writable_root(0o500).unwrap();
+    update.succeeded(&host, &root);
+    writable_root(0o700).unwrap();
+    writable_previous(0o700).unwrap();
+    println!(
+        "second update: mark and record could not be removed: complete snapshot left = {}",
+        crate::native_snapshot::interrupted(&root)
+    );
+    rows.add("after-second");
+    native_lifecycle::put_back_interrupted_update(&root, &host).unwrap();
+    let now = rows.read();
+    println!("next Start: the database holds {now}");
+    assert_eq!(
+        now,
+        "before-update,migrated,after-update,second-update,after-second"
+    );
+    assert!(!crate::native_snapshot::interrupted(&root));
+
+    drop(rows);
+    fs::remove_dir_all(&socket).unwrap();
+    fs::remove_dir_all(&home).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_successful_update_whose_commit_mark_fails_keeps_its_database() {
+    a_successful_update_whose_commit_mark_fails_is_never_put_back(
+        "native_lifecycle_tests::a_successful_update_whose_commit_mark_fails_keeps_its_database",
+        None,
+    );
+}
+
+/// As above, with a runtime's real PostgreSQL. `OPENBOT_TEST_RUNTIME_DIR`: a runtime tree
+/// (`database/bin/{initdb,pg_ctl,psql}`).
+#[cfg(unix)]
+#[test]
+#[ignore = "needs a runtime tree: OPENBOT_TEST_RUNTIME_DIR"]
+fn a_successful_update_whose_commit_mark_fails_keeps_its_real_postgres() {
+    let runtime = std::path::PathBuf::from(std::env::var("OPENBOT_TEST_RUNTIME_DIR").unwrap());
+    a_successful_update_whose_commit_mark_fails_is_never_put_back(
+        "native_lifecycle_tests::a_successful_update_whose_commit_mark_fails_keeps_its_real_postgres",
+        Some(runtime.join("database/bin")),
+    );
+}
+
+/// Three runtimes in the parts store, 1 (A), 2 (B) and 3 (C), and an installation prepared and
+/// last migrated by A, for the pin tests below.
+#[cfg(unix)]
+struct PinFixture {
+    home: std::path::PathBuf,
+    socket: std::path::PathBuf,
+    host: native_vnext::NativeHost,
+    root: std::path::PathBuf,
+    rows: UpdateRows,
+    a: String,
+    b: String,
+    c: String,
+}
+
+#[cfg(unix)]
+impl PinFixture {
+    fn new(bin: Option<std::path::PathBuf>) -> Self {
+        let home = test_support::temp_root("native-update-pin");
+        fs::create_dir_all(&home).unwrap();
+        std::env::set_var("HOME", &home);
+        let host = native_vnext::testing::host("embedded-postgres");
+        let mut pins = Vec::new();
+        for (name, body) in [("a", b"a"), ("b", b"b"), ("c", b"c")] {
+            let tree = home.join(format!("runtime-{name}"));
+            let pin =
+                native_vnext::testing::fixture_tree(&tree, "embedded-postgres", &[(name, body)]);
+            native_vnext::testing::activate(&host, &tree, &pin);
+            pins.push(pin);
+        }
+        let root = host.root(None).unwrap();
+        fs::create_dir_all(&root).unwrap();
+        let socket = test_support::temp_root("l2s");
+        fs::create_dir_all(&socket).unwrap();
+        let rows = UpdateRows {
+            bin,
+            data: root.join("postgres"),
+            socket: socket.clone(),
+        };
+        rows.create("before-update");
+        let record = root.join(".openbot-native-vnext.json");
+        fs::write(
+            &record,
+            serde_json::to_vec(&serde_json::json!({
+                "version": 1, "provider": "embedded-postgres",
+                "manifest_sha256": pins[0], "installation_id": uuid::Uuid::new_v4().to_string()
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        for (path, mode) in [
+            (&root, 0o700),
+            (&root.join("postgres"), 0o700),
+            (&record, 0o600),
+        ] {
+            fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+        }
+        Self {
+            home,
+            socket,
+            host,
+            root,
+            rows,
+            a: pins[0].clone(),
+            b: pins[1].clone(),
+            c: pins[2].clone(),
+        }
+    }
+
+    /// The runtime record as Start's switches leave it.
+    fn set_active(&self, current: (u64, &str), previous: (u64, &str)) {
+        use openbot_desktop_lib::native_parts::{self, ActiveRecord, PartKind, ReadyPartRef};
+        let part = |(sequence, identity): (u64, &str)| ReadyPartRef {
+            sequence,
+            identity: identity.into(),
+        };
+        native_parts::write_active(
+            &self.host.parts_root().unwrap(),
+            PartKind::Runtime,
+            &ActiveRecord {
+                current: part(current),
+                previous: Some(part(previous)),
+                failed: Default::default(),
+            },
+        )
+        .unwrap();
+    }
+
+    fn active(&self) -> openbot_desktop_lib::native_parts::ActiveRecord {
+        use openbot_desktop_lib::native_parts::{self, PartKind};
+        native_parts::read_active(&self.host.parts_root().unwrap(), PartKind::Runtime)
+            .unwrap()
+            .unwrap()
+    }
+
+    fn pinned(&self) -> Option<String> {
+        native_lifecycle::pinned_runtime(&self.root, &self.host).unwrap()
+    }
+
+    /// A Start up to its launch: put back what an earlier one left, then begin on the active
+    /// runtime.
+    fn begin(&self) -> (native_vnext::Runtime, Option<native_lifecycle::PartUpdate>) {
+        native_lifecycle::put_back_interrupted_update(&self.root, &self.host).unwrap();
+        let before = native_lifecycle::ActiveParts::read(&self.host).unwrap();
+        let runtime = native_vnext::Runtime::active(&self.host).unwrap().unwrap();
+        let update =
+            native_lifecycle::PartUpdate::begin(&self.host, &self.root, before, &runtime, None)
+                .unwrap();
+        (runtime, update)
+    }
+
+    /// `runtime`'s migrations, then the re-pin `Intelligence::launch` makes once they succeed.
+    fn migrated_by(&self, runtime: &str) {
+        self.rows.add(&format!("migrated-by-{}", &runtime[..8]));
+        native_lifecycle::installation_id(&self.root, &self.host, Some(runtime)).unwrap();
+    }
+}
+
+#[cfg(unix)]
+impl Drop for PinFixture {
+    fn drop(&mut self) {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.rows.stop()));
+        let _ = fs::remove_dir_all(&self.socket);
+        let _ = fs::remove_dir_all(&self.home);
+    }
+}
+
+/// A Start on a new runtime migrates and re-pins, then stops before it answers (a crash). The
+/// next Start puts the database back, and the pin with it: the pin names the runtime that last
+/// migrated the database (spec §2.4), so the new runtime's next Start still snapshots before it
+/// migrates the restored database again (spec §6).
+#[cfg(unix)]
+fn a_crash_after_the_re_pin_puts_the_pin_back_with_the_database(
+    test: &str,
+    bin: Option<std::path::PathBuf>,
+) {
+    if test_support::isolated_process(test) {
+        return;
+    }
+    let fixture = PinFixture::new(bin);
+    let (a, b) = (fixture.a.clone(), fixture.b.clone());
+    fixture.set_active((2, &b), (1, &a));
+    let (runtime, update) = fixture.begin();
+    assert_eq!(runtime.manifest_sha256(), b);
+    let update = update.expect("a Start on a runtime new to this database is an update");
+    assert!(crate::native_snapshot::interrupted(&fixture.root));
+    fixture.migrated_by(&b);
+    drop(update);
+
+    // The next Start puts the database back, then B begins again.
+    let (_, update) = fixture.begin();
+    let snapshot = crate::native_snapshot::interrupted(&fixture.root);
+    let pin = fixture.pinned();
+    // Read after `begin`: the snapshot it takes is of the database it found.
+    let now = fixture.rows.read();
+    println!(
+        "after the crash the next Start put back: database {now}, pin {pin:?} (A {a}, B {b}); \
+         B's next Start: update {}, snapshot {snapshot}",
+        if update.is_some() { "Some" } else { "None" }
+    );
+    assert_eq!(now, "before-update");
+    assert_eq!(
+        pin.as_deref(),
+        Some(a.as_str()),
+        "the pin must follow the restored database"
+    );
+    assert!(
+        snapshot,
+        "B must snapshot before it migrates the restored database again"
+    );
+    drop(update);
+    native_lifecycle::put_back_interrupted_update(&fixture.root, &fixture.host).unwrap();
+    assert_eq!(fixture.rows.read(), "before-update");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_crash_after_the_re_pin_puts_the_pin_back_with_its_database() {
+    a_crash_after_the_re_pin_puts_the_pin_back_with_the_database(
+        "native_lifecycle_tests::a_crash_after_the_re_pin_puts_the_pin_back_with_its_database",
+        None,
+    );
+}
+
+/// As above, with a runtime's real PostgreSQL. `OPENBOT_TEST_RUNTIME_DIR`: a runtime tree
+/// (`database/bin/{initdb,pg_ctl,psql}`).
+#[cfg(unix)]
+#[test]
+#[ignore = "needs a runtime tree: OPENBOT_TEST_RUNTIME_DIR"]
+fn a_crash_after_the_re_pin_puts_the_pin_back_with_real_postgres() {
+    let runtime = std::path::PathBuf::from(std::env::var("OPENBOT_TEST_RUNTIME_DIR").unwrap());
+    a_crash_after_the_re_pin_puts_the_pin_back_with_the_database(
+        "native_lifecycle_tests::a_crash_after_the_re_pin_puts_the_pin_back_with_real_postgres",
+        Some(runtime.join("database/bin")),
+    );
+}
+
+/// No runtime record names the pinned runtime: two switches left C active and B previous, with
+/// the database still pinned to A. C migrates, re-pins, and its Start fails. The rollback puts
+/// the database and the pin back, marks C failed, and the relaunch refuses to run a runtime the
+/// restored database is not pinned to: no snapshot would cover its migrations (spec §5 step 6).
+#[cfg(unix)]
+fn a_rollback_never_relaunches_a_runtime_the_database_is_not_pinned_to(
+    test: &str,
+    bin: Option<std::path::PathBuf>,
+) {
+    if test_support::isolated_process(test) {
+        return;
+    }
+    let fixture = PinFixture::new(bin);
+    let (a, b, c) = (fixture.a.clone(), fixture.b.clone(), fixture.c.clone());
+    fixture.set_active((3, &c), (2, &b));
+    let (runtime, update) = fixture.begin();
+    assert_eq!(runtime.manifest_sha256(), c);
+    let update = update.expect("a Start on a runtime new to this database is an update");
+    assert!(crate::native_snapshot::interrupted(&fixture.root));
+    fixture.migrated_by(&c);
+    let cause = Problem::plain("C's Start failed");
+    update
+        .roll_back(&fixture.host, &fixture.root, &cause)
+        .unwrap();
+
+    // The rollback's relaunch, as `start_native` makes it.
+    let relaunch = native_vnext::Runtime::active(&fixture.host)
+        .unwrap()
+        .unwrap();
+    let now = fixture.rows.read();
+    let pin = fixture.pinned();
+    let active = fixture.active();
+    println!(
+        "after C's rollback: database {now}, pin {pin:?} (A {a}, C {c}), record {active:?}, \
+         relaunch resolves {}",
+        relaunch.manifest_sha256()
+    );
+    assert_eq!(now, "before-update");
+    assert_eq!(
+        pin.as_deref(),
+        Some(a.as_str()),
+        "the pin must follow the restored database"
+    );
+    assert!(
+        active.failed.contains(&3),
+        "C failed its Start: it is marked failed"
+    );
+    let refused = native_lifecycle::relaunchable(&fixture.root, &fixture.host, &relaunch, cause);
+    println!(
+        "relaunch of {} on the restored database: {}",
+        relaunch.manifest_sha256(),
+        match &refused {
+            Ok(()) => "allowed".to_string(),
+            Err(problem) => format!("refused: {}", problem.said),
+        }
+    );
+    assert_eq!(
+        refused.map_err(|problem| problem.said),
+        Err("C's Start failed".to_string()),
+        "a runtime the restored database is not pinned to is never relaunched on it"
+    );
+    assert_eq!(fixture.rows.read(), "before-update");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_rollback_never_relaunches_a_runtime_its_database_is_not_pinned_to() {
+    a_rollback_never_relaunches_a_runtime_the_database_is_not_pinned_to(
+        "native_lifecycle_tests::a_rollback_never_relaunches_a_runtime_its_database_is_not_pinned_to",
+        None,
+    );
+}
+
+/// As above, with a runtime's real PostgreSQL. `OPENBOT_TEST_RUNTIME_DIR`: a runtime tree
+/// (`database/bin/{initdb,pg_ctl,psql}`).
+#[cfg(unix)]
+#[test]
+#[ignore = "needs a runtime tree: OPENBOT_TEST_RUNTIME_DIR"]
+fn a_rollback_never_relaunches_a_runtime_real_postgres_is_not_pinned_to() {
+    let runtime = std::path::PathBuf::from(std::env::var("OPENBOT_TEST_RUNTIME_DIR").unwrap());
+    a_rollback_never_relaunches_a_runtime_the_database_is_not_pinned_to(
+        "native_lifecycle_tests::a_rollback_never_relaunches_a_runtime_real_postgres_is_not_pinned_to",
+        Some(runtime.join("database/bin")),
+    );
+}
+
+/// `from` copied to the new folder `to`, with each file's and folder's permissions, as
+/// `native_snapshot::restore` stages its copy.
+#[cfg(unix)]
+fn copy_folder(from: &Path, to: &Path) {
+    fs::create_dir(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_folder(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), &target).unwrap();
+        }
+    }
+    fs::set_permissions(to, fs::metadata(from).unwrap().permissions()).unwrap();
+}
+
+/// A Start's put-back of the snapshot stops (a crash) between its two renames: the live cluster
+/// was moved aside and the snapshot's copy was not yet moved into place, so `postgres/` is
+/// missing. The next Start must finish the put-back instead of refusing the installation, and
+/// every Start after it must work, with the database as it was before the update.
+#[cfg(unix)]
+fn a_put_back_that_stopped_between_its_renames_is_finished(
+    test: &str,
+    bin: Option<std::path::PathBuf>,
+) {
+    use openbot_desktop_lib::upgrade::PREVIOUS;
+    if test_support::isolated_process(test) {
+        return;
+    }
+    let fixture = PinFixture::new(bin);
+    let (a, b) = (fixture.a.clone(), fixture.b.clone());
+    fixture.set_active((2, &b), (1, &a));
+    let (_, update) = fixture.begin();
+    let update = update.expect("a Start on a runtime new to this database is an update");
+    fixture.migrated_by(&b);
+    drop(update);
+
+    // The next Start's put-back, as `restore_snapshot` and `native_snapshot::restore` run it, up
+    // to the crash: the pin back, the snapshot copied to `postgres.restoring`, the live cluster
+    // renamed to `postgres.failed`, and nothing more.
+    native_lifecycle::installation_id(&fixture.root, &fixture.host, Some(&a)).unwrap();
+    let previous = fixture.root.join(PREVIOUS);
+    copy_folder(
+        &previous.join("postgres"),
+        &previous.join("postgres.restoring"),
+    );
+    fs::rename(
+        fixture.root.join("postgres"),
+        previous.join("postgres.failed"),
+    )
+    .unwrap();
+    assert!(!fixture.root.join("postgres").exists());
+    assert!(crate::native_snapshot::interrupted(&fixture.root));
+
+    // Reads with no startup lock, as the window's folder check, the status poll and the update
+    // check make them, see a prepared installation and move nothing: only a locked Start may put
+    // the database back, or two put-backs could run at once over the same snapshot.
+    let root = fixture.host.root(Some(&fixture.root));
+    let prepared = native_lifecycle::prepared_at(&fixture.root, &fixture.host, None);
+    let untouched = !fixture.root.join("postgres").exists()
+        && previous.join("postgres.failed").is_dir()
+        && crate::native_snapshot::interrupted(&fixture.root);
+    println!(
+        "unlocked reads between the put-back's renames: root {}, prepared {}, state untouched \
+         {untouched} (postgres/ present {}, complete snapshot {})",
+        match &root {
+            Ok(_) => "Ok".to_string(),
+            Err(problem) => format!("Err({})", problem.said),
+        },
+        match &prepared {
+            Ok(prepared) => format!("Ok({prepared})"),
+            Err(problem) => format!("Err({}: {:?})", problem.said, problem.detail),
+        },
+        fixture.root.join("postgres").exists(),
+        crate::native_snapshot::interrupted(&fixture.root)
+    );
+    assert_eq!(
+        root.map_err(|problem| problem.said),
+        Ok(fixture.root.clone())
+    );
+    assert_eq!(prepared.map_err(|problem| problem.said), Ok(true));
+    assert!(
+        untouched,
+        "a read with no startup lock must never put the database back"
+    );
+
+    // The Start after the crash, in `start_native`'s order.
+    let prepared = native_lifecycle::prepared_at(&fixture.root, &fixture.host, None);
+    println!(
+        "after a crash between the put-back's renames, the next Start's prepared check: {}",
+        match &prepared {
+            Ok(prepared) => format!("Ok({prepared})"),
+            Err(problem) => format!("Err({}: {:?})", problem.said, problem.detail),
+        }
+    );
+    assert_eq!(
+        prepared.map_err(|problem| problem.said),
+        Ok(true),
+        "the installation is prepared: its put-back only has to be finished"
+    );
+    let (_, update) = fixture.begin();
+    let now = fixture.rows.read();
+    let pin = fixture.pinned();
+    println!(
+        "that Start finished the put-back: postgres/ present {}, database {now}, pin {pin:?} \
+         (A {a}, B {b}), B's Start: update {}",
+        fixture.root.join("postgres").is_dir(),
+        if update.is_some() { "Some" } else { "None" }
+    );
+    assert_eq!(now, "before-update");
+    assert_eq!(pin.as_deref(), Some(a.as_str()));
+    assert!(
+        update.is_some(),
+        "B must snapshot before it migrates the restored database again"
+    );
+    drop(update);
+
+    // And the Start after that.
+    assert_eq!(
+        native_lifecycle::prepared_at(&fixture.root, &fixture.host, None)
+            .map_err(|problem| problem.said),
+        Ok(true)
+    );
+    native_lifecycle::put_back_interrupted_update(&fixture.root, &fixture.host).unwrap();
+    assert_eq!(fixture.rows.read(), "before-update");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_put_back_that_stopped_between_its_renames_is_finished_on_its_database() {
+    a_put_back_that_stopped_between_its_renames_is_finished(
+        "native_lifecycle_tests::a_put_back_that_stopped_between_its_renames_is_finished_on_its_database",
+        None,
+    );
+}
+
+/// As above, with a runtime's real PostgreSQL. `OPENBOT_TEST_RUNTIME_DIR`: a runtime tree
+/// (`database/bin/{initdb,pg_ctl,psql}`).
+#[cfg(unix)]
+#[test]
+#[ignore = "needs a runtime tree: OPENBOT_TEST_RUNTIME_DIR"]
+fn a_put_back_that_stopped_between_its_renames_is_finished_on_real_postgres() {
+    let runtime = std::path::PathBuf::from(std::env::var("OPENBOT_TEST_RUNTIME_DIR").unwrap());
+    a_put_back_that_stopped_between_its_renames_is_finished(
+        "native_lifecycle_tests::a_put_back_that_stopped_between_its_renames_is_finished_on_real_postgres",
+        Some(runtime.join("database/bin")),
+    );
 }

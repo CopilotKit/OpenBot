@@ -7,7 +7,7 @@ use crate::{
         BUN, PSQL,
     },
     native_lifecycle::create_private,
-    native_vnext::Profile,
+    native_vnext::Runtime,
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use openbot_desktop_lib::{
@@ -77,8 +77,9 @@ pub(super) struct OpenBot {
 }
 
 impl OpenBot {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn launch(
-        profile: &Profile,
+        profile: &Runtime,
         root: &Path,
         postgres: &mut Postgres,
         api: &str,
@@ -562,7 +563,7 @@ enum ComputerService {
 
 impl Computer {
     fn launch(
-        profile: &Profile,
+        profile: &Runtime,
         root: &Path,
         recorder: Option<&RecorderEndpoint>,
     ) -> Result<Self, Problem> {
@@ -583,7 +584,7 @@ impl Computer {
 
     // The BASIC transport-only fixture predates the managed guest.
     #[cfg(test)]
-    fn launch_transport(profile: &Profile, root: &Path) -> Result<Self, Problem> {
+    fn launch_transport(profile: &Runtime, root: &Path) -> Result<Self, Problem> {
         let computer_program = profile.verified_resource("openbot/bin/openbot-computer", true)?;
         let computer_token = credential(root, "NATIVE_OPENBOT_COMPUTER_TOKEN", random_hex)?;
         let computer_port = free_port()?;

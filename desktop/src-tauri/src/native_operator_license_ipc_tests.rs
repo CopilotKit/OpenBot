@@ -56,9 +56,11 @@ fn operator_license_ipc_preserves_the_owned_installation() {
     .unwrap();
     fs::write(bundle.join("manifest.json"), &manifest).unwrap();
     let pin = format!("{:x}", Sha256::digest(&manifest));
-    let profile = native_vnext::Profile::verify(&bundle, &pin).unwrap();
+    // The active runtime, where the parts store keeps it.
+    let host = native_vnext::testing::host("embedded-postgres");
+    native_vnext::testing::activate(&host, &bundle, &pin);
     let shell = Shell::default();
-    assert!(shell.native_vnext.set(Ok(Some(profile))).is_ok());
+    assert!(shell.native_host.set(Ok(Some(host))).is_ok());
     let mut context = tauri::test::mock_context(tauri::test::noop_assets());
     context.config_mut().identifier =
         "ai.copilotkit.openbot.desktop.native.embedded-postgres".into();

@@ -1,10 +1,14 @@
-use crate::{desktop_connected, native_lifecycle, native_profile, on_setup_page, Shell};
+use crate::{
+    desktop_connected, native_host, native_lifecycle,
+    native_vnext::{self, Runtime},
+    on_setup_page, Shell,
+};
 use openbot_desktop_lib::{
     native_operator_license::{Status, Verifier},
     problem::Problem,
 };
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tauri::{Manager, WebviewWindow};
 use zeroize::Zeroizing;
 
@@ -20,7 +24,7 @@ pub(super) async fn native_operator_license_status<R: tauri::Runtime>(
     window: WebviewWindow<R>,
 ) -> Result<Option<AccountStatus>, Problem> {
     let app = window.app_handle();
-    if native_profile(app)?.is_none() {
+    if native_host(app)?.is_none() {
         return Ok(None);
     }
     require_setup_page(&window)?;
@@ -71,15 +75,28 @@ fn prepared_license<R: tauri::Runtime>(
     window: &WebviewWindow<R>,
 ) -> Result<Option<(PathBuf, Verifier)>, Problem> {
     let app = window.app_handle();
-    let profile = native_profile(app)?.ok_or_else(|| {
+    let host = native_host(app)?.ok_or_else(|| {
         Problem::refusal("This installation does not use operator-issued deployment licenses.")
     })?;
     let selected = app.state::<Shell>().selected_root.lock().unwrap().clone();
-    let root = profile.root(selected.as_deref())?;
-    if !native_lifecycle::prepared_at(&root, profile)? {
+    license_verifier(host, selected.as_deref())
+}
+
+/// The installation root and the license verifier of the active runtime, once `selected` is
+/// prepared; `None` before. The license commands and the proof build's headless setup
+/// (`native_headless`) both use this, so neither needs a window.
+pub(super) fn license_verifier(
+    host: &native_vnext::NativeHost,
+    selected: Option<&Path>,
+) -> Result<Option<(PathBuf, Verifier)>, Problem> {
+    let root = host.root(selected)?;
+    if !native_lifecycle::prepared_at(&root, host, None)? {
         return Ok(None);
     }
-    let bun = profile.verified_resource(
+    // The active runtime, re-resolved from the active record for this import with its manifest
+    // checked; the two files it runs are hashed as they are resolved below.
+    let runtime = Runtime::active_manifest_only(host)?.ok_or_else(native_vnext::no_runtime)?;
+    let bun = runtime.verified_resource(
         if cfg!(windows) {
             "intelligence/bin/bun.exe"
         } else {
@@ -87,7 +104,7 @@ fn prepared_license<R: tauri::Runtime>(
         },
         true,
     )?;
-    let helper = profile.verified_resource("intelligence/bin/operator-license.mjs", false)?;
+    let helper = runtime.verified_resource("intelligence/bin/operator-license.mjs", false)?;
     // Windows programs take plain paths, never `\\?\` ones.
     #[cfg(windows)]
     let (bun, helper) = (

@@ -57,7 +57,7 @@ const API: &str = "intelligence/bin/intelligence-api.exe";
 use crate::{
     native_lifecycle::{create_private, enrollment_blocker, installation_id, private_record},
     native_openbot::OpenBot,
-    native_vnext::Profile,
+    native_vnext::{NativeHost, Runtime},
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use openbot_desktop_lib::{
@@ -116,28 +116,47 @@ pub(super) struct Intelligence {
     report: Report,
     project_key: Zeroizing<String>,
     organization: String,
+    /// The runtime this backend was launched from. OpenBot starts from the same one (spec §2.5).
+    runtime: Runtime,
 }
 
 impl Intelligence {
-    pub(super) fn launch(profile: &Profile, root: &Path) -> Result<Self, Problem> {
-        if cfg!(unix) && profile.declares_resource("computer-vm/recorder-runtime")? {
-            return Self::launch_with_recorder(profile, root);
+    /// Launch from `runtime`, the active runtime the caller resolved (fully checked) for this Start.
+    pub(super) fn launch(
+        host: &NativeHost,
+        runtime: Runtime,
+        root: &Path,
+    ) -> Result<Self, Problem> {
+        if cfg!(unix) && runtime.declares_resource("computer-vm/recorder-runtime")? {
+            return Self::launch_with_recorder(host, runtime, root);
         }
-        Self::launch_selected(profile, root, false)
+        Self::launch_selected(host, runtime, root, false)
     }
 
-    fn launch_with_recorder(profile: &Profile, root: &Path) -> Result<Self, Problem> {
-        let marker = profile.verified_resource("computer-vm/recorder-runtime", false)?;
-        if profile.provider_name() != "embedded-postgres"
+    fn launch_with_recorder(
+        host: &NativeHost,
+        runtime: Runtime,
+        root: &Path,
+    ) -> Result<Self, Problem> {
+        let marker = runtime.verified_resource("computer-vm/recorder-runtime", false)?;
+        if runtime.provider_name() != "embedded-postgres"
             || fs::read(marker).map_err(lifecycle)? != b"recorder-vnext-trajectory-v1\n"
         {
             return Err(lifecycle("Unsupported native Recorder profile."));
         }
-        Self::launch_selected(profile, root, true)
+        Self::launch_selected(host, runtime, root, true)
     }
 
-    fn launch_selected(profile: &Profile, root: &Path, recorder: bool) -> Result<Self, Problem> {
-        let id = installation_id(root, profile)?.ok_or_else(|| {
+    fn launch_selected(
+        host: &NativeHost,
+        launched_from: Runtime,
+        root: &Path,
+        recorder: bool,
+    ) -> Result<Self, Problem> {
+        let profile = &launched_from;
+        // The record keeps naming the runtime that last migrated this database until migrations
+        // succeed on this one (below): a failed first Start on a new runtime leaves it unchanged.
+        let id = installation_id(root, host, None)?.ok_or_else(|| {
             Problem::refusal("Prepare the native installation before importing a license.")
         })?;
         let lock = hold_installation(root)?;
@@ -155,7 +174,7 @@ impl Intelligence {
             Err(error) => return Err(lifecycle(error)),
         };
         if matches!(verifier.status(root, prior.as_deref())?, Status::Missing) {
-            return Err(enrollment_blocker(profile, root));
+            return Err(enrollment_blocker(host, root));
         }
         let license = verifier.verify_for_launch(root, prior.as_deref())?;
         if prior.is_none() {
@@ -213,6 +232,8 @@ impl Intelligence {
             &key,
             &license.organization_id,
         )?;
+        // Migrations succeeded on this runtime: re-pin the record to it (spec §2.4).
+        installation_id(root, host, Some(profile.manifest_sha256()))?;
 
         let api_path = profile.verified_resource(API, true)?;
         let bun = profile.verified_resource(BUN, true)?;
@@ -346,6 +367,7 @@ impl Intelligence {
             report,
             project_key: key,
             organization: license.organization_id,
+            runtime: launched_from,
         })
     }
 
@@ -374,7 +396,6 @@ impl Intelligence {
 
     pub(super) fn start_openbot(
         &mut self,
-        profile: &Profile,
         root: &Path,
         model: openbot_desktop_lib::env::ModelCredential,
         front: Arc<NativeOwnedFront>,
@@ -393,7 +414,7 @@ impl Intelligence {
             return openbot.prove();
         }
         self.openbot = Some(OpenBot::launch(
-            profile,
+            &self.runtime,
             root,
             &mut self.postgres,
             &stack.urls.api,
@@ -408,7 +429,7 @@ impl Intelligence {
 
 #[cfg(unix)]
 fn prepare_database(
-    profile: &Profile,
+    profile: &Runtime,
     root: &Path,
     scratch: &Path,
     owner: &str,
@@ -488,7 +509,7 @@ fn prepare_database(
 /// Windows runs `migrate.sh` and `bootstrap-self-hosted.sh` step by step, without a shell.
 #[cfg(windows)]
 fn prepare_database(
-    profile: &Profile,
+    profile: &Runtime,
     root: &Path,
     scratch: &Path,
     owner: &str,
@@ -578,7 +599,7 @@ pub(super) struct Postgres {
 
 #[cfg(unix)]
 impl Postgres {
-    fn start(profile: &Profile, root: &Path, psql: &Path) -> Result<Self, Problem> {
+    fn start(profile: &Runtime, root: &Path, psql: &Path) -> Result<Self, Problem> {
         let program = profile.verified_resource("database/bin/postgres", true)?;
         let tmp = Path::new("/private/tmp").join(format!("ob-pg-{}", Uuid::new_v4().simple()));
         create_private(&tmp, false)?;
