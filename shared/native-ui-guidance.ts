@@ -74,5 +74,14 @@ Follow the supplied A2UI protocol, including version 1.0 on every operation. Rev
  * box. So the guide's rule about pictures from other websites is said here too, word for word
  * (`HTML_PICTURES_RULE`), with where a photo from the web does show: render_ui's Image, which holds it
  * behind Show image (`app/src/lib/copilot/a2ui-media.tsx`).
+ *
+ * INSIDE THE PREFIX BUDGET (20 Dec 2026). Every run carries this line, so its size is paid on every
+ * call. Saying the rule with its workarounds and "where the person can show it" took it from 44 to 96
+ * tokens (o200k_base) and put a person's first call 36 over its committed ceiling. The leaders keep
+ * what is always sent to the few words the model can't work out, and load the how when it is needed
+ * (Anthropic, "Effective context engineering for AI agents": "the smallest possible set of high-signal
+ * tokens"; Agent Skills' progressive disclosure, a name and description up front and the body on
+ * request; read 20 Dec 2026). So this says the limit and the one alternative in 48 tokens, and the
+ * workarounds stay in the guide.
  */
-export const HTML_GUIDE_POINTER = `Sandboxed HTML (generateSandboxedUi or HtmlView), not native A2UI drawn with render_ui, follows OpenBot's HTML design rules: read them with read_guide('html') before you draw it. In it: ${HTML_PICTURES_RULE} For a photo from the web, draw it with render_ui's Image, where the person can show it.`;
+export const HTML_GUIDE_POINTER = `Sandboxed HTML (generateSandboxedUi or HtmlView) has its own design rules: read_guide('html') before drawing it. ${HTML_PICTURES_RULE} render_ui's Image shows a web photo.`;
