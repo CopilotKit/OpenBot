@@ -460,10 +460,10 @@ test("a change that worked is drawn done when its answer is too long to come who
     expect(card).toBeDefined();
     expect(within(card as HTMLElement).queryByRole("alert")).toBeNull();
     expect(card?.contains(status)).toBe(true);
+    expect(card?.querySelector('[data-write-skill="edit"]')).not.toBeNull();
     expect(
-      card?.querySelector('[data-write-skill="edit"]'),
-    ).not.toBeNull();
-    expect(within(card as HTMLElement).getByText(/Change \/coding-triage/)).toBeDefined();
+      within(card as HTMLElement).getByText(/Change \/coding-triage/),
+    ).toBeDefined();
   } finally {
     CALLS.pop();
   }

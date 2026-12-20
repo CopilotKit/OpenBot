@@ -364,8 +364,7 @@ function wholeMembersOf(text: string): Record<string, unknown> | undefined {
     if (char === undefined) return { value: undefined, whole: false };
     if (char === "{") return object();
     if (char === "[") return list();
-    const end =
-      char === '"' ? stringEnd(text, at) : scalarEnd(text, at);
+    const end = char === '"' ? stringEnd(text, at) : scalarEnd(text, at);
     if (end === undefined) return { value: undefined, whole: false };
     const parsed: unknown = JSON.parse(text.slice(at, end));
     at = end;
