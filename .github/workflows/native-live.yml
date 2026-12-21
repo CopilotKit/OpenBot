@@ -8,23 +8,22 @@ name: Native live
 # that only the app's origin may frame), restored, exported and deleted.
 # desktop/scripts/native-live-proof.rb runs all of it.
 #
-# Started by hand: the `native-live` label on a pull request from this repository, or a dispatch.
-# It takes a macOS runner for about half an hour, more than Desktop's per-push budget allows
-# (.github/ci-budgets.json), so like Windows signing's label it is somebody asking for it, not
-# something every push starts.
+# Started by hand only (workflow_dispatch). It never runs on a pull request or a push, so it neither
+# turns a pull request's checks red nor shows up there as a check that passed without running.
+# It cannot pass yet: it needs the OPENBOT_NATIVE_TEST_LICENSE secret (an operator license the
+# approved runtime accepts), which does not exist yet, and a runner whose jobs can use the Mac
+# hypervisor (Hypervisor.framework) to boot the Computer guest, which is not verified for any runner
+# we have. It also takes a macOS runner for about half an hour, more than Desktop's per-push budget
+# allows (.github/ci-budgets.json). Add a pull_request trigger only once both exist.
 on:
-  pull_request:
-    types: [labeled]
   workflow_dispatch:
 
 permissions: {}
 
-# One proof per pull request at a time. Only a newer push ends a pull request's run in progress; a
-# label or a re-run on the same commit waits for it, and runs by hand never cancel
-# (scripts/workflow-concurrency.test.ts).
+# One proof per ref at a time; runs by hand never cancel (scripts/workflow-concurrency.test.ts).
 concurrency:
-  group: native-live-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
+  group: native-live-${{ github.ref }}
+  cancel-in-progress: false
 
 defaults:
   run:
@@ -33,11 +32,6 @@ defaults:
 jobs:
   proof:
     name: native live (macOS arm64)
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.event.action == 'labeled' &&
-       github.event.label.name == 'native-live' &&
-       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: depot-macos-27
     timeout-minutes: 75
     permissions:
@@ -55,7 +49,7 @@ jobs:
           OPENBOT_NATIVE_TEST_LICENSE: ${{ secrets.OPENBOT_NATIVE_TEST_LICENSE != '' }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       # Rust from the runner's own rustup, as Desktop's jobs take it.
       - name: Rust stable
