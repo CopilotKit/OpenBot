@@ -7,10 +7,11 @@
 //! caller never branches on it.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use openbot_desktop_lib::{
     ai_connection::{self, Change, Installation, Settlement},
-    database_health, engine,
+    database_health, engine, host_access,
     problem::Problem,
     stack, troubleshooting,
 };
@@ -268,7 +269,8 @@ impl NativeServer<'_> {
         model: Option<&str>,
     ) -> Result<bool, Problem> {
         let credential = ai_connection::kept_credential(root, provider, login, model)?;
-        self.shell
+        let restarted = self
+            .shell
             .native_intelligence
             .lock()
             .unwrap()
@@ -276,7 +278,11 @@ impl NativeServer<'_> {
             .ok_or_else(|| Problem::plain(NOT_RUNNING))?
             .run_openbot_on(crate::native_openbot::Connection::changed(
                 credential, provider, login,
-            ))
+            ))?;
+        if restarted {
+            follow_moved_server(self.shell);
+        }
+        Ok(restarted)
     }
 }
 
@@ -338,13 +344,17 @@ impl LocalOpenBot {
             ))]
             LocalOpenBot::Native { .. } => {
                 use tauri::Manager as _;
-                app.state::<Shell>()
+                let shell = app.state::<Shell>();
+                shell
                     .native_intelligence
                     .lock()
                     .unwrap()
                     .as_mut()
                     .ok_or_else(|| Problem::plain(NOT_RUNNING))?
-                    .restart_openbot()
+                    .restart_openbot()?;
+                // The restarted server answers on a new port: folder access follows it there.
+                follow_moved_server(&shell);
+                Ok(())
             }
             LocalOpenBot::None => Err(Problem::plain(NOT_RUNNING)),
         }
@@ -623,6 +633,125 @@ fn native_server_api(shell: &Shell) -> Option<ServerApi> {
         url,
         install_token: Some(install_token),
     })
+}
+
+// ---------------------------------------------------------------------------------------------
+// Local folder access (S9): `LocalOpenBot::host_access`.
+//
+// One broker for both ways OpenBot runs here (`host_access::HostAccess`): the same server
+// protocol, grants, approval dialogs, path checks and audit. Only the sandbox each operation runs
+// in differs (`host_access::Isolation`): Regular's containers, started by Regular's own Start
+// (`start_host_access` in main.rs), or native's Agent Computer guest
+// (`native_host_access::ComputerGuest`), started here on native Start's success path.
+// ---------------------------------------------------------------------------------------------
+
+impl LocalOpenBot {
+    /// The folder-access broker's settings for the OpenBot running here: where it asks the server
+    /// for work, the per-run token it answers with, and the sandbox each operation runs in.
+    /// `None` for Regular, whose Start starts its broker with its containers.
+    #[cfg_attr(
+        not(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        )),
+        allow(dead_code)
+    )]
+    pub(crate) fn host_access(
+        &self,
+        #[cfg_attr(
+            not(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(target_os = "windows", target_arch = "x86_64")
+            )),
+            allow(unused_variables)
+        )]
+        shell: &Shell,
+    ) -> Result<Option<host_access::HostAccessConfig>, Problem> {
+        match self {
+            LocalOpenBot::Regular { .. } => Ok(None),
+            #[cfg(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(target_os = "windows", target_arch = "x86_64")
+            ))]
+            LocalOpenBot::Native { root } => {
+                let (base_url, token) = shell
+                    .native_intelligence
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .and_then(|intelligence| intelligence.openbot_host_access())
+                    .ok_or_else(|| Problem::plain(NOT_RUNNING))?;
+                Ok(Some(host_access::HostAccessConfig::with_isolation(
+                    base_url,
+                    token,
+                    crate::native_host_access::ComputerGuest::isolation(),
+                    // As Regular: the installation itself is never a folder a Bot can be given.
+                    vec![root.clone()],
+                )))
+            }
+            LocalOpenBot::None => Err(Problem::plain(NOT_RUNNING)),
+        }
+    }
+}
+
+/// Start local folder access for the OpenBot running here, answering with `approval`'s dialogs,
+/// in place of any broker an earlier run left. Native Start calls it once it succeeded; Regular's
+/// Start starts its own.
+#[cfg_attr(
+    not(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )),
+    allow(dead_code)
+)]
+pub(crate) fn start_host_access(
+    shell: &Shell,
+    approval: Arc<dyn host_access::HostApprovalUi>,
+) -> Result<(), Problem> {
+    let Some(config) = shell.local().host_access(shell)? else {
+        return Ok(());
+    };
+    let broker =
+        host_access::HostAccess::start_with_approval(config, approval).map_err(|error| {
+            Problem::with("Local folder access could not start.", error.to_string())
+        })?;
+    if let Some(earlier) = shell.host_access.lock().unwrap().replace(broker) {
+        if let Err(error) = earlier.stop() {
+            log::warn!(
+                "[host access] the earlier run's folder access did not stop cleanly: {error}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The native server started again on another port (`native_openbot::OpenBot::run_on`): its
+/// folder access follows it there. A failure leaves folder access off until the next Start, and
+/// says why in the log.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn follow_moved_server(shell: &Shell) {
+    let Some((base_url, _)) = shell
+        .native_intelligence
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|intelligence| intelligence.openbot_host_access())
+    else {
+        return;
+    };
+    let mut slot = shell.host_access.lock().unwrap();
+    let Some(broker) = slot.take() else {
+        return;
+    };
+    match broker.moved_to(base_url) {
+        Ok(moved) => *slot = Some(moved),
+        Err(error) => log::warn!(
+            "[host access] folder access could not follow the server to its new port, so it is off until the next Start: {error}"
+        ),
+    }
 }
 
 /// Tests: an app whose shell runs native Self-Contained OpenBot, with a stand-in for its server.

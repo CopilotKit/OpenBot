@@ -274,7 +274,14 @@ fn run(license: &Path) -> Result<(), ()> {
         });
     }
     state(&host);
-    let ready = started.and_then(|()| phase("ready", || ready(&shell)));
+    let ready = started
+        .and_then(|()| phase("ready", || ready(&shell)))
+        // As the window's Start does once native Start succeeded.
+        .and_then(|()| {
+            phase("host-access", || {
+                crate::local_openbot::start_host_access(&shell, std::sync::Arc::new(ProofApproval))
+            })
+        });
     if ready.is_ok() {
         local_install(&shell, &host);
     }
@@ -526,6 +533,41 @@ fn restart_server(shell: &Shell) -> Result<(), ()> {
         }
         Ok(())
     })
+}
+
+/// The folder dialogs without a window: `OPENBOT_NATIVE_SETUP_GRANT_FOLDER` is the folder the
+/// person "chooses"; a change or a command is allowed, as a person pressing Allow. Proof builds only.
+struct ProofApproval;
+
+impl openbot_desktop_lib::host_access::HostApprovalUi for ProofApproval {
+    fn choose_folder(
+        &self,
+        _: &openbot_desktop_lib::host_access::ChooseFolderPrompt,
+    ) -> openbot_desktop_lib::host_access::HostAccessResult<
+        openbot_desktop_lib::host_access::ApprovedFolder,
+    > {
+        let root = std::env::var_os("OPENBOT_NATIVE_SETUP_GRANT_FOLDER").ok_or_else(|| {
+            openbot_desktop_lib::host_access::HostAccessError::Denied(
+                "No folder was chosen.".into(),
+            )
+        })?;
+        log::info!("[headless] folder chooser: answered with the proof folder");
+        Ok(openbot_desktop_lib::host_access::ApprovedFolder { root: root.into() })
+    }
+
+    fn confirm_write(
+        &self,
+        _: &openbot_desktop_lib::host_access::WritePrompt,
+    ) -> openbot_desktop_lib::host_access::HostAccessResult<()> {
+        Ok(())
+    }
+
+    fn confirm_command(
+        &self,
+        _: &openbot_desktop_lib::host_access::CommandPrompt,
+    ) -> openbot_desktop_lib::host_access::HostAccessResult<()> {
+        Ok(())
+    }
 }
 
 /// `OPENBOT_NATIVE_SETUP_HOLD_SECS`: keep what runs for that long before Stop, for a probe to read.

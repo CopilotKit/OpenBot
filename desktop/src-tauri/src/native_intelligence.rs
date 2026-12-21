@@ -438,6 +438,15 @@ impl Intelligence {
         self.openbot.as_ref().map(OpenBot::api)
     }
 
+    /// Where the folder-access broker asks the running OpenBot server for work, and its token:
+    /// see [`OpenBot::host_access`].
+    pub(super) fn openbot_host_access(&self) -> Option<(String, String)> {
+        self.openbot.as_ref().map(|openbot| {
+            let (base_url, token) = openbot.host_access();
+            (base_url, token.to_owned())
+        })
+    }
+
     /// Run the OpenBot server on `connection` from now on: see [`OpenBot::run_on`].
     pub(super) fn run_openbot_on(&mut self, connection: Connection) -> Result<bool, Problem> {
         self.openbot()?.run_on(connection)

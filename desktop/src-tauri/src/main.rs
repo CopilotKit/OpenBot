@@ -40,6 +40,11 @@ mod native_headless;
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "windows", target_arch = "x86_64")
 ))]
+mod native_host_access;
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
 mod native_intelligence;
 // Other platforms (Linux): no native backend, so its Start and update paths have no caller there.
 #[cfg_attr(
@@ -6449,6 +6454,15 @@ async fn start_stack<R: tauri::Runtime>(
                         ));
                     }
                     start_native(&shell, host, &root, model)
+                        // Local folder access, as Regular's Start starts it with its containers.
+                        .and_then(|()| {
+                            local_openbot::start_host_access(
+                                &shell,
+                                std::sync::Arc::new(desktop_host_access::NativeApproval(
+                                    app.clone(),
+                                )),
+                            )
+                        })
                         .inspect(|()| openbot_desktop_lib::native_part_progress::finished())
                 })
             })
@@ -14689,6 +14703,13 @@ fn stop_native_intelligence(shell: &Shell) -> Stopped {
     // Before the lock: a Start downloading the Computer image under it gives the lock up.
     native_computer_vm::stop_guest_download();
     let _startup = shell.startup.lock().unwrap();
+    // Folder access first, as Regular's Stop retires it before the server: it ends every grant and
+    // anything running in the Computer before the Computer goes.
+    if let Some(broker) = shell.host_access.lock().unwrap().take() {
+        if let Err(error) = broker.stop() {
+            log::warn!("[host access] folder access did not stop cleanly: {error}");
+        }
+    }
     let mut owned = shell.native_intelligence.lock().unwrap();
     if let Some(running) = owned.as_mut() {
         if let Err(problem) = running.stop() {

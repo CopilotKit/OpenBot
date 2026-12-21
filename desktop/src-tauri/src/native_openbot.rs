@@ -88,6 +88,9 @@ pub(super) struct OpenBot {
     computer: Computer,
     _database: DatabaseBridge,
     install_token: Zeroizing<String>,
+    /// The per-run token the server takes from Desktop's folder-access broker, as Regular's
+    /// `OPENBOT_DESKTOP_HOST_TOKEN`. Kept, so the broker can answer to it (`host_access`).
+    host_token: Zeroizing<String>,
     /// What starting the server again takes: the program, its folder, every setting but the AI
     /// connection's and the port, the connection it runs on, and the port it answers on.
     program: PathBuf,
@@ -237,6 +240,7 @@ impl OpenBot {
             let bytes: Vec<u8> = (0..32).map(|_| rand::random::<u8>()).collect();
             STANDARD.encode(bytes)
         })?;
+        let host_token = Zeroizing::new(random_hex());
         let port = free_port()?;
         #[cfg(unix)]
         let path = std::env::join_paths([
@@ -265,7 +269,7 @@ impl OpenBot {
             pair("OPENBOT_NATIVE_SELF_CONTAINED", "true"),
             pair("OPENBOT_INTELLIGENCE_PLATFORM_V2", "true"),
             pair("OPENBOT_INSTALL_TOKEN", &**install_token),
-            pair("OPENBOT_DESKTOP_HOST_TOKEN", random_hex()),
+            pair("OPENBOT_DESKTOP_HOST_TOKEN", &**host_token),
             pair("OPENBOT_PUBLIC_URL", front.origin()),
             pair("OPENBOT_APP_URL", front.origin()),
             pair("TRUSTED_ORIGINS", front.origin()),
@@ -303,6 +307,7 @@ impl OpenBot {
             computer,
             _database: database,
             install_token,
+            host_token,
             program,
             root: root.to_path_buf(),
             base: environment,
@@ -349,6 +354,14 @@ impl OpenBot {
             format!("http://127.0.0.1:{}", self.port),
             self.install_token.as_str().to_owned(),
         )
+    }
+
+    /// Where Desktop's folder-access broker asks this server for work, and the token it answers
+    /// with: the server's own loopback port (the front takes only a signed-in page), as Regular's
+    /// broker asks its server's published port. `run_on` can move the port, so it is asked again
+    /// after a connection change.
+    pub(super) fn host_access(&self) -> (String, &str) {
+        (format!("http://127.0.0.1:{}", self.port), &self.host_token)
     }
 
     /**
