@@ -878,7 +878,7 @@ mod model_parity_tests {
                     base_url: "https://generativelanguage.googleapis.com/v1beta/openai".into(),
                     container_base_url: None,
                     api_key: "gemini-stub".into(),
-                    model: "gemini-2.5-pro".into(),
+                    model: "gemini-3.8-flash".into(),
                 },
                 expected(&[
                     (
@@ -890,7 +890,7 @@ mod model_parity_tests {
                         "OPENAI_BASE_URL",
                         "https://generativelanguage.googleapis.com/v1beta/openai",
                     ),
-                    ("BOT_MODEL", "gemini-2.5-pro"),
+                    ("BOT_MODEL", "gemini-3.8-flash"),
                 ]),
             ),
         ];
