@@ -289,7 +289,18 @@ email opens in Gmail, in a new tab). A run paused at its limit with no conversat
 here, with **Keep going** and **Stop here**. An approval your Chief of Staff asked during one of its
 looks waits in your Chief of Staff's conversation, above the message box, with **Allow once** and
 **Deny**.
-An item with nowhere to open is plain text.
+
+**Something waiting on you always has an answer on its row**, even when a Bot asked it in a run
+with no conversation of yours to open: work another Bot handed it, its own part of a group
+conversation, or a look nobody watched. Here and in the **Needs you** panel:
+
+- an approval's **Review** opens, under the row, what it would do and where, with **Allow**,
+  **Deny** and the rest of its answers;
+- a question's **Answer** opens a box to answer in, and **✕** puts it down;
+- a hand-off that ran out of tries has **Open**, to its Bot's **Activity**, where you pick it up.
+
+In your morning brief, each of these links to its row here. An item with nowhere to open, that
+waits on nothing from you, is plain text.
 
 **Deleting a conversation clears what it was waiting on you for.** Its questions, approvals and the
 work its Bot handed to another Bot stop waiting on you, and leave **Needs you** and this list. Every
