@@ -222,6 +222,8 @@ export function InlineApproval({
         {pending && request ? (
           <motion.section
             aria-label="Waiting for your approval"
+            // What Review on Needs you lands on and marks (lib/channels/show-in-chat.ts).
+            data-approval-id={request.id}
             exit={{ height: 0, opacity: 0 }}
             key="approval"
             style={{ overflow: "hidden" }}

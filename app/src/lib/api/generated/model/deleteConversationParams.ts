@@ -3,8 +3,6 @@
  */
 
 export type DeleteConversationParams = {
-  /**
-   * true when the conversation is one whose first message failed to send, so it is removed only if nothing was ever said in it.
-   */
+  /** true when the conversation is one whose first message failed to send, so it is removed only if nothing was ever said in it. */
   discardFailedStart?: boolean;
 };

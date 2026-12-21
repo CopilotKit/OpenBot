@@ -28,10 +28,6 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 const withQueryKey = <T extends object, K>(
@@ -90,10 +86,21 @@ export const getListReactionsQueryKey = (
   organizationId: string,
   params?: ListReactionsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/reactions`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listReactions>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListReactionsQueryOptions = <
@@ -134,7 +141,13 @@ export const getListReactionsQueryOptions = <
     Awaited<ReturnType<typeof listReactions>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listReactions>>,
+      TError
+    >;
+  };
 };
 
 export type ListReactionsQueryResult = NonNullable<
@@ -149,6 +162,10 @@ export type ListReactionsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the reactions Bots left on the caller's messages in one of their conversations, named by its thread. Another person's thread answers with an empty list. A missing cursor starts at the first page and nextCursor null ends the list. Today's server returns every reaction on the first page.
+ * @summary List reactions in a conversation
+ */
 export function useListReactions<
   TData = Awaited<ReturnType<typeof listReactions>>,
   TError =
@@ -178,8 +195,16 @@ export function useListReactions<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listReactions>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the reactions Bots left on the caller's messages in one of their conversations, named by its thread. Another person's thread answers with an empty list. A missing cursor starts at the first page and nextCursor null ends the list. Today's server returns every reaction on the first page.
+ * @summary List reactions in a conversation
+ */
 export function useListReactions<
   TData = Awaited<ReturnType<typeof listReactions>>,
   TError =
@@ -209,35 +234,16 @@ export function useListReactions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListReactions<
-  TData = Awaited<ReturnType<typeof listReactions>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params: ListReactionsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listReactions>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listReactions>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the reactions Bots left on the caller's messages in one of their conversations, named by its thread. Another person's thread answers with an empty list. A missing cursor starts at the first page and nextCursor null ends the list. Today's server returns every reaction on the first page.
  * @summary List reactions in a conversation
  */
-
 export function useListReactions<
   TData = Awaited<ReturnType<typeof listReactions>>,
   TError =
@@ -259,7 +265,42 @@ export function useListReactions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listReactions>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the reactions Bots left on the caller's messages in one of their conversations, named by its thread. Another person's thread answers with an empty list. A missing cursor starts at the first page and nextCursor null ends the list. Today's server returns every reaction on the first page.
+ * @summary List reactions in a conversation
+ */
+export function useListReactions<
+  TData = Awaited<ReturnType<typeof listReactions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params: ListReactionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listReactions>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listReactions>>,
+    TError
+  >;
 } {
   const queryOptions = getListReactionsQueryOptions(
     organizationId,
@@ -270,7 +311,13 @@ export function useListReactions<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listReactions>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

@@ -7,17 +7,50 @@ import * as zod from "zod";
  * Return whether support access is on, until when and who turned it on, the support staff who entered under it, and the last few times it was on. Only an admin of the organization may read it. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
  * @summary Read whether support can enter the organization
  */
+export const getSupportAccessPathOrganizationIdMin = 1;
 
 export const GetSupportAccessParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getSupportAccessPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const getSupportAccessResponseCurrentIdMin = 1;
+
+export const getSupportAccessResponseCurrentTurnedOnByIdMin = 1;
+
+export const getSupportAccessResponseCurrentTurnedOnByNameMin = 1;
+
+export const getSupportAccessResponseCurrentEndedByIdMin = 1;
+
+export const getSupportAccessResponseCurrentEndedByNameMin = 1;
+
+export const getSupportAccessResponseCurrentEntriesItemIdMin = 1;
+
+export const getSupportAccessResponseCurrentEntriesItemStaffNameMin = 1;
+
+export const getSupportAccessResponseCurrentEntriesItemStaffEmailMin = 1;
+
 export const getSupportAccessResponseCurrentEntriesMax = 100;
+
+export const getSupportAccessResponseRecentItemIdMin = 1;
+
+export const getSupportAccessResponseRecentItemTurnedOnByIdMin = 1;
+
+export const getSupportAccessResponseRecentItemTurnedOnByNameMin = 1;
+
+export const getSupportAccessResponseRecentItemEndedByIdMin = 1;
+
+export const getSupportAccessResponseRecentItemEndedByNameMin = 1;
+
+export const getSupportAccessResponseRecentItemEntriesItemIdMin = 1;
+
+export const getSupportAccessResponseRecentItemEntriesItemStaffNameMin = 1;
+
+export const getSupportAccessResponseRecentItemEntriesItemStaffEmailMin = 1;
 
 export const getSupportAccessResponseRecentItemEntriesMax = 100;
 
@@ -31,12 +64,15 @@ export const GetSupportAccessResponse = zod.object({
     ),
   current: zod
     .object({
-      id: zod.string().min(1),
+      id: zod.string().min(getSupportAccessResponseCurrentIdMin),
       turnedOnBy: zod.object({
-        id: zod.string().min(1).describe("The person's id in this OpenBot."),
+        id: zod
+          .string()
+          .min(getSupportAccessResponseCurrentTurnedOnByIdMin)
+          .describe("The person's id in this OpenBot."),
         name: zod
           .string()
-          .min(1)
+          .min(getSupportAccessResponseCurrentTurnedOnByNameMin)
           .describe("The person's name, else their email address."),
       }),
       turnedOnAt: zod.iso.datetime({ offset: true }),
@@ -54,10 +90,13 @@ export const GetSupportAccessResponse = zod.object({
         .describe("When it ended. Absent while it is on."),
       endedBy: zod
         .object({
-          id: zod.string().min(1).describe("The person's id in this OpenBot."),
+          id: zod
+            .string()
+            .min(getSupportAccessResponseCurrentEndedByIdMin)
+            .describe("The person's id in this OpenBot."),
           name: zod
             .string()
-            .min(1)
+            .min(getSupportAccessResponseCurrentEndedByNameMin)
             .describe("The person's name, else their email address."),
         })
         .optional(),
@@ -71,16 +110,18 @@ export const GetSupportAccessResponse = zod.object({
         .array(
           zod
             .object({
-              id: zod.string().min(1),
+              id: zod
+                .string()
+                .min(getSupportAccessResponseCurrentEntriesItemIdMin),
               staffName: zod
                 .string()
-                .min(1)
+                .min(getSupportAccessResponseCurrentEntriesItemStaffNameMin)
                 .describe(
                   "The staff member's name, as support's console signed it.",
                 ),
               staffEmail: zod
                 .string()
-                .min(1)
+                .min(getSupportAccessResponseCurrentEntriesItemStaffEmailMin)
                 .describe(
                   "The staff member's work email, as support's console signed it.",
                 ),
@@ -109,15 +150,15 @@ export const GetSupportAccessResponse = zod.object({
     .array(
       zod
         .object({
-          id: zod.string().min(1),
+          id: zod.string().min(getSupportAccessResponseRecentItemIdMin),
           turnedOnBy: zod.object({
             id: zod
               .string()
-              .min(1)
+              .min(getSupportAccessResponseRecentItemTurnedOnByIdMin)
               .describe("The person's id in this OpenBot."),
             name: zod
               .string()
-              .min(1)
+              .min(getSupportAccessResponseRecentItemTurnedOnByNameMin)
               .describe("The person's name, else their email address."),
           }),
           turnedOnAt: zod.iso.datetime({ offset: true }),
@@ -137,11 +178,11 @@ export const GetSupportAccessResponse = zod.object({
             .object({
               id: zod
                 .string()
-                .min(1)
+                .min(getSupportAccessResponseRecentItemEndedByIdMin)
                 .describe("The person's id in this OpenBot."),
               name: zod
                 .string()
-                .min(1)
+                .min(getSupportAccessResponseRecentItemEndedByNameMin)
                 .describe("The person's name, else their email address."),
             })
             .optional(),
@@ -155,16 +196,22 @@ export const GetSupportAccessResponse = zod.object({
             .array(
               zod
                 .object({
-                  id: zod.string().min(1),
+                  id: zod
+                    .string()
+                    .min(getSupportAccessResponseRecentItemEntriesItemIdMin),
                   staffName: zod
                     .string()
-                    .min(1)
+                    .min(
+                      getSupportAccessResponseRecentItemEntriesItemStaffNameMin,
+                    )
                     .describe(
                       "The staff member's name, as support's console signed it.",
                     ),
                   staffEmail: zod
                     .string()
-                    .min(1)
+                    .min(
+                      getSupportAccessResponseRecentItemEntriesItemStaffEmailMin,
+                    )
                     .describe(
                       "The staff member's work email, as support's console signed it.",
                     ),
@@ -203,22 +250,24 @@ export const GetSupportAccessResponse = zod.object({
  * Turn support access on for 4 hours, 24 hours or 7 days from now. While it is on, OpenBot by CopilotKit support staff can enter the organization from support's console and set up Bots: create them, change their settings and share them. They can't read conversations, credentials or traces, and can't turn support access on themselves. Already on, it is set to end that long from now. It ends by itself at expiresAt. Every admin of the organization is told, and it is recorded on the audit trail. Only an admin of the organization may turn it on, never a support session. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
  * @summary Let support enter the organization for a while
  */
+export const turnOnSupportAccessPathOrganizationIdMin = 1;
 
 export const TurnOnSupportAccessParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(turnOnSupportAccessPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const turnOnSupportAccessHeaderIdempotencyKeyMin = 1;
 export const turnOnSupportAccessHeaderIdempotencyKeyMax = 128;
 
 export const TurnOnSupportAccessHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(turnOnSupportAccessHeaderIdempotencyKeyMin)
     .max(turnOnSupportAccessHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -233,7 +282,39 @@ export const TurnOnSupportAccessBody = zod.object({
     ),
 });
 
+export const turnOnSupportAccessResponseCurrentIdMin = 1;
+
+export const turnOnSupportAccessResponseCurrentTurnedOnByIdMin = 1;
+
+export const turnOnSupportAccessResponseCurrentTurnedOnByNameMin = 1;
+
+export const turnOnSupportAccessResponseCurrentEndedByIdMin = 1;
+
+export const turnOnSupportAccessResponseCurrentEndedByNameMin = 1;
+
+export const turnOnSupportAccessResponseCurrentEntriesItemIdMin = 1;
+
+export const turnOnSupportAccessResponseCurrentEntriesItemStaffNameMin = 1;
+
+export const turnOnSupportAccessResponseCurrentEntriesItemStaffEmailMin = 1;
+
 export const turnOnSupportAccessResponseCurrentEntriesMax = 100;
+
+export const turnOnSupportAccessResponseRecentItemIdMin = 1;
+
+export const turnOnSupportAccessResponseRecentItemTurnedOnByIdMin = 1;
+
+export const turnOnSupportAccessResponseRecentItemTurnedOnByNameMin = 1;
+
+export const turnOnSupportAccessResponseRecentItemEndedByIdMin = 1;
+
+export const turnOnSupportAccessResponseRecentItemEndedByNameMin = 1;
+
+export const turnOnSupportAccessResponseRecentItemEntriesItemIdMin = 1;
+
+export const turnOnSupportAccessResponseRecentItemEntriesItemStaffNameMin = 1;
+
+export const turnOnSupportAccessResponseRecentItemEntriesItemStaffEmailMin = 1;
 
 export const turnOnSupportAccessResponseRecentItemEntriesMax = 100;
 
@@ -247,12 +328,15 @@ export const TurnOnSupportAccessResponse = zod.object({
     ),
   current: zod
     .object({
-      id: zod.string().min(1),
+      id: zod.string().min(turnOnSupportAccessResponseCurrentIdMin),
       turnedOnBy: zod.object({
-        id: zod.string().min(1).describe("The person's id in this OpenBot."),
+        id: zod
+          .string()
+          .min(turnOnSupportAccessResponseCurrentTurnedOnByIdMin)
+          .describe("The person's id in this OpenBot."),
         name: zod
           .string()
-          .min(1)
+          .min(turnOnSupportAccessResponseCurrentTurnedOnByNameMin)
           .describe("The person's name, else their email address."),
       }),
       turnedOnAt: zod.iso.datetime({ offset: true }),
@@ -270,10 +354,13 @@ export const TurnOnSupportAccessResponse = zod.object({
         .describe("When it ended. Absent while it is on."),
       endedBy: zod
         .object({
-          id: zod.string().min(1).describe("The person's id in this OpenBot."),
+          id: zod
+            .string()
+            .min(turnOnSupportAccessResponseCurrentEndedByIdMin)
+            .describe("The person's id in this OpenBot."),
           name: zod
             .string()
-            .min(1)
+            .min(turnOnSupportAccessResponseCurrentEndedByNameMin)
             .describe("The person's name, else their email address."),
         })
         .optional(),
@@ -287,16 +374,18 @@ export const TurnOnSupportAccessResponse = zod.object({
         .array(
           zod
             .object({
-              id: zod.string().min(1),
+              id: zod
+                .string()
+                .min(turnOnSupportAccessResponseCurrentEntriesItemIdMin),
               staffName: zod
                 .string()
-                .min(1)
+                .min(turnOnSupportAccessResponseCurrentEntriesItemStaffNameMin)
                 .describe(
                   "The staff member's name, as support's console signed it.",
                 ),
               staffEmail: zod
                 .string()
-                .min(1)
+                .min(turnOnSupportAccessResponseCurrentEntriesItemStaffEmailMin)
                 .describe(
                   "The staff member's work email, as support's console signed it.",
                 ),
@@ -325,15 +414,15 @@ export const TurnOnSupportAccessResponse = zod.object({
     .array(
       zod
         .object({
-          id: zod.string().min(1),
+          id: zod.string().min(turnOnSupportAccessResponseRecentItemIdMin),
           turnedOnBy: zod.object({
             id: zod
               .string()
-              .min(1)
+              .min(turnOnSupportAccessResponseRecentItemTurnedOnByIdMin)
               .describe("The person's id in this OpenBot."),
             name: zod
               .string()
-              .min(1)
+              .min(turnOnSupportAccessResponseRecentItemTurnedOnByNameMin)
               .describe("The person's name, else their email address."),
           }),
           turnedOnAt: zod.iso.datetime({ offset: true }),
@@ -353,11 +442,11 @@ export const TurnOnSupportAccessResponse = zod.object({
             .object({
               id: zod
                 .string()
-                .min(1)
+                .min(turnOnSupportAccessResponseRecentItemEndedByIdMin)
                 .describe("The person's id in this OpenBot."),
               name: zod
                 .string()
-                .min(1)
+                .min(turnOnSupportAccessResponseRecentItemEndedByNameMin)
                 .describe("The person's name, else their email address."),
             })
             .optional(),
@@ -371,16 +460,22 @@ export const TurnOnSupportAccessResponse = zod.object({
             .array(
               zod
                 .object({
-                  id: zod.string().min(1),
+                  id: zod
+                    .string()
+                    .min(turnOnSupportAccessResponseRecentItemEntriesItemIdMin),
                   staffName: zod
                     .string()
-                    .min(1)
+                    .min(
+                      turnOnSupportAccessResponseRecentItemEntriesItemStaffNameMin,
+                    )
                     .describe(
                       "The staff member's name, as support's console signed it.",
                     ),
                   staffEmail: zod
                     .string()
-                    .min(1)
+                    .min(
+                      turnOnSupportAccessResponseRecentItemEntriesItemStaffEmailMin,
+                    )
                     .describe(
                       "The staff member's work email, as support's console signed it.",
                     ),
@@ -419,22 +514,24 @@ export const TurnOnSupportAccessResponse = zod.object({
  * Turn support access off now. A support session under way ends at once, on its next request, and its ticket can't be used again. Already off answers 204 too. Recorded on the audit trail. Only an admin of the organization may turn it off. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
  * @summary Stop support entering the organization
  */
+export const turnOffSupportAccessPathOrganizationIdMin = 1;
 
 export const TurnOffSupportAccessParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(turnOffSupportAccessPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const turnOffSupportAccessHeaderIdempotencyKeyMin = 1;
 export const turnOffSupportAccessHeaderIdempotencyKeyMax = 128;
 
 export const TurnOffSupportAccessHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(turnOffSupportAccessHeaderIdempotencyKeyMin)
     .max(turnOffSupportAccessHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -447,21 +544,32 @@ export const TurnOffSupportAccessResponse = zod.void();
  * Return the support session this browser is in: the organization, the staff member, and when it ends. The app shows them on every screen, with Exit. Anybody who isn't in a support session gets 404 SUPPORT_SESSION_NONE, which a client reads as nothing to show. Where Bot Admin isn't offered, 403 BOT_ADMIN_OFF.
  * @summary Read the support session the caller is in
  */
+export const getSupportSessionPathOrganizationIdMin = 1;
 
 export const GetSupportSessionParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getSupportSessionPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const getSupportSessionResponseOrganizationIdMin = 1;
+
+export const getSupportSessionResponseOrganizationNameMin = 1;
+
+export const getSupportSessionResponseStaffNameMin = 1;
+
+export const getSupportSessionResponseStaffEmailMin = 1;
+
 export const GetSupportSessionResponse = zod.object({
-  organizationId: zod.string().min(1),
-  organizationName: zod.string().min(1),
-  staffName: zod.string().min(1),
-  staffEmail: zod.string().min(1),
+  organizationId: zod.string().min(getSupportSessionResponseOrganizationIdMin),
+  organizationName: zod
+    .string()
+    .min(getSupportSessionResponseOrganizationNameMin),
+  staffName: zod.string().min(getSupportSessionResponseStaffNameMin),
+  staffEmail: zod.string().min(getSupportSessionResponseStaffEmailMin),
   enteredAt: zod.iso.datetime({ offset: true }),
   expiresAt: zod.iso
     .datetime({ offset: true })
@@ -472,22 +580,24 @@ export const GetSupportSessionResponse = zod.object({
  * End the support session this browser is in, for good: its ticket and its cookie stop working, and support access is turned off, so entering again needs an admin to turn it on again. Recorded on the audit trail. Anybody who isn't in a support session gets 404 SUPPORT_SESSION_NONE.
  * @summary Leave the support session
  */
+export const exitSupportSessionPathOrganizationIdMin = 1;
 
 export const ExitSupportSessionParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(exitSupportSessionPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const exitSupportSessionHeaderIdempotencyKeyMin = 1;
 export const exitSupportSessionHeaderIdempotencyKeyMax = 128;
 
 export const ExitSupportSessionHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(exitSupportSessionHeaderIdempotencyKeyMin)
     .max(exitSupportSessionHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",

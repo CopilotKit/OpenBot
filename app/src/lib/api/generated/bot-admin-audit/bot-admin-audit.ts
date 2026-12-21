@@ -33,10 +33,6 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 const withQueryKey = <T extends object, K>(
@@ -105,10 +101,21 @@ export const getListBotAuditLogQueryKey = (
   botId: string,
   params?: ListBotAuditLogParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/audit-log`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listBotAuditLog>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAuditRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListBotAuditLogQueryOptions = <
@@ -163,7 +170,13 @@ export const getListBotAuditLogQueryOptions = <
     Awaited<ReturnType<typeof listBotAuditLog>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotAuditLog>>,
+      TError
+    >;
+  };
 };
 
 export type ListBotAuditLogQueryResult = NonNullable<
@@ -178,6 +191,14 @@ export type ListBotAuditLogQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of a Bot's audit log, newest first: its conversation events (a person started a conversation with it, a person replied in somebody else's shared conversation, a routine or trigger started one) and the changes made to it (its settings, who it is shared with and their roles, its sharing switches, what it learned, its exports). Each conversation event names the run that started it, so its trace can be read (getBotRunTrace).
+ *
+ * No entry holds what anybody wrote: not a message, not a conversation's title, not a tool's arguments or results. Conversation events go back conversationDays (retention); changes are kept as long as the organization's audit trail keeps them (auditDays, null where nothing removes them). A missing cursor starts at the newest entry and nextCursor null ends the list; a cursor belongs to the kind that made it. total counts the entries of this kind up to 1,000; totalIsAtLeast says there are more.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization: a Bot's owner and its Bot admins are refused, as a Bot's audit log is only visible to super admins.
+ * @summary List a Bot's audit log
+ */
 export function useListBotAuditLog<
   TData = Awaited<ReturnType<typeof listBotAuditLog>>,
   TError =
@@ -212,8 +233,20 @@ export function useListBotAuditLog<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotAuditLog>>,
+    TError
+  >;
 };
+/**
+ * Return one page of a Bot's audit log, newest first: its conversation events (a person started a conversation with it, a person replied in somebody else's shared conversation, a routine or trigger started one) and the changes made to it (its settings, who it is shared with and their roles, its sharing switches, what it learned, its exports). Each conversation event names the run that started it, so its trace can be read (getBotRunTrace).
+ *
+ * No entry holds what anybody wrote: not a message, not a conversation's title, not a tool's arguments or results. Conversation events go back conversationDays (retention); changes are kept as long as the organization's audit trail keeps them (auditDays, null where nothing removes them). A missing cursor starts at the newest entry and nextCursor null ends the list; a cursor belongs to the kind that made it. total counts the entries of this kind up to 1,000; totalIsAtLeast says there are more.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization: a Bot's owner and its Bot admins are refused, as a Bot's audit log is only visible to super admins.
+ * @summary List a Bot's audit log
+ */
 export function useListBotAuditLog<
   TData = Awaited<ReturnType<typeof listBotAuditLog>>,
   TError =
@@ -248,40 +281,20 @@ export function useListBotAuditLog<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListBotAuditLog<
-  TData = Awaited<ReturnType<typeof listBotAuditLog>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotAuditRefusedResponse
-    | BotNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  params?: ListBotAuditLogParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listBotAuditLog>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotAuditLog>>,
+    TError
+  >;
 };
 /**
+ * Return one page of a Bot's audit log, newest first: its conversation events (a person started a conversation with it, a person replied in somebody else's shared conversation, a routine or trigger started one) and the changes made to it (its settings, who it is shared with and their roles, its sharing switches, what it learned, its exports). Each conversation event names the run that started it, so its trace can be read (getBotRunTrace).
+ *
+ * No entry holds what anybody wrote: not a message, not a conversation's title, not a tool's arguments or results. Conversation events go back conversationDays (retention); changes are kept as long as the organization's audit trail keeps them (auditDays, null where nothing removes them). A missing cursor starts at the newest entry and nextCursor null ends the list; a cursor belongs to the kind that made it. total counts the entries of this kind up to 1,000; totalIsAtLeast says there are more.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization: a Bot's owner and its Bot admins are refused, as a Bot's audit log is only visible to super admins.
  * @summary List a Bot's audit log
  */
-
 export function useListBotAuditLog<
   TData = Awaited<ReturnType<typeof listBotAuditLog>>,
   TError =
@@ -308,7 +321,51 @@ export function useListBotAuditLog<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotAuditLog>>,
+    TError
+  >;
+};
+/**
+ * Return one page of a Bot's audit log, newest first: its conversation events (a person started a conversation with it, a person replied in somebody else's shared conversation, a routine or trigger started one) and the changes made to it (its settings, who it is shared with and their roles, its sharing switches, what it learned, its exports). Each conversation event names the run that started it, so its trace can be read (getBotRunTrace).
+ *
+ * No entry holds what anybody wrote: not a message, not a conversation's title, not a tool's arguments or results. Conversation events go back conversationDays (retention); changes are kept as long as the organization's audit trail keeps them (auditDays, null where nothing removes them). A missing cursor starts at the newest entry and nextCursor null ends the list; a cursor belongs to the kind that made it. total counts the entries of this kind up to 1,000; totalIsAtLeast says there are more.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization: a Bot's owner and its Bot admins are refused, as a Bot's audit log is only visible to super admins.
+ * @summary List a Bot's audit log
+ */
+export function useListBotAuditLog<
+  TData = Awaited<ReturnType<typeof listBotAuditLog>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAuditRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotAuditLogParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotAuditLog>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotAuditLog>>,
+    TError
+  >;
 } {
   const queryOptions = getListBotAuditLogQueryOptions(
     organizationId,
@@ -320,7 +377,13 @@ export function useListBotAuditLog<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotAuditLog>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -361,9 +424,20 @@ export const getGetBotRunTraceQueryKey = (
   botId: string,
   runId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/runs/${runId}/timeline`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotRunTrace>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAuditRefusedResponse
+    | BotRunNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotRunTraceQueryOptions = <
@@ -413,7 +487,13 @@ export const getGetBotRunTraceQueryOptions = <
     Awaited<ReturnType<typeof getBotRunTrace>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotRunTrace>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotRunTraceQueryResult = NonNullable<
@@ -428,6 +508,14 @@ export type GetBotRunTraceQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the trace of one run of the Bot: who or what started it, when, how long it took and how it ended, its totals (tokens, estimated spend, tool calls, skills, code runs), and a timeline of its steps, oldest first: the message or routine that started it, each model call with its model, tokens and time to first token, each tool call, skill and code run with its tool and how it ended, and the reply.
+ *
+ * Each step's input and output say what went in and came out without the content itself: a model call's tokens, a tool's name and call id, never a prompt, an answer, or a tool's arguments or results (OpenTelemetry's GenAI conventions record no content unless opted in). toolSteps says whether the run's tool steps could be read: unavailable where the conversation store couldn't say, and the trace then holds the run's model calls alone.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization. A run that isn't this Bot's is not found.
+ * @summary Read a run's trace
+ */
 export function useGetBotRunTrace<
   TData = Awaited<ReturnType<typeof getBotRunTrace>>,
   TError =
@@ -458,8 +546,20 @@ export function useGetBotRunTrace<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotRunTrace>>,
+    TError
+  >;
 };
+/**
+ * Return the trace of one run of the Bot: who or what started it, when, how long it took and how it ended, its totals (tokens, estimated spend, tool calls, skills, code runs), and a timeline of its steps, oldest first: the message or routine that started it, each model call with its model, tokens and time to first token, each tool call, skill and code run with its tool and how it ended, and the reply.
+ *
+ * Each step's input and output say what went in and came out without the content itself: a model call's tokens, a tool's name and call id, never a prompt, an answer, or a tool's arguments or results (OpenTelemetry's GenAI conventions record no content unless opted in). toolSteps says whether the run's tool steps could be read: unavailable where the conversation store couldn't say, and the trace then holds the run's model calls alone.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization. A run that isn't this Bot's is not found.
+ * @summary Read a run's trace
+ */
 export function useGetBotRunTrace<
   TData = Awaited<ReturnType<typeof getBotRunTrace>>,
   TError =
@@ -490,36 +590,20 @@ export function useGetBotRunTrace<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotRunTrace<
-  TData = Awaited<ReturnType<typeof getBotRunTrace>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotAuditRefusedResponse
-    | BotRunNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  runId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getBotRunTrace>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotRunTrace>>,
+    TError
+  >;
 };
 /**
+ * Return the trace of one run of the Bot: who or what started it, when, how long it took and how it ended, its totals (tokens, estimated spend, tool calls, skills, code runs), and a timeline of its steps, oldest first: the message or routine that started it, each model call with its model, tokens and time to first token, each tool call, skill and code run with its tool and how it ended, and the reply.
+ *
+ * Each step's input and output say what went in and came out without the content itself: a model call's tokens, a tool's name and call id, never a prompt, an answer, or a tool's arguments or results (OpenTelemetry's GenAI conventions record no content unless opted in). toolSteps says whether the run's tool steps could be read: unavailable where the conversation store couldn't say, and the trace then holds the run's model calls alone.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization. A run that isn't this Bot's is not found.
  * @summary Read a run's trace
  */
-
 export function useGetBotRunTrace<
   TData = Awaited<ReturnType<typeof getBotRunTrace>>,
   TError =
@@ -542,7 +626,47 @@ export function useGetBotRunTrace<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotRunTrace>>,
+    TError
+  >;
+};
+/**
+ * Return the trace of one run of the Bot: who or what started it, when, how long it took and how it ended, its totals (tokens, estimated spend, tool calls, skills, code runs), and a timeline of its steps, oldest first: the message or routine that started it, each model call with its model, tokens and time to first token, each tool call, skill and code run with its tool and how it ended, and the reply.
+ *
+ * Each step's input and output say what went in and came out without the content itself: a model call's tokens, a tool's name and call id, never a prompt, an answer, or a tool's arguments or results (OpenTelemetry's GenAI conventions record no content unless opted in). toolSteps says whether the run's tool steps could be read: unavailable where the conversation store couldn't say, and the trace then holds the run's model calls alone.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization. A run that isn't this Bot's is not found.
+ * @summary Read a run's trace
+ */
+export function useGetBotRunTrace<
+  TData = Awaited<ReturnType<typeof getBotRunTrace>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAuditRefusedResponse
+    | BotRunNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  runId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotRunTrace>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotRunTrace>>,
+    TError
+  >;
 } {
   const queryOptions = getGetBotRunTraceQueryOptions(
     organizationId,
@@ -554,7 +678,13 @@ export function useGetBotRunTrace<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotRunTrace>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -608,10 +738,21 @@ export const getExportBotRunTraceQueryKey = (
   runId: string,
   params?: ExportBotRunTraceParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/runs/${runId}/timeline/export`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof exportBotRunTrace>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAuditRefusedResponse
+    | BotRunNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getExportBotRunTraceQueryOptions = <
@@ -669,7 +810,13 @@ export const getExportBotRunTraceQueryOptions = <
     Awaited<ReturnType<typeof exportBotRunTrace>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof exportBotRunTrace>>,
+      TError
+    >;
+  };
 };
 
 export type ExportBotRunTraceQueryResult = NonNullable<
@@ -684,6 +831,12 @@ export type ExportBotRunTraceQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return a run's trace as one file. json is the trace exactly as getBotRunTrace answers it. opentelemetry is an OTLP/JSON ExportTraceServiceRequest (OTLP 1.x) with one span for the run (invoke_agent), one per model call (chat) and one per tool call (execute_tool), named and attributed by OpenTelemetry's GenAI semantic conventions (gen_ai.*). Those conventions are still in development, so this format is experimental: its attributes follow the conventions as they change, and the file says so (openbot.export.experimental on its resource, and the OpenBot-Experimental header). transcript is the timeline as plain text a person reads. None holds what anybody wrote, as the trace doesn't.
+ *
+ * Every export is recorded on the audit trail (bot.trace_exported), and shows in the Bot's audit log. Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
+ * @summary Export a run's trace
+ */
 export function useExportBotRunTrace<
   TData = Awaited<ReturnType<typeof exportBotRunTrace>>,
   TError =
@@ -719,8 +872,18 @@ export function useExportBotRunTrace<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof exportBotRunTrace>>,
+    TError
+  >;
 };
+/**
+ * Return a run's trace as one file. json is the trace exactly as getBotRunTrace answers it. opentelemetry is an OTLP/JSON ExportTraceServiceRequest (OTLP 1.x) with one span for the run (invoke_agent), one per model call (chat) and one per tool call (execute_tool), named and attributed by OpenTelemetry's GenAI semantic conventions (gen_ai.*). Those conventions are still in development, so this format is experimental: its attributes follow the conventions as they change, and the file says so (openbot.export.experimental on its resource, and the OpenBot-Experimental header). transcript is the timeline as plain text a person reads. None holds what anybody wrote, as the trace doesn't.
+ *
+ * Every export is recorded on the audit trail (bot.trace_exported), and shows in the Bot's audit log. Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
+ * @summary Export a run's trace
+ */
 export function useExportBotRunTrace<
   TData = Awaited<ReturnType<typeof exportBotRunTrace>>,
   TError =
@@ -756,41 +919,18 @@ export function useExportBotRunTrace<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useExportBotRunTrace<
-  TData = Awaited<ReturnType<typeof exportBotRunTrace>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotAuditRefusedResponse
-    | BotRunNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  runId: string,
-  params?: ExportBotRunTraceParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof exportBotRunTrace>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof exportBotRunTrace>>,
+    TError
+  >;
 };
 /**
+ * Return a run's trace as one file. json is the trace exactly as getBotRunTrace answers it. opentelemetry is an OTLP/JSON ExportTraceServiceRequest (OTLP 1.x) with one span for the run (invoke_agent), one per model call (chat) and one per tool call (execute_tool), named and attributed by OpenTelemetry's GenAI semantic conventions (gen_ai.*). Those conventions are still in development, so this format is experimental: its attributes follow the conventions as they change, and the file says so (openbot.export.experimental on its resource, and the OpenBot-Experimental header). transcript is the timeline as plain text a person reads. None holds what anybody wrote, as the trace doesn't.
+ *
+ * Every export is recorded on the audit trail (bot.trace_exported), and shows in the Bot's audit log. Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
  * @summary Export a run's trace
  */
-
 export function useExportBotRunTrace<
   TData = Awaited<ReturnType<typeof exportBotRunTrace>>,
   TError =
@@ -818,7 +958,50 @@ export function useExportBotRunTrace<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof exportBotRunTrace>>,
+    TError
+  >;
+};
+/**
+ * Return a run's trace as one file. json is the trace exactly as getBotRunTrace answers it. opentelemetry is an OTLP/JSON ExportTraceServiceRequest (OTLP 1.x) with one span for the run (invoke_agent), one per model call (chat) and one per tool call (execute_tool), named and attributed by OpenTelemetry's GenAI semantic conventions (gen_ai.*). Those conventions are still in development, so this format is experimental: its attributes follow the conventions as they change, and the file says so (openbot.export.experimental on its resource, and the OpenBot-Experimental header). transcript is the timeline as plain text a person reads. None holds what anybody wrote, as the trace doesn't.
+ *
+ * Every export is recorded on the audit trail (bot.trace_exported), and shows in the Bot's audit log. Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
+ * @summary Export a run's trace
+ */
+export function useExportBotRunTrace<
+  TData = Awaited<ReturnType<typeof exportBotRunTrace>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAuditRefusedResponse
+    | BotRunNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  runId: string,
+  params?: ExportBotRunTraceParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof exportBotRunTrace>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof exportBotRunTrace>>,
+    TError
+  >;
 } {
   const queryOptions = getExportBotRunTraceQueryOptions(
     organizationId,
@@ -831,7 +1014,13 @@ export function useExportBotRunTrace<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof exportBotRunTrace>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -867,9 +1056,20 @@ export const getExportBotComplianceQueryKey = (
   organizationId: string,
   botId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/compliance-export`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof exportBotCompliance>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAuditRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getExportBotComplianceQueryOptions = <
@@ -920,7 +1120,13 @@ export const getExportBotComplianceQueryOptions = <
     Awaited<ReturnType<typeof exportBotCompliance>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof exportBotCompliance>>,
+      TError
+    >;
+  };
 };
 
 export type ExportBotComplianceQueryResult = NonNullable<
@@ -935,6 +1141,12 @@ export type ExportBotComplianceQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one JSON file for a compliance review of the Bot: the Bot, its audit log as listBotAuditLog has it (up to 5,000 entries, newest first; truncated says there were more), and what the Bot learned about each person: their personal learned items, with their text. Personal learned items are private in the product, where only that person sees, edits or forgets them; this file is the one place an admin gets them, as Claude's and ChatGPT's compliance exports carry a person's memories. It also holds what the Bot itself learned (botLearned): its learned skills as they reach it now, and every skill people forgot or edited there, with who and when.
+ *
+ * Every export is recorded on the audit trail (bot.compliance_exported) with whose items it held, and shows in the Bot's audit log. Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
+ * @summary Export a Bot's compliance file
+ */
 export function useExportBotCompliance<
   TData = Awaited<ReturnType<typeof exportBotCompliance>>,
   TError =
@@ -968,8 +1180,18 @@ export function useExportBotCompliance<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof exportBotCompliance>>,
+    TError
+  >;
 };
+/**
+ * Return one JSON file for a compliance review of the Bot: the Bot, its audit log as listBotAuditLog has it (up to 5,000 entries, newest first; truncated says there were more), and what the Bot learned about each person: their personal learned items, with their text. Personal learned items are private in the product, where only that person sees, edits or forgets them; this file is the one place an admin gets them, as Claude's and ChatGPT's compliance exports carry a person's memories. It also holds what the Bot itself learned (botLearned): its learned skills as they reach it now, and every skill people forgot or edited there, with who and when.
+ *
+ * Every export is recorded on the audit trail (bot.compliance_exported) with whose items it held, and shows in the Bot's audit log. Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
+ * @summary Export a Bot's compliance file
+ */
 export function useExportBotCompliance<
   TData = Awaited<ReturnType<typeof exportBotCompliance>>,
   TError =
@@ -1003,39 +1225,18 @@ export function useExportBotCompliance<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useExportBotCompliance<
-  TData = Awaited<ReturnType<typeof exportBotCompliance>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotAuditRefusedResponse
-    | BotNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof exportBotCompliance>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof exportBotCompliance>>,
+    TError
+  >;
 };
 /**
+ * Return one JSON file for a compliance review of the Bot: the Bot, its audit log as listBotAuditLog has it (up to 5,000 entries, newest first; truncated says there were more), and what the Bot learned about each person: their personal learned items, with their text. Personal learned items are private in the product, where only that person sees, edits or forgets them; this file is the one place an admin gets them, as Claude's and ChatGPT's compliance exports carry a person's memories. It also holds what the Bot itself learned (botLearned): its learned skills as they reach it now, and every skill people forgot or edited there, with who and when.
+ *
+ * Every export is recorded on the audit trail (bot.compliance_exported) with whose items it held, and shows in the Bot's audit log. Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
  * @summary Export a Bot's compliance file
  */
-
 export function useExportBotCompliance<
   TData = Awaited<ReturnType<typeof exportBotCompliance>>,
   TError =
@@ -1061,7 +1262,48 @@ export function useExportBotCompliance<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof exportBotCompliance>>,
+    TError
+  >;
+};
+/**
+ * Return one JSON file for a compliance review of the Bot: the Bot, its audit log as listBotAuditLog has it (up to 5,000 entries, newest first; truncated says there were more), and what the Bot learned about each person: their personal learned items, with their text. Personal learned items are private in the product, where only that person sees, edits or forgets them; this file is the one place an admin gets them, as Claude's and ChatGPT's compliance exports carry a person's memories. It also holds what the Bot itself learned (botLearned): its learned skills as they reach it now, and every skill people forgot or edited there, with who and when.
+ *
+ * Every export is recorded on the audit trail (bot.compliance_exported) with whose items it held, and shows in the Bot's audit log. Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
+ * @summary Export a Bot's compliance file
+ */
+export function useExportBotCompliance<
+  TData = Awaited<ReturnType<typeof exportBotCompliance>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAuditRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof exportBotCompliance>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof exportBotCompliance>>,
+    TError
+  >;
 } {
   const queryOptions = getExportBotComplianceQueryOptions(
     organizationId,
@@ -1072,7 +1314,13 @@ export function useExportBotCompliance<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof exportBotCompliance>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

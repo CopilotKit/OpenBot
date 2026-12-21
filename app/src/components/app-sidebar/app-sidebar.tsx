@@ -51,9 +51,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   return (
     <KeptStateProvider>
       <Sidebar
-        className="overflow-hidden"
+        className="overflow-hidden border-sidebar-border in-data-[desktop-titlebar=overlay]:pt-2"
         collapsible="icon"
-        variant="inset"
         {...props}
       >
         {/* In OpenBot Desktop on macOS, what shows of this row past the strip moves the window too. */}

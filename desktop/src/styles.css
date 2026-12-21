@@ -35,7 +35,7 @@
   --border: oklch(0.179 0.0108 272 / 10%);
   --input: oklch(0.179 0.0108 272 / 10%);
   --ring: oklch(0.567 0.1585 275.2);
-  --sidebar: oklch(0.911 0.006 272);
+  --sidebar: oklch(0.96 0.004 272);
   --sidebar-accent: oklch(0.767 0.0951 275.2 / 30%);
   /* end of tokens/src/scheme.ts */
   --radius: 0.625rem;

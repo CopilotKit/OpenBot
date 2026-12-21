@@ -235,6 +235,13 @@ export type ComposerProps = {
   severalAgents?: boolean;
   compact?: boolean;
   voiceCall?: { active: boolean; supported: boolean; onStart(): void };
+  /** A single question answered in this editor. Rendered inside the composer frame. */
+  answerPrompt?: {
+    content: ReactNode;
+    acceptsDraft(draft: ComposerDraft): boolean;
+  };
+  /** Content attached to the top of the composer, such as the notifications offer. */
+  header?: ReactNode;
   /**
    * The model picker, drawn beside the microphone. Built by the screen, which knows the Bot and the
    * conversation; the composer only gives it a place. Absent draws nothing.
@@ -544,6 +551,8 @@ export function Composer({
   compact = false,
   severalAgents = false,
   voiceCall,
+  answerPrompt,
+  header,
   modelPicker,
   agents = [],
   lockedAgent: givenLockedAgent,
@@ -2536,9 +2545,18 @@ export function Composer({
    * the two it is about to do. "Send" on a button that will not send for another minute is a small
    * lie told to exactly the people who cannot see the queue it lands in.
    */
-  const sendLabel = parking ? "Queue message" : "Send message";
+  const sendingAnswer = !parking && answerPrompt?.acceptsDraft(draft);
+  const sendLabel = parking
+    ? "Queue message"
+    : sendingAnswer
+      ? "Send answer"
+      : "Send message";
   const callAction =
-    draft.isEmpty && draft.attachments.length === 0 ? voiceCall : undefined;
+    (!answerPrompt || voiceCall?.active) &&
+    draft.isEmpty &&
+    draft.attachments.length === 0
+      ? voiceCall
+      : undefined;
   const actionClassName = cn(
     "rounded-full p-0",
     compact ? "size-8 self-end" : "size-7",
@@ -2576,10 +2594,12 @@ export function Composer({
   ) : (
     <Button
       aria-label={sendLabel}
-      className={actionClassName}
+      className={
+        sendingAnswer ? "h-8 shrink-0 px-2.5 text-xs" : actionClassName
+      }
       data-slot="composer-send"
       disabled={!canSend}
-      size="icon"
+      size={sendingAnswer ? "sm" : "icon"}
       type="submit"
     >
       {spinsWhileSending && isSubmitting ? (
@@ -2587,6 +2607,8 @@ export function Composer({
           className="size-3.5 animate-spin motion-reduce:animate-none"
           data-testid="composer-sending"
         />
+      ) : sendingAnswer ? (
+        "Send answer"
       ) : (
         <IconArrowUp className="size-3.5" />
       )}
@@ -2692,6 +2714,14 @@ export function Composer({
     editorClassName,
   );
 
+  const composerHeader = answerPrompt ? (
+    <div className="rounded-t-xl border-border border-b bg-muted/35">
+      {answerPrompt.content}
+    </div>
+  ) : (
+    header
+  );
+
   if (compact) {
     return (
       /*
@@ -2716,20 +2746,22 @@ export function Composer({
           data-typing={draft.isEmpty ? undefined : ""}
           className={cn(
             /*
-             * The padding goes on the form rather than on the editor because the editor scrolls
-             * internally at COMPACT_MAX_HEIGHT_PX: padding inside that box would scroll away with
-             * the text, so the first visible line would touch the top edge on a long message.
-             *
              * A column: the attachment strip across the top, the message box under it, and the
              * controls row at the bottom.
              */
-            "flex flex-col px-3 py-3",
+            "flex flex-col",
             MESSAGE_BOX_FRAME,
             className,
           )}
           onSubmit={handleFormSubmit}
         >
-          <DictationSurface dictation={dictation} canSend={canSendRecording}>
+          {composerHeader}
+          <DictationSurface
+            dictation={dictation}
+            canSend={canSendRecording}
+            // Keep padding outside the editor so it stays in place while the words scroll.
+            className={answerPrompt ? "px-3 pt-2 pb-3" : "p-3"}
+          >
             {filePicker}
             {pasteStatus}
             <AttachmentStrip
@@ -2832,6 +2864,7 @@ export function Composer({
         data-typing={draft.isEmpty ? undefined : ""}
         onSubmit={handleFormSubmit}
       >
+        {composerHeader}
         <DictationSurface
           dictation={dictation}
           canSend={canSendRecording}

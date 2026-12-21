@@ -37,11 +37,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -80,7 +114,19 @@ export const getSupportAccess = async (
 };
 
 export const getGetSupportAccessQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/support-access`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/support-access`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getSupportAccess>>,
+    | UnauthenticatedResponse
+    | SupportAccessRefusedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetSupportAccessQueryOptions = <
@@ -124,7 +170,13 @@ export const getGetSupportAccessQueryOptions = <
     Awaited<ReturnType<typeof getSupportAccess>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getSupportAccess>>,
+      TError
+    >;
+  };
 };
 
 export type GetSupportAccessQueryResult = NonNullable<
@@ -138,6 +190,10 @@ export type GetSupportAccessQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return whether support access is on, until when and who turned it on, the support staff who entered under it, and the last few times it was on. Only an admin of the organization may read it. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
+ * @summary Read whether support can enter the organization
+ */
 export function useGetSupportAccess<
   TData = Awaited<ReturnType<typeof getSupportAccess>>,
   TError =
@@ -169,8 +225,16 @@ export function useGetSupportAccess<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSupportAccess>>,
+    TError
+  >;
 };
+/**
+ * Return whether support access is on, until when and who turned it on, the support staff who entered under it, and the last few times it was on. Only an admin of the organization may read it. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
+ * @summary Read whether support can enter the organization
+ */
 export function useGetSupportAccess<
   TData = Awaited<ReturnType<typeof getSupportAccess>>,
   TError =
@@ -202,37 +266,16 @@ export function useGetSupportAccess<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetSupportAccess<
-  TData = Awaited<ReturnType<typeof getSupportAccess>>,
-  TError =
-    | UnauthenticatedResponse
-    | SupportAccessRefusedResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getSupportAccess>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSupportAccess>>,
+    TError
+  >;
 };
 /**
+ * Return whether support access is on, until when and who turned it on, the support staff who entered under it, and the last few times it was on. Only an admin of the organization may read it. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
  * @summary Read whether support can enter the organization
  */
-
 export function useGetSupportAccess<
   TData = Awaited<ReturnType<typeof getSupportAccess>>,
   TError =
@@ -256,14 +299,57 @@ export function useGetSupportAccess<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSupportAccess>>,
+    TError
+  >;
+};
+/**
+ * Return whether support access is on, until when and who turned it on, the support staff who entered under it, and the last few times it was on. Only an admin of the organization may read it. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
+ * @summary Read whether support can enter the organization
+ */
+export function useGetSupportAccess<
+  TData = Awaited<ReturnType<typeof getSupportAccess>>,
+  TError =
+    | UnauthenticatedResponse
+    | SupportAccessRefusedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSupportAccess>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSupportAccess>>,
+    TError
+  >;
 } {
   const queryOptions = getGetSupportAccessQueryOptions(organizationId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getSupportAccess>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -282,35 +368,14 @@ export const turnOnSupportAccess = async (
   headers: TurnOnSupportAccessHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<SupportAccess> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<SupportAccess>(getTurnOnSupportAccessUrl(organizationId), {
     ...options,
     method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(supportAccessRequest),
   });
 };
@@ -384,6 +449,7 @@ export type TurnOnSupportAccessMutationVariables = {
 };
 
 /**
+ * Turn support access on for 4 hours, 24 hours or 7 days from now. While it is on, OpenBot by CopilotKit support staff can enter the organization from support's console and set up Bots: create them, change their settings and share them. They can't read conversations, credentials or traces, and can't turn support access on themselves. Already on, it is set to end that long from now. It ends by itself at expiresAt. Every admin of the organization is told, and it is recorded on the audit trail. Only an admin of the organization may turn it on, never a support session. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
  * @summary Let support enter the organization for a while
  */
 export const useTurnOnSupportAccess = <
@@ -432,31 +498,10 @@ export const turnOffSupportAccess = async (
   headers: TurnOffSupportAccessHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getTurnOffSupportAccessUrl(organizationId), {
     ...options,
     method: "DELETE",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -526,6 +571,7 @@ export type TurnOffSupportAccessMutationVariables = {
 };
 
 /**
+ * Turn support access off now. A support session under way ends at once, on its next request, and its ticket can't be used again. Already off answers 204 too. Recorded on the audit trail. Only an admin of the organization may turn it off. Where Bot Admin isn't offered to the caller, 403 BOT_ADMIN_OFF.
  * @summary Stop support entering the organization
  */
 export const useTurnOffSupportAccess = <
@@ -579,7 +625,19 @@ export const getSupportSession = async (
 };
 
 export const getGetSupportSessionQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/support-session`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/support-session`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getSupportSession>>,
+    | UnauthenticatedResponse
+    | SupportAccessRefusedResponse
+    | SupportSessionNoneResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetSupportSessionQueryOptions = <
@@ -623,7 +681,13 @@ export const getGetSupportSessionQueryOptions = <
     Awaited<ReturnType<typeof getSupportSession>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getSupportSession>>,
+      TError
+    >;
+  };
 };
 
 export type GetSupportSessionQueryResult = NonNullable<
@@ -637,6 +701,10 @@ export type GetSupportSessionQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the support session this browser is in: the organization, the staff member, and when it ends. The app shows them on every screen, with Exit. Anybody who isn't in a support session gets 404 SUPPORT_SESSION_NONE, which a client reads as nothing to show. Where Bot Admin isn't offered, 403 BOT_ADMIN_OFF.
+ * @summary Read the support session the caller is in
+ */
 export function useGetSupportSession<
   TData = Awaited<ReturnType<typeof getSupportSession>>,
   TError =
@@ -668,8 +736,16 @@ export function useGetSupportSession<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSupportSession>>,
+    TError
+  >;
 };
+/**
+ * Return the support session this browser is in: the organization, the staff member, and when it ends. The app shows them on every screen, with Exit. Anybody who isn't in a support session gets 404 SUPPORT_SESSION_NONE, which a client reads as nothing to show. Where Bot Admin isn't offered, 403 BOT_ADMIN_OFF.
+ * @summary Read the support session the caller is in
+ */
 export function useGetSupportSession<
   TData = Awaited<ReturnType<typeof getSupportSession>>,
   TError =
@@ -701,37 +777,16 @@ export function useGetSupportSession<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetSupportSession<
-  TData = Awaited<ReturnType<typeof getSupportSession>>,
-  TError =
-    | UnauthenticatedResponse
-    | SupportAccessRefusedResponse
-    | SupportSessionNoneResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getSupportSession>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSupportSession>>,
+    TError
+  >;
 };
 /**
+ * Return the support session this browser is in: the organization, the staff member, and when it ends. The app shows them on every screen, with Exit. Anybody who isn't in a support session gets 404 SUPPORT_SESSION_NONE, which a client reads as nothing to show. Where Bot Admin isn't offered, 403 BOT_ADMIN_OFF.
  * @summary Read the support session the caller is in
  */
-
 export function useGetSupportSession<
   TData = Awaited<ReturnType<typeof getSupportSession>>,
   TError =
@@ -755,7 +810,44 @@ export function useGetSupportSession<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSupportSession>>,
+    TError
+  >;
+};
+/**
+ * Return the support session this browser is in: the organization, the staff member, and when it ends. The app shows them on every screen, with Exit. Anybody who isn't in a support session gets 404 SUPPORT_SESSION_NONE, which a client reads as nothing to show. Where Bot Admin isn't offered, 403 BOT_ADMIN_OFF.
+ * @summary Read the support session the caller is in
+ */
+export function useGetSupportSession<
+  TData = Awaited<ReturnType<typeof getSupportSession>>,
+  TError =
+    | UnauthenticatedResponse
+    | SupportAccessRefusedResponse
+    | SupportSessionNoneResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getSupportSession>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getSupportSession>>,
+    TError
+  >;
 } {
   const queryOptions = getGetSupportSessionQueryOptions(
     organizationId,
@@ -765,7 +857,13 @@ export function useGetSupportSession<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getSupportSession>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -783,31 +881,10 @@ export const exitSupportSession = async (
   headers: ExitSupportSessionHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getExitSupportSessionUrl(organizationId), {
     ...options,
     method: "DELETE",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -877,6 +954,7 @@ export type ExitSupportSessionMutationVariables = {
 };
 
 /**
+ * End the support session this browser is in, for good: its ticket and its cookie stop working, and support access is turned off, so entering again needs an admin to turn it on again. Recorded on the audit trail. Anybody who isn't in a support session gets 404 SUPPORT_SESSION_NONE.
  * @summary Leave the support session
  */
 export const useExitSupportSession = <

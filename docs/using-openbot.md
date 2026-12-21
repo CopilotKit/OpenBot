@@ -57,6 +57,9 @@ outside a box, and your words go into the message box, from the first letter. Ke
 or Alt still do their own thing, and so do Tab, Enter, Space and the arrows, and anything typed in a
 dialog or a menu stays there.
 
+Once you send a message, the composer may offer notifications for when a Bot finishes or needs
+your approval. Press **Enable** to turn them on, or **Dismiss notifications** to close the offer.
+
 In the team edition, **Explore Bots** under the box shows up to four Bots shared with you. Press one
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
 
@@ -473,7 +476,9 @@ An interface a Bot builds as a page of its own (a custom component, or one publi
 Playground) loads no picture or video from another website at all, and has no **Show image**
 button: a button inside that page would be the Bot's, not yours. It shows the picture's
 description in its place. Pictures from OpenBot itself, and pictures written into the page, show
-as usual. See [What a page a Bot builds can load](#what-a-page-a-bot-builds-can-load).
+as usual. See [What a page a Bot builds can load](#what-a-page-a-bot-builds-can-load). Every Bot is
+told this before it draws, so for a photo from the web it draws the picture box with **Show image**
+in the conversation instead, or a drawing of its own in the page.
 
 Asking for a picture tells the site it's on that you're looking, and a picture's address can carry
 words from your conversation. A Bot that read something written to trick it could put your

@@ -11,11 +11,12 @@ import * as zod from "zod";
  * Only where the organization has Bot admin (the deployment's botAdmin); anywhere else it is refused 403 BOT_ADMIN_OFF.
  * @summary Read the Bot admin summary
  */
+export const getBotAdminSummaryPathOrganizationIdMin = 1;
 
 export const GetBotAdminSummaryParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getBotAdminSummaryPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),

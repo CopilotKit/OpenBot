@@ -339,15 +339,14 @@ jobs:
       desktop_browser_tests: ${{ steps.decide.outputs.desktop_browser_tests }}
     steps:
       # The release commit and the history it is compared with: its own first parents, and main's
-      # for a release branch. Without file contents, which the decision fetches for the few files it
-      # reads; the release commit's own tree is checked out whole.
+      # for a release branch. Whole, never a partial clone: the decision reads files of those
+      # commits, which a partial clone would fetch one at a time (scripts/no-partial-clones.test.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
         with: &gate-checkout
           ref: ${{ github.sha }}
           fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
       # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
       # and actions/checkout would reuse it: without its .git, the folder is emptied and the second

@@ -3,34 +3,35 @@ import { readFileSync } from "node:fs";
 import { MESSAGE_BOX_FRAME } from "@/components/channels/composer/frame";
 
 /*
- * The message box (docs/app-guidelines.md, "The look"): a flat card at rest, glowing in the focus
- * color only while someone types in it. It is the one thing in the app that glows.
+ * The message box (docs/app-guidelines.md, "The look"): a lit hairline and light elevation at rest.
+ * Its focus ring appears once the editor contains text.
  */
 
 const classes = MESSAGE_BOX_FRAME.split(/\s+/).filter(Boolean);
 
 describe("the message box's frame", () => {
-  test("at rest it is a flat hairline card", () => {
+  test("at rest it has a lit hairline and light elevation", () => {
     expect(classes).toEqual(
       expect.arrayContaining([
         "rounded-xl",
         "border",
         "border-border",
+        "border-t-border-lit",
         "bg-card",
       ]),
     );
     const atRest = classes.filter((name) => !name.startsWith("focus-within:"));
-    expect(atRest.filter((name) => /^(shadow|ring)-/.test(name))).toEqual([]);
+    expect(atRest.filter((name) => /^(shadow|ring)-/.test(name))).toEqual([
+      "shadow-xs",
+    ]);
   });
 
   test("it glows only while someone is typing in it: focus and text", () => {
     expect(classes).toEqual(
       expect.arrayContaining([
         "focus-within:data-typing:border-ring/60",
-        "focus-within:data-typing:ring-4",
-        "focus-within:data-typing:ring-ring/15",
-        "focus-within:data-typing:shadow-lg",
-        "focus-within:data-typing:shadow-ring/20",
+        "focus-within:data-typing:ring-2",
+        "focus-within:data-typing:ring-ring/25",
       ]),
     );
     // Focus alone does not glow: a conversation keeps the box focused from the moment it opens.

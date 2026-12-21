@@ -140,8 +140,9 @@ jobs:
       # or empty for at once (scripts/ci-settle.ts): `settle` waits until then, and they wait for it.
       settle_until: ${{ steps.decide.outputs.settle_until }}
     steps:
-      # A pull request's history, without file contents (a diff of names needs only the trees); any
-      # other event needs none.
+      # A pull request's history, whole; any other event needs none. Never a partial clone (a
+      # `filter`): one fetches the blobs it lacks later, one connection at a time, and those fetches
+      # failed CI with "could not fetch <sha> from promisor remote" (scripts/no-partial-clones.test.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
@@ -149,7 +150,6 @@ jobs:
           persist-credentials: false
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
-          filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
       # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
       # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
       # try starts clean, as Buildkite wipes a failed checkout before its retry
@@ -737,11 +737,11 @@ jobs:
       # own, since a pull request's job count is at its budget (.github/ci-budgets.json), and not of
       # `format, lint, types`, whose steps scripts/integrate-upstream.ts runs as they are, unconditioned.
       #
-      # Each starting release's tag, without file contents: its tree says whether it carries
-      # migrations, and the release manifest it attached says which database it left.
+      # Each starting release's tag, its commit alone with its files: its tree says whether it
+      # carries migrations, and its migration journal is read (scripts/release-manifest.ts).
       - name: Fetch the release tags
         if: needs.changes.outputs.release_policy == 'true'
-        run: bash scripts/retry.sh git fetch --no-tags --depth=1 --filter=blob:none origin '+refs/tags/v*:refs/tags/v*'
+        run: bash scripts/retry.sh git fetch --no-tags --depth=1 origin '+refs/tags/v*:refs/tags/v*'
       # As publishing does: every download the cosign installer makes is retried on any error.
       - name: Retry the cosign installer's downloads on any error
         if: needs.changes.outputs.release_policy == 'true'

@@ -117,7 +117,9 @@ it in the last 30 days.
 Two rows sit at the top of Conversations. **Needs you**, with the number of things that need you,
 opens a sheet over the right side of the page: everything any of your Bots needs from you, each
 saying which Bot and taking its answer there (**Review**, **Answer**, **Work on it**, dismiss).
-**Esc**, **✕**, a click outside it or going to another page closes it. A conversation waiting on you also says so in
+**Esc**, **✕**, a click outside it, or anything in it that takes you somewhere closes it, even when
+that is the conversation you already have open. **Review** takes you to the approval's card in its
+conversation and outlines it, wherever it is in the conversation. A conversation waiting on you also says so in
 the list, under its title ("Answer: …"), with an amber dot. **Chief of Staff** opens its
 conversation: talk to it like any other Bot. Beside its name are links to two lists and its settings:
 
@@ -287,7 +289,18 @@ email opens in Gmail, in a new tab). A run paused at its limit with no conversat
 here, with **Keep going** and **Stop here**. An approval your Chief of Staff asked during one of its
 looks waits in your Chief of Staff's conversation, above the message box, with **Allow once** and
 **Deny**.
-An item with nowhere to open is plain text.
+
+**Something waiting on you always has an answer on its row**, even when a Bot asked it in a run
+with no conversation of yours to open: work another Bot handed it, its own part of a group
+conversation, or a look nobody watched. Here and in the **Needs you** panel:
+
+- an approval's **Review** opens, under the row, what it would do and where, with **Allow**,
+  **Deny** and the rest of its answers;
+- a question's **Answer** opens a box to answer in, and **✕** puts it down;
+- a hand-off that ran out of tries has **Open**, to its Bot's **Activity**, where you pick it up.
+
+In your morning brief, each of these links to its row here. An item with nowhere to open, that
+waits on nothing from you, is plain text.
 
 **Deleting a conversation clears what it was waiting on you for.** Its questions, approvals and the
 work its Bot handed to another Bot stop waiting on you, and leave **Needs you** and this list. Every

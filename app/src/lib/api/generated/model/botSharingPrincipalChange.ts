@@ -7,11 +7,14 @@ import type { BotSharingPrincipalChangeLearning } from "./botSharingPrincipalCha
 /**
  * What changes. At least one field.
  */
-export interface BotSharingPrincipalChange {
+export type BotSharingPrincipalChange = {
   /**
    * Null takes the Bot-wide level again.
    * @nullable
    */
   conversationLevel?: BotSharingPrincipalChangeConversationLevel;
   learning?: BotSharingPrincipalChangeLearning;
-}
+} & (
+  | { conversationLevel: BotSharingPrincipalChangeConversationLevel }
+  | { learning: BotSharingPrincipalChangeLearning }
+);

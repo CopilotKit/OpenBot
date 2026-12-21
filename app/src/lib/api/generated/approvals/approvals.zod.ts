@@ -7,7 +7,9 @@ import * as zod from "zod";
  * Return one page of the actions a person's Bots asked them about before running, newest first: every one still waiting, however old, and the last hundred besides, decided or not. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's approvals
  */
+export const listApprovalsPathOrganizationIdMin = 1;
 
+export const listApprovalsPathPersonIdMin = 1;
 export const listApprovalsPathPersonIdMax = 200;
 
 export const listApprovalsPathPersonIdRegExp = new RegExp("\\S");
@@ -15,13 +17,13 @@ export const listApprovalsPathPersonIdRegExp = new RegExp("\\S");
 export const ListApprovalsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listApprovalsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(listApprovalsPathPersonIdMin)
     .max(listApprovalsPathPersonIdMax)
     .regex(listApprovalsPathPersonIdRegExp)
     .describe(
@@ -30,8 +32,10 @@ export const ListApprovalsParams = zod.object({
 });
 
 export const listApprovalsQueryLimitDefault = 50;
+export const listApprovalsQueryLimitMin = 1;
 export const listApprovalsQueryLimitMax = 100;
 
+export const listApprovalsQueryCursorMin = 1;
 export const listApprovalsQueryCursorMax = 4096;
 
 export const listApprovalsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -39,13 +43,13 @@ export const listApprovalsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const ListApprovalsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listApprovalsQueryLimitMin)
     .max(listApprovalsQueryLimitMax)
     .default(listApprovalsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listApprovalsQueryCursorMin)
     .max(listApprovalsQueryCursorMax)
     .regex(listApprovalsQueryCursorRegExp)
     .optional()
@@ -54,6 +58,11 @@ export const ListApprovalsQueryParams = zod.object({
     ),
 });
 
+export const listApprovalsResponseApprovalsItemIdMin = 1;
+
+export const listApprovalsResponseApprovalsItemActionPolicySourceMin = 1;
+
+export const listApprovalsResponseApprovalsItemActionPolicySiteMin = 1;
 export const listApprovalsResponseApprovalsItemActionPolicySiteMax = 253;
 
 export const listApprovalsResponseApprovalsItemAllowedDecisionsMax = 16;
@@ -69,7 +78,7 @@ export const ListApprovalsResponse = zod.object({
     .array(
       zod
         .object({
-          id: zod.string().min(1),
+          id: zod.string().min(listApprovalsResponseApprovalsItemIdMin),
           status: zod
             .string()
             .describe(
@@ -172,7 +181,9 @@ export const ListApprovalsResponse = zod.object({
                   behaviour: zod.enum(["allow", "ask", "hand_off", "deny"]),
                   source: zod
                     .string()
-                    .min(1)
+                    .min(
+                      listApprovalsResponseApprovalsItemActionPolicySourceMin,
+                    )
                     .describe(
                       "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
                     ),
@@ -199,7 +210,7 @@ export const ListApprovalsResponse = zod.object({
                     ),
                   site: zod
                     .string()
-                    .min(1)
+                    .min(listApprovalsResponseApprovalsItemActionPolicySiteMin)
                     .max(listApprovalsResponseApprovalsItemActionPolicySiteMax)
                     .optional()
                     .describe(
@@ -243,10 +254,13 @@ export const ListApprovalsResponse = zod.object({
  * Answer one waiting action: allow it once, for the rest of its conversation, or always; deny it; or, for an action handed to the person, say they did it themselves. An allowed action runs once and its conversation carries on. Always allowing saves a rule of the person's own, which needs the Custom rules switch. An action the organization set to ask every time, or one a task started from a check-in asked about, takes allow_once or deny only. A link the Bot found takes allow_once, deny, and, where its policy names a site, allow_conversation, which allows this link and later links to that same site in the conversation, not the whole tool; allow_always is refused for it. An approval already decided is refused. Recorded on the audit trail. Only the person themselves may decide it.
  * @summary Decide an approval
  */
+export const decideApprovalPathOrganizationIdMin = 1;
 
+export const decideApprovalPathPersonIdMin = 1;
 export const decideApprovalPathPersonIdMax = 200;
 
 export const decideApprovalPathPersonIdRegExp = new RegExp("\\S");
+export const decideApprovalPathApprovalIdMin = 1;
 export const decideApprovalPathApprovalIdMax = 200;
 
 export const decideApprovalPathApprovalIdRegExp = new RegExp("\\S");
@@ -254,13 +268,13 @@ export const decideApprovalPathApprovalIdRegExp = new RegExp("\\S");
 export const DecideApprovalParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(decideApprovalPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(decideApprovalPathPersonIdMin)
     .max(decideApprovalPathPersonIdMax)
     .regex(decideApprovalPathPersonIdRegExp)
     .describe(
@@ -268,18 +282,19 @@ export const DecideApprovalParams = zod.object({
     ),
   approvalId: zod
     .string()
-    .min(1)
+    .min(decideApprovalPathApprovalIdMin)
     .max(decideApprovalPathApprovalIdMax)
     .regex(decideApprovalPathApprovalIdRegExp)
     .describe("The approval's id."),
 });
 
+export const decideApprovalHeaderIdempotencyKeyMin = 1;
 export const decideApprovalHeaderIdempotencyKeyMax = 128;
 
 export const DecideApprovalHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(decideApprovalHeaderIdempotencyKeyMin)
     .max(decideApprovalHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -300,13 +315,18 @@ export const DecideApprovalBody = zod.object({
     ),
 });
 
+export const decideApprovalResponseIdMin = 1;
+
+export const decideApprovalResponseActionPolicySourceMin = 1;
+
+export const decideApprovalResponseActionPolicySiteMin = 1;
 export const decideApprovalResponseActionPolicySiteMax = 253;
 
 export const decideApprovalResponseAllowedDecisionsMax = 16;
 
 export const DecideApprovalResponse = zod
   .object({
-    id: zod.string().min(1),
+    id: zod.string().min(decideApprovalResponseIdMin),
     status: zod
       .string()
       .describe(
@@ -403,7 +423,7 @@ export const DecideApprovalResponse = zod
             behaviour: zod.enum(["allow", "ask", "hand_off", "deny"]),
             source: zod
               .string()
-              .min(1)
+              .min(decideApprovalResponseActionPolicySourceMin)
               .describe(
                 "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
               ),
@@ -430,7 +450,7 @@ export const DecideApprovalResponse = zod
               ),
             site: zod
               .string()
-              .min(1)
+              .min(decideApprovalResponseActionPolicySiteMin)
               .max(decideApprovalResponseActionPolicySiteMax)
               .optional()
               .describe(
@@ -461,7 +481,9 @@ export const DecideApprovalResponse = zod
  * Return one page of the questions a person's Bots asked them and still wait on, newest first: every one, however many there are, a page at a time. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the questions a person's Bots asked
  */
+export const listQuestionsPathOrganizationIdMin = 1;
 
+export const listQuestionsPathPersonIdMin = 1;
 export const listQuestionsPathPersonIdMax = 200;
 
 export const listQuestionsPathPersonIdRegExp = new RegExp("\\S");
@@ -469,13 +491,13 @@ export const listQuestionsPathPersonIdRegExp = new RegExp("\\S");
 export const ListQuestionsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listQuestionsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(listQuestionsPathPersonIdMin)
     .max(listQuestionsPathPersonIdMax)
     .regex(listQuestionsPathPersonIdRegExp)
     .describe(
@@ -484,8 +506,10 @@ export const ListQuestionsParams = zod.object({
 });
 
 export const listQuestionsQueryLimitDefault = 50;
+export const listQuestionsQueryLimitMin = 1;
 export const listQuestionsQueryLimitMax = 100;
 
+export const listQuestionsQueryCursorMin = 1;
 export const listQuestionsQueryCursorMax = 4096;
 
 export const listQuestionsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -493,13 +517,13 @@ export const listQuestionsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
 export const ListQuestionsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listQuestionsQueryLimitMin)
     .max(listQuestionsQueryLimitMax)
     .default(listQuestionsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listQuestionsQueryCursorMin)
     .max(listQuestionsQueryCursorMax)
     .regex(listQuestionsQueryCursorRegExp)
     .optional()
@@ -507,6 +531,8 @@ export const ListQuestionsQueryParams = zod.object({
       "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
     ),
 });
+
+export const listQuestionsResponseQuestionsItemIdMin = 1;
 
 export const listQuestionsResponseNextCursorMax = 4096;
 
@@ -519,7 +545,7 @@ export const ListQuestionsResponse = zod.object({
     .array(
       zod
         .object({
-          id: zod.string().min(1),
+          id: zod.string().min(listQuestionsResponseQuestionsItemIdMin),
           botId: zod.string().describe("The Bot that asked."),
           conversationBotId: zod
             .string()
@@ -572,10 +598,13 @@ export const ListQuestionsResponse = zod.object({
  * Answer a question a Bot asked, so the work that asked carries on with the answer. Sent from the open conversation (inConversation), a question the person's own turn asked is closed and that conversation runs the answer as its next turn: continueHere says which happened. A question already answered is refused. Only the person themselves may answer it.
  * @summary Answer a Bot's question
  */
+export const respondToQuestionPathOrganizationIdMin = 1;
 
+export const respondToQuestionPathPersonIdMin = 1;
 export const respondToQuestionPathPersonIdMax = 200;
 
 export const respondToQuestionPathPersonIdRegExp = new RegExp("\\S");
+export const respondToQuestionPathQuestionIdMin = 1;
 export const respondToQuestionPathQuestionIdMax = 200;
 
 export const respondToQuestionPathQuestionIdRegExp = new RegExp("\\S");
@@ -583,13 +612,13 @@ export const respondToQuestionPathQuestionIdRegExp = new RegExp("\\S");
 export const RespondToQuestionParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(respondToQuestionPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(respondToQuestionPathPersonIdMin)
     .max(respondToQuestionPathPersonIdMax)
     .regex(respondToQuestionPathPersonIdRegExp)
     .describe(
@@ -597,24 +626,26 @@ export const RespondToQuestionParams = zod.object({
     ),
   questionId: zod
     .string()
-    .min(1)
+    .min(respondToQuestionPathQuestionIdMin)
     .max(respondToQuestionPathQuestionIdMax)
     .regex(respondToQuestionPathQuestionIdRegExp)
     .describe("The question's id."),
 });
 
+export const respondToQuestionHeaderIdempotencyKeyMin = 1;
 export const respondToQuestionHeaderIdempotencyKeyMax = 128;
 
 export const RespondToQuestionHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(respondToQuestionHeaderIdempotencyKeyMin)
     .max(respondToQuestionHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const respondToQuestionBodyResponseMin = 1;
 export const respondToQuestionBodyResponseMax = 6000;
 
 export const respondToQuestionBodyResponseRegExp = new RegExp(
@@ -624,7 +655,7 @@ export const respondToQuestionBodyResponseRegExp = new RegExp(
 export const RespondToQuestionBody = zod.object({
   response: zod
     .string()
-    .min(1)
+    .min(respondToQuestionBodyResponseMin)
     .max(respondToQuestionBodyResponseMax)
     .regex(respondToQuestionBodyResponseRegExp)
     .describe("The person's answer. Trimmed."),
@@ -636,8 +667,10 @@ export const RespondToQuestionBody = zod.object({
     ),
 });
 
+export const respondToQuestionResponseIdMin = 1;
+
 export const RespondToQuestionResponse = zod.object({
-  id: zod.string().min(1),
+  id: zod.string().min(respondToQuestionResponseIdMin),
   continueHere: zod
     .boolean()
     .describe(
@@ -649,10 +682,13 @@ export const RespondToQuestionResponse = zod.object({
  * Stop a question waiting on the person without answering it. The work that asked has already ended, so nothing is carried on and the Bot is told nothing. Only the person themselves may dismiss it.
  * @summary Put a Bot's question down unanswered
  */
+export const dismissQuestionPathOrganizationIdMin = 1;
 
+export const dismissQuestionPathPersonIdMin = 1;
 export const dismissQuestionPathPersonIdMax = 200;
 
 export const dismissQuestionPathPersonIdRegExp = new RegExp("\\S");
+export const dismissQuestionPathQuestionIdMin = 1;
 export const dismissQuestionPathQuestionIdMax = 200;
 
 export const dismissQuestionPathQuestionIdRegExp = new RegExp("\\S");
@@ -660,13 +696,13 @@ export const dismissQuestionPathQuestionIdRegExp = new RegExp("\\S");
 export const DismissQuestionParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(dismissQuestionPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(dismissQuestionPathPersonIdMin)
     .max(dismissQuestionPathPersonIdMax)
     .regex(dismissQuestionPathPersonIdRegExp)
     .describe(
@@ -674,18 +710,19 @@ export const DismissQuestionParams = zod.object({
     ),
   questionId: zod
     .string()
-    .min(1)
+    .min(dismissQuestionPathQuestionIdMin)
     .max(dismissQuestionPathQuestionIdMax)
     .regex(dismissQuestionPathQuestionIdRegExp)
     .describe("The question's id."),
 });
 
+export const dismissQuestionHeaderIdempotencyKeyMin = 1;
 export const dismissQuestionHeaderIdempotencyKeyMax = 128;
 
 export const DismissQuestionHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(dismissQuestionHeaderIdempotencyKeyMin)
     .max(dismissQuestionHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -698,7 +735,9 @@ export const DismissQuestionResponse = zod.void();
  * Return what a person set for themselves about asking: whether their Bots ask before making changes, whether the reviewer decides what is safe, and commands on their own computer, with that last one as it applies after the organization's limit, and their approval mode as chosen and as it applies. A person who never chose reads the defaults. Only the person themselves may read them.
  * @summary Read a person's approval preferences
  */
+export const getApprovalPreferencesPathOrganizationIdMin = 1;
 
+export const getApprovalPreferencesPathPersonIdMin = 1;
 export const getApprovalPreferencesPathPersonIdMax = 200;
 
 export const getApprovalPreferencesPathPersonIdRegExp = new RegExp("\\S");
@@ -706,13 +745,13 @@ export const getApprovalPreferencesPathPersonIdRegExp = new RegExp("\\S");
 export const GetApprovalPreferencesParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getApprovalPreferencesPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(getApprovalPreferencesPathPersonIdMin)
     .max(getApprovalPreferencesPathPersonIdMax)
     .regex(getApprovalPreferencesPathPersonIdRegExp)
     .describe(
@@ -768,7 +807,9 @@ export const GetApprovalPreferencesResponse = zod
  * Change the preferences sent and keep the rest. At least one is required. Turning asking off closes the approvals that were only waiting because of it, and their conversations carry on. Recorded on the audit trail. Needs the Custom rules switch. Only the person themselves may change them.
  * @summary Change a person's approval preferences
  */
+export const updateApprovalPreferencesPathOrganizationIdMin = 1;
 
+export const updateApprovalPreferencesPathPersonIdMin = 1;
 export const updateApprovalPreferencesPathPersonIdMax = 200;
 
 export const updateApprovalPreferencesPathPersonIdRegExp = new RegExp("\\S");
@@ -776,13 +817,13 @@ export const updateApprovalPreferencesPathPersonIdRegExp = new RegExp("\\S");
 export const UpdateApprovalPreferencesParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(updateApprovalPreferencesPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(updateApprovalPreferencesPathPersonIdMin)
     .max(updateApprovalPreferencesPathPersonIdMax)
     .regex(updateApprovalPreferencesPathPersonIdRegExp)
     .describe(
@@ -790,12 +831,13 @@ export const UpdateApprovalPreferencesParams = zod.object({
     ),
 });
 
+export const updateApprovalPreferencesHeaderIdempotencyKeyMin = 1;
 export const updateApprovalPreferencesHeaderIdempotencyKeyMax = 128;
 
 export const UpdateApprovalPreferencesHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(updateApprovalPreferencesHeaderIdempotencyKeyMin)
     .max(updateApprovalPreferencesHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -874,7 +916,9 @@ export const UpdateApprovalPreferencesResponse = zod
  * Return one page of the rules a person saved for their own Bots' actions, newest first. The organization's rules (listApprovalRules) come ahead of them. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's own approval rules
  */
+export const listPersonApprovalRulesPathOrganizationIdMin = 1;
 
+export const listPersonApprovalRulesPathPersonIdMin = 1;
 export const listPersonApprovalRulesPathPersonIdMax = 200;
 
 export const listPersonApprovalRulesPathPersonIdRegExp = new RegExp("\\S");
@@ -882,13 +926,13 @@ export const listPersonApprovalRulesPathPersonIdRegExp = new RegExp("\\S");
 export const ListPersonApprovalRulesParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listPersonApprovalRulesPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(listPersonApprovalRulesPathPersonIdMin)
     .max(listPersonApprovalRulesPathPersonIdMax)
     .regex(listPersonApprovalRulesPathPersonIdRegExp)
     .describe(
@@ -897,8 +941,10 @@ export const ListPersonApprovalRulesParams = zod.object({
 });
 
 export const listPersonApprovalRulesQueryLimitDefault = 50;
+export const listPersonApprovalRulesQueryLimitMin = 1;
 export const listPersonApprovalRulesQueryLimitMax = 100;
 
+export const listPersonApprovalRulesQueryCursorMin = 1;
 export const listPersonApprovalRulesQueryCursorMax = 4096;
 
 export const listPersonApprovalRulesQueryCursorRegExp = new RegExp(
@@ -908,13 +954,13 @@ export const listPersonApprovalRulesQueryCursorRegExp = new RegExp(
 export const ListPersonApprovalRulesQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listPersonApprovalRulesQueryLimitMin)
     .max(listPersonApprovalRulesQueryLimitMax)
     .default(listPersonApprovalRulesQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listPersonApprovalRulesQueryCursorMin)
     .max(listPersonApprovalRulesQueryCursorMax)
     .regex(listPersonApprovalRulesQueryCursorRegExp)
     .optional()
@@ -922,6 +968,8 @@ export const ListPersonApprovalRulesQueryParams = zod.object({
       "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
     ),
 });
+
+export const listPersonApprovalRulesResponseApprovalRulesItemIdMin = 1;
 
 export const listPersonApprovalRulesResponseNextCursorMax = 4096;
 
@@ -934,7 +982,9 @@ export const ListPersonApprovalRulesResponse = zod.object({
     .array(
       zod
         .object({
-          id: zod.string().min(1),
+          id: zod
+            .string()
+            .min(listPersonApprovalRulesResponseApprovalRulesItemIdMin),
           botId: zod.string(),
           toolRef: zod.string(),
           effect: zod.string(),
@@ -989,7 +1039,9 @@ export const ListPersonApprovalRulesResponse = zod.object({
  * Save a rule for the person's own Bots: which Bot, tool, effect and target it covers, each an exact value or a pattern, and what happens to an action it covers. A rule that allows closes the approvals it now covers that were only waiting on the person, and their conversations carry on. Recorded on the audit trail. Needs the Custom rules switch, and is refused while the organization has switched people's own rules off. Only the person themselves may save one.
  * @summary Save an approval rule of a person's own
  */
+export const createPersonApprovalRulePathOrganizationIdMin = 1;
 
+export const createPersonApprovalRulePathPersonIdMin = 1;
 export const createPersonApprovalRulePathPersonIdMax = 200;
 
 export const createPersonApprovalRulePathPersonIdRegExp = new RegExp("\\S");
@@ -997,13 +1049,13 @@ export const createPersonApprovalRulePathPersonIdRegExp = new RegExp("\\S");
 export const CreatePersonApprovalRuleParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(createPersonApprovalRulePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(createPersonApprovalRulePathPersonIdMin)
     .max(createPersonApprovalRulePathPersonIdMax)
     .regex(createPersonApprovalRulePathPersonIdRegExp)
     .describe(
@@ -1011,35 +1063,40 @@ export const CreatePersonApprovalRuleParams = zod.object({
     ),
 });
 
+export const createPersonApprovalRuleHeaderIdempotencyKeyMin = 1;
 export const createPersonApprovalRuleHeaderIdempotencyKeyMax = 128;
 
 export const CreatePersonApprovalRuleHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(createPersonApprovalRuleHeaderIdempotencyKeyMin)
     .max(createPersonApprovalRuleHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const createPersonApprovalRuleBodyBotIdOneMin = 1;
 export const createPersonApprovalRuleBodyBotIdOneMax = 300;
 
 export const createPersonApprovalRuleBodyBotIdOneRegExp = new RegExp(
   "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
 );
 export const createPersonApprovalRuleBodyBotIdDefault = `*`;
+export const createPersonApprovalRuleBodyToolRefOneMin = 1;
 export const createPersonApprovalRuleBodyToolRefOneMax = 300;
 
 export const createPersonApprovalRuleBodyToolRefOneRegExp = new RegExp(
   "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
 );
+export const createPersonApprovalRuleBodyEffectOneMin = 1;
 export const createPersonApprovalRuleBodyEffectOneMax = 300;
 
 export const createPersonApprovalRuleBodyEffectOneRegExp = new RegExp(
   "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
 );
 export const createPersonApprovalRuleBodyEffectDefault = `*`;
+export const createPersonApprovalRuleBodyScopeOneMin = 1;
 export const createPersonApprovalRuleBodyScopeOneMax = 300;
 
 export const createPersonApprovalRuleBodyScopeOneRegExp = new RegExp(
@@ -1050,7 +1107,7 @@ export const createPersonApprovalRuleBodyScopeDefault = `*`;
 export const CreatePersonApprovalRuleBody = zod.object({
   botId: zod
     .string()
-    .min(1)
+    .min(createPersonApprovalRuleBodyBotIdOneMin)
     .max(createPersonApprovalRuleBodyBotIdOneMax)
     .regex(createPersonApprovalRuleBodyBotIdOneRegExp)
     .describe(
@@ -1060,7 +1117,7 @@ export const CreatePersonApprovalRuleBody = zod.object({
     .describe("Which Bot. Every Bot when left out."),
   toolRef: zod
     .string()
-    .min(1)
+    .min(createPersonApprovalRuleBodyToolRefOneMin)
     .max(createPersonApprovalRuleBodyToolRefOneMax)
     .regex(createPersonApprovalRuleBodyToolRefOneRegExp)
     .describe(
@@ -1069,7 +1126,7 @@ export const CreatePersonApprovalRuleBody = zod.object({
     .describe("Which tool or app."),
   effect: zod
     .string()
-    .min(1)
+    .min(createPersonApprovalRuleBodyEffectOneMin)
     .max(createPersonApprovalRuleBodyEffectOneMax)
     .regex(createPersonApprovalRuleBodyEffectOneRegExp)
     .describe(
@@ -1079,7 +1136,7 @@ export const CreatePersonApprovalRuleBody = zod.object({
     .describe("Which kind of effect. Every kind when left out."),
   scope: zod
     .string()
-    .min(1)
+    .min(createPersonApprovalRuleBodyScopeOneMin)
     .max(createPersonApprovalRuleBodyScopeOneMax)
     .regex(createPersonApprovalRuleBodyScopeOneRegExp)
     .describe(
@@ -1094,9 +1151,11 @@ export const CreatePersonApprovalRuleBody = zod.object({
     ),
 });
 
+export const createPersonApprovalRuleResponseIdMin = 1;
+
 export const CreatePersonApprovalRuleResponse = zod
   .object({
-    id: zod.string().min(1),
+    id: zod.string().min(createPersonApprovalRuleResponseIdMin),
     botId: zod.string(),
     toolRef: zod.string(),
     effect: zod.string(),
@@ -1140,10 +1199,13 @@ export const CreatePersonApprovalRuleResponse = zod
  * Change the fields sent on one of the person's own rules and keep the rest. At least one is required. Recorded on the audit trail. Needs the Custom rules switch, and is refused while the organization has switched people's own rules off. Only the person themselves may change it.
  * @summary Change an approval rule of a person's own
  */
+export const updatePersonApprovalRulePathOrganizationIdMin = 1;
 
+export const updatePersonApprovalRulePathPersonIdMin = 1;
 export const updatePersonApprovalRulePathPersonIdMax = 200;
 
 export const updatePersonApprovalRulePathPersonIdRegExp = new RegExp("\\S");
+export const updatePersonApprovalRulePathApprovalRuleIdMin = 1;
 export const updatePersonApprovalRulePathApprovalRuleIdMax = 200;
 
 export const updatePersonApprovalRulePathApprovalRuleIdRegExp = new RegExp(
@@ -1153,13 +1215,13 @@ export const updatePersonApprovalRulePathApprovalRuleIdRegExp = new RegExp(
 export const UpdatePersonApprovalRuleParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(updatePersonApprovalRulePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(updatePersonApprovalRulePathPersonIdMin)
     .max(updatePersonApprovalRulePathPersonIdMax)
     .regex(updatePersonApprovalRulePathPersonIdRegExp)
     .describe(
@@ -1167,39 +1229,44 @@ export const UpdatePersonApprovalRuleParams = zod.object({
     ),
   approvalRuleId: zod
     .string()
-    .min(1)
+    .min(updatePersonApprovalRulePathApprovalRuleIdMin)
     .max(updatePersonApprovalRulePathApprovalRuleIdMax)
     .regex(updatePersonApprovalRulePathApprovalRuleIdRegExp)
     .describe("The rule's id."),
 });
 
+export const updatePersonApprovalRuleHeaderIdempotencyKeyMin = 1;
 export const updatePersonApprovalRuleHeaderIdempotencyKeyMax = 128;
 
 export const UpdatePersonApprovalRuleHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(updatePersonApprovalRuleHeaderIdempotencyKeyMin)
     .max(updatePersonApprovalRuleHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const updatePersonApprovalRuleBodyBotIdMin = 1;
 export const updatePersonApprovalRuleBodyBotIdMax = 300;
 
 export const updatePersonApprovalRuleBodyBotIdRegExp = new RegExp(
   "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
 );
+export const updatePersonApprovalRuleBodyToolRefMin = 1;
 export const updatePersonApprovalRuleBodyToolRefMax = 300;
 
 export const updatePersonApprovalRuleBodyToolRefRegExp = new RegExp(
   "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
 );
+export const updatePersonApprovalRuleBodyEffectMin = 1;
 export const updatePersonApprovalRuleBodyEffectMax = 300;
 
 export const updatePersonApprovalRuleBodyEffectRegExp = new RegExp(
   "^[^\\x00]*[^\\s\\x00][^\\x00]*$",
 );
+export const updatePersonApprovalRuleBodyScopeMin = 1;
 export const updatePersonApprovalRuleBodyScopeMax = 300;
 
 export const updatePersonApprovalRuleBodyScopeRegExp = new RegExp(
@@ -1209,7 +1276,7 @@ export const updatePersonApprovalRuleBodyScopeRegExp = new RegExp(
 export const UpdatePersonApprovalRuleBody = zod.object({
   botId: zod
     .string()
-    .min(1)
+    .min(updatePersonApprovalRuleBodyBotIdMin)
     .max(updatePersonApprovalRuleBodyBotIdMax)
     .regex(updatePersonApprovalRuleBodyBotIdRegExp)
     .optional()
@@ -1218,7 +1285,7 @@ export const UpdatePersonApprovalRuleBody = zod.object({
     ),
   toolRef: zod
     .string()
-    .min(1)
+    .min(updatePersonApprovalRuleBodyToolRefMin)
     .max(updatePersonApprovalRuleBodyToolRefMax)
     .regex(updatePersonApprovalRuleBodyToolRefRegExp)
     .optional()
@@ -1227,7 +1294,7 @@ export const UpdatePersonApprovalRuleBody = zod.object({
     ),
   effect: zod
     .string()
-    .min(1)
+    .min(updatePersonApprovalRuleBodyEffectMin)
     .max(updatePersonApprovalRuleBodyEffectMax)
     .regex(updatePersonApprovalRuleBodyEffectRegExp)
     .optional()
@@ -1236,7 +1303,7 @@ export const UpdatePersonApprovalRuleBody = zod.object({
     ),
   scope: zod
     .string()
-    .min(1)
+    .min(updatePersonApprovalRuleBodyScopeMin)
     .max(updatePersonApprovalRuleBodyScopeMax)
     .regex(updatePersonApprovalRuleBodyScopeRegExp)
     .optional()
@@ -1251,9 +1318,11 @@ export const UpdatePersonApprovalRuleBody = zod.object({
     ),
 });
 
+export const updatePersonApprovalRuleResponseIdMin = 1;
+
 export const UpdatePersonApprovalRuleResponse = zod
   .object({
-    id: zod.string().min(1),
+    id: zod.string().min(updatePersonApprovalRuleResponseIdMin),
     botId: zod.string(),
     toolRef: zod.string(),
     effect: zod.string(),
@@ -1297,10 +1366,13 @@ export const UpdatePersonApprovalRuleResponse = zod
  * Remove one of the person's own rules, so the actions it covered are decided without it. Recorded on the audit trail. Only the person themselves may remove it.
  * @summary Remove an approval rule of a person's own
  */
+export const deletePersonApprovalRulePathOrganizationIdMin = 1;
 
+export const deletePersonApprovalRulePathPersonIdMin = 1;
 export const deletePersonApprovalRulePathPersonIdMax = 200;
 
 export const deletePersonApprovalRulePathPersonIdRegExp = new RegExp("\\S");
+export const deletePersonApprovalRulePathApprovalRuleIdMin = 1;
 export const deletePersonApprovalRulePathApprovalRuleIdMax = 200;
 
 export const deletePersonApprovalRulePathApprovalRuleIdRegExp = new RegExp(
@@ -1310,13 +1382,13 @@ export const deletePersonApprovalRulePathApprovalRuleIdRegExp = new RegExp(
 export const DeletePersonApprovalRuleParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(deletePersonApprovalRulePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(deletePersonApprovalRulePathPersonIdMin)
     .max(deletePersonApprovalRulePathPersonIdMax)
     .regex(deletePersonApprovalRulePathPersonIdRegExp)
     .describe(
@@ -1324,18 +1396,19 @@ export const DeletePersonApprovalRuleParams = zod.object({
     ),
   approvalRuleId: zod
     .string()
-    .min(1)
+    .min(deletePersonApprovalRulePathApprovalRuleIdMin)
     .max(deletePersonApprovalRulePathApprovalRuleIdMax)
     .regex(deletePersonApprovalRulePathApprovalRuleIdRegExp)
     .describe("The rule's id."),
 });
 
+export const deletePersonApprovalRuleHeaderIdempotencyKeyMin = 1;
 export const deletePersonApprovalRuleHeaderIdempotencyKeyMax = 128;
 
 export const DeletePersonApprovalRuleHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(deletePersonApprovalRuleHeaderIdempotencyKeyMin)
     .max(deletePersonApprovalRuleHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1348,7 +1421,9 @@ export const DeletePersonApprovalRuleResponse = zod.void();
  * Return one page of the person's "Allow for this conversation" answers still in force, newest first: every one, however many there are, in every conversation, or with conversationId in that one conversation. One ends when the person turns it off or deletes its conversation. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what a person allowed for a conversation
  */
+export const listConversationGrantsPathOrganizationIdMin = 1;
 
+export const listConversationGrantsPathPersonIdMin = 1;
 export const listConversationGrantsPathPersonIdMax = 200;
 
 export const listConversationGrantsPathPersonIdRegExp = new RegExp("\\S");
@@ -1356,13 +1431,13 @@ export const listConversationGrantsPathPersonIdRegExp = new RegExp("\\S");
 export const ListConversationGrantsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listConversationGrantsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(listConversationGrantsPathPersonIdMin)
     .max(listConversationGrantsPathPersonIdMax)
     .regex(listConversationGrantsPathPersonIdRegExp)
     .describe(
@@ -1370,14 +1445,17 @@ export const ListConversationGrantsParams = zod.object({
     ),
 });
 
+export const listConversationGrantsQueryConversationIdMin = 1;
 export const listConversationGrantsQueryConversationIdMax = 200;
 
 export const listConversationGrantsQueryConversationIdRegExp = new RegExp(
   "\\S",
 );
 export const listConversationGrantsQueryLimitDefault = 50;
+export const listConversationGrantsQueryLimitMin = 1;
 export const listConversationGrantsQueryLimitMax = 100;
 
+export const listConversationGrantsQueryCursorMin = 1;
 export const listConversationGrantsQueryCursorMax = 4096;
 
 export const listConversationGrantsQueryCursorRegExp = new RegExp(
@@ -1387,7 +1465,7 @@ export const listConversationGrantsQueryCursorRegExp = new RegExp(
 export const ListConversationGrantsQueryParams = zod.object({
   conversationId: zod
     .string()
-    .min(1)
+    .min(listConversationGrantsQueryConversationIdMin)
     .max(listConversationGrantsQueryConversationIdMax)
     .regex(listConversationGrantsQueryConversationIdRegExp)
     .optional()
@@ -1396,13 +1474,13 @@ export const ListConversationGrantsQueryParams = zod.object({
     ),
   limit: zod
     .int()
-    .min(1)
+    .min(listConversationGrantsQueryLimitMin)
     .max(listConversationGrantsQueryLimitMax)
     .default(listConversationGrantsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listConversationGrantsQueryCursorMin)
     .max(listConversationGrantsQueryCursorMax)
     .regex(listConversationGrantsQueryCursorRegExp)
     .optional()
@@ -1410,6 +1488,8 @@ export const ListConversationGrantsQueryParams = zod.object({
       "Opaque continuation from the previous page's nextCursor, bound to the organization and the filters that made it. The server only ever issues cursors written in URL-safe base64 (letters, digits, - and _, no padding) and refuses anything else, so the pattern says so. A cursor that fits the pattern can still be refused: one this list never gave out, or one made for another organization or other filters.",
     ),
 });
+
+export const listConversationGrantsResponseConversationGrantsItemIdMin = 1;
 
 export const listConversationGrantsResponseNextCursorMax = 4096;
 
@@ -1422,7 +1502,9 @@ export const ListConversationGrantsResponse = zod.object({
     .array(
       zod
         .object({
-          id: zod.string().min(1),
+          id: zod
+            .string()
+            .min(listConversationGrantsResponseConversationGrantsItemIdMin),
           threadId: zod
             .string()
             .describe("The thread of the conversation it holds in."),
@@ -1466,10 +1548,13 @@ export const ListConversationGrantsResponse = zod.object({
  * Turn off one "Allow for this conversation", so the next such action in that conversation asks again. Recorded on the audit trail. Only the person themselves may turn it off.
  * @summary Turn off what a person allowed for a conversation
  */
+export const deleteConversationGrantPathOrganizationIdMin = 1;
 
+export const deleteConversationGrantPathPersonIdMin = 1;
 export const deleteConversationGrantPathPersonIdMax = 200;
 
 export const deleteConversationGrantPathPersonIdRegExp = new RegExp("\\S");
+export const deleteConversationGrantPathConversationGrantIdMin = 1;
 export const deleteConversationGrantPathConversationGrantIdMax = 200;
 
 export const deleteConversationGrantPathConversationGrantIdRegExp = new RegExp(
@@ -1479,13 +1564,13 @@ export const deleteConversationGrantPathConversationGrantIdRegExp = new RegExp(
 export const DeleteConversationGrantParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(deleteConversationGrantPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(deleteConversationGrantPathPersonIdMin)
     .max(deleteConversationGrantPathPersonIdMax)
     .regex(deleteConversationGrantPathPersonIdRegExp)
     .describe(
@@ -1493,18 +1578,19 @@ export const DeleteConversationGrantParams = zod.object({
     ),
   conversationGrantId: zod
     .string()
-    .min(1)
+    .min(deleteConversationGrantPathConversationGrantIdMin)
     .max(deleteConversationGrantPathConversationGrantIdMax)
     .regex(deleteConversationGrantPathConversationGrantIdRegExp)
     .describe('The id of one "Allow for this conversation".'),
 });
 
+export const deleteConversationGrantHeaderIdempotencyKeyMin = 1;
 export const deleteConversationGrantHeaderIdempotencyKeyMax = 128;
 
 export const DeleteConversationGrantHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(deleteConversationGrantHeaderIdempotencyKeyMin)
     .max(deleteConversationGrantHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1517,7 +1603,9 @@ export const DeleteConversationGrantResponse = zod.void();
  * Return one page of the app actions the person set a permission for, newest first: every one set to anything but needs_approval. Each holds for every one of the person's Bots. Only the person themselves may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's tool permissions
  */
+export const listToolPermissionsPathOrganizationIdMin = 1;
 
+export const listToolPermissionsPathPersonIdMin = 1;
 export const listToolPermissionsPathPersonIdMax = 200;
 
 export const listToolPermissionsPathPersonIdRegExp = new RegExp("\\S");
@@ -1525,13 +1613,13 @@ export const listToolPermissionsPathPersonIdRegExp = new RegExp("\\S");
 export const ListToolPermissionsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listToolPermissionsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(listToolPermissionsPathPersonIdMin)
     .max(listToolPermissionsPathPersonIdMax)
     .regex(listToolPermissionsPathPersonIdRegExp)
     .describe(
@@ -1540,8 +1628,10 @@ export const ListToolPermissionsParams = zod.object({
 });
 
 export const listToolPermissionsQueryLimitDefault = 50;
+export const listToolPermissionsQueryLimitMin = 1;
 export const listToolPermissionsQueryLimitMax = 100;
 
+export const listToolPermissionsQueryCursorMin = 1;
 export const listToolPermissionsQueryCursorMax = 4096;
 
 export const listToolPermissionsQueryCursorRegExp = new RegExp(
@@ -1551,13 +1641,13 @@ export const listToolPermissionsQueryCursorRegExp = new RegExp(
 export const ListToolPermissionsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listToolPermissionsQueryLimitMin)
     .max(listToolPermissionsQueryLimitMax)
     .default(listToolPermissionsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listToolPermissionsQueryCursorMin)
     .max(listToolPermissionsQueryCursorMax)
     .regex(listToolPermissionsQueryCursorRegExp)
     .optional()
@@ -1610,13 +1700,17 @@ export const ListToolPermissionsResponse = zod.object({
  * Set what happens when any of the person's Bots uses one action of an app: always_allow, needs_approval, always_ask or blocked (see ToolPermissionLevel). needs_approval removes what was set. An action the app no longer offers may still be set, and holds if it comes back. While the organization has switched people's own rules off, always_allow is kept but doesn't apply; always_ask and blocked still do. Where an administrator set the action for everybody (setOrganizationToolPermission), what the person sets is kept and the stricter of the two applies. Recorded on the audit trail. Needs the Custom rules switch. Only the person themselves may set it.
  * @summary Set a person's permission for one app action
  */
+export const setToolPermissionPathOrganizationIdMin = 1;
 
+export const setToolPermissionPathPersonIdMin = 1;
 export const setToolPermissionPathPersonIdMax = 200;
 
 export const setToolPermissionPathPersonIdRegExp = new RegExp("\\S");
+export const setToolPermissionPathAppIdMin = 1;
 export const setToolPermissionPathAppIdMax = 200;
 
 export const setToolPermissionPathAppIdRegExp = new RegExp("^[^/]+$");
+export const setToolPermissionPathToolNameMin = 1;
 export const setToolPermissionPathToolNameMax = 200;
 
 export const setToolPermissionPathToolNameRegExp = new RegExp("^[^/]+$");
@@ -1624,13 +1718,13 @@ export const setToolPermissionPathToolNameRegExp = new RegExp("^[^/]+$");
 export const SetToolPermissionParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(setToolPermissionPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(setToolPermissionPathPersonIdMin)
     .max(setToolPermissionPathPersonIdMax)
     .regex(setToolPermissionPathPersonIdRegExp)
     .describe(
@@ -1638,7 +1732,7 @@ export const SetToolPermissionParams = zod.object({
     ),
   appId: zod
     .string()
-    .min(1)
+    .min(setToolPermissionPathAppIdMin)
     .max(setToolPermissionPathAppIdMax)
     .regex(setToolPermissionPathAppIdRegExp)
     .describe(
@@ -1646,7 +1740,7 @@ export const SetToolPermissionParams = zod.object({
     ),
   toolName: zod
     .string()
-    .min(1)
+    .min(setToolPermissionPathToolNameMin)
     .max(setToolPermissionPathToolNameMax)
     .regex(setToolPermissionPathToolNameRegExp)
     .describe(
@@ -1654,12 +1748,13 @@ export const SetToolPermissionParams = zod.object({
     ),
 });
 
+export const setToolPermissionHeaderIdempotencyKeyMin = 1;
 export const setToolPermissionHeaderIdempotencyKeyMax = 128;
 
 export const SetToolPermissionHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(setToolPermissionHeaderIdempotencyKeyMin)
     .max(setToolPermissionHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
@@ -1696,10 +1791,13 @@ export const SetToolPermissionResponse = zod
  * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
  * @summary Read how a conversation asks
  */
+export const getApprovalModePathOrganizationIdMin = 1;
 
+export const getApprovalModePathPersonIdMin = 1;
 export const getApprovalModePathPersonIdMax = 200;
 
 export const getApprovalModePathPersonIdRegExp = new RegExp("\\S");
+export const getApprovalModePathConversationIdMin = 1;
 export const getApprovalModePathConversationIdMax = 200;
 
 export const getApprovalModePathConversationIdRegExp = new RegExp("\\S");
@@ -1707,13 +1805,13 @@ export const getApprovalModePathConversationIdRegExp = new RegExp("\\S");
 export const GetApprovalModeParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getApprovalModePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(getApprovalModePathPersonIdMin)
     .max(getApprovalModePathPersonIdMax)
     .regex(getApprovalModePathPersonIdRegExp)
     .describe(
@@ -1721,7 +1819,7 @@ export const GetApprovalModeParams = zod.object({
     ),
   conversationId: zod
     .string()
-    .min(1)
+    .min(getApprovalModePathConversationIdMin)
     .max(getApprovalModePathConversationIdMax)
     .regex(getApprovalModePathConversationIdRegExp)
     .describe(
@@ -1743,7 +1841,9 @@ export const GetApprovalModeResponse = zod
  * Run one computer action a Bot called from the person's open conversation, through the same approval rules every other action goes through. The body names the Bot and carries the conversation with the unanswered call in it, or, where the deployment answer says computerStepsByReference, names only the run and the call: the server then reads the conversation from what it kept of that run as it ended, so a step in a long conversation sends a few hundred bytes, not the whole conversation, however often it is asked again. A step sent that way that the server kept nothing of (a run another server carried, or one that ended before it kept runs) is answered 409 with the code COMPUTER_STEP_CONVERSATION_NEEDED and nothing is done: send it again with the whole conversation. The answer says what came of it: done, with what the computer answered; waiting, when the person must approve it first, and then the decision runs it once and carries the conversation on; held, when the computer is held for a person, with what to tell them; or taken, when the server already ran, or is running, this step (the same tool call in the same conversation), so it is not run a second time, with the first run's result once it has one. Only computer tools may be called this way, and the call must match an unanswered one in the conversation. Only the person themselves may take a step.
  * @summary Take a step on a Bot's computer, asking first when it must
  */
+export const runComputerStepPathOrganizationIdMin = 1;
 
+export const runComputerStepPathPersonIdMin = 1;
 export const runComputerStepPathPersonIdMax = 200;
 
 export const runComputerStepPathPersonIdRegExp = new RegExp("\\S");
@@ -1751,13 +1851,13 @@ export const runComputerStepPathPersonIdRegExp = new RegExp("\\S");
 export const RunComputerStepParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(runComputerStepPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(runComputerStepPathPersonIdMin)
     .max(runComputerStepPathPersonIdMax)
     .regex(runComputerStepPathPersonIdRegExp)
     .describe(
@@ -1765,42 +1865,51 @@ export const RunComputerStepParams = zod.object({
     ),
 });
 
+export const runComputerStepHeaderIdempotencyKeyMin = 1;
 export const runComputerStepHeaderIdempotencyKeyMax = 128;
 
 export const RunComputerStepHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(runComputerStepHeaderIdempotencyKeyMin)
     .max(runComputerStepHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const runComputerStepBodyBotIdMin = 1;
 export const runComputerStepBodyBotIdMax = 200;
 
 export const runComputerStepBodyBotIdRegExp = new RegExp("\\S");
+export const runComputerStepBodyConversationRunIdMin = 1;
+
+export const runComputerStepBodyConversationThreadIdMin = 1;
+
+export const runComputerStepBodyConversationToolCallIdMin = 1;
+
+export const runComputerStepBodyConversationToolNameMin = 1;
 
 export const RunComputerStepBody = zod.object({
   botId: zod
     .string()
-    .min(1)
+    .min(runComputerStepBodyBotIdMin)
     .max(runComputerStepBodyBotIdMax)
     .regex(runComputerStepBodyBotIdRegExp)
     .describe("The Bot whose computer takes the step."),
   conversation: zod
     .object({
-      runId: zod.string().min(1),
-      threadId: zod.string().min(1),
+      runId: zod.string().min(runComputerStepBodyConversationRunIdMin),
+      threadId: zod.string().min(runComputerStepBodyConversationThreadIdMin),
       toolCallId: zod
         .string()
-        .min(1)
+        .min(runComputerStepBodyConversationToolCallIdMin)
         .describe(
           "The unanswered tool call in the messages that this step is.",
         ),
       toolName: zod
         .string()
-        .min(1)
+        .min(runComputerStepBodyConversationToolNameMin)
         .describe(
           "The computer tool called, which the call in the messages names too.",
         ),
@@ -1928,10 +2037,13 @@ export const RunComputerStepResponse = zod
  * Return one page of the actions a person's Bots asked them about in one of their conversations, however long ago: the ones still waiting and every one already decided, newest first. Unlike the person's whole list, which keeps what still waits and the last hundred, this reaches every approval the conversation has, so an old conversation can still show what the person answered. What an action was called with is cut short for showing, with values that look like secrets masked. Only the person themselves may read them, and only the approvals they were asked: anybody else's conversation, and one that does not exist, reads as an empty list. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's approvals in one conversation
  */
+export const listConversationApprovalsPathOrganizationIdMin = 1;
 
+export const listConversationApprovalsPathPersonIdMin = 1;
 export const listConversationApprovalsPathPersonIdMax = 200;
 
 export const listConversationApprovalsPathPersonIdRegExp = new RegExp("\\S");
+export const listConversationApprovalsPathConversationIdMin = 1;
 export const listConversationApprovalsPathConversationIdMax = 200;
 
 export const listConversationApprovalsPathConversationIdRegExp = new RegExp(
@@ -1941,13 +2053,13 @@ export const listConversationApprovalsPathConversationIdRegExp = new RegExp(
 export const ListConversationApprovalsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listConversationApprovalsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   personId: zod
     .string()
-    .min(1)
+    .min(listConversationApprovalsPathPersonIdMin)
     .max(listConversationApprovalsPathPersonIdMax)
     .regex(listConversationApprovalsPathPersonIdRegExp)
     .describe(
@@ -1955,7 +2067,7 @@ export const ListConversationApprovalsParams = zod.object({
     ),
   conversationId: zod
     .string()
-    .min(1)
+    .min(listConversationApprovalsPathConversationIdMin)
     .max(listConversationApprovalsPathConversationIdMax)
     .regex(listConversationApprovalsPathConversationIdRegExp)
     .describe(
@@ -1964,8 +2076,10 @@ export const ListConversationApprovalsParams = zod.object({
 });
 
 export const listConversationApprovalsQueryLimitDefault = 50;
+export const listConversationApprovalsQueryLimitMin = 1;
 export const listConversationApprovalsQueryLimitMax = 100;
 
+export const listConversationApprovalsQueryCursorMin = 1;
 export const listConversationApprovalsQueryCursorMax = 4096;
 
 export const listConversationApprovalsQueryCursorRegExp = new RegExp(
@@ -1975,13 +2089,13 @@ export const listConversationApprovalsQueryCursorRegExp = new RegExp(
 export const ListConversationApprovalsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listConversationApprovalsQueryLimitMin)
     .max(listConversationApprovalsQueryLimitMax)
     .default(listConversationApprovalsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listConversationApprovalsQueryCursorMin)
     .max(listConversationApprovalsQueryCursorMax)
     .regex(listConversationApprovalsQueryCursorRegExp)
     .optional()
@@ -1990,6 +2104,11 @@ export const ListConversationApprovalsQueryParams = zod.object({
     ),
 });
 
+export const listConversationApprovalsResponseApprovalsItemIdMin = 1;
+
+export const listConversationApprovalsResponseApprovalsItemActionPolicySourceMin = 1;
+
+export const listConversationApprovalsResponseApprovalsItemActionPolicySiteMin = 1;
 export const listConversationApprovalsResponseApprovalsItemActionPolicySiteMax = 253;
 
 export const listConversationApprovalsResponseApprovalsItemAllowedDecisionsMax = 16;
@@ -2005,7 +2124,9 @@ export const ListConversationApprovalsResponse = zod.object({
     .array(
       zod
         .object({
-          id: zod.string().min(1),
+          id: zod
+            .string()
+            .min(listConversationApprovalsResponseApprovalsItemIdMin),
           status: zod
             .string()
             .describe(
@@ -2108,7 +2229,9 @@ export const ListConversationApprovalsResponse = zod.object({
                   behaviour: zod.enum(["allow", "ask", "hand_off", "deny"]),
                   source: zod
                     .string()
-                    .min(1)
+                    .min(
+                      listConversationApprovalsResponseApprovalsItemActionPolicySourceMin,
+                    )
                     .describe(
                       "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
                     ),
@@ -2135,7 +2258,9 @@ export const ListConversationApprovalsResponse = zod.object({
                     ),
                   site: zod
                     .string()
-                    .min(1)
+                    .min(
+                      listConversationApprovalsResponseApprovalsItemActionPolicySiteMin,
+                    )
                     .max(
                       listConversationApprovalsResponseApprovalsItemActionPolicySiteMax,
                     )
