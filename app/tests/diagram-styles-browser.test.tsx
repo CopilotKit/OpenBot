@@ -25,11 +25,13 @@ const ORIGIN = "http://openbot.test";
 const browsers: [string, Browser][] = [];
 let script: string;
 let reachScript: string;
+let picturesScript: string;
 
 beforeAll(async () => {
   if (!asked) return;
   script = await bundle("diagram-styles-browser.fixture.tsx");
   reachScript = await bundle("diagram-reach-browser.fixture.tsx");
+  picturesScript = await bundle("diagram-pictures-browser.fixture.tsx");
   const playwright = await import("playwright-core");
   await launchBrowserEngines(
     playwright,
@@ -42,14 +44,31 @@ afterAll(async () => {
   for (const [, browser] of browsers) await browser.close();
 }, BROWSER_TEARDOWN_MS);
 
+/** Each fixture's script, its heading, and how many rectangles it draws. */
+const FIXTURES = {
+  styles: { script: () => script, heading: "Diagram styles", rects: 1 },
+  reach: { script: () => reachScript, heading: "Diagram reach", rects: 5 },
+  pictures: {
+    script: () => picturesScript,
+    heading: "Diagram pictures",
+    rects: 25,
+  },
+};
+
 async function open(
   engine: string,
-  fixture: "styles" | "reach" = "styles",
-): Promise<{ page: Page; outside: string[]; errors: string[] }> {
+  fixture: keyof typeof FIXTURES = "styles",
+): Promise<{
+  page: Page;
+  outside: string[];
+  ours: string[];
+  errors: string[];
+}> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
   const page = await browser.newPage({ reducedMotion: "reduce" });
   const outside: string[] = [];
+  const ours: string[] = [];
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   page.on("request", (request) => {
@@ -60,6 +79,7 @@ async function open(
       !/^(data|blob|about):/.test(url)
     )
       outside.push(url);
+    else if (url.startsWith(`${ORIGIN}/own-`)) ours.push(url);
   });
   await page.route(
     (url) =>
@@ -71,7 +91,7 @@ async function open(
     if (path === "/screens.js")
       return route.fulfill({
         contentType: "text/javascript",
-        body: fixture === "reach" ? reachScript : script,
+        body: FIXTURES[fixture].script(),
       });
     if (path === "/")
       return route.fulfill({
@@ -82,18 +102,16 @@ async function open(
   });
   await page.goto(`${ORIGIN}/`);
   await page
-    .getByRole("heading", {
-      name: fixture === "reach" ? "Diagram reach" : "Diagram styles",
-    })
+    .getByRole("heading", { name: FIXTURES[fixture].heading })
     .waitFor();
   await page.waitForFunction(
     (count) =>
       document.querySelectorAll("section[aria-label] svg rect").length >= count,
-    fixture === "reach" ? 5 : 1,
+    FIXTURES[fixture].rects,
     { timeout: 20_000 },
   );
   await still(page);
-  return { page, outside, errors };
+  return { page, outside, ours, errors };
 }
 
 describe.skipIf(!asked)("a Bot's SVG styles only itself", () => {
@@ -230,4 +248,47 @@ describe.skipIf(!asked)("a Bot's SVG reaches nothing past itself", () => {
       }
     }, 60_000);
   }
+});
+
+/**
+ * A picture's address the browser puts together itself (diagram-pictures-browser.fixture.tsx): a
+ * custom property inside `image-set()` and the like is only filled in once the filter is done, so a
+ * function that names a picture stays only when all of it can be read as ours.
+ */
+describe.skipIf(!asked)("a Bot's SVG names only pictures of ours", () => {
+  for (const engine of engines)
+    test(`a picture named through a custom property loads nothing, and ours draw, in ${engine}`, async () => {
+      const { page, outside, ours, errors } = await open(engine, "pictures");
+      try {
+        const seen = await page.evaluate(() => {
+          const ours = 'section[aria-label="Ours"] ';
+          const ink = getComputedStyle(
+            document.querySelector(`${ours}.ink`) as Element,
+          );
+          const data = document.querySelector(`${ours}.data`) as Element;
+          return {
+            fill: ink.fill,
+            width: ink.strokeWidth,
+            font: ink.fontFamily,
+            data: getComputedStyle(data).backgroundImage,
+          };
+        });
+        await still(page);
+        expect([...new Set(outside)].sort()).toEqual([]);
+        // A custom property in a colour, a size and a font still draws the diagram.
+        expect(seen.fill).toBe("rgb(0, 128, 0)");
+        expect(seen.width).toBe("6px");
+        expect(seen.font).toBe("monospace");
+        // And so do our own pictures and a data: one.
+        expect(seen.data).toContain("data:image/gif");
+        expect([...new Set(ours)].sort()).toEqual([
+          `${ORIGIN}/own-fade.png`,
+          `${ORIGIN}/own-set.png`,
+          `${ORIGIN}/own-url.png`,
+        ]);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 });

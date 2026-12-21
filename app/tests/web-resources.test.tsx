@@ -155,6 +155,52 @@ describe("CSS loads nothing from another host", () => {
         clean: "fill:none",
       });
   });
+
+  // The browser fills these in after the filter is done, so what they name can't be read here.
+  test("a function that names a picture stays only when every argument is read as ours", () => {
+    for (const value of [
+      "image-set(var(--u) 1x)",
+      "-webkit-image-set(var(--u) 1x)",
+      "image-set(v\\61r(--u) 1x)",
+      "image-set(/*a*/var(--u)/*b*/ 1x)",
+      'image-set("/a.png" 1x, var(--u) 2x)',
+      'image-set("/a.png" var(--u))',
+      'image-set("/a.png" calc(var(--u) * 1x))',
+      "image-set(env(u) 1x)",
+      "image-set(attr(data-u) 1x)",
+      "image-set(later-function(1) 1x)",
+      "image-set((var(--u)) 1x)",
+      "cross-fade(var(--u), red)",
+      "-webkit-cross-fade(image-set(var(--u) 1x), red, 50%)",
+      "image(var(--u))",
+      "src(var(--u))",
+      'image-set("/a.png" 1x',
+      "image-set(url(https://a.example/x) 1x)",
+      "image-set(linear-gradient(red, blue), url('https://a.example/x') 1x)",
+      'image-set("ht\\\ntps://a.example/x" 1x)',
+      'url("https://a.example/x"/**/)',
+      'url("https://a.example/x" crossorigin(anonymous))',
+      'url("ht\\\ntps://a.example/x")',
+      'url("https://a.example/x',
+    ])
+      expect({
+        value,
+        clean: cssWithoutOutsideLoads(`background-image:${value}`, own),
+      }).toEqual({ value, clean: "background-image:none" });
+  });
+
+  test("custom properties elsewhere and pictures of ours stay", () => {
+    for (const css of [
+      "fill:var(--ink);width:calc(var(--w) * 2);font-family:var(--face, serif)",
+      "background:linear-gradient(var(--a), var(--b))",
+      'background-image:image-set("/a.png" 1x, "/a-2.png" 2x)',
+      'background-image:image-set(url("/a.png") type("image/png") 1.5dppx)',
+      "background-image:-webkit-image-set(url(data:image/png;base64,AA==) 1x)",
+      "background-image:-webkit-cross-fade(url(/a.png), linear-gradient(rgb(1 2 3 / 50%), #fff), 50%)",
+      'background-image:url("data:image/png;base64,AA\\\nBB==")',
+    ])
+      expect(cssWithoutOutsideLoads(css, own)).toBe(css);
+  });
 });
 
 describe("a Mermaid diagram's source", () => {
