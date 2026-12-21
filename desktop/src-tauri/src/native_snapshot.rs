@@ -436,6 +436,27 @@ fn disown_record(record: &Path) -> io::Result<()> {
     file.sync_all()
 }
 
+/// Hand one copied file to the disk. On macOS `File::sync_all` is `F_FULLFSYNC`, which flushes the
+/// whole drive cache on every call: about 4.5 ms each, so a 5,160-file cluster took 23 s to
+/// snapshot (27 s on a tester's first Start on a new runtime, under "Starting the database"). A plain
+/// `fsync` per file orders the data to the drive; the folder's `sync_dir` (`F_FULLFSYNC`, which
+/// flushes everything written before it) and the record's own full sync then make the copy durable
+/// before it is marked complete.
+#[cfg(target_vendor = "apple")]
+fn sync_file(file: &fs::File) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    if unsafe { libc::fsync(file.as_raw_fd()) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(target_vendor = "apple"))]
+fn sync_file(file: &fs::File) -> io::Result<()> {
+    file.sync_all()
+}
+
 #[cfg(unix)]
 fn sync_dir(dir: &Path) -> Result<(), String> {
     fs::File::open(dir)
@@ -495,7 +516,7 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), String> {
                 .read(true)
                 .write(cfg!(windows))
                 .open(&target)
-                .and_then(|file| file.sync_all())
+                .and_then(|file| sync_file(&file))
                 .map_err(|e| format!("{}: {e}", target.display()))?;
         } else {
             return Err(format!("{}: not a plain file or folder", source.display()));

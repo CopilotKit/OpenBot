@@ -880,3 +880,29 @@ fn real_postgres_rollback_on_a_nearly_full_disk() {
     assert!(failures.is_empty(), "{failures:#?}");
     real.say("PASS");
 }
+
+/// A tester's first Start on a new runtime sat on "Starting the database" for about 40 s: 27 s of
+/// it was this snapshot of a 151 MB, 5,160-file cluster, each file flushed with its own
+/// `F_FULLFSYNC`. A cluster of that many files snapshots in seconds, not half a minute.
+#[cfg(target_vendor = "apple")]
+#[test]
+fn a_cluster_of_thousands_of_files_snapshots_in_seconds() {
+    let root = temp_root("snapshot-many-files");
+    cluster(&root, "rows before the update");
+    let base = root.join(POSTGRES).join("base/1");
+    for index in 0..5_000 {
+        fs::write(base.join(format!("{}", 20_000 + index)), [7u8; 8192]).unwrap();
+    }
+
+    let started = std::time::Instant::now();
+    let snapshot = take_with_free(&root, Some(u64::MAX));
+    let took = started.elapsed();
+
+    fs::remove_dir_all(&root).unwrap();
+    let snapshot = snapshot.unwrap();
+    assert!(snapshot.bytes > 5_000 * 8192);
+    assert!(
+        took < std::time::Duration::from_secs(8),
+        "the snapshot of 5,000 files took {took:?}"
+    );
+}
