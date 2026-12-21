@@ -749,4 +749,164 @@ mod tests {
         println!("reserved native origin answered {answer:?}");
         assert_eq!(answer.unwrap().status(), 503);
     }
+
+    #[cfg(target_os = "macos")]
+    const PAGE_FIXTURE_PORT: &str = "OPENBOT_NATIVE_TEST_PAGE_PORT";
+
+    /// The OpenBot server a page load goes through the front to, run as the owned child: an
+    /// installation code, the entry's redirect, health, and any asset or request of the page.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn fixture_serves_a_page() {
+        use std::io::{Read, Write};
+        let Ok(port) = std::env::var(PAGE_FIXTURE_PORT) else {
+            return;
+        };
+        let listener =
+            TcpListener::bind((Ipv4Addr::LOCALHOST, port.parse::<u16>().unwrap())).unwrap();
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            std::thread::spawn(move || {
+                let mut request = Vec::new();
+                let mut chunk = [0; 4096];
+                while !request.windows(4).any(|end| end == b"\r\n\r\n") {
+                    match stream.read(&mut chunk) {
+                        Ok(0) | Err(_) => return,
+                        Ok(read) => request.extend_from_slice(&chunk[..read]),
+                    }
+                }
+                let line = String::from_utf8_lossy(&request);
+                let answer = if line.starts_with(&format!("POST {CODES_PATH} ")) {
+                    let body = format!(r#"{{"code":"{}"}}"#, URL_SAFE_NO_PAD.encode([7u8; 32]));
+                    format!(
+                        "HTTP/1.1 201 Created\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    )
+                } else if line.starts_with(&format!("GET {ENTRY_PATH}?")) {
+                    "HTTP/1.1 303 See Other\r\nLocation: /\r\nContent-Length: 0\r\n\r\n".into()
+                } else {
+                    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}".into()
+                };
+                let _ = stream.write_all(answer.as_bytes());
+            });
+        }
+    }
+
+    /**
+    FOUND ON A NATIVE START (Jordan, 1.3.1 from 8219e81c3, 3:03 PM PST Dec 21). After setup, Open
+    OpenBot left the window blank and white for about ten seconds. The window had its page at once;
+    the page's own scripts and requests had not arrived. Each request the page makes through the
+    front opened its connection to the owned server with a socket ownership check that runs
+    `lsof` (about 140 ms on that Mac), holding the child's lock, so every request of the page
+    waited for every one before it.
+
+    A page load here is what a browser does: six connections at once, a hundred and twenty
+    requests, through the real front to a real owned child. It finishes in well under a second
+    once the child's listener was verified at launch.
+    */
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_page_load_through_the_front_never_queues_on_the_ownership_check() {
+        use crate::native_vnext_process::Launch;
+        use std::os::unix::fs::DirBuilderExt;
+        let root = std::env::temp_dir().join(format!(
+            "openbot-native-front-{}",
+            URL_SAFE_NO_PAD.encode(rand::random::<[u8; 9]>())
+        ));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .unwrap();
+        let root = root.canonicalize().unwrap();
+        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let module = module_path!().split_once("::").unwrap().1;
+        let child = OwnedChild::launch(Launch {
+            executable: &std::env::current_exe().unwrap().canonicalize().unwrap(),
+            directory: &root,
+            args: &[
+                "--exact".into(),
+                format!("{module}::fixture_serves_a_page").into(),
+            ],
+            env: &[(PAGE_FIXTURE_PORT.into(), port.to_string().into())],
+            port,
+            health_path: "/health",
+            timeout: Duration::from_secs(10),
+            log: None,
+        })
+        .unwrap();
+        let child = Arc::new(Mutex::new(child));
+        let front = NativeOwnedFront::reserve().unwrap();
+        front
+            .attach(child.clone(), "fixture-install-token")
+            .unwrap();
+        let entry = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(front.issue_entry("/"))
+            .unwrap();
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(30))
+            .build()
+            .unwrap();
+        let entered = client.get(entry).send().unwrap();
+        assert_eq!(entered.status(), 303);
+        let cookie = entered
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .map(|value| value.split(';').next().unwrap().to_owned())
+            .collect::<Vec<_>>()
+            .join("; ");
+        let origin = front.origin().to_owned();
+        let started = Instant::now();
+        let connections: Vec<_> = (0..6)
+            .map(|connection| {
+                let (client, cookie, origin) = (client.clone(), cookie.clone(), origin.clone());
+                std::thread::spawn(move || {
+                    (0..20)
+                        .map(|asset| {
+                            client
+                                .get(format!("{origin}/assets/chunk-{connection}-{asset}.js"))
+                                .header(header::COOKIE, &cookie)
+                                .send()
+                                .map(|answer| answer.status().as_u16())
+                                .unwrap_or(0)
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        let statuses: Vec<u16> = connections
+            .into_iter()
+            .flat_map(|connection| connection.join().unwrap())
+            .collect();
+        let took = started.elapsed();
+        println!(
+            "page load through the native front: {} requests in {} ms, statuses {:?}",
+            statuses.len(),
+            took.as_millis(),
+            statuses
+                .iter()
+                .fold(std::collections::BTreeMap::new(), |mut counts, status| {
+                    *counts.entry(*status).or_insert(0) += 1;
+                    counts
+                })
+        );
+        front.detach();
+        child.lock().unwrap().stop().unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert!(statuses.iter().all(|status| *status == 200), "{statuses:?}");
+        assert!(
+            took < Duration::from_millis(1500),
+            "the page's requests queued: {} ms for {}",
+            took.as_millis(),
+            statuses.len()
+        );
+    }
 }

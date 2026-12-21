@@ -65,6 +65,9 @@ pub struct OwnedChild {
     child: Child,
     address: SocketAddrV4,
     secondary_address: Option<SocketAddrV4>,
+    /// The literal listeners `lsof` showed this child holding. While the child runs, no other
+    /// process can take one, so a later connection to it needs no inspection of its own.
+    verified: Vec<SocketAddrV4>,
 }
 
 impl OwnedChild {
@@ -99,6 +102,7 @@ impl OwnedChild {
             child,
             address,
             secondary_address: None,
+            verified: Vec::new(),
         };
         let registration = register(owned.child.id(), deadline)?;
         loop {
@@ -111,8 +115,10 @@ impl OwnedChild {
         }
     }
 
-    /// Every sensitive request needs a newly verified socket, or must reuse this verified socket.
-    /// This check does not authorize a later browser navigation to the same port.
+    /// A socket to the child's own listener. The first one is inspected with `lsof`, which shows
+    /// the child holding the literal listener and the accepted connection; later ones only check
+    /// that the child still runs (`connect_verified`). This check does not authorize a later
+    /// browser navigation to the same port.
     pub fn open_owned_connection(&mut self, deadline: Instant) -> io::Result<TcpStream> {
         self.connect_owned(self.address, deadline)
     }
@@ -163,6 +169,58 @@ impl OwnedChild {
 
     fn connect_owned(&mut self, address: SocketAddrV4, deadline: Instant) -> io::Result<TcpStream> {
         let deadline = deadline.max(Instant::now() + test_patience(Duration::ZERO));
+        if self.verified.contains(&address) {
+            return self.connect_verified(address, deadline);
+        }
+        let stream = self.connect_inspected(address, deadline)?;
+        self.verified.push(address);
+        Ok(stream)
+    }
+
+    /**
+    A connection to a listener `lsof` already showed this child holding, without `lsof` again.
+
+    FOUND ON A NATIVE START (Jordan, 1.3.1, 3:03 PM PST Dec 21): Open OpenBot left the window blank
+    for about ten seconds. Every request of the page went through the native front to here, ran
+    `lsof` (about 140 ms on that Mac), and held the child's lock while it did, so the page's
+    requests waited in line for each other. The child holds its listener for as long as it runs:
+    a listening socket is not taken over while it is held, and the child's exit is checked before
+    and after the connection.
+    */
+    fn connect_verified(
+        &mut self,
+        address: SocketAddrV4,
+        deadline: Instant,
+    ) -> io::Result<TcpStream> {
+        loop {
+            self.assert_running()?;
+            let timeout = remaining(deadline)?.min(POLL_SOCKET);
+            match TcpStream::connect_timeout(&address.into(), timeout) {
+                Ok(stream) => {
+                    self.assert_running()?;
+                    return Ok(stream);
+                }
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::ConnectionRefused
+                            | io::ErrorKind::ConnectionReset
+                            | io::ErrorKind::ConnectionAborted
+                            | io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    pause_until(deadline)?;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    fn connect_inspected(
+        &mut self,
+        address: SocketAddrV4,
+        deadline: Instant,
+    ) -> io::Result<TcpStream> {
         loop {
             self.assert_running()?;
             let timeout = remaining(deadline)?.min(POLL_SOCKET);

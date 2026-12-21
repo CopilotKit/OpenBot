@@ -133,6 +133,7 @@ fn recorder_outbound_peer_requires_the_exact_live_child_connection() {
             .unwrap(),
         address,
         secondary_address: None,
+        verified: Vec::new(),
     };
     let deadline = Instant::now() + Duration::from_secs(3);
     let (accepted, peer) = loop {
@@ -214,6 +215,7 @@ fn foreign_peer_winning_the_bind_race_never_receives_a_readiness_request() {
         child: Command::new("/bin/sleep").arg("30").spawn().unwrap(),
         address,
         secondary_address: None,
+        verified: Vec::new(),
     };
     let result = owner.open_owned_connection(Instant::now() + Duration::from_secs(2));
     assert!(matches!(result, Err(error) if error.kind() == io::ErrorKind::TimedOut));
