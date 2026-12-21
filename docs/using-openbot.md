@@ -598,6 +598,10 @@ passkey. The Bot can also ask you to take over itself. Either way the conversati
 
 Press **Cancel request** if you don't want to. The Bot is told nobody took over.
 
+A passkey on your own device can't be used in the Bot's browser. The site is told that no passkey was
+given, as when you cancel the passkey window in your own browser, so sign in another way if the site
+offers one, such as a password or a code.
+
 The card stays in the conversation until you answer it, on a phone too, and after you leave and come
 back. The Computer beside the conversation shows the same request: answer it in either place and
 both are cleared. Once it's answered, the card shrinks to one line that says what the Bot asked for
