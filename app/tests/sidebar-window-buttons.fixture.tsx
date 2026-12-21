@@ -48,7 +48,7 @@ function AppFrame() {
   const { section, show } = useOpenSection();
   return (
     <SidebarShell
-      className="h-svh overflow-hidden"
+      className="app-frame h-svh overflow-hidden"
       panel={{
         available: sectionHasPanel(section),
         reveal: () => show(CONVERSATIONS),

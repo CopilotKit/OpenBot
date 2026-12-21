@@ -11,9 +11,17 @@ import type { TaskListEntry } from "@/lib/api/generated/model";
  *   of Staff's look raised is filed under the Chief of Staff's own conversation, which draws its card.
  * - `source`: no conversation, but a page in the app it came from (the email, the Slack message), as
  *   the Tasks list's "Open gmail.com" has it. Only a web address: anything else is no place.
- * - `answer`: a run paused at its limit with no conversation, answered on the Tasks list, where its
- *   row opens its card (`PausedEntryRow`). From elsewhere, a link to that row on the list.
+ * - `answer`: anything waiting on the person with neither, answered on its own row on the Tasks list
+ *   and in Needs you: a run paused at its limit (its card opens under the row, `PausedEntryRow`), an
+ *   approval (what it would do and Allow / Deny open under the row, `AnswerHereRow`), a question
+ *   (its answer box), a stalled hand-off (its Bot's Activity). From elsewhere, a link to that row.
  * - null: nowhere to open. Drawn as plain text.
+ *
+ * Found from a person's report (21 Dec 2026): two approvals a Bot raised in a run with no conversation
+ * of theirs sat in Needs you with no control at all, "nothing i can do about it". Something that waits
+ * on the person always has an answer within reach: the leaders answer a waiting approval in place
+ * (Cursor's Accept / Reject on its notification, OpenBot Mobile's Allow / Deny on the row) or open the
+ * run it stopped (Claude's and ChatGPT's scheduled tasks).
  *
  * Found in dogfooding (18 Dec 2026): a brief named eight things that needed the person, none of which
  * could be opened, and the Tasks list's titles showed a link's pointer that went nowhere. The leaders
@@ -21,7 +29,16 @@ import type { TaskListEntry } from "@/lib/api/generated/model";
  * and a scheduled run's asks live in a chat of its own (ChatGPT's tasks, Grok's automations).
  */
 export type EntryPlace =
-  | { kind: "conversation"; channelId: string }
+  | {
+      kind: "conversation";
+      channelId: string;
+      /**
+       * An approval's id: the conversation is taken to its card and marks it (`showInChat`), as
+       * Microsoft Teams' activity feed jumps to the message and Slack marks a linked one. Without it,
+       * the conversation opens where it would.
+       */
+      approvalId?: string;
+    }
   | { kind: "source"; href: string }
   | { kind: "answer"; entryId: string }
   | null;
@@ -30,17 +47,40 @@ export type EntryPlace =
 export type PlacedEntry = Pick<
   TaskListEntry,
   "id" | "conversationId" | "link"
-> & {
-  pausedRun?: TaskListEntry["pausedRun"];
-};
+> &
+  Partial<Pick<TaskListEntry, "kind" | "sourceId" | "state">> & {
+    pausedRun?: TaskListEntry["pausedRun"];
+  };
 
 export function entryPlace(entry: PlacedEntry): EntryPlace {
   if (entry.conversationId)
-    return { kind: "conversation", channelId: entry.conversationId };
+    return entry.kind === "approval" && entry.sourceId
+      ? {
+          kind: "conversation",
+          channelId: entry.conversationId,
+          approvalId: entry.sourceId,
+        }
+      : { kind: "conversation", channelId: entry.conversationId };
   const source = webAddress(entry.link);
   if (source) return { kind: "source", href: source };
-  if (entry.pausedRun) return { kind: "answer", entryId: entry.id };
+  if (entry.pausedRun || answeredOnItsRow(entry))
+    return { kind: "answer", entryId: entry.id };
   return null;
+}
+
+/**
+ * Waiting on the person, with no conversation and no page to open, and answered on its row: an
+ * approval, a question, a stalled hand-off.
+ */
+export function answeredOnItsRow(entry: PlacedEntry): boolean {
+  return (
+    entry.state === "needs_you" &&
+    !entry.conversationId &&
+    !webAddress(entry.link) &&
+    (entry.kind === "approval" ||
+      entry.kind === "question" ||
+      entry.kind === "handoff")
+  );
 }
 
 /** The link as a web page's address, or null for none, or for anything that isn't http(s). */

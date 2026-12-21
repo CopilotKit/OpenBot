@@ -41,6 +41,12 @@ const REPLAYS: Replay[] = [
     run: "https://github.com/CopilotKit/OpenBot/actions/runs/49970206434",
     why: "a sign-in one test remembered, in the memory kept where there is no browser storage, was read by the next (tests/support/each-test-starts-clean.ts now empties it)",
   },
+  {
+    seed: 2053415845,
+    files: ["desktop/src/PageError.test.tsx"],
+    run: "https://github.com/CopilotKit/OpenBot/actions/runs/50723286476",
+    why: "the file's one window, mounted once, kept every test's reports in one log and its notice open, and a test that ran first met it not yet drawn (each test now starts from it drawn, counts only its own reports and closes the notice)",
+  },
 ];
 
 /** The environment a CI shard's own run sets, which the replay must not take on. */
