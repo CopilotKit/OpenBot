@@ -139,8 +139,8 @@ struct Shell {
     ))]
     native_front:
         Mutex<Option<std::sync::Arc<openbot_desktop_lib::native_owned_front::NativeOwnedFront>>>,
-    /// The installation a test says the native OpenBot server serves, in place of a launched
-    /// backend's (`Shell::local`).
+    /// A native OpenBot server a test says runs, in place of `native_intelligence`'s
+    /// (`local_openbot::testing`).
     #[cfg(all(
         test,
         any(
@@ -148,7 +148,7 @@ struct Shell {
             all(target_os = "windows", target_arch = "x86_64")
         )
     ))]
-    native_serving_for_test: Mutex<Option<PathBuf>>,
+    native_serving_for_test: Mutex<Option<local_openbot::testing::NativeServing>>,
     /// An upgrade, or the app updating itself, excludes ordinary Start/Repair without replacing
     /// the supervisor.
     updating: std::sync::atomic::AtomicBool,
@@ -9334,8 +9334,12 @@ fn showing<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Showing, Prob
 fn ports_for_shell<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Result<openbot_env::Ports, Problem> {
-    let root = cleanup_root(&app.state::<Shell>(), &stack::default_root());
-    openbot_env::Ports::read(&root).map_err(|error| {
+    ports_at(&cleanup_root(&app.state::<Shell>(), &stack::default_root()))
+}
+
+/// The ports the Regular installation at `root` runs on, from its `.env`.
+fn ports_at(root: &Path) -> Result<openbot_env::Ports, Problem> {
+    openbot_env::Ports::read(root).map_err(|error| {
         Problem::with("OpenBot could not read its local ports.", error.to_string())
     })
 }

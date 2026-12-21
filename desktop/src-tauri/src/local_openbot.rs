@@ -70,8 +70,10 @@ impl Shell {
                 all(target_os = "windows", target_arch = "x86_64")
             )
         ))]
-        if let Some(root) = self.native_serving_for_test.lock().unwrap().clone() {
-            return LocalOpenBot::Native { root };
+        if let Some(serving) = self.native_serving_for_test.lock().unwrap().as_ref() {
+            return LocalOpenBot::Native {
+                root: serving.root.clone(),
+            };
         }
         LocalOpenBot::None
     }
@@ -457,7 +459,13 @@ mod window_tests {
         let host = crate::native_vnext::testing::host("embedded-postgres");
         assert!(shell.native_host.set(Ok(Some(host))).is_ok());
         crate::remember_selected_root(&shell, &root);
-        *shell.native_serving_for_test.lock().unwrap() = Some(root.clone());
+        // Only the installation matters here: the window is placed from the front, never the
+        // server's API.
+        *shell.native_serving_for_test.lock().unwrap() = Some(super::testing::NativeServing {
+            root: root.clone(),
+            url: String::new(),
+            install_token: String::new(),
+        });
         let front = Arc::new(NativeOwnedFront::reserve().unwrap());
         *shell.native_front.lock().unwrap() = Some(front.clone());
         let setup = "tauri://localhost/";
@@ -1038,5 +1046,212 @@ mod installed_and_status_tests {
                 "trayReadsHeld": true,
             })
         );
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+// The server's own API: where the OpenBot running here answers the app's own requests (a 1Password
+// fill, agent sync, the move to OpenBot Cloud: `desktop_move::local_api`), and the install's token
+// it checks.
+
+/// Where the OpenBot running here answers the app's own requests, and the install's token.
+pub(crate) struct ServerApi {
+    pub(crate) url: String,
+    pub(crate) install_token: Option<String>,
+}
+
+/// Why the OpenBot here can't be asked.
+pub(crate) enum NoServerApi {
+    /// Regular: its ports couldn't be read.
+    Ports(Problem),
+    /// It isn't running.
+    NotRunning,
+}
+
+impl LocalOpenBot {
+    /**
+    Where the OpenBot running here answers the app's own requests, with the install's token.
+
+    - Native: the server this app owns, on the port it answers on now, with the token the front
+      adds to every request it passes on.
+    - Regular: the deployment the window shows, as before: one this session holds, or one an
+      earlier app left running that is current (`owned_app`), on its `.env` server port.
+    */
+    pub(crate) fn server_api(&self, shell: &Shell) -> Result<ServerApi, NoServerApi> {
+        match self {
+            #[cfg(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(target_os = "windows", target_arch = "x86_64")
+            ))]
+            LocalOpenBot::Native { .. } => native_server_api(shell).ok_or(NoServerApi::NotRunning),
+            // A native build never runs a Regular deployment.
+            LocalOpenBot::None if !crate::legacy_engine_profile(shell) => {
+                Err(NoServerApi::NotRunning)
+            }
+            LocalOpenBot::Regular { .. } | LocalOpenBot::None => regular_server_api(shell),
+        }
+    }
+}
+
+/// Regular: the server of the deployment the window shows, on its `.env` server port.
+fn regular_server_api(shell: &Shell) -> Result<ServerApi, NoServerApi> {
+    let root = crate::cleanup_root(shell, &openbot_desktop_lib::stack::default_root());
+    let ports = crate::ports_at(&root).map_err(NoServerApi::Ports)?;
+    let (_, address) = crate::owned_app(shell, &root, &ports).ok_or(NoServerApi::NotRunning)?;
+    Ok(ServerApi {
+        url: format!("http://127.0.0.1:{}", ports.server),
+        install_token: crate::install_token_for(shell, &root, &address),
+    })
+}
+
+/// Native: the OpenBot server this app owns, while it runs.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn native_server_api(shell: &Shell) -> Option<ServerApi> {
+    #[cfg(test)]
+    if let Some(serving) = shell.native_serving_for_test.lock().unwrap().as_ref() {
+        return Some(ServerApi {
+            url: serving.url.clone(),
+            install_token: Some(serving.install_token.clone()),
+        });
+    }
+    let (url, install_token) = shell
+        .native_intelligence
+        .lock()
+        .unwrap()
+        .as_ref()?
+        .openbot_api()?;
+    Some(ServerApi {
+        url,
+        install_token: Some(install_token),
+    })
+}
+
+/// Tests: an app whose shell runs native Self-Contained OpenBot, with a stand-in for its server.
+#[cfg(all(
+    test,
+    any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )
+))]
+pub(crate) mod testing {
+    use crate::Shell;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+
+    /// The native OpenBot server a test says runs: its installation, where it answers, and the
+    /// install's token it checks.
+    pub(crate) struct NativeServing {
+        pub(crate) root: PathBuf,
+        pub(crate) url: String,
+        pub(crate) install_token: String,
+    }
+
+    /// The stand-in server: each request's path, and whether it carried the install's token.
+    pub(crate) struct StandIn {
+        pub(crate) asked: Arc<Mutex<Vec<(String, bool)>>>,
+    }
+
+    /// The install's token the stand-in checks.
+    pub(crate) const TOKEN: &str =
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    /**
+    An app in a native build whose OpenBot server runs, as `native_intelligence` holds it after
+    Start: no containers, no `.env` ports, no Regular root. Its server is a stand-in on 127.0.0.1
+    that answers a request carrying the install's token (`x-openbot-install-token`, as the native
+    front adds it) with 200 and an empty export estimate, and any other with 403, as the native
+    server does.
+    */
+    pub(crate) fn native_app(label: &str) -> (tauri::App<tauri::test::MockRuntime>, StandIn) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let asked: Arc<Mutex<Vec<(String, bool)>>> = Arc::default();
+        let kept = asked.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_err() {
+                    continue;
+                }
+                let mut length = 0;
+                let mut authorized = false;
+                loop {
+                    let mut header = String::new();
+                    if reader.read_line(&mut header).is_err() || header.trim().is_empty() {
+                        break;
+                    }
+                    if let Some((name, value)) = header.split_once(':') {
+                        if name.eq_ignore_ascii_case("content-length") {
+                            length = value.trim().parse().unwrap_or(0);
+                        }
+                        if name.eq_ignore_ascii_case("x-openbot-install-token") {
+                            authorized = value.trim() == TOKEN;
+                        }
+                    }
+                }
+                let mut body = vec![0; length];
+                let _ = reader.read_exact(&mut body);
+                let path = line
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or_default()
+                    .to_owned();
+                kept.lock().unwrap().push((path, authorized));
+                let (status, answer) = if authorized {
+                    ("200 OK", r#"{"counts":[]}"#)
+                } else {
+                    ("403 Forbidden", r#"{"error":"forbidden"}"#)
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                    answer.len()
+                );
+            }
+        });
+
+        let shell = Shell::default();
+        let _ = shell
+            .native_host
+            .set(Ok(Some(crate::native_vnext::testing::host(
+                "embedded-postgres",
+            ))));
+        *shell.native_serving_for_test.lock().unwrap() = Some(NativeServing {
+            root: crate::test_support::temp_root(&format!("{label}-native-root")),
+            url,
+            install_token: TOKEN.to_owned(),
+        });
+        let app = tauri::test::mock_builder()
+            .manage(shell)
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        crate::desktop_connected::use_for_test(
+            app.handle(),
+            crate::test_support::temp_root(&format!("{label}-config")),
+            openbot_desktop_lib::connected::credentials::Store::of(
+                keyring_core::mock::Store::new().unwrap(),
+            ),
+        );
+        (app, StandIn { asked })
+    }
+
+    impl StandIn {
+        /// The paths asked with the install's token.
+        pub(crate) fn authorized(&self) -> Vec<String> {
+            self.asked
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(_, authorized)| *authorized)
+                .map(|(path, _)| path.clone())
+                .collect()
+        }
     }
 }

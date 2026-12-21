@@ -315,6 +315,15 @@ impl OpenBot {
         &self.root
     }
 
+    /// Where this server answers the app's own requests now (its port changes when it starts
+    /// again on another connection), and the install's token it checks, the one the front adds.
+    pub(super) fn api(&self) -> (String, String) {
+        (
+            format!("http://127.0.0.1:{}", self.port),
+            self.install_token.as_str().to_owned(),
+        )
+    }
+
     /**
     Run on `connection` from now on, and answer whether that took starting the server again.
 

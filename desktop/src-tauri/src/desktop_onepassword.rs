@@ -1568,6 +1568,34 @@ pub(crate) async fn onepassword_forget<R: tauri::Runtime>(
     .map_err(|error| error.to_string())?
 }
 
+/// Native Self-Contained, with its OpenBot server running: a fill signs in through it.
+#[cfg(all(
+    test,
+    any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )
+))]
+mod native_server_tests {
+    use super::*;
+
+    /// A fill on this computer asks the native server, with the install's token.
+    #[test]
+    fn a_fill_here_signs_in_through_the_running_native_server() {
+        let (app, server) = crate::local_openbot::testing::native_app("onepassword-native");
+        let Ok(mut api) = OpenBot::Here.sign_in_api(app.handle()) else {
+            panic!("the fill couldn't reach the native OpenBot running here");
+        };
+        if let Err(detail) = openbot_desktop_lib::move_to_cloud::Local::estimate(&mut api) {
+            panic!("the native server didn't answer: {detail}");
+        }
+        assert_eq!(
+            server.authorized(),
+            ["/api/v2/organizations/default/export-estimate"]
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

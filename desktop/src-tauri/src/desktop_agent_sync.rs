@@ -343,3 +343,35 @@ fn run_due<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         }
     }
 }
+
+/// Native Self-Contained, with its OpenBot server running: agent sync sends there.
+#[cfg(all(
+    test,
+    any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )
+))]
+mod native_server_tests {
+    use super::*;
+
+    /// Not connected elsewhere, a sync goes to the native server running here, with the install's
+    /// token. It is never skipped as if OpenBot weren't running.
+    #[test]
+    fn a_sync_goes_to_the_running_native_server() {
+        let (app, server) = crate::local_openbot::testing::native_app("agent-sync-native");
+        let found = destination(app.handle())
+            .unwrap_or_else(|detail| panic!("agent sync couldn't open OpenBot's API: {detail}"));
+        let Some((mut api, name)) = found else {
+            panic!("agent sync was skipped with native OpenBot running");
+        };
+        assert_eq!(name, "this-computer");
+        if let Err(detail) = openbot_desktop_lib::move_to_cloud::Local::estimate(&mut api) {
+            panic!("the native server didn't answer: {detail}");
+        }
+        assert_eq!(
+            server.authorized(),
+            ["/api/v2/organizations/default/export-estimate"]
+        );
+    }
+}

@@ -412,6 +412,12 @@ impl Intelligence {
         self.openbot.as_ref().map(OpenBot::root)
     }
 
+    /// Where the OpenBot server that runs now answers the app's own requests, and the install's
+    /// token it checks: see [`OpenBot::api`].
+    pub(super) fn openbot_api(&self) -> Option<(String, String)> {
+        self.openbot.as_ref().map(OpenBot::api)
+    }
+
     /// Run the OpenBot server on `connection` from now on: see [`OpenBot::run_on`].
     pub(super) fn run_openbot_on(&mut self, connection: Connection) -> Result<bool, Problem> {
         self.openbot()?.run_on(connection)

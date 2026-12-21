@@ -22,6 +22,7 @@ The work is in `openbot_desktop_lib::move_to_cloud`. This is the wiring:
   stopping anything: the move needs the OpenBot here running.
 */
 
+use crate::local_openbot::NoServerApi;
 use crate::{Problem, Shell};
 use openbot_desktop_lib::move_to_cloud::{self as moving, Answer, Stage};
 use openbot_desktop_lib::{own_podman, stack, uninstall};
@@ -135,8 +136,15 @@ fn release<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
     app.package_info().version.to_string()
 }
 
+/// The installation the OpenBot here runs from (`Shell::local`), or, when it doesn't run, the one
+/// this app last used.
 fn root<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
-    crate::cleanup_root(&app.state::<Shell>(), &stack::default_root())
+    let shell = app.state::<Shell>();
+    shell
+        .local()
+        .root()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| crate::cleanup_root(&shell, &stack::default_root()))
 }
 
 /// What the setup window is told when it is about to show OpenBot.
@@ -831,42 +839,42 @@ async fn blocking<T: Send + 'static>(
 
 /// Why the OpenBot on this computer can't be asked. Each caller says it in its own words.
 enum NotHere {
-    /// Its ports couldn't be read.
-    Ports(Problem),
-    /// It isn't running.
-    NotRunning,
+    /// It doesn't run, or its ports couldn't be read (`LocalOpenBot::server_api`).
+    Absent(NoServerApi),
     /// Its API couldn't be opened; the reason is for the log.
     Unopened(String),
 }
 
-/// The OpenBot running on this computer: its server, with the install's token.
-fn this_computers_api<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-) -> Result<moving::Api, NotHere> {
-    let shell = app.state::<Shell>();
-    let root = root(app);
-    let ports = crate::ports_for_shell(app).map_err(NotHere::Ports)?;
-    let (_, address) = crate::owned_app(&shell, &root, &ports).ok_or(NotHere::NotRunning)?;
-    let token = crate::install_token_for(&shell, &root, &address);
+/// The OpenBot running on this computer, Regular or native (`LocalOpenBot::server_api`): its
+/// server, with the install's token.
+fn this_computers_api(shell: &Shell) -> Result<moving::Api, NotHere> {
+    let api = shell.local().server_api(shell).map_err(NotHere::Absent)?;
     moving::Api::at(
-        &format!("http://127.0.0.1:{}", ports.server),
-        Box::new(moving::InstallToken(token)),
+        &api.url,
+        Box::new(moving::InstallToken(api.install_token)),
         moving::THIS_COMPUTERS_ORGANIZATION,
     )
     .map_err(NotHere::Unopened)
 }
 
 /**
-The OpenBot running on this computer, for any caller but the move (a 1Password fill): its server,
-with the install's token. Its sentences name no purpose and it logs nothing, so the caller's own log
-line says what it was for.
+The OpenBot running on this computer, for any caller but the move (a 1Password fill, agent sync):
+its server, with the install's token. Its sentences name no purpose and it logs nothing, so the
+caller's own log line says what it was for.
 */
 pub(crate) fn local_api<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Result<moving::Api, Problem> {
-    this_computers_api(app).map_err(|not_here| match not_here {
-        NotHere::Ports(problem) => problem,
-        NotHere::NotRunning => Problem::plain("OpenBot isn't running on this computer."),
+    local_api_on(&app.state::<Shell>())
+}
+
+/// [`local_api`], from the shell itself.
+pub(crate) fn local_api_on(shell: &Shell) -> Result<moving::Api, Problem> {
+    this_computers_api(shell).map_err(|not_here| match not_here {
+        NotHere::Absent(NoServerApi::Ports(problem)) => problem,
+        NotHere::Absent(NoServerApi::NotRunning) => {
+            Problem::plain("OpenBot isn't running on this computer.")
+        }
         NotHere::Unopened(detail) => Problem::with(
             "OpenBot couldn't reach its server on this computer.",
             detail,
@@ -876,9 +884,9 @@ pub(crate) fn local_api<R: tauri::Runtime>(
 
 /// The OpenBot running on this computer, as the move asks it, in the move's own words and log.
 fn move_local_api<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<moving::Api, Problem> {
-    this_computers_api(app).map_err(|not_here| match not_here {
-        NotHere::Ports(problem) => problem,
-        NotHere::NotRunning => Problem::plain(
+    this_computers_api(&app.state::<Shell>()).map_err(|not_here| match not_here {
+        NotHere::Absent(NoServerApi::Ports(problem)) => problem,
+        NotHere::Absent(NoServerApi::NotRunning) => Problem::plain(
             "OpenBot needs to be running on this computer to move. Start it, then try again.",
         ),
         NotHere::Unopened(detail) => {
@@ -1066,6 +1074,59 @@ fn forget_root<R: tauri::Runtime>(app: &tauri::AppHandle<R>, root: &Path) {
         *shell.root.lock().unwrap() = None;
     }
     crate::refresh_menus(app);
+}
+
+/// Native Self-Contained, with its OpenBot server running: what the app asks of the OpenBot here.
+#[cfg(all(
+    test,
+    any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )
+))]
+mod native_server_tests {
+    use super::*;
+    use crate::local_openbot::testing::native_app;
+
+    const ESTIMATE: &str = "/api/v2/organizations/default/export-estimate";
+
+    /// The app's own requests to the OpenBot here (a 1Password fill, agent sync) reach the native
+    /// server with the install's token.
+    #[test]
+    fn local_api_reaches_the_running_native_server() {
+        let (app, server) = native_app("move-local-api");
+        let mut api = local_api(app.handle()).unwrap_or_else(|problem| {
+            panic!("local_api with native OpenBot running: {}", problem.said)
+        });
+        if let Err(detail) = moving::Local::estimate(&mut api) {
+            panic!("the native server didn't answer: {detail}");
+        }
+        assert_eq!(server.authorized(), [ESTIMATE]);
+    }
+
+    /// Settings' Move to OpenBot Cloud: the move reads what moves from the native server, and its
+    /// files are the native installation's. Nothing here reaches OpenBot Cloud.
+    #[test]
+    fn the_move_reads_the_running_native_server() {
+        let (app, server) = native_app("move-native");
+        let mut local = move_local_api(app.handle()).unwrap_or_else(|problem| {
+            panic!("the move with native OpenBot running: {}", problem.said)
+        });
+        if let Err(detail) = moving::Local::estimate(&mut local) {
+            panic!("the native server didn't answer the move: {detail}");
+        }
+        assert_eq!(server.authorized(), [ESTIMATE]);
+        let native_root = app
+            .state::<Shell>()
+            .native_serving_for_test
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .root
+            .clone();
+        assert_eq!(root(app.handle()), native_root);
+    }
 }
 
 #[cfg(test)]
