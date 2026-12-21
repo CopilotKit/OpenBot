@@ -283,6 +283,10 @@ fn run(license: &Path) -> Result<(), ()> {
             .and_then(|()| phase("ready", || self::ready(&shell))),
         None => Ok(()),
     });
+    let connected = connected.and_then(|()| match local_api_asked() {
+        true => phase("local-api", || local_api(&shell)),
+        false => Ok(()),
+    });
     let checked = connected.and_then(|()| check_health(&shell, "health"));
     hold();
     let connected = checked
@@ -404,6 +408,53 @@ fn save_logs(shell: &Shell) -> Result<(), ()> {
         std::fs::write(&file, text)
             .map_err(|error| Problem::with("Could not save the logs.", error.to_string()))
     })
+}
+
+/// `OPENBOT_NATIVE_SETUP_LOCAL_API=1`: once OpenBot is ready, ask it what the app's own requests
+/// ask it (`local_api`).
+fn local_api_asked() -> bool {
+    std::env::var("OPENBOT_NATIVE_SETUP_LOCAL_API").is_ok_and(|value| value == "1")
+}
+
+/// Ask the OpenBot running here through the API the app's own requests use
+/// (`desktop_move::local_api`: a 1Password fill, agent sync, the move to OpenBot Cloud): the move's
+/// export estimate, which reads what would move and sends nothing anywhere; then agent sync's
+/// upload of what `$HOME` holds for Claude Code.
+fn local_api(shell: &Shell) -> Result<(), Problem> {
+    use openbot_desktop_lib::agent_sync::{self, upload, Homes, Source, SourceState};
+    let mut api = crate::desktop_move::local_api_on(shell)?;
+    let estimate =
+        openbot_desktop_lib::move_to_cloud::Local::estimate(&mut api).map_err(|detail| {
+            Problem::with(
+                "The OpenBot here didn't answer the move's estimate.",
+                detail,
+            )
+        })?;
+    log::info!(
+        "[headless] local API: the move's export estimate answered: {} counts, {} bytes stored",
+        estimate.counts.len(),
+        estimate.stored_bytes
+    );
+    let homes = Homes::of_this_computer()
+        .ok_or_else(|| Problem::plain("This computer has no home folder."))?;
+    let synced = agent_sync::sync(
+        Source::ClaudeCode,
+        &homes,
+        &mut SourceState::default(),
+        "this-computer",
+        &mut upload::ImportApi::new(&api),
+        std::time::SystemTime::now(),
+    )
+    .map_err(|detail| Problem::with("Agent sync didn't reach the OpenBot here.", detail))?;
+    log::info!(
+        "[headless] local API: agent sync sent {} file(s) in {} upload(s), {} conversation(s)",
+        synced.files,
+        synced.uploads,
+        synced
+            .conversations
+            .map_or_else(|| "no count of".to_owned(), |count| count.to_string())
+    );
+    Ok(())
 }
 
 /// `OPENBOT_NATIVE_SETUP_HOLD_SECS`: keep what runs for that long before Stop, for a probe to read.
