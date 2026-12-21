@@ -145,6 +145,23 @@ impl OwnedChild {
         self.connect_owned(address, deadline)
     }
 
+    /// A connection to another literal loopback listener, verified to be this child's, as for the
+    /// secondary listener (the folder share's chardevs on Windows).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn open_owned_connection_to(
+        &mut self,
+        port: u16,
+        deadline: Instant,
+    ) -> io::Result<TcpStream> {
+        if port == 0 || port == self.address.port() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid owned native listener",
+            ));
+        }
+        self.connect_owned(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port), deadline)
+    }
+
     /// Confirm that this child opened the exact connection a local listener already accepted.
     pub fn verify_outbound_peer(
         &mut self,

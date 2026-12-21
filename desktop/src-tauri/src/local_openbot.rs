@@ -674,17 +674,20 @@ impl LocalOpenBot {
                 all(target_os = "windows", target_arch = "x86_64")
             ))]
             LocalOpenBot::Native { root } => {
-                let (base_url, token) = shell
+                let (base_url, token, ports) = shell
                     .native_intelligence
                     .lock()
                     .unwrap()
                     .as_ref()
-                    .and_then(|intelligence| intelligence.openbot_host_access())
+                    .and_then(|intelligence| {
+                        let (base_url, token) = intelligence.openbot_host_access()?;
+                        Some((base_url, token, intelligence.openbot_guest_ports()))
+                    })
                     .ok_or_else(|| Problem::plain(NOT_RUNNING))?;
                 Ok(Some(host_access::HostAccessConfig::with_isolation(
                     base_url,
                     token,
-                    crate::native_host_access::ComputerGuest::isolation(),
+                    crate::native_host_access::ComputerGuest::isolation(ports),
                     // As Regular: the installation itself is never a folder a Bot can be given.
                     vec![root.clone()],
                 )))

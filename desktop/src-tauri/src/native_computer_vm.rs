@@ -8,6 +8,12 @@ pub(crate) use self::windows_host::RecorderEndpoint;
 use self::windows_host::{
     credential, free_port, pair, run, EgressCarrier, GuestRecorderRelay, GUEST_PORT,
 };
+use crate::{
+    native_host_access::{self, GuestPorts, PortStream},
+    native_lifecycle::{create_private, make_active, part_store, parts_problem, private_record},
+    native_qemu_guest_ready::GuestReadiness,
+    native_vnext::{NativeHost, Runtime},
+};
 #[cfg(unix)]
 use crate::{
     native_intelligence::{
@@ -16,11 +22,6 @@ use crate::{
         run,
     },
     native_qemu_egress::{self, EgressCarrier},
-};
-use crate::{
-    native_lifecycle::{create_private, make_active, part_store, parts_problem, private_record},
-    native_qemu_guest_ready::GuestReadiness,
-    native_vnext::{NativeHost, Runtime},
 };
 use openbot_desktop_lib::{
     early_downloads::Progress,
@@ -70,6 +71,9 @@ const DATA_DISK_SIZE: &str = "16G";
 /// answered ("native sidecar did not become ready"). Slot 0x10 is never `enp0s4`, and the egress
 /// NIC is still found by its MAC.
 const EGRESS_NIC: &str = "virtio-net-pci,netdev=egress,mac=52:54:00:51:13:fa,romfile=,addr=0x10";
+/// The guest's virtio-serial bus, on every boot: the governed readiness port, the folder-share
+/// agent's control port, and each folder operation's hot-plugged share port.
+const VIRTIO_SERIAL_BUS: &str = "virtio-serial-pci,id=guest-policy-bus";
 /// The name the guest image's netplan gives the primary NIC.
 #[cfg(test)]
 const PRIMARY_NIC_NAME: &str = "enp0s4";
@@ -119,6 +123,8 @@ pub(super) struct ManagedComputer {
     _recorder: Option<GuestRecorderRelay>,
     scratch: Scratch,
     stopped: bool,
+    /// One set per running guest, so every broker shares its one control connection and monitor.
+    ports: Arc<ComputerPorts>,
 }
 
 impl ManagedComputer {
@@ -397,14 +403,40 @@ impl ManagedComputer {
                 "-device".into(),
                 EGRESS_NIC.into(),
                 "-device".into(),
-                "virtio-serial-pci,id=guest-policy-bus".into(),
+                VIRTIO_SERIAL_BUS.into(),
                 "-chardev".into(),
                 ready_chardev.into(),
                 "-device".into(),
                 "virtserialport,bus=guest-policy-bus.0,chardev=guestready,name=openbot-vnext.ready"
                     .into(),
             ]);
+        } else {
+            // Every boot has the bus: the folder share's ports are plugged into it while the guest
+            // runs (`native_host_access`).
+            args.extend(["-device".into(), VIRTIO_SERIAL_BUS.into()]);
         }
+        // The folder-share agent's control port (`native_host_access`): QEMU listens, Desktop
+        // connects. A guest without the agent never opens it.
+        #[cfg(unix)]
+        let host_share_chardev = format!(
+            "socket,id=hostshare,path={},server=on,wait=off",
+            native_host_access::CONTROL_SOCKET
+        );
+        #[cfg(windows)]
+        let host_share_port = free_port()?;
+        #[cfg(windows)]
+        let host_share_chardev =
+            format!("socket,id=hostshare,host=127.0.0.1,port={host_share_port},server=on,wait=off");
+        args.extend([
+            "-chardev".into(),
+            host_share_chardev.into(),
+            "-device".into(),
+            format!(
+                "virtserialport,bus=guest-policy-bus.0,chardev=hostshare,name={}",
+                native_host_access::GUEST_AGENT_PORT
+            )
+            .into(),
+        ]);
         if boot_seed {
             args.extend([
                 "-device".into(),
@@ -472,13 +504,23 @@ impl ManagedComputer {
                 .map_err(|error| problem(format!("Verify the owned guest monitor: {error}")))?;
             child
         };
+        let child = Arc::new(Mutex::new(child));
+        let ports = Arc::new(ComputerPorts {
+            child: Arc::clone(&child),
+            scratch: scratch.0.clone(),
+            monitor: Mutex::new(()),
+            agent: Mutex::new(None),
+            #[cfg(windows)]
+            control_port: host_share_port,
+        });
         let mut managed = Self {
-            child: Arc::new(Mutex::new(child)),
+            child,
             listener: None,
             egress: None,
             _recorder: guest_recorder.map(|(relay, _)| relay),
             scratch,
             stopped: false,
+            ports,
         };
         {
             let mut child = managed
@@ -575,6 +617,11 @@ impl ManagedComputer {
             )));
         }
         Ok(())
+    }
+
+    /// The running guest's monitor and serial ports, for the folder share (`native_host_access`).
+    pub(super) fn ports(&self) -> Arc<dyn GuestPorts> {
+        Arc::clone(&self.ports) as Arc<dyn GuestPorts>
     }
 
     pub(super) fn stop(&mut self) -> Result<(), Problem> {
@@ -1333,6 +1380,87 @@ impl Qmp {
         Err(io::Error::other(
             "Missing managed Computer monitor response.",
         ))
+    }
+}
+
+/// The owned guest's monitor and its serial chardevs, as the folder share uses them.
+struct ComputerPorts {
+    child: Arc<Mutex<OwnedChild>>,
+    scratch: PathBuf,
+    /// One monitor conversation at a time: QEMU's monitor socket serves one client.
+    monitor: Mutex<()>,
+    /// The folder-share agent's control connection: QEMU's chardev serves one client.
+    agent: Mutex<Option<Arc<native_host_access::Control>>>,
+    #[cfg(windows)]
+    control_port: u16,
+}
+
+impl ComputerPorts {
+    fn monitor(&self) -> io::Result<Qmp> {
+        let mut child = self
+            .child
+            .lock()
+            .map_err(|_| io::Error::other("Computer ownership was interrupted."))?;
+        open_monitor(&self.scratch, &mut child)
+    }
+
+    /// A connection to a chardev QEMU listens on: its private socket on the Mac.
+    #[cfg(unix)]
+    fn connect(&self, socket: &str) -> io::Result<PortStream> {
+        PortStream::connect(self.scratch.join(socket))
+    }
+
+    /// On Windows, the loopback port, verified to belong to the owned QEMU before use.
+    #[cfg(windows)]
+    fn connect(&self, port: u16) -> io::Result<PortStream> {
+        self.child
+            .lock()
+            .map_err(|_| io::Error::other("Computer ownership was interrupted."))?
+            .open_owned_connection_to(port, Instant::now() + Duration::from_secs(5))
+    }
+}
+
+impl GuestPorts for ComputerPorts {
+    fn qmp(&self, command: &str, arguments: Value) -> io::Result<Value> {
+        let _turn = self
+            .monitor
+            .lock()
+            .map_err(|_| io::Error::other("The guest monitor was interrupted."))?;
+        self.monitor()?.command(command, arguments)
+    }
+
+    fn plug(&self, id: &str) -> io::Result<PortStream> {
+        #[cfg(unix)]
+        {
+            let socket = format!("{id}.sock");
+            let path = self.scratch.join(&socket);
+            self.qmp(
+                "chardev-add",
+                native_host_access::socket_chardev(id, &path.to_string_lossy()),
+            )?;
+            self.connect(&socket)
+        }
+        #[cfg(windows)]
+        {
+            let port = free_port().map_err(|error| io::Error::other(error.said))?;
+            self.qmp("chardev-add", native_host_access::tcp_chardev(id, port))?;
+            self.connect(port)
+        }
+    }
+
+    fn agent_slot(&self) -> &Mutex<Option<Arc<native_host_access::Control>>> {
+        &self.agent
+    }
+
+    fn control(&self) -> io::Result<PortStream> {
+        #[cfg(unix)]
+        {
+            self.connect(native_host_access::CONTROL_SOCKET)
+        }
+        #[cfg(windows)]
+        {
+            self.connect(self.control_port)
+        }
     }
 }
 

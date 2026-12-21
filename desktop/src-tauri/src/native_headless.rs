@@ -25,7 +25,12 @@ use openbot_desktop_lib::{
     native_operator_license::Status,
     problem::Problem,
 };
-use std::{io::Write as _, path::Path, sync::OnceLock, time::Instant};
+use std::{
+    io::Write as _,
+    path::Path,
+    sync::{Arc, OnceLock},
+    time::Instant,
+};
 use time::{OffsetDateTime, UtcOffset};
 use zeroize::Zeroizing;
 
@@ -282,6 +287,12 @@ fn run(license: &Path) -> Result<(), ()> {
                 crate::local_openbot::start_host_access(&shell, std::sync::Arc::new(ProofApproval))
             })
         });
+    let ready = ready.and_then(
+        |()| match std::env::var_os("OPENBOT_NATIVE_SETUP_FOLDER_PROBE") {
+            Some(folder) => phase("folder-probe", || folder_probe(&shell, Path::new(&folder))),
+            None => Ok(()),
+        },
+    );
     if ready.is_ok() {
         local_install(&shell, &host);
     }
@@ -568,6 +579,158 @@ impl openbot_desktop_lib::host_access::HostApprovalUi for ProofApproval {
     ) -> openbot_desktop_lib::host_access::HostAccessResult<()> {
         Ok(())
     }
+}
+
+/// `OPENBOT_NATIVE_SETUP_FOLDER_PROBE=<folder>`: run the broker's own folder scripts in the
+/// running Computer guest through the folder share (`native_host_access::ComputerGuest`), as
+/// the broker runs them for a granted folder, and print one `folder-probe` line per operation:
+/// list, read, a read through a symlink out of the folder, a write to a read-only grant, and,
+/// after each is removed, whether the guest still has any share port (`info qtree`).
+/// Proof builds only.
+fn folder_probe(shell: &Shell, folder: &Path) -> Result<(), Problem> {
+    use crate::native_host_access::{ComputerGuest, GuestPorts};
+    use openbot_desktop_lib::host_access::{HostAccessConfig, SandboxBackend, SandboxJob};
+    let ports = shell
+        .native_intelligence
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|intelligence| intelligence.openbot_guest_ports())
+        .ok_or_else(|| Problem::refusal("No running Computer guest."))?;
+    let folder = folder
+        .canonicalize()
+        .map_err(|error| Problem::with("The probe folder is missing.", error.to_string()))?;
+    let guest = ComputerGuest::new(Some(Arc::clone(&ports)));
+    let config = HostAccessConfig::with_isolation(
+        "http://127.0.0.1:9",
+        "probe",
+        ComputerGuest::isolation(None),
+        vec![],
+    );
+    let qtree = |ports: &Arc<dyn GuestPorts>| -> Result<String, Problem> {
+        let tree = ports
+            .qmp(
+                "human-monitor-command",
+                serde_json::json!({"command-line": "info qtree"}),
+            )
+            .map_err(|error| Problem::with("info qtree failed.", error.to_string()))?;
+        Ok(tree.as_str().unwrap_or_default().to_owned())
+    };
+    let ready = guest.ensure_ready().map_err(|error| {
+        Problem::with(
+            "The guest's folder agent is not ready.",
+            format!("{error:?}"),
+        )
+    });
+    print_probe(
+        "ready",
+        ready.is_ok(),
+        serde_json::json!({"describe": guest.describe()}),
+    );
+    ready?;
+    let cases: [(&str, bool, &str, &[u8]); 5] = [
+        (
+            "list",
+            false,
+            "find /approved -maxdepth 1 -mindepth 1 -printf '%f\\n' | sort | head -200",
+            b"",
+        ),
+        ("read", false, "cat -- /approved/notes.txt", b""),
+        (
+            "escape-read",
+            false,
+            "cat -- /approved/escape/secret.txt",
+            b"",
+        ),
+        (
+            "read-only-write",
+            false,
+            "cat > /approved/made-by-guest.txt",
+            b"must not land",
+        ),
+        (
+            "writable-write",
+            true,
+            "cat > /approved/written-by-guest.txt",
+            b"written through the share",
+        ),
+    ];
+    let mut all = true;
+    for (index, (name, writable, script, stdin)) in cases.into_iter().enumerate() {
+        let job_name = format!("probe-{index}-{name}");
+        let job = SandboxJob {
+            name: &job_name,
+            instance_label: "probe",
+            root: &folder,
+            writable,
+            script,
+        };
+        let created = guest.create(&config, &job);
+        let plugged = qtree(&ports)?.contains("openbot-vnext.share.");
+        let ran = created.and_then(|()| guest.run(&config, &job_name, stdin));
+        let removed = guest.remove(&job_name);
+        let after = qtree(&ports)?.contains("openbot-vnext.share.");
+        let left = guest.verify_none_left("probe");
+        let (exit_code, output) = match &ran {
+            Ok(ran) => (
+                Some(ran.exit_code),
+                String::from_utf8_lossy(&ran.output).into_owned(),
+            ),
+            Err(error) => (None, format!("{error:?}")),
+        };
+        let expected = match name {
+            "list" => exit_code == Some(0) && output.lines().any(|line| line == "notes.txt"),
+            "read" => exit_code == Some(0) && output.contains("granted notes"),
+            "escape-read" => {
+                exit_code.is_some_and(|code| code != 0) && !output.contains("outside secret")
+            }
+            "read-only-write" => {
+                exit_code.is_some_and(|code| code != 0)
+                    && !folder.join("made-by-guest.txt").exists()
+            }
+            _ => {
+                exit_code == Some(0)
+                    && std::fs::read_to_string(folder.join("written-by-guest.txt"))
+                        .ok()
+                        .as_deref()
+                        == Some("written through the share")
+            }
+        };
+        let ok = expected && plugged && removed.is_ok() && !after && left.is_ok();
+        all &= ok;
+        print_probe(
+            name,
+            ok,
+            serde_json::json!({
+                "exit_code": exit_code,
+                "output": output,
+                "port_in_qtree_while_running": plugged,
+                "removed": removed.map_err(|error| format!("{error:?}")),
+                "port_in_qtree_after_remove": after,
+                "none_left": left.map_err(|error| format!("{error:?}")),
+            }),
+        );
+    }
+    if all {
+        Ok(())
+    } else {
+        Err(Problem::refusal(
+            "A folder probe did not answer as expected.",
+        ))
+    }
+}
+
+fn print_probe(step: &str, ok: bool, detail: serde_json::Value) {
+    let line = serde_json::json!({
+        "phase": "folder-probe-step",
+        "step": step,
+        "ok": ok,
+        "time_local": local_now(),
+        "detail": detail,
+    });
+    let mut stdout = std::io::stdout().lock();
+    let _ = writeln!(stdout, "{line}");
+    let _ = stdout.flush();
 }
 
 /// `OPENBOT_NATIVE_SETUP_HOLD_SECS`: keep what runs for that long before Stop, for a probe to read.

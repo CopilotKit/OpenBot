@@ -447,6 +447,14 @@ impl Intelligence {
         })
     }
 
+    /// The running Computer guest's ports, where folder operations run: see
+    /// [`OpenBot::guest_ports`].
+    pub(super) fn openbot_guest_ports(
+        &self,
+    ) -> Option<std::sync::Arc<dyn crate::native_host_access::GuestPorts>> {
+        self.openbot.as_ref().and_then(OpenBot::guest_ports)
+    }
+
     /// Run the OpenBot server on `connection` from now on: see [`OpenBot::run_on`].
     pub(super) fn run_openbot_on(&mut self, connection: Connection) -> Result<bool, Problem> {
         self.openbot()?.run_on(connection)

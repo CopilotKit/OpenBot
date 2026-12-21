@@ -364,6 +364,16 @@ impl OpenBot {
         (format!("http://127.0.0.1:{}", self.port), &self.host_token)
     }
 
+    /// The managed Computer guest's ports, where folder operations run
+    /// (`native_host_access::ComputerGuest`). `None` for a test transport with no guest.
+    pub(super) fn guest_ports(&self) -> Option<Arc<dyn crate::native_host_access::GuestPorts>> {
+        match &self.computer.service {
+            ComputerService::Managed(managed) => Some(managed.ports()),
+            #[cfg(test)]
+            ComputerService::Transport(_) => None,
+        }
+    }
+
     /**
     Run on `connection` from now on, and answer whether that took starting the server again.
 
@@ -800,7 +810,7 @@ struct Computer {
 }
 
 enum ComputerService {
-    Managed(ManagedComputer),
+    Managed(Box<ManagedComputer>),
     #[cfg(test)]
     Transport(OwnedChild),
 }
@@ -822,7 +832,7 @@ impl Computer {
         Ok(Self {
             origin: managed.origin(),
             token,
-            service: ComputerService::Managed(managed),
+            service: ComputerService::Managed(Box::new(managed)),
         })
     }
 
