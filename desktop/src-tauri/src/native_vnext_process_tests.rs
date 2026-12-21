@@ -37,6 +37,7 @@ fn fixture_listens_until_terminated() {
         return;
     };
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port.parse::<u16>().unwrap())).unwrap();
+    eprintln!("fixture listening on {port}");
     if let Ok(port) = std::env::var(CHILD_SECONDARY_PORT) {
         let secondary =
             TcpListener::bind((Ipv4Addr::LOCALHOST, port.parse::<u16>().unwrap())).unwrap();
@@ -237,6 +238,7 @@ fn failed_readiness_is_reaped_and_the_same_address_can_retry() {
         port,
         health_path: "/health",
         timeout: Duration::from_millis(200),
+        log: None,
     })
     .err()
     .expect("a child without readiness must be stopped");
@@ -291,6 +293,7 @@ fn packaged_rustfs_passes_owned_readiness_and_reaps() {
         port,
         health_path: "/health/ready",
         timeout: Duration::from_secs(15),
+        log: None,
     })
     .unwrap();
     assert!(child
@@ -302,6 +305,44 @@ fn packaged_rustfs_passes_owned_readiness_and_reaps() {
     eprintln!("Packaged native RustFS returned health 200 on a directly-owned peer; process and port released.");
 }
 
+/**
+FOUND ON A NATIVE START. Every process native Self-Contained owns printed to nothing, so a server,
+backend, database or Agent Computer that failed left no word of why, and Get Troubleshooting Logs had
+none to give. A launched process's output, from a real child, now reaches its log under the
+installation, each line dated, and the log is closed for writing once the child stops.
+*/
+#[test]
+fn a_launched_process_prints_to_its_log_under_the_installation() {
+    let root = PrivateRoot::new();
+    let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let log = crate::native_log::Log::open(&root.0, crate::native_log::Part::OpenBot).unwrap();
+    let mut child = start_fixture_logged(&root, port, None, Some(&log)).unwrap();
+    child.stop().unwrap();
+    let path = crate::native_log::path(&root.0, crate::native_log::Part::OpenBot);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut text = String::new();
+    while Instant::now() < deadline {
+        text = std::fs::read_to_string(&path).unwrap_or_default();
+        if text.contains(&format!("fixture listening on {port}")) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+    let line = text
+        .lines()
+        .find(|line| line.ends_with(&format!(" fixture listening on {port}")))
+        .unwrap_or_else(|| panic!("the child's stderr is not in its log:\n{text}"));
+    let (at, _) = line.split_once(' ').unwrap();
+    assert!(
+        time::OffsetDateTime::parse(at, &time::format_description::well_known::Rfc3339).is_ok(),
+        "{line}"
+    );
+}
+
 fn start_fixture(root: &PrivateRoot, port: u16) -> io::Result<OwnedChild> {
     start_fixture_at(root, port, None)
 }
@@ -310,6 +351,15 @@ fn start_fixture_at(
     root: &PrivateRoot,
     port: u16,
     secondary: Option<u16>,
+) -> io::Result<OwnedChild> {
+    start_fixture_logged(root, port, secondary, None)
+}
+
+fn start_fixture_logged(
+    root: &PrivateRoot,
+    port: u16,
+    secondary: Option<u16>,
+    log: Option<&crate::native_log::Log>,
 ) -> io::Result<OwnedChild> {
     let module = module_path!().split_once("::").unwrap().1;
     let mut env = vec![(CHILD_PORT.into(), port.to_string().into())];
@@ -328,6 +378,7 @@ fn start_fixture_at(
         port,
         health_path: "/health",
         timeout: Duration::from_secs(5),
+        log,
     })
 }
 

@@ -13216,7 +13216,7 @@ fn main() {
             log_folder: Some(&logs),
             home: Some(&home),
             engine: crate::troubleshooting::given(engine_in_use()),
-            server_log: crate::troubleshooting::given(None),
+            local: crate::troubleshooting::given(None),
             limit: crate::troubleshooting::LIMIT,
         });
 

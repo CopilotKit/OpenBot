@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 
 use windows::core::{BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    LocalFree, ERROR_ALREADY_EXISTS, ERROR_INSUFFICIENT_BUFFER, GENERIC_READ, GENERIC_WRITE,
-    HANDLE, HLOCAL, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    LocalFree, SetHandleInformation, ERROR_ALREADY_EXISTS, ERROR_INSUFFICIENT_BUFFER, GENERIC_READ,
+    GENERIC_WRITE, HANDLE, HANDLE_FLAG_INHERIT, HLOCAL, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID, MIB_TCP_STATE_ESTAB,
@@ -50,7 +50,8 @@ use windows::Win32::System::Threading::{
     InitializeProcThreadAttributeList, OpenProcessToken, ResumeThread, TerminateProcess,
     UpdateProcThreadAttribute, WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED,
     CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST,
-    PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_JOB_LIST, STARTUPINFOEXW,
+    PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST,
+    STARTF_USESTDHANDLES, STARTUPINFOEXW,
 };
 
 const INTERVAL: Duration = Duration::from_millis(25);
@@ -68,6 +69,9 @@ pub struct Launch<'a> {
     pub port: u16,
     pub health_path: &'a str,
     pub timeout: Duration,
+    /// Where what the process prints goes: its log under the installation (`native_log`), or
+    /// nowhere.
+    pub log: Option<&'a crate::native_log::Log>,
 }
 
 /// A private Job Object owns the process tree even if Desktop exits without running Stop.
@@ -453,23 +457,29 @@ fn current_user() -> io::Result<Vec<usize>> {
 struct JobAttribute {
     list: LPPROC_THREAD_ATTRIBUTE_LIST,
     _buffer: Vec<usize>,
+    /// The only handles the child inherits (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`), held here
+    /// because the list points at them until the process is created.
+    inherited: Box<[HANDLE]>,
 }
 
 impl JobAttribute {
-    fn new(job: &HANDLE) -> io::Result<Self> {
+    /// The job the child is created in, and the handles it inherits: none, or its log's.
+    fn new(job: &HANDLE, inherited: &[HANDLE]) -> io::Result<Self> {
+        let count = if inherited.is_empty() { 1 } else { 2 };
         let mut length = 0;
         // The sizing call returns insufficient buffer and writes the required size.
-        let _ = unsafe { InitializeProcThreadAttributeList(None, 1, None, &mut length) };
+        let _ = unsafe { InitializeProcThreadAttributeList(None, count, None, &mut length) };
         if length == 0 {
             return Err(io::Error::last_os_error());
         }
         let mut buffer = vec![0usize; length.div_ceil(size_of::<usize>())];
         let list = LPPROC_THREAD_ATTRIBUTE_LIST(buffer.as_mut_ptr().cast());
-        unsafe { InitializeProcThreadAttributeList(Some(list), 1, None, &mut length) }
+        unsafe { InitializeProcThreadAttributeList(Some(list), count, None, &mut length) }
             .map_err(io::Error::other)?;
         let attributes = Self {
             list,
             _buffer: buffer,
+            inherited: inherited.into(),
         };
         unsafe {
             UpdateProcThreadAttribute(
@@ -483,7 +493,48 @@ impl JobAttribute {
             )
         }
         .map_err(io::Error::other)?;
+        if !attributes.inherited.is_empty() {
+            unsafe {
+                UpdateProcThreadAttribute(
+                    attributes.list,
+                    0,
+                    PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
+                    Some(attributes.inherited.as_ptr().cast()),
+                    size_of_val(&*attributes.inherited),
+                    None,
+                    None,
+                )
+            }
+            .map_err(io::Error::other)?;
+        }
         Ok(attributes)
+    }
+}
+
+/// The child's end of its log: standard output and error into a pipe `native_log` reads, and
+/// standard input from `NUL`, each inheritable, for that child alone (`JobAttribute`).
+struct LogPipe {
+    output: OwnedHandle,
+    input: OwnedHandle,
+}
+
+impl LogPipe {
+    fn open(log: &crate::native_log::Log) -> io::Result<Self> {
+        let (reader, writer) = io::pipe()?;
+        let output = OwnedHandle::from(writer);
+        let input = OwnedHandle::from(fs::File::open("NUL")?);
+        for inherited in [&output, &input] {
+            unsafe {
+                SetHandleInformation(
+                    handle(inherited),
+                    HANDLE_FLAG_INHERIT.0,
+                    HANDLE_FLAG_INHERIT,
+                )
+            }
+            .map_err(io::Error::other)?;
+        }
+        log.follow(reader);
+        Ok(Self { output, input })
     }
 }
 
@@ -515,10 +566,22 @@ fn spawn_in_job(
         )
     }
     .map_err(io::Error::other)?;
-    let attributes = JobAttribute::new(&job_handle)?;
+    // Dropped once the process is created, so the log's reader ends when the child does.
+    let pipe = spec.log.map(LogPipe::open).transpose()?;
+    let inherited = pipe
+        .as_ref()
+        .map(|pipe| vec![handle(&pipe.output), handle(&pipe.input)])
+        .unwrap_or_default();
+    let attributes = JobAttribute::new(&job_handle, &inherited)?;
     let mut startup = STARTUPINFOEXW::default();
     startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
     startup.lpAttributeList = attributes.list;
+    if let Some(pipe) = &pipe {
+        startup.StartupInfo.dwFlags |= STARTF_USESTDHANDLES;
+        startup.StartupInfo.hStdInput = handle(&pipe.input);
+        startup.StartupInfo.hStdOutput = handle(&pipe.output);
+        startup.StartupInfo.hStdError = handle(&pipe.output);
+    }
     let mut process = PROCESS_INFORMATION::default();
     remaining(deadline)?;
     // Assignment at creation prevents an unowned suspended process surviving Desktop's exit.
@@ -528,7 +591,8 @@ fn spawn_in_job(
             Some(PWSTR(command.as_mut_ptr())),
             None,
             None,
-            false,
+            // Only the log's handles, and only to this child (`JobAttribute`).
+            pipe.is_some(),
             CREATE_SUSPENDED
                 | CREATE_NO_WINDOW
                 | CREATE_UNICODE_ENVIRONMENT
@@ -540,6 +604,7 @@ fn spawn_in_job(
         )
     }
     .map_err(io::Error::other)?;
+    drop(pipe);
     let main_thread = own(process.hThread);
     let owned = OwnedChild {
         process: own(process.hProcess),

@@ -255,6 +255,7 @@ fn run(license: &Path) -> Result<(), ()> {
         None => Ok(()),
     });
     hold();
+    let connected = connected.and_then(|()| save_logs(&shell));
     // Whatever Start did, stop what it started before this process exits.
     let stopped = phase("stop", || stop(&shell));
     connected.and(stopped)
@@ -325,6 +326,36 @@ fn connect(shell: &Shell, given: String) -> Result<(), Problem> {
         settled.restarted_server
     );
     Ok(())
+}
+
+/// `OPENBOT_NATIVE_SETUP_LOGS`: save troubleshooting logs to that file, as Save logs gathers what
+/// the OpenBot here logged (`Shell::local_logs`); this process has no window, log folder or engine.
+fn save_logs(shell: &Shell) -> Result<(), ()> {
+    let Some(file) = std::env::var_os("OPENBOT_NATIVE_SETUP_LOGS") else {
+        return Ok(());
+    };
+    phase("logs", || {
+        let text = openbot_desktop_lib::troubleshooting::gather(
+            openbot_desktop_lib::troubleshooting::Sources {
+                desktop: format!(
+                    "OpenBot Desktop {} (proof build)",
+                    env!("CARGO_PKG_VERSION")
+                ),
+                failure: None,
+                log_folder: None,
+                home: None,
+                engine: openbot_desktop_lib::troubleshooting::given(None),
+                local: {
+                    let local = shell
+                        .local_logs(Instant::now() + openbot_desktop_lib::troubleshooting::LIMIT);
+                    Box::new(move |_| local)
+                },
+                limit: openbot_desktop_lib::troubleshooting::LIMIT,
+            },
+        );
+        std::fs::write(&file, text)
+            .map_err(|error| Problem::with("Could not save the logs.", error.to_string()))
+    })
 }
 
 /// `OPENBOT_NATIVE_SETUP_HOLD_SECS`: keep what runs for that long before Stop, for a probe to read.

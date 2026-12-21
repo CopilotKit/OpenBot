@@ -13,6 +13,7 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use openbot_desktop_lib::{
     ai_connection,
     env::{model_settings, ModelCredential, CHATGPT_STORE_FILE},
+    native_log,
     native_owned_front::NativeOwnedFront,
     native_part_progress::{self, Step},
     native_vnext_process::{Launch, OwnedChild},
@@ -176,6 +177,8 @@ impl OpenBot {
             pair("RUSTFS_ACCESS_KEY", &**access),
             pair("RUSTFS_SECRET_KEY", &**secret),
         ]);
+        let files_log =
+            native_log::Log::open(root, native_log::Part::Files).map_err(openbot_problem)?;
         let files = OwnedChild::launch(Launch {
             executable: &spelled(&rustfs),
             directory: &spelled(root),
@@ -184,6 +187,7 @@ impl OpenBot {
             port: files_port,
             health_path: "/health/ready",
             timeout: Duration::from_secs(20),
+            log: Some(&files_log),
         })
         .map_err(|error| openbot_problem(format!("Owned RustFS: {error}")))?;
         let mut environment = vec![
@@ -425,6 +429,7 @@ fn launch_server(
         pair("SERVER_PORT", port.to_string()),
     ]);
     environment.extend(model_environment(connection, root, port));
+    let log = native_log::Log::open(root, native_log::Part::OpenBot).map_err(openbot_problem)?;
     OwnedChild::launch(Launch {
         executable: &spelled(program),
         directory: &spelled(root),
@@ -433,6 +438,7 @@ fn launch_server(
         port,
         health_path: "/health",
         timeout: Duration::from_secs(60),
+        log: Some(&log),
     })
     .map_err(|error| openbot_problem(format!("Owned OpenBot: {error}")))
 }
@@ -755,6 +761,7 @@ impl Computer {
             port: computer_port,
             health_path: "/health/working",
             timeout: Duration::from_secs(25),
+            log: None,
         })
         .map_err(|error| openbot_problem(format!("Owned Computer: {error}")))?;
         Ok(Self {

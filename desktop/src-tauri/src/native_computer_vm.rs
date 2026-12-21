@@ -24,6 +24,7 @@ use crate::{
 };
 use openbot_desktop_lib::{
     early_downloads::Progress,
+    native_log,
     native_part_progress::{self, Part, Phase, Step},
     native_parts::{Counted, DeliveryError, PartKind, PartStore, ReadyPart, VerifyContext},
     native_vnext_process::{Launch, OwnedChild},
@@ -302,8 +303,9 @@ impl ManagedComputer {
                 "none",
                 "-monitor",
                 "none",
+                // The guest's console, with QEMU's own words, goes to the Agent Computer's log.
                 "-serial",
-                "none",
+                "stdio",
                 "-nodefaults",
             ]
             .into_iter()
@@ -432,6 +434,7 @@ impl ManagedComputer {
         // and runs from a plain working directory: a Start root is canonical, so `\\?\`.
         let qemu = plain(&qemu);
         let directory = plain(&scratch.0);
+        let log = native_log::Log::open(root, native_log::Part::Computer).map_err(problem)?;
         let spec = Launch {
             executable: &qemu,
             directory: &directory,
@@ -440,6 +443,7 @@ impl ManagedComputer {
             port,
             health_path: READY,
             timeout: boot_limit(boot_seed),
+            log: Some(&log),
         };
         let recorder_ports: &[u16] = if guest_recorder.is_some() {
             &[GUEST_PORT]

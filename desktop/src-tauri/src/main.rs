@@ -12399,35 +12399,13 @@ fn gather_troubleshooting_logs<R: tauri::Runtime>(
         let found = engine::detect_by(deadline).ok_or(troubleshooting::NoAnswer)?;
         Ok(found.address.filter(|_| found.responding))
     });
-    // The server container's recent log, for what a model provider really said: the server keeps
-    // those words in its own log (`model-provider-refused`), and only there. Only an OpenBot this
-    // session started, whose engine and folder it knows, as Restart asks. On the thread too: Stop
-    // holds `containers` while `compose down` waits on the engine.
-    let server_log: troubleshooting::Ask<String> = {
+    // What the OpenBot here logged (`Shell::local_logs`): its server's recent log, for what a model
+    // provider really said (the server keeps those words in its own log, `model-provider-refused`,
+    // and only there), and native's own processes' logs. On the thread too: Stop holds
+    // `containers` while `compose down` waits on the engine.
+    let local: troubleshooting::Ask<troubleshooting::Local> = {
         let app = app.clone();
-        Box::new(move |deadline| {
-            let shell = app.state::<Shell>();
-            let root = shell.root.lock().unwrap().clone();
-            let address = shell
-                .containers
-                .lock()
-                .unwrap()
-                .as_ref()
-                .filter(|owned| Some(&owned.root) == root.as_ref())
-                .map(|owned| owned.address.clone());
-            match (root, address) {
-                (Some(root), Some(address)) => stack::service_log_by(
-                    &address,
-                    &root,
-                    "server",
-                    troubleshooting::SERVER_LOG_LINES,
-                    deadline,
-                )
-                .map(Some)
-                .ok_or(troubleshooting::NoAnswer),
-                _ => Ok(None),
-            }
-        })
+        Box::new(move |deadline| app.state::<Shell>().local_logs(deadline))
     };
     let text = troubleshooting::gather(troubleshooting::Sources {
         desktop: desktop_description(app),
@@ -12435,7 +12413,7 @@ fn gather_troubleshooting_logs<R: tauri::Runtime>(
         log_folder: folder.as_deref(),
         home: home.as_deref(),
         engine,
-        server_log,
+        local,
         limit: troubleshooting_limit(),
     });
     log::info!("[logs] gathered troubleshooting logs");

@@ -12,6 +12,7 @@ use openbot_desktop_lib::{
     ai_connection::{self, Change, Installation, Settlement},
     engine,
     problem::Problem,
+    stack, troubleshooting,
 };
 
 use crate::Shell;
@@ -140,6 +141,66 @@ impl LocalOpenBot {
             LocalOpenBot::Native { root } => Ok((root, Box::new(NativeServer { shell }))),
             LocalOpenBot::None => Err(Problem::plain(NOT_RUNNING)),
         }
+    }
+}
+
+// Logs (audit seam S7).
+
+impl Shell {
+    /**
+    What the OpenBot this build runs logged, for Get Troubleshooting Logs, by `deadline`: Regular's
+    server container's log, or native's own processes' logs under its installation. Native's are read
+    whether or not it runs now, since a Start that failed is when they are wanted most. Nothing when
+    no OpenBot runs here and this build is not native.
+    */
+    pub(crate) fn local_logs(
+        &self,
+        deadline: std::time::Instant,
+    ) -> Result<Option<troubleshooting::Local>, troubleshooting::NoAnswer> {
+        match self.local() {
+            LocalOpenBot::Regular { root, address } => stack::service_log_by(
+                &address,
+                &root,
+                "server",
+                troubleshooting::SERVER_LOG_LINES,
+                deadline,
+            )
+            .map(|log| {
+                Some(troubleshooting::Local {
+                    server_log: Some(log),
+                    own_logs: Vec::new(),
+                })
+            })
+            .ok_or(troubleshooting::NoAnswer),
+            #[cfg(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(target_os = "windows", target_arch = "x86_64")
+            ))]
+            LocalOpenBot::Native { root } => Ok(Some(native_logs(&root))),
+            LocalOpenBot::None => Ok(self.native_installation().map(|root| native_logs(&root))),
+        }
+    }
+
+    /// Native: its installation, running or not. None in a Regular build.
+    fn native_installation(&self) -> Option<PathBuf> {
+        if crate::legacy_engine_profile(self) {
+            return None;
+        }
+        let selected = self.selected_root.lock().unwrap().clone();
+        match self.native_host.get()? {
+            Ok(Some(host)) => host.root(selected.as_deref()).ok(),
+            _ => None,
+        }
+    }
+}
+
+/// A native installation's logs at `root`: its own processes', and its server's for the model
+/// provider errors Get Troubleshooting Logs picks out of it.
+pub(crate) fn native_logs(root: &Path) -> troubleshooting::Local {
+    use openbot_desktop_lib::native_log::{self, Part};
+    troubleshooting::Local {
+        server_log: native_log::text(root, Part::OpenBot, troubleshooting::NATIVE_TAIL_BYTES),
+        own_logs: native_log::tails(root, troubleshooting::NATIVE_TAIL_BYTES),
     }
 }
 
@@ -532,5 +593,85 @@ mod window_tests {
             std::panic::resume_unwind(panic);
         }
         crate::native_vnext::testing::remove_home(&home);
+    }
+}
+
+#[cfg(test)]
+mod logs_and_health_tests {
+    use super::*;
+    use openbot_desktop_lib::native_log::{self, Log, Part};
+
+    /// A native installation whose processes each printed something, as they print it through
+    /// their logs (`native_log`).
+    fn printed(label: &str, lines: &[(Part, &str)]) -> PathBuf {
+        let root = crate::test_support::temp_root(label);
+        std::fs::create_dir_all(&root).unwrap();
+        for (part, line) in lines {
+            Log::open(&root, *part)
+                .unwrap()
+                .write_line(line.as_bytes())
+                .unwrap();
+        }
+        root
+    }
+
+    /**
+    FOUND ON A NATIVE START. Get Troubleshooting Logs (the menu, the setup Problem screen, Settings'
+    Save logs) asked only for the server container's log, so native Self-Contained's bundle had none
+    of its own: not the OpenBot server's, the backend's, the database's or the Agent Computer's. The
+    bundle now has each, and the server's model provider errors as Regular's has them.
+    */
+    #[test]
+    fn native_troubleshooting_logs_have_every_process_s_log() {
+        let refused = r#"{"type":"model-provider-refused","provider":"Claude","kind":"usage_limit","error":"You've hit your limit"}"#;
+        let root = printed(
+            "native-troubleshooting",
+            &[
+                (Part::OpenBot, "OpenBot server listening on 127.0.0.1:54401"),
+                (Part::OpenBot, refused),
+                (Part::Intelligence, "intelligence api ready on /api/health"),
+                (
+                    Part::Postgres,
+                    "LOG:  database system is ready to accept connections",
+                ),
+                (
+                    Part::Computer,
+                    "openbot-vnext guest console: computer ready",
+                ),
+            ],
+        );
+        let local = native_logs(&root);
+        let text = troubleshooting::gather(troubleshooting::Sources {
+            desktop: "OpenBot Desktop 1.3.0".into(),
+            failure: None,
+            log_folder: None,
+            home: None,
+            engine: troubleshooting::given(None),
+            local: troubleshooting::given(Some(local)),
+            limit: std::time::Duration::from_secs(1),
+        });
+        let own = text
+            .split("## OpenBot's own processes (end of each log)\n")
+            .nth(1)
+            .unwrap_or_else(|| panic!("no native logs in\n{text}"));
+        for (part, said) in [
+            (Part::OpenBot, "OpenBot server listening on 127.0.0.1:54401"),
+            (Part::Intelligence, "intelligence api ready on /api/health"),
+            (
+                Part::Postgres,
+                "database system is ready to accept connections",
+            ),
+            (Part::Computer, "guest console: computer ready"),
+        ] {
+            let path = native_log::path(&root, part).display().to_string();
+            assert!(own.contains(&path), "no {path} in\n{own}");
+            assert!(own.contains(said), "no {said:?} in\n{own}");
+        }
+        let provider = text
+            .split("## Model provider errors (server log)\n\n")
+            .nth(1)
+            .unwrap();
+        assert!(provider.contains("You've hit your limit"), "{provider}");
+        let _ = std::fs::remove_dir_all(root);
     }
 }

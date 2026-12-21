@@ -62,6 +62,7 @@ use crate::{
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use openbot_desktop_lib::{
     local_eval::{Licence, Outcome, Readiness, Report, Stack, Urls},
+    native_log,
     native_operator_license::{Status, Verifier},
     native_owned_front::NativeOwnedFront,
     native_part_progress::{self, Step},
@@ -320,6 +321,7 @@ impl Intelligence {
                 env.push(pair(name, value));
             }
         }
+        let log = native_log::Log::open(root, native_log::Part::Intelligence).map_err(lifecycle)?;
         let mut api = OwnedChild::launch(Launch {
             executable: &spelled(&api_path),
             directory: &spelled(root),
@@ -328,6 +330,7 @@ impl Intelligence {
             port,
             health_path: "/api/health",
             timeout: TIMEOUT,
+            log: Some(&log),
         })
         .map_err(|error| lifecycle(format!("Owned backend listener: {error}")))?;
         drop(env);
@@ -710,7 +713,11 @@ impl Postgres {
             .map_err(lifecycle)?
             .trim()
             .to_owned();
-        let child = Command::new(program)
+        // Postgres logs to its stderr (`log_destination` stays `stderr`), which goes to its log,
+        // capped as every native process's is: `database_health` reads its crashes there.
+        let log = native_log::Log::open(root, native_log::Part::Postgres).map_err(lifecycle)?;
+        let mut command = Command::new(program);
+        command
             .env_clear()
             .env("LC_ALL", "C")
             .current_dir(root)
@@ -719,11 +726,10 @@ impl Postgres {
             .arg(&socket.0)
             .args(["-c", "listen_addresses=", "-c"])
             .arg(format!("hba_file={}", hba.display()))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(lifecycle)?;
+            .stdin(Stdio::null());
+        native_log::output_to(&mut command, Some(&log));
+        let mut child = command.spawn().map_err(lifecycle)?;
+        native_log::follow(Some(&log), &mut child);
         let mut pg = Self {
             child,
             socket,

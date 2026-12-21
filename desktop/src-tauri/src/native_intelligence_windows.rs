@@ -13,7 +13,7 @@ use crate::{
     },
     native_vnext::Runtime,
 };
-use openbot_desktop_lib::{native_vnext_process, problem::Problem, quiet, vault};
+use openbot_desktop_lib::{native_log, native_vnext_process, problem::Problem, quiet, vault};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -99,9 +99,11 @@ impl Postgres {
             .write_all(HBA.as_bytes())
             .map_err(lifecycle)?;
         let port = super::free_port()?;
-        let log_path = socket.0.join("postgres.log");
-        let log = private_record(&log_path)?;
-        let child = command(&program)
+        // Its own log under the installation, as every native process's is (`native_log`).
+        let log = native_log::Log::open(root, native_log::Part::Postgres).map_err(lifecycle)?;
+        let log_path = log.path();
+        let mut postgres = command(&program);
+        postgres
             .env("PATH", search_path(program.parent().unwrap())?)
             .env("LC_ALL", "C")
             .current_dir(plain(root))
@@ -115,11 +117,10 @@ impl Postgres {
                 "-c",
             ])
             .arg(format!("hba_file={}", plain(&hba).display()))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .map_err(lifecycle)?;
+            .stdin(Stdio::null());
+        native_log::output_to(&mut postgres, Some(&log));
+        let mut child = postgres.spawn().map_err(lifecycle)?;
+        native_log::follow(Some(&log), &mut child);
         let mut pg = Self {
             child,
             socket,

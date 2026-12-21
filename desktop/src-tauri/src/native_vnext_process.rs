@@ -55,6 +55,9 @@ pub struct Launch<'a> {
     pub port: u16,
     pub health_path: &'a str,
     pub timeout: Duration,
+    /// Where what the process prints goes: its log under the installation (`native_log`), or
+    /// nowhere.
+    pub log: Option<&'a crate::native_log::Log>,
 }
 
 /// Ownership lasts only as long as this process holds a live child handle.
@@ -84,15 +87,16 @@ impl OwnedChild {
             .current_dir(spec.directory)
             .env_clear()
             .envs(spec.env.iter().map(|(key, value)| (key, value)))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stdin(Stdio::null());
+        crate::native_log::output_to(&mut command, spec.log);
 
         // A port can be taken between release and bind. Validate the actual accepted connection
         // before issuing even the public health request.
         drop(reservation);
+        let mut child = command.spawn()?;
+        crate::native_log::follow(spec.log, &mut child);
         let mut owned = Self {
-            child: command.spawn()?,
+            child,
             address,
             secondary_address: None,
         };
