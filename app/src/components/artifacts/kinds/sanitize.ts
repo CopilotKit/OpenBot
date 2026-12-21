@@ -229,27 +229,88 @@ export function sanitizeHtml(html: string, options?: SanitizeOptions): string {
 /** An SVG made safe, and how many addresses from another host it held back. */
 export type SanitizedSvg = { svg: string; held: number };
 
+/** The rules a diagram's own stylesheet may keep: style rules, and the conditions around them. */
+function keptRule(rule: CSSRule): boolean {
+  return (
+    rule instanceof CSSStyleRule ||
+    rule instanceof CSSMediaRule ||
+    rule instanceof CSSSupportsRule
+  );
+}
+
+/**
+ * A diagram's own stylesheet, confined to the diagram.
+ *
+ * A diagram is drawn in the app's own page, and a `<style>` there styles the whole page: a Bot's
+ * rule could hide, relabel or restyle anything around it. So the browser reads the stylesheet, its
+ * style rules are written back out as the browser serialises them (so nothing in them can close the
+ * block they are put in), and they go inside one `@scope` with no start, which the browser limits
+ * to the `<style>`'s parent: the diagram's `<svg>`, where the `<style>` is moved. Anything else in
+ * it (`@font-face`, `@keyframes`, `@property`, `@layer`) names things the whole page shares, and goes.
+ */
+function confined(css: string): string {
+  const sheet = new CSSStyleSheet();
+  try {
+    sheet.replaceSync(css);
+  } catch {
+    return "";
+  }
+  const rules = [...sheet.cssRules].filter(keptRule).map((rule) => rule.cssText);
+  return rules.length > 0 ? `@scope {\n${rules.join("\n")}\n}` : "";
+}
+
+/**
+ * Every `<style>` in a sanitised SVG made its outermost `<svg>`'s first child, with its rules
+ * confined to that `<svg>`. One outside any `<svg>` has nothing to style and goes.
+ */
+function confineStyles(body: Element): string {
+  for (const style of [...body.querySelectorAll("style")]) {
+    let root: Element | null = null;
+    for (let at = style.parentElement; at && at !== body; at = at.parentElement)
+      if (at.localName === "svg") root = at;
+    const css = confined(style.textContent ?? "");
+    if (!root || !css) {
+      style.remove();
+      continue;
+    }
+    style.textContent = css;
+    root.prepend(style);
+  }
+  return body.innerHTML;
+}
+
+function sanitizedSvg(
+  svg: string,
+  config: Config,
+  options: SanitizeOptions | undefined,
+): SanitizedSvg {
+  const { value, held } = sanitizing(options, "svg", () =>
+    confineStyles(
+      instance().sanitize(svg, { ...config, RETURN_DOM: true }) as Element,
+    ),
+  );
+  return { svg: value, held };
+}
+
 /**
  * An SVG document, for a diagram. Keeps an SVG's own `<style>` (Mermaid draws with one) with any
- * address in it removed.
+ * address in it removed, and its rules confined to the diagram.
  */
 export function sanitizeSvgHolding(
   svg: string,
   options?: SanitizeOptions,
 ): SanitizedSvg {
-  const config: Config = {
-    USE_PROFILES: { svg: true, svgFilters: true },
-    ADD_TAGS: ["style"],
-    FORBID_TAGS,
-    FORBID_ATTR: ["style"],
-    ...parsing(),
-  };
-  const { value, held } = sanitizing(
+  return sanitizedSvg(
+    svg,
+    {
+      USE_PROFILES: { svg: true, svgFilters: true },
+      ADD_TAGS: ["style"],
+      FORBID_TAGS,
+      FORBID_ATTR: ["style"],
+      ...parsing(),
+    },
     options,
-    "svg",
-    () => instance().sanitize(svg, config) as string,
   );
-  return { svg: value, held };
 }
 
 export function sanitizeSvg(svg: string, options?: SanitizeOptions): string {
@@ -261,18 +322,16 @@ export function sanitizeMermaidSvgHolding(
   svg: string,
   options?: SanitizeOptions,
 ): SanitizedSvg {
-  const config: Config = {
-    USE_PROFILES: { svg: true, svgFilters: true },
-    ADD_TAGS: ["style"],
-    FORBID_TAGS,
-    ...parsing(),
-  };
-  const { value, held } = sanitizing(
+  return sanitizedSvg(
+    svg,
+    {
+      USE_PROFILES: { svg: true, svgFilters: true },
+      ADD_TAGS: ["style"],
+      FORBID_TAGS,
+      ...parsing(),
+    },
     options,
-    "svg",
-    () => instance().sanitize(svg, config) as string,
   );
-  return { svg: value, held };
 }
 
 export function sanitizeMermaidSvg(svg: string): string {
