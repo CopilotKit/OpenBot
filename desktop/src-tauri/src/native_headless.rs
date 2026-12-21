@@ -224,14 +224,66 @@ fn run(license: &Path) -> Result<(), ()> {
     })?;
 
     let model = phase("model", chosen_model)?;
+    // As the window's AI step does on a choice (`record_ai_connection_chosen`): a choice made here
+    // wins over one the server keeps from an earlier run.
+    phase("chosen", || {
+        openbot_desktop_lib::ai_connection::record_chosen_at(&root)
+            .map_err(|error| Problem::with("Could not record the AI choice.", error.to_string()))
+    })?;
 
     let started = phase("start", || {
         native_start_locked(&shell, || start_native(&shell, &host, &root, model))
     });
     let ready = started.and_then(|()| phase("ready", || ready(&shell)));
+    let connected = ready.and_then(|()| match connect_asked() {
+        Some(change) => phase("connect", || connect(&shell, change))
+            .and_then(|()| phase("ready", || self::ready(&shell))),
+        None => Ok(()),
+    });
+    hold();
     // Whatever Start did, stop what it started before this process exits.
     let stopped = phase("stop", || stop(&shell));
-    ready.and(stopped)
+    connected.and(stopped)
+}
+
+/// `OPENBOT_NATIVE_SETUP_CONNECT`: a change of AI connection to make once OpenBot is ready, as
+/// Settings' AI model dialog makes it (`{"provider","login","model"}`).
+fn connect_asked() -> Option<String> {
+    std::env::var("OPENBOT_NATIVE_SETUP_CONNECT").ok()
+}
+
+/// Change the AI connection the way Settings' AI model dialog does, through the commands' own path
+/// (`prepare_ai_connection_now`, `settle_ai_connection_now`): ready the connection, then settle
+/// on it. The server's own change between the two is the page's.
+fn connect(shell: &Shell, given: String) -> Result<(), Problem> {
+    let change: openbot_desktop_lib::ai_connection::Change =
+        serde_json::from_str(&given).map_err(|error| {
+            Problem::with(
+                "OPENBOT_NATIVE_SETUP_CONNECT is not a connection.",
+                error.to_string(),
+            )
+        })?;
+    let _startup = shell.startup.lock().unwrap();
+    let local = crate::running_here(shell).map_err(Problem::plain)?;
+    local.prepare_ai_connection(shell, &change.provider, &change.login)?;
+    let settled = local.settle_ai_connection(shell, &change)?;
+    log::info!(
+        "[headless] connected {} by {}: server restarted {}",
+        change.provider,
+        change.login,
+        settled.restarted_server
+    );
+    Ok(())
+}
+
+/// `OPENBOT_NATIVE_SETUP_HOLD_SECS`: keep what runs for that long before Stop, for a probe to read.
+fn hold() {
+    if let Some(seconds) = std::env::var("OPENBOT_NATIVE_SETUP_HOLD_SECS")
+        .ok()
+        .and_then(|seconds| seconds.parse::<u64>().ok())
+    {
+        std::thread::sleep(std::time::Duration::from_secs(seconds.min(600)));
+    }
 }
 
 /// Run one phase, print its JSON line, and keep the problem's sentence when it fails.

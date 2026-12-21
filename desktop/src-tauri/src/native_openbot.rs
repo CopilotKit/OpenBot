@@ -12,19 +12,18 @@ use crate::{
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use openbot_desktop_lib::{
     ai_connection,
-    env::{write_plan_store, ModelCredential, CHATGPT_STORE_FILE, NO_KEY_NEEDED},
+    env::{model_settings, ModelCredential, CHATGPT_STORE_FILE},
     native_owned_front::NativeOwnedFront,
     native_vnext_process::{Launch, OwnedChild},
     problem::Problem,
     quiet,
 };
-#[cfg(any(unix, test))]
-use std::path::PathBuf;
 use std::{
+    collections::BTreeMap,
     ffi::OsString,
     fs,
     io::{Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -75,6 +74,39 @@ pub(super) struct OpenBot {
     computer: Computer,
     _database: DatabaseBridge,
     install_token: Zeroizing<String>,
+    /// What starting the server again takes: the program, its folder, every setting but the AI
+    /// connection's and the port, the connection it runs on, and the port it answers on.
+    program: PathBuf,
+    root: PathBuf,
+    base: Vec<(OsString, OsString)>,
+    connection: Connection,
+    port: u16,
+}
+
+/// The AI connection the server runs on: its credential, and which connection it is, as the
+/// server is told ([`ai_connection::CONNECTION_ENV`]). Never logged: the credential is a secret.
+#[derive(Clone, PartialEq)]
+pub(super) struct Connection {
+    credential: ModelCredential,
+    named: Option<String>,
+}
+
+impl Connection {
+    /// The connection a Start was given, named by its credential.
+    pub(super) fn chosen(credential: ModelCredential) -> Self {
+        Self {
+            named: ai_connection::connection_setting(&credential),
+            credential,
+        }
+    }
+
+    /// A connection changed in the app, named as the page names it.
+    pub(super) fn changed(credential: ModelCredential, provider: &str, login: &str) -> Self {
+        Self {
+            credential,
+            named: Some(ai_connection::named(provider, login)),
+        }
+    }
 }
 
 impl OpenBot {
@@ -85,7 +117,7 @@ impl OpenBot {
         postgres: &mut Postgres,
         api: &str,
         project: &str,
-        model: ModelCredential,
+        connection: Connection,
         front: Arc<NativeOwnedFront>,
         recorder: Option<RecorderEndpoint>,
     ) -> Result<Self, Problem> {
@@ -201,8 +233,6 @@ impl OpenBot {
         environment.extend([
             pair("PATH", path),
             pair("HOME", spelled(root)),
-            pair("PORT", port.to_string()),
-            pair("SERVER_PORT", port.to_string()),
             pair("DATABASE_URL", &**database_url),
             pair("KEY_ENCRYPTION_KEY", &**encryption),
             pair("OPENBOT_MANAGEMENT_ENABLED", "false"),
@@ -229,17 +259,7 @@ impl OpenBot {
         if let Some(recorder) = &recorder {
             environment.extend(recorder.environment());
         }
-        model_environment(&mut environment, model, root, port)?;
-        let server = OwnedChild::launch(Launch {
-            executable: &spelled(&program),
-            directory: &spelled(root),
-            args: &["server".into()],
-            env: &environment,
-            port,
-            health_path: "/health",
-            timeout: Duration::from_secs(60),
-        })
-        .map_err(|error| openbot_problem(format!("Owned OpenBot: {error}")))?;
+        let server = launch_server(&program, root, &environment, &connection, port)?;
         let mut openbot = Self {
             server: Arc::new(Mutex::new(server)),
             front,
@@ -247,6 +267,11 @@ impl OpenBot {
             computer,
             _database: database,
             install_token,
+            program,
+            root: root.to_path_buf(),
+            base: environment,
+            connection,
+            port,
         };
         if let Some(recorder) = recorder {
             recorder.attach(&openbot.server).map_err(openbot_problem)?;
@@ -273,6 +298,54 @@ impl OpenBot {
                 .map_err(openbot_problem)?;
         }
         Ok(())
+    }
+
+    /// The installation this server runs from.
+    pub(super) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /**
+    Run on `connection` from now on, and answer whether that took starting the server again.
+
+    The native server holds a plan's sign-in in its own environment (see [`model_environment`]),
+    which a running process cannot be given, so a connection that changes that environment starts
+    the server again: on a new port, inside the same handle the front and the Recorder hold, so the
+    page, its session, the database and the Computer carry on. One that changes nothing restarts
+    nothing. A server that will not start on the new connection is started on the old one again,
+    and the refusal is answered.
+    */
+    pub(super) fn run_on(&mut self, connection: Connection) -> Result<bool, Problem> {
+        if model_environment(&connection, &self.root, self.port)
+            == model_environment(&self.connection, &self.root, self.port)
+        {
+            self.connection = connection;
+            return Ok(false);
+        }
+        let mut server = self.server.lock().unwrap();
+        server.stop().map_err(openbot_problem)?;
+        let port = free_port()?;
+        let (started, port, connection, outcome) =
+            match launch_server(&self.program, &self.root, &self.base, &connection, port) {
+                Ok(started) => (started, port, connection, Ok(true)),
+                Err(refused) => {
+                    let port = free_port()?;
+                    let started = launch_server(
+                        &self.program,
+                        &self.root,
+                        &self.base,
+                        &self.connection,
+                        port,
+                    )?;
+                    (started, port, self.connection.clone(), Err(refused))
+                }
+            };
+        *server = started;
+        drop(server);
+        self.port = port;
+        self.connection = connection;
+        self.prove()?;
+        outcome
     }
 
     pub(super) fn stop(&mut self) -> Result<(), Problem> {
@@ -316,108 +389,82 @@ fn status(server: &mut OwnedChild, path: &str, token: Option<&str>) -> Result<u1
     code.parse().map_err(openbot_problem)
 }
 
+/// The server process, started on `base` and `connection`, answering on `port`.
+fn launch_server(
+    program: &Path,
+    root: &Path,
+    base: &[(OsString, OsString)],
+    connection: &Connection,
+    port: u16,
+) -> Result<OwnedChild, Problem> {
+    let mut environment = base.to_vec();
+    environment.extend([
+        pair("PORT", port.to_string()),
+        pair("SERVER_PORT", port.to_string()),
+    ]);
+    environment.extend(model_environment(connection, root, port));
+    OwnedChild::launch(Launch {
+        executable: &spelled(program),
+        directory: &spelled(root),
+        args: &["server".into()],
+        env: &environment,
+        port,
+        health_path: "/health",
+        timeout: Duration::from_secs(60),
+    })
+    .map_err(|error| openbot_problem(format!("Owned OpenBot: {error}")))
+}
+
 /**
 The AI connection, handed to the native server as Regular hands it to its own.
 
-THE SAME MAPPING AS REGULAR (`env::compose` and `ai_connection::start_settings`), with two
-differences that come from where this server runs:
+THE SAME SETTINGS AS REGULAR: the connection's own (`env::model_settings`, which Regular writes to
+`.env`), which connection it is (`OPENBOT_AI_CONNECTION`), and the ones every server Desktop starts
+is given (`ai_connection::connection_settings`: when the setup window last chose, and where an xAI
+or Cloudflare sign-in is kept). Two differences come from where this server runs:
 
 - There is no `.env` with stale lines to empty. This is the server process's own environment, made
-  fresh at every Start, so a value is set or left out, never written empty.
+  fresh at every start, so a setting is given or left out, never given empty.
 - A plan's sign-in reaches the server through its environment, not through Regular's handed-over
   files. The server reads those files (`OPENBOT_CLAUDE_SIGN_IN_FILE`, `OPENBOT_CHATGPT_SIGN_IN_FILE`)
   only when Desktop started it in a container (`OPENBOT_IN_CONTAINER`), which the native profile
   refuses. Outside a container it holds the same plans from where OpenBot runs: the Claude plan's
   token in `CLAUDE_CODE_OAUTH_TOKEN`, and the ChatGPT plan's sign-in file at `CHATGPT_AUTH_FILE`,
-  which it renews in place. Each is the credential Regular hands over, read and renewed the same way.
+  which it renews in place ([`plan_environment`]). Changing either takes a restart
+  ([`OpenBot::run_on`]).
 */
 fn model_environment(
-    env: &mut Vec<(OsString, OsString)>,
-    model: ModelCredential,
+    connection: &Connection,
     root: &Path,
     server_port: u16,
-) -> Result<(), Problem> {
-    let given = |value: &str| {
-        Some(value.trim())
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned)
-    };
-    // Which connection the setup window chose, so the server takes it as the connection.
-    if let Some(connection) = ai_connection::connection_setting(&model) {
-        env.push(pair(ai_connection::CONNECTION_ENV, connection));
+) -> Vec<(OsString, OsString)> {
+    let mut settings = ai_connection::connection_settings(root);
+    settings.extend(model_settings(&connection.credential, server_port));
+    if let Some(named) = &connection.named {
+        settings.insert(ai_connection::CONNECTION_ENV.into(), named.clone());
     }
-    // The ChatGPT plan's file: its sign-in on the plan, and `{}` on any other answer, so a plan
-    // signed out of leaves no sign-in behind, as Regular's Start does.
-    if model != ModelCredential::None {
-        write_plan_store(root, &model).map_err(|error| {
-            Problem::with(
-                "OpenBot couldn't save your ChatGPT plan sign-in. Try again.",
-                error.to_string(),
-            )
-        })?;
-    }
-    match model {
-        ModelCredential::None => {}
-        // No key given: a key OpenBot already keeps, which the server goes on using.
-        ModelCredential::OpenAi { api_key } => {
-            if let Some(key) = given(&api_key) {
-                env.push(pair("OPENAI_API_KEY", key));
-            }
-        }
-        ModelCredential::Anthropic { api_key } => {
-            if let Some(key) = given(&api_key) {
-                env.push(pair("ANTHROPIC_API_KEY", key));
-            }
-            env.push(pair("BOT_PROVIDER", "anthropic"));
-        }
+    settings.extend(plan_environment(&connection.credential, root));
+    settings
+        .into_iter()
+        .filter(|(_, value)| !value.trim().is_empty())
+        .map(|(name, value)| pair(name, value))
+        .collect()
+}
+
+/// Where the native server holds a plan's sign-in: in its environment. See [`model_environment`].
+fn plan_environment(credential: &ModelCredential, root: &Path) -> BTreeMap<String, String> {
+    match credential {
         ModelCredential::ClaudePlan { token } => {
-            env.push(pair("CLAUDE_CODE_OAUTH_TOKEN", token.trim()));
+            BTreeMap::from([("CLAUDE_CODE_OAUTH_TOKEN".into(), token.trim().to_string())])
         }
-        ModelCredential::ChatGptPlan { .. } => {
-            env.push(pair(
-                "CHATGPT_AUTH_FILE",
-                spelled(&root.join(CHATGPT_STORE_FILE)),
-            ));
-        }
-        // The server's own sign-in proxy, which renews the provider's token.
-        ModelCredential::ProviderOAuth {
-            path,
-            proxy_token,
-            model,
-            ..
-        } => {
-            env.extend([
-                pair("OPENBOT_MODEL_OAUTH_FILE", path),
-                pair("OPENAI_API_KEY", proxy_token),
-                pair(
-                    "OPENAI_BASE_URL",
-                    format!("http://127.0.0.1:{server_port}/api/model-provider/v1"),
-                ),
-                pair("BOT_PROVIDER", "openai"),
-                pair("BOT_MODEL", model),
-            ]);
-        }
-        ModelCredential::Compatible {
-            base_url,
-            api_key,
-            model,
-            ..
-        } => {
-            // A placeholder when the endpoint takes no key: see `NO_KEY_NEEDED`.
-            env.push(pair(
-                "OPENAI_API_KEY",
-                given(&api_key).unwrap_or_else(|| NO_KEY_NEEDED.to_owned()),
-            ));
-            // No address given: one OpenBot already keeps, as above.
-            if let Some(base_url) = given(&base_url) {
-                env.push(pair("OPENAI_BASE_URL", base_url));
-            }
-            if let Some(model) = given(&model) {
-                env.push(pair("BOT_MODEL", model));
-            }
-        }
+        ModelCredential::ChatGptPlan { .. } => BTreeMap::from([(
+            "CHATGPT_AUTH_FILE".into(),
+            spelled(&root.join(CHATGPT_STORE_FILE))
+                .to_string_lossy()
+                .into_owned(),
+        )]),
+        _ => BTreeMap::new(),
     }
-    Ok(())
 }
 
 fn migrate(
@@ -715,15 +762,16 @@ impl Computer {
 #[cfg(test)]
 mod model_parity_tests {
     use super::*;
-    use std::collections::BTreeMap;
+    use openbot_desktop_lib::env::write_plan_store;
 
     const PORT: u16 = 47_001;
+    /// When the server's kept connection was imported: before any choice these tests make.
+    const KEPT_SINCE: &str = "2026-01-01T00:00:00Z";
+    const RECORD: &str = r#"{"client_id":"stub","scopes":["chatgpt.tokens.use.direct"],"access_token":"a","refresh_token":"r"}"#;
 
-    fn started(root: &Path, credential: ModelCredential) -> BTreeMap<String, String> {
-        let mut env = Vec::new();
-        model_environment(&mut env, credential, root, PORT)
-            .unwrap_or_else(|problem| panic!("native Start refused: {}", problem.said));
-        env.into_iter()
+    fn started(connection: &Connection, root: &Path) -> BTreeMap<String, String> {
+        model_environment(connection, root, PORT)
+            .into_iter()
             .map(|(name, value)| {
                 (
                     name.to_string_lossy().into_owned(),
@@ -733,206 +781,264 @@ mod model_parity_tests {
             .collect()
     }
 
-    fn expected(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-        pairs
-            .iter()
-            .map(|(name, value)| (name.to_string(), value.to_string()))
-            .collect()
+    /**
+    What OpenBot's server does with the environment it starts with, as its own code decides it
+    (`server/src/ai-connection/connections.ts`: `importFromEnvironment`, `connectionInEnvironment`,
+    `readiness`; `this-computer-sign-in.ts`: `heldPlan`): the connection the environment names is
+    taken over the one the server keeps only when the setup window chose it later
+    (`OPENBOT_AI_CONNECTION_CHOSEN_AT`), and only when the environment holds all of it. Then it is
+    ready, and the app's onboarding (`steps.ts`, `aiStepFor`) does not ask to connect AI again.
+    */
+    fn server_takes(env: &BTreeMap<String, String>, named: &str) -> Result<(), String> {
+        let value = |key: &str| env.get(key).map(String::as_str).unwrap_or_default();
+        if value(ai_connection::CONNECTION_ENV) != named {
+            return Err(format!(
+                "names {:?}, not {named}",
+                value(ai_connection::CONNECTION_ENV)
+            ));
+        }
+        let chosen = value(ai_connection::CHOSEN_AT_ENV);
+        if chosen.is_empty() || chosen <= KEPT_SINCE {
+            return Err("kept: no setup choice newer than the server's connection".into());
+        }
+        let parsed: serde_json::Value = serde_json::from_str(named).unwrap();
+        let held = match (
+            parsed["provider"].as_str().unwrap(),
+            parsed["login"].as_str().unwrap(),
+        ) {
+            ("anthropic", "plan") => !value("CLAUDE_CODE_OAUTH_TOKEN").is_empty(),
+            ("openai", "plan") => Path::new(value("CHATGPT_AUTH_FILE")).is_file(),
+            ("openai", "api-key") => !value("OPENAI_API_KEY").is_empty(),
+            ("anthropic", "api-key") => !value("ANTHROPIC_API_KEY").is_empty(),
+            (_, "oauth") => {
+                !value("OPENBOT_MODEL_OAUTH_FILE").is_empty()
+                    && value("OPENAI_BASE_URL").ends_with("/api/model-provider/v1")
+            }
+            (_, "endpoint") => !value("OPENAI_BASE_URL").is_empty(),
+            other => return Err(format!("no such connection {other:?}")),
+        };
+        if held {
+            Ok(())
+        } else {
+            Err("incomplete: the server would keep its own connection".into())
+        }
     }
 
-    /// Every connection Regular's AI step offers starts the native server, with the settings
-    /// Regular gives its own server for it (`env::compose`, `ai_connection::start_settings`). A
-    /// plan's sign-in goes in the server's environment rather than a handed-over file: see
-    /// `model_environment`.
-    #[test]
-    fn every_regular_connection_starts_natively_as_regular_maps_it() {
-        let root = crate::test_support::temp_root("native-model-parity");
-        fs::create_dir_all(&root).unwrap();
-        let store_path = root.join(CHATGPT_STORE_FILE);
-        let store = store_path.to_string_lossy().into_owned();
-        let oauth = root.join(".openbot/model-oauth.json");
-        let oauth = oauth.to_string_lossy().into_owned();
-        let gateway = format!("http://127.0.0.1:{PORT}/api/model-provider/v1");
-        let record = r#"{"client_id":"stub","scopes":["chatgpt.tokens.use.direct"],"access_token":"a","refresh_token":"r"}"#;
+    fn oauth_sign_in(root: &Path, provider: &str) {
+        let path = root.join(openbot_desktop_lib::provider_oauth::FILE);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let record = serde_json::json!({
+            "version": 1, "sessionId": "s", "provider": provider, "clientId": "c",
+            "accessToken": "a", "refreshToken": "r", "expiresAt": 1u64, "scope": "s",
+            "proxyToken": "proxy-stub",
+        });
+        fs::write(path, record.to_string()).unwrap();
+    }
 
-        let cases: Vec<(ModelCredential, BTreeMap<String, String>)> = vec![
-            (ModelCredential::None, expected(&[])),
+    /// Every connection the setup window's AI step offers, as a Start is given it.
+    fn setup_choices(root: &Path) -> Vec<(&'static str, ModelCredential, &'static str)> {
+        let oauth = root
+            .join(openbot_desktop_lib::provider_oauth::FILE)
+            .to_string_lossy()
+            .into_owned();
+        vec![
             (
-                ModelCredential::OpenAi {
-                    api_key: " sk-stub ".into(),
-                },
-                expected(&[
-                    (
-                        "OPENBOT_AI_CONNECTION",
-                        r#"{"login":"api-key","provider":"openai"}"#,
-                    ),
-                    ("OPENAI_API_KEY", "sk-stub"),
-                ]),
-            ),
-            // A key OpenBot already keeps: none written, so the server keeps its own.
-            (
-                ModelCredential::OpenAi {
-                    api_key: String::new(),
-                },
-                expected(&[(
-                    "OPENBOT_AI_CONNECTION",
-                    r#"{"login":"api-key","provider":"openai"}"#,
-                )]),
-            ),
-            (
-                ModelCredential::Anthropic {
-                    api_key: "sk-ant-stub".into(),
-                },
-                expected(&[
-                    (
-                        "OPENBOT_AI_CONNECTION",
-                        r#"{"login":"api-key","provider":"anthropic"}"#,
-                    ),
-                    ("ANTHROPIC_API_KEY", "sk-ant-stub"),
-                    ("BOT_PROVIDER", "anthropic"),
-                ]),
-            ),
-            (
+                "Claude plan",
                 ModelCredential::ClaudePlan {
                     token: "sk-ant-oat01-stub".into(),
                 },
-                expected(&[
-                    (
-                        "OPENBOT_AI_CONNECTION",
-                        r#"{"login":"plan","provider":"anthropic"}"#,
-                    ),
-                    ("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-stub"),
-                ]),
+                r#"{"login":"plan","provider":"anthropic"}"#,
             ),
             (
+                "ChatGPT plan",
                 ModelCredential::ChatGptPlan {
-                    store: record.into(),
+                    store: RECORD.into(),
                 },
-                expected(&[
-                    (
-                        "OPENBOT_AI_CONNECTION",
-                        r#"{"login":"plan","provider":"openai"}"#,
-                    ),
-                    ("CHATGPT_AUTH_FILE", &store),
-                ]),
+                r#"{"login":"plan","provider":"openai"}"#,
             ),
             (
+                "xAI sign-in",
                 ModelCredential::ProviderOAuth {
                     provider: "xai".into(),
                     path: oauth.clone(),
                     proxy_token: "proxy-stub".into(),
                     model: "grok-4".into(),
                 },
-                expected(&[
-                    (
-                        "OPENBOT_AI_CONNECTION",
-                        r#"{"login":"oauth","provider":"xai"}"#,
-                    ),
-                    ("OPENBOT_MODEL_OAUTH_FILE", &oauth),
-                    ("OPENAI_API_KEY", "proxy-stub"),
-                    ("OPENAI_BASE_URL", &gateway),
-                    ("BOT_PROVIDER", "openai"),
-                    ("BOT_MODEL", "grok-4"),
-                ]),
+                r#"{"login":"oauth","provider":"xai"}"#,
             ),
             (
+                "Cloudflare sign-in",
                 ModelCredential::ProviderOAuth {
                     provider: "cloudflare".into(),
-                    path: oauth.clone(),
+                    path: oauth,
                     proxy_token: "proxy-stub".into(),
                     model: "@cf/meta/llama".into(),
                 },
-                expected(&[
-                    (
-                        "OPENBOT_AI_CONNECTION",
-                        r#"{"login":"oauth","provider":"cloudflare"}"#,
-                    ),
-                    ("OPENBOT_MODEL_OAUTH_FILE", &oauth),
-                    ("OPENAI_API_KEY", "proxy-stub"),
-                    ("OPENAI_BASE_URL", &gateway),
-                    ("BOT_PROVIDER", "openai"),
-                    ("BOT_MODEL", "@cf/meta/llama"),
-                ]),
+                r#"{"login":"oauth","provider":"cloudflare"}"#,
             ),
-            // Ollama and other keyless endpoints get the placeholder key.
             (
-                ModelCredential::Compatible {
-                    base_url: "http://127.0.0.1:11434/v1".into(),
-                    container_base_url: Some("http://host.docker.internal:11434/v1".into()),
-                    api_key: String::new(),
-                    model: "llama3".into(),
+                "OpenAI key",
+                ModelCredential::OpenAi {
+                    api_key: "sk-stub".into(),
                 },
-                expected(&[
-                    (
-                        "OPENBOT_AI_CONNECTION",
-                        r#"{"login":"endpoint","provider":"openai-compatible"}"#,
-                    ),
-                    ("OPENAI_API_KEY", NO_KEY_NEEDED),
-                    ("OPENAI_BASE_URL", "http://127.0.0.1:11434/v1"),
-                    ("BOT_MODEL", "llama3"),
-                ]),
+                r#"{"login":"api-key","provider":"openai"}"#,
             ),
-            // A named endpoint row (Gemini, xAI, TrustedRouter, Privatemode) is named as such.
             (
+                "Anthropic key",
+                ModelCredential::Anthropic {
+                    api_key: "sk-ant-stub".into(),
+                },
+                r#"{"login":"api-key","provider":"anthropic"}"#,
+            ),
+            (
+                "named endpoint (Gemini) with a key",
                 ModelCredential::Compatible {
                     base_url: "https://generativelanguage.googleapis.com/v1beta/openai".into(),
                     container_base_url: None,
                     api_key: "gemini-stub".into(),
                     model: "gemini-3.8-flash".into(),
                 },
-                expected(&[
-                    (
-                        "OPENBOT_AI_CONNECTION",
-                        r#"{"login":"endpoint","provider":"google"}"#,
-                    ),
-                    ("OPENAI_API_KEY", "gemini-stub"),
-                    (
-                        "OPENAI_BASE_URL",
-                        "https://generativelanguage.googleapis.com/v1beta/openai",
-                    ),
-                    ("BOT_MODEL", "gemini-3.8-flash"),
-                ]),
+                r#"{"login":"endpoint","provider":"google"}"#,
             ),
-        ];
-        let mut wrong = Vec::new();
-        for (credential, want) in cases {
-            let said = format!("{credential:?}");
-            let got = started(&root, credential);
-            if got != want {
-                wrong.push(format!("{said}\n  got  {got:?}\n  want {want:?}"));
-            }
-        }
-        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-        fs::remove_dir_all(&root).unwrap();
+            (
+                "compatible endpoint",
+                ModelCredential::Compatible {
+                    base_url: "https://models.example.test/v1".into(),
+                    container_base_url: None,
+                    api_key: "endpoint-stub".into(),
+                    model: "house-model".into(),
+                },
+                r#"{"login":"endpoint","provider":"openai-compatible"}"#,
+            ),
+            (
+                "local model, no key",
+                ModelCredential::Compatible {
+                    base_url: "http://127.0.0.1:11434/v1".into(),
+                    container_base_url: Some("http://host.docker.internal:11434/v1".into()),
+                    api_key: String::new(),
+                    model: "llama3".into(),
+                },
+                r#"{"login":"endpoint","provider":"openai-compatible"}"#,
+            ),
+        ]
     }
 
-    /// The ChatGPT plan's sign-in is the file the server reads and renews, owner-only, and another
-    /// answer leaves no sign-in behind in it.
+    /**
+    THE SETUP HAND-OFF, every connection: the person chooses it in the setup window's AI step
+    (which records when: `record_ai_connection_chosen`), Start persists it as Regular's Start does
+    and starts the native server with it, and the server takes it over the connection it already
+    keeps, ready, so the app does not ask to connect AI again.
+    */
+    #[test]
+    fn every_setup_choice_reaches_the_native_server_ready() {
+        let mut wrong = Vec::new();
+        let count = setup_choices(Path::new("/")).len();
+        for index in 0..count {
+            let root = crate::test_support::temp_root("native-setup-handoff");
+            fs::create_dir_all(&root).unwrap();
+            let (row, credential, named) = setup_choices(&root).into_iter().nth(index).unwrap();
+            ai_connection::record_chosen_at(&root).unwrap();
+            crate::persist_native_model_choice(&root, &credential).unwrap();
+            let env = started(&Connection::chosen(credential), &root);
+            if let Err(why) = server_takes(&env, named) {
+                wrong.push(format!("{row}: {why}"));
+            }
+            fs::remove_dir_all(&root).unwrap();
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /**
+    THE IN-APP CONNECT, every connection Settings' AI model dialog offers: what this computer keeps
+    for it (`ai_connection::kept_credential`) starts the native server on it, named as the page
+    names it, holding the plan or sign-in before the server is asked to take it. A key or an address
+    is the server's own: it is named, and nothing of it comes from here.
+    */
+    #[test]
+    fn every_in_app_connection_runs_the_native_server_on_it() {
+        let rows: [(&str, &str, Option<&str>, &str); 9] = [
+            ("anthropic", "plan", None, "CLAUDE_CODE_OAUTH_TOKEN"),
+            ("openai", "plan", None, "CHATGPT_AUTH_FILE"),
+            ("xai", "oauth", Some("grok-4"), "OPENBOT_MODEL_OAUTH_FILE"),
+            (
+                "cloudflare",
+                "oauth",
+                Some("@cf/meta/llama"),
+                "OPENBOT_MODEL_OAUTH_FILE",
+            ),
+            ("openai", "api-key", None, ""),
+            ("anthropic", "api-key", None, ""),
+            ("google", "endpoint", Some("gemini-3.8-flash"), ""),
+            ("openai-compatible", "endpoint", Some("llama3"), ""),
+            ("xai", "endpoint", Some("grok-4"), ""),
+        ];
+        let mut wrong = Vec::new();
+        for (provider, login, model, holds) in rows {
+            let root = crate::test_support::temp_root("native-in-app-connect");
+            fs::create_dir_all(&root).unwrap();
+            openbot_desktop_lib::vault::remember(
+                &root,
+                "CLAUDE_CODE_OAUTH_TOKEN",
+                "sk-ant-oat01-stub",
+            )
+            .unwrap();
+            write_plan_store(
+                &root,
+                &ModelCredential::ChatGptPlan {
+                    store: RECORD.into(),
+                },
+            )
+            .unwrap();
+            oauth_sign_in(&root, provider);
+            let before = started(
+                &Connection::chosen(ModelCredential::OpenAi {
+                    api_key: "sk-before".into(),
+                }),
+                &root,
+            );
+            let row = format!("{provider} by {login}");
+            match ai_connection::kept_credential(&root, provider, login, model) {
+                Err(problem) => wrong.push(format!("{row}: refused: {}", problem.said)),
+                Ok(credential) => {
+                    let connection = Connection::changed(credential, provider, login);
+                    let env = started(&connection, &root);
+                    let named = ai_connection::named(provider, login);
+                    if env.get(ai_connection::CONNECTION_ENV) != Some(&named) {
+                        wrong.push(format!("{row}: not named {named}"));
+                    }
+                    if !holds.is_empty() && env.get(holds).is_none_or(|held| held.is_empty()) {
+                        wrong.push(format!("{row}: the server does not hold {holds}"));
+                    }
+                    if env == before {
+                        wrong.push(format!("{row}: the server would not start again on it"));
+                    }
+                    for key in ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"] {
+                        if env.get(key).is_some_and(|value| value == "sk-before") {
+                            wrong.push(format!("{row}: keeps the earlier {key}"));
+                        }
+                    }
+                }
+            }
+            fs::remove_dir_all(&root).unwrap();
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// The ChatGPT plan's sign-in is the file the server reads and renews, where Start keeps it.
     #[test]
     fn the_chatgpt_plan_hands_the_server_its_sign_in_file() {
         let root = crate::test_support::temp_root("native-chatgpt-plan-file");
         fs::create_dir_all(&root).unwrap();
-        let record = r#"{"client_id":"stub","scopes":["chatgpt.tokens.use.direct"],"access_token":"a","refresh_token":"r"}"#;
-        let env = started(
-            &root,
-            ModelCredential::ChatGptPlan {
-                store: record.into(),
-            },
-        );
+        let credential = ModelCredential::ChatGptPlan {
+            store: RECORD.into(),
+        };
+        crate::persist_native_model_choice(&root, &credential).unwrap();
+        let env = started(&Connection::chosen(credential), &root);
         let path = PathBuf::from(&env["CHATGPT_AUTH_FILE"]);
         assert_eq!(path, root.join(CHATGPT_STORE_FILE));
-        assert_eq!(fs::read_to_string(&path).unwrap().trim(), record);
+        assert_eq!(fs::read_to_string(&path).unwrap().trim(), RECORD);
         #[cfg(unix)]
         assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
-
-        let env = started(
-            &root,
-            ModelCredential::OpenAi {
-                api_key: "sk-stub".into(),
-            },
-        );
-        assert!(!env.contains_key("CHATGPT_AUTH_FILE"));
-        assert_eq!(fs::read_to_string(&path).unwrap().trim(), "{}");
         fs::remove_dir_all(&root).unwrap();
     }
 }

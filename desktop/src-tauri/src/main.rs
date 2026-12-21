@@ -20,6 +20,7 @@ mod downloads;
 mod first_paint;
 mod intelligence_bridge;
 mod key_menu;
+mod local_openbot;
 #[cfg(any(
     all(target_os = "macos", target_arch = "aarch64"),
     all(target_os = "windows", target_arch = "x86_64")
@@ -2221,6 +2222,7 @@ fn start_native_openbot(
     model: ChosenModel,
 ) -> Result<(), Problem> {
     let model = start_stack_credential(root, model)?;
+    persist_native_model_choice(root, &model)?;
     let mut stored_front = shell.native_front.lock().unwrap();
     if stored_front.is_none() {
         let front = openbot_desktop_lib::native_owned_front::NativeOwnedFront::reserve().map_err(
@@ -2235,7 +2237,28 @@ fn start_native_openbot(
     }
     let front = stored_front.as_ref().unwrap().clone();
     drop(stored_front);
-    intelligence.start_openbot(root, model, front)
+    intelligence.start_openbot(root, native_openbot::Connection::chosen(model), front)
+}
+
+/**
+What a native Start keeps of the connection, as Regular's Start keeps it (`persist_start_environment`,
+which also writes `.env`): its credentials in the credential store, the ChatGPT plan's file, the
+record of what was chosen (Settings' AI model row, and an in-app change, read it), and a Claude
+plan's token where the in-app connection finds it. Only the secrets of the connection's settings
+are kept, so the server's port they are worked out for does not matter.
+*/
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn persist_native_model_choice(
+    root: &Path,
+    credential: &openbot_env::ModelCredential,
+) -> Result<(), Problem> {
+    let (_, secrets) =
+        openbot_desktop_lib::vault::split(openbot_env::model_settings(credential, 0));
+    openbot_desktop_lib::saved_intent::persist_model_choice(root, &secrets, credential)?;
+    openbot_desktop_lib::ai_connection::hand_over_claude_sign_in_at_start(root, credential)
 }
 
 fn native_preflight<R: tauri::Runtime>(
@@ -16336,7 +16359,11 @@ fn settle_change_ai_connection(shell: &Shell, stopped: bool, change_ai_connectio
 pub(crate) fn ai_connection_now<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> openbot_desktop_lib::ai_connection::AiConnection {
-    let root = cleanup_root(&app.state::<Shell>(), &stack::default_root());
+    let shell = app.state::<Shell>();
+    let root = shell.local().root().map_or_else(
+        || cleanup_root(&shell, &stack::default_root()),
+        Path::to_path_buf,
+    );
     openbot_desktop_lib::ai_connection::read(&root)
 }
 
@@ -16348,26 +16375,29 @@ pub(crate) fn ai_connection_now<R: tauri::Runtime>(
  * at a time while everything else keeps running. See `desktop_page` for the page's commands.
  */
 
-/// The installation OpenBot runs from on this computer now, and the engine it runs on.
+/// The OpenBot running on this computer now, Regular or native (`local_openbot`).
 fn running_installation<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
-) -> Result<(PathBuf, engine::Address), String> {
+) -> Result<local_openbot::LocalOpenBot, String> {
     desktop_connected::nothing_here(app)?;
-    app.state::<Shell>()
-        .containers
-        .lock()
-        .unwrap()
-        .as_ref()
-        .map(|owned| (owned.root.clone(), owned.address.clone()))
-        .ok_or_else(|| "OpenBot isn't running on this computer. Start it, then try again.".into())
+    running_here(&app.state::<Shell>())
+}
+
+/// The OpenBot running on this computer now, or why there is none to change.
+fn running_here(shell: &Shell) -> Result<local_openbot::LocalOpenBot, String> {
+    Some(shell.local())
+        .filter(local_openbot::LocalOpenBot::running)
+        .ok_or_else(|| local_openbot::NOT_RUNNING.into())
 }
 
 /// The installation a sign-in keeps what it gets in: the running one, or the one selected.
 fn sign_in_root<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
     desktop_connected::nothing_here(app)?;
-    Ok(running_installation(app)
-        .map(|(root, _)| root)
-        .unwrap_or_else(|_| cleanup_root(&app.state::<Shell>(), &stack::default_root())))
+    let shell = app.state::<Shell>();
+    Ok(shell.local().root().map_or_else(
+        || cleanup_root(&shell, &stack::default_root()),
+        Path::to_path_buf,
+    ))
 }
 
 /**
@@ -16476,14 +16506,15 @@ pub(crate) async fn prepare_ai_connection_now(
     provider: String,
     login: String,
 ) -> Result<(), Problem> {
-    let (root, address) = running_installation(&app).map_err(Problem::plain)?;
+    running_installation(&app).map_err(Problem::plain)?;
     tauri::async_runtime::spawn_blocking(move || {
         // Not while a Start or a Stop is under way: they own the whole stack.
         let shell = app.state::<Shell>();
         let _startup = shell.startup.lock().unwrap();
         log::info!("[ai-connection] preparing {provider} by {login}");
-        let prepared =
-            openbot_desktop_lib::ai_connection::prepare(&address, &root, &provider, &login);
+        let prepared = shell
+            .local()
+            .prepare_ai_connection(&shell, &provider, &login);
         if let Err(problem) = &prepared {
             log::warn!(
                 "[ai-connection] could not prepare {provider} by {login}: {}",
@@ -16501,19 +16532,20 @@ pub(crate) async fn settle_ai_connection_now(
     app: tauri::AppHandle,
     change: openbot_desktop_lib::ai_connection::Change,
 ) -> Result<(), String> {
-    let (root, address) = running_installation(&app)?;
+    running_installation(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let shell = app.state::<Shell>();
         let _startup = shell.startup.lock().unwrap();
-        let settled = openbot_desktop_lib::ai_connection::settle(&address, &root, &change);
+        let settled = shell.local().settle_ai_connection(&shell, &change);
         match &settled {
             Ok(done) => log::info!(
                 "[ai-connection] settled on {} by {}: Bot restarted {}, Bot's own container \
-                 stopped {}",
+                 stopped {}, server restarted {}",
                 change.provider,
                 change.login,
                 done.restarted_harness,
-                done.stopped_harness
+                done.stopped_harness,
+                done.restarted_server
             ),
             Err(problem) => log::warn!(
                 "[ai-connection] could not settle on {} by {}: {}",

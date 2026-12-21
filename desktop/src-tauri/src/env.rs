@@ -781,18 +781,16 @@ fn insert_if_given(env: &mut BTreeMap<String, String>, key: &str, value: &str) {
     }
 }
 
-pub fn compose(
-    intelligence: &Intelligence,
-    model: &Model,
-    engine: &EngineStatus,
-    ports: &Ports,
-    images: &[(String, String)],
-    // Absent means no harness was picked, and the package's gated rows stay dropped.
-    harness: Option<&PickedHarness>,
-    // What a previous run of THIS deployment already minted, so it is not minted again. Empty on a
-    // machine that has never run OpenBot, which is exactly when generating is right.
-    kept: &BTreeMap<String, String>,
-) -> BTreeMap<String, String> {
+/**
+The settings a model connection implies, in one place: Regular writes them to `.env` (`compose`)
+and the native server is started with them (`native_openbot`). Pure: the credential, and the port
+OpenBot's server answers on.
+
+Every model key is in the answer, empty unless the connection uses it, so a writer that keeps
+lines it does not own (`write`) takes an older connection's key out; a process environment made
+fresh leaves the empty ones out. Nothing chosen (`ModelCredential::None`) answers nothing.
+*/
+pub fn model_settings(credential: &ModelCredential, server_port: u16) -> BTreeMap<String, String> {
     let mut env = BTreeMap::new();
 
     /*
@@ -817,7 +815,7 @@ pub fn compose(
      *
      * Written empty rather than omitted, for the same reason: omitting leaves the old line in place.
      */
-    if model.credential != ModelCredential::None {
+    if *credential != ModelCredential::None {
         for key in [
             "OPENAI_API_KEY",
             "OPENAI_BASE_URL",
@@ -863,7 +861,7 @@ pub fn compose(
          * be passed through as a model named "", which is a worse question to ask a provider.
          */
         if !matches!(
-            model.credential,
+            credential,
             ModelCredential::Compatible { .. } | ModelCredential::ProviderOAuth { .. }
         ) {
             for key in ["BOT_MODEL", "AGENT_BOT_MODEL"] {
@@ -871,7 +869,7 @@ pub fn compose(
             }
         }
     }
-    match &model.credential {
+    match credential {
         /*
          * Nothing chosen touches nothing, deliberately.
          *
@@ -919,13 +917,13 @@ pub fn compose(
             env.insert("OPENAI_API_KEY".into(), proxy_token.clone());
             env.insert(
                 "OPENAI_BASE_URL".into(),
-                format!("http://127.0.0.1:{}/api/model-provider/v1", ports.server),
+                format!("http://127.0.0.1:{}/api/model-provider/v1", server_port),
             );
             env.insert(
                 "OPENAI_CONTAINER_BASE_URL".into(),
                 format!(
                     "http://host.docker.internal:{}/api/model-provider/v1",
-                    ports.server
+                    server_port
                 ),
             );
             env.insert("BOT_PROVIDER".into(), "openai".into());
@@ -968,9 +966,25 @@ pub fn compose(
      * model's own keys, and left alone when nothing was chosen, for the same reasons. See
      * `learning_model`.
      */
-    if let Some(why) = crate::learning_model::unavailable_setting(&model.credential) {
+    if let Some(why) = crate::learning_model::unavailable_setting(credential) {
         env.insert(crate::learning_model::UNAVAILABLE.into(), why.into());
     }
+    env
+}
+
+pub fn compose(
+    intelligence: &Intelligence,
+    model: &Model,
+    engine: &EngineStatus,
+    ports: &Ports,
+    images: &[(String, String)],
+    // Absent means no harness was picked, and the package's gated rows stay dropped.
+    harness: Option<&PickedHarness>,
+    // What a previous run of THIS deployment already minted, so it is not minted again. Empty on a
+    // machine that has never run OpenBot, which is exactly when generating is right.
+    kept: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    let mut env = model_settings(&model.credential, ports.server);
 
     // Trimmed, the way the model key beside it already is. All four values come from the same
     // setup screen, which enables its button on `value.trim() !== ""` and then sends the untrimmed
@@ -4343,5 +4357,190 @@ mod model_tests {
     fn a_missing_file_reads_back_nothing() {
         let found = already_set(Path::new("/nowhere/at/all/.env"), &["INTELLIGENCE_API_KEY"]);
         assert!(found.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod model_settings_tests {
+    use super::*;
+
+    const PORT: u16 = 3001;
+    /// Every model key a connection may set, written empty when another connection is chosen.
+    const MODEL_KEYS: [&str; 12] = [
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "OPENAI_CONTAINER_BASE_URL",
+        "ANTHROPIC_API_KEY",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CHATGPT_AUTH_FILE",
+        "CHATGPT_PLAN_HARNESS_URL",
+        "CLAUDE_PLAN_HARNESS_URL",
+        "CLAUDE_PLAN_IMAGE",
+        "OPENBOT_MODEL_OAUTH_FILE",
+        "BOT_PROVIDER",
+        "CHATGPT_OAUTH_TOKEN",
+    ];
+
+    fn given(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect()
+    }
+
+    /// The settings a connection gives, leaving out the empty ones and Learning's, which
+    /// `learning_model` owns and its own tests pin.
+    fn set(credential: &ModelCredential) -> BTreeMap<String, String> {
+        model_settings(credential, PORT)
+            .into_iter()
+            .filter(|(name, value)| !value.is_empty() && name != crate::learning_model::UNAVAILABLE)
+            .collect()
+    }
+
+    /**
+    THE ONE MAPPING, every connection the AI step offers: what Regular writes to `.env` (`compose`)
+    and the native server is started with (`native_openbot::model_environment`) both come from here,
+    so each row is checked once. Every row also empties every model key it does not set, which is
+    what keeps an older connection's key from surviving in `.env`.
+    */
+    #[test]
+    fn every_connection_maps_to_its_settings_in_one_place() {
+        let gateway = format!("http://127.0.0.1:{PORT}/api/model-provider/v1");
+        let container_gateway = format!("http://host.docker.internal:{PORT}/api/model-provider/v1");
+        let oauth = "/root/.openbot/model-oauth.json";
+        let record = r#"{"client_id":"stub","access_token":"a","refresh_token":"r"}"#;
+        let rows: Vec<(&str, ModelCredential, BTreeMap<String, String>)> = vec![
+            ("nothing chosen", ModelCredential::None, given(&[])),
+            (
+                "OpenAI key",
+                ModelCredential::OpenAi {
+                    api_key: " sk-stub ".into(),
+                },
+                given(&[("OPENAI_API_KEY", "sk-stub")]),
+            ),
+            (
+                "OpenAI key OpenBot keeps",
+                ModelCredential::OpenAi {
+                    api_key: String::new(),
+                },
+                given(&[]),
+            ),
+            (
+                "Anthropic key",
+                ModelCredential::Anthropic {
+                    api_key: "sk-ant-stub".into(),
+                },
+                given(&[
+                    ("ANTHROPIC_API_KEY", "sk-ant-stub"),
+                    ("BOT_PROVIDER", "anthropic"),
+                ]),
+            ),
+            (
+                "Claude plan",
+                ModelCredential::ClaudePlan {
+                    token: "sk-ant-oat01-stub".into(),
+                },
+                given(&[]),
+            ),
+            (
+                "ChatGPT plan",
+                ModelCredential::ChatGptPlan {
+                    store: record.into(),
+                },
+                given(&[]),
+            ),
+            (
+                "xAI sign-in",
+                ModelCredential::ProviderOAuth {
+                    provider: "xai".into(),
+                    path: oauth.into(),
+                    proxy_token: "proxy-stub".into(),
+                    model: "grok-4".into(),
+                },
+                given(&[
+                    ("OPENBOT_MODEL_OAUTH_FILE", oauth),
+                    ("OPENAI_API_KEY", "proxy-stub"),
+                    ("OPENAI_BASE_URL", &gateway),
+                    ("OPENAI_CONTAINER_BASE_URL", &container_gateway),
+                    ("BOT_PROVIDER", "openai"),
+                    ("BOT_MODEL", "grok-4"),
+                ]),
+            ),
+            (
+                "Cloudflare sign-in",
+                ModelCredential::ProviderOAuth {
+                    provider: "cloudflare".into(),
+                    path: oauth.into(),
+                    proxy_token: "proxy-stub".into(),
+                    model: "@cf/meta/llama".into(),
+                },
+                given(&[
+                    ("OPENBOT_MODEL_OAUTH_FILE", oauth),
+                    ("OPENAI_API_KEY", "proxy-stub"),
+                    ("OPENAI_BASE_URL", &gateway),
+                    ("OPENAI_CONTAINER_BASE_URL", &container_gateway),
+                    ("BOT_PROVIDER", "openai"),
+                    ("BOT_MODEL", "@cf/meta/llama"),
+                ]),
+            ),
+            (
+                "local model, no key",
+                ModelCredential::Compatible {
+                    base_url: "http://127.0.0.1:11434/v1".into(),
+                    container_base_url: Some("http://host.docker.internal:11434/v1".into()),
+                    api_key: String::new(),
+                    model: "llama3".into(),
+                },
+                given(&[
+                    ("OPENAI_API_KEY", NO_KEY_NEEDED),
+                    ("OPENAI_BASE_URL", "http://127.0.0.1:11434/v1"),
+                    (
+                        "OPENAI_CONTAINER_BASE_URL",
+                        "http://host.docker.internal:11434/v1",
+                    ),
+                    ("BOT_MODEL", "llama3"),
+                ]),
+            ),
+            (
+                "named endpoint with a key",
+                ModelCredential::Compatible {
+                    base_url: "https://generativelanguage.googleapis.com/v1beta/openai".into(),
+                    container_base_url: None,
+                    api_key: "gemini-stub".into(),
+                    model: "gemini-3.8-flash".into(),
+                },
+                given(&[
+                    ("OPENAI_API_KEY", "gemini-stub"),
+                    (
+                        "OPENAI_BASE_URL",
+                        "https://generativelanguage.googleapis.com/v1beta/openai",
+                    ),
+                    ("BOT_MODEL", "gemini-3.8-flash"),
+                ]),
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (row, credential, want) in rows {
+            let got = set(&credential);
+            if got != want {
+                wrong.push(format!("{row}\n  got  {got:?}\n  want {want:?}"));
+            }
+            let all = model_settings(&credential, PORT);
+            let missing: Vec<&str> = MODEL_KEYS
+                .iter()
+                .copied()
+                .filter(|key| credential != ModelCredential::None && !all.contains_key(*key))
+                .collect();
+            if !missing.is_empty() {
+                wrong.push(format!("{row}: does not empty {missing:?}"));
+            }
+            if credential == ModelCredential::None && !all.is_empty() {
+                wrong.push(format!(
+                    "{row}: touches {:?}",
+                    all.keys().collect::<Vec<_>>()
+                ));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }

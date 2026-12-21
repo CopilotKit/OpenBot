@@ -242,6 +242,31 @@ fn persist_configuration_with(
     credential: &ModelCredential,
     remember: impl FnOnce(&Path, &BTreeMap<String, String>) -> Result<(), Problem>,
 ) -> Result<(), Problem> {
+    persist_model_choice_with(root, secrets, credential, remember)?;
+    crate::env::write(&root.join(".env"), settings, purge)
+        .map_err(|error| Problem::with("OpenBot could not write its settings.", error.to_string()))
+}
+
+/**
+The part of Start's transaction every way OpenBot runs shares: the connection's credentials in the
+credential store, the ChatGPT plan's file, and the record of what was chosen (`SavedIntent`), which
+Settings' AI model row and an in-app change read. Regular then writes `.env` (`persist_configuration`);
+the native server has no `.env`, and is started with its settings instead.
+*/
+pub fn persist_model_choice(
+    root: &Path,
+    secrets: &BTreeMap<String, String>,
+    credential: &ModelCredential,
+) -> Result<(), Problem> {
+    persist_model_choice_with(root, secrets, credential, crate::vault::remember_all)
+}
+
+fn persist_model_choice_with(
+    root: &Path,
+    secrets: &BTreeMap<String, String>,
+    credential: &ModelCredential,
+    remember: impl FnOnce(&Path, &BTreeMap<String, String>) -> Result<(), Problem>,
+) -> Result<(), Problem> {
     let mut scoped_secrets = secrets.clone();
     let record = match credential {
         ModelCredential::Compatible {
@@ -278,9 +303,7 @@ fn persist_configuration_with(
     intent.write(root).map_err(|error| Problem::with(
         "OpenBot could not record the saved connections. Your previous settings are kept; try Start again.",
         error.to_string(),
-    ))?;
-    crate::env::write(&root.join(".env"), settings, purge)
-        .map_err(|error| Problem::with("OpenBot could not write its settings.", error.to_string()))
+    ))
 }
 
 #[cfg(test)]

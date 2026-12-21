@@ -56,7 +56,7 @@ const API: &str = "intelligence/bin/intelligence-api.exe";
 
 use crate::{
     native_lifecycle::{create_private, enrollment_blocker, installation_id, private_record},
-    native_openbot::OpenBot,
+    native_openbot::{Connection, OpenBot},
     native_vnext::{NativeHost, Runtime},
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -400,10 +400,24 @@ impl Intelligence {
         Ok(report)
     }
 
+    /// The installation whose OpenBot server runs now, if one does.
+    pub(super) fn serving(&self) -> Option<&Path> {
+        self.openbot.as_ref().map(OpenBot::root)
+    }
+
+    /// Run the OpenBot server on `connection` from now on: see [`OpenBot::run_on`].
+    pub(super) fn run_openbot_on(&mut self, connection: Connection) -> Result<bool, Problem> {
+        self.openbot
+            .as_mut()
+            .ok_or_else(|| lifecycle("OpenBot isn't running on this computer."))?
+            .run_on(connection)
+    }
+
+    /// Start OpenBot on `connection`, or, already running, run it on `connection` from now on.
     pub(super) fn start_openbot(
         &mut self,
         root: &Path,
-        model: openbot_desktop_lib::env::ModelCredential,
+        connection: Connection,
         front: Arc<NativeOwnedFront>,
     ) -> Result<(), Problem> {
         let report = self.report()?;
@@ -417,7 +431,10 @@ impl Intelligence {
             ));
         }
         if let Some(openbot) = &mut self.openbot {
-            return openbot.prove();
+            if !openbot.run_on(connection)? {
+                openbot.prove()?;
+            }
+            return Ok(());
         }
         self.openbot = Some(OpenBot::launch(
             &self.runtime,
@@ -425,7 +442,7 @@ impl Intelligence {
             &mut self.postgres,
             &stack.urls.api,
             &self.project_key,
-            model,
+            connection,
             front,
             self.recorder.as_ref().map(RecorderRelay::endpoint),
         )?);
