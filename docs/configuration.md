@@ -1148,7 +1148,11 @@ person back in. Calling `configureEmbed` again with the same `apiBaseUrl` and `g
 nothing. A conversation-events socket that closes before it opens renews once and
 reconnects. **Native apps and devices** skip the
 cookie and send `Authorization: Bearer <token>` to `/api/v2` and `/api/copilotkit`, with a token
-that does not carry the session `typ`.
+that does not carry the session `typ`. A refused token gets the same `EMBED_*` code on both (such as
+`EMBED_NO_ORGANIZATION` or `EMBED_EMAIL_TAKEN`) and the same status: `/api/copilotkit` answers
+`{ code, message }`, and `/api/v2` answers an `application/problem+json` problem whose `code` is that
+code and whose `detail` is the sentence to show the person. Read the code, not the status alone: one
+status covers several refusals.
 
 **Removing people.** A bearer token lasts at most five minutes. A web session lasts
 `OPENBOT_EMBED_SESSION_SECONDS` (default an hour) and is not renewed once the host stops issuing
