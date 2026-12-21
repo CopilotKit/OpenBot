@@ -138,6 +138,5 @@ export const RETIRED_PAGE_NAMES: readonly { name: string; now: string }[] = [
   { name: "This computer", now: "Computer" },
   { name: "Approval rules", now: "Approvals" },
   { name: "Audit", now: "Activity" },
-  { name: "Plugins", now: "Apps" },
   { name: "Connections", now: "Apps" },
 ];

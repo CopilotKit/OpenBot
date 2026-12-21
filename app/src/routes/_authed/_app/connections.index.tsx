@@ -4,8 +4,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import * as React from "react";
 import {
   AppsNavigation,
-  AppsToolbar,
   browseAppsLink,
+  useAppsSearch,
 } from "@/components/connections/apps-toolbar";
 import { ConnectRefusedNotice } from "@/components/connections/connect-refused-notice";
 import {
@@ -17,11 +17,7 @@ import {
   IconPlug,
   IconSearch,
 } from "@/components/icons";
-import {
-  PageEmpty,
-  PageSection,
-  PageShell,
-} from "@/components/layout/page-shell";
+import { PageEmpty, PageSection } from "@/components/layout/page-shell";
 import { MovedAppsNotice } from "@/components/moves/moved-apps-notice";
 import {
   AppInitial,
@@ -29,6 +25,10 @@ import {
   identityVendorLogo,
   PluginLogo,
 } from "@/components/plugins/plugin-logo";
+import {
+  AddCustomMcpItem,
+  PluginsPage,
+} from "@/components/plugins/plugins-page";
 import { RefusalSaid } from "@/components/plugins/refusal-said";
 import { providerIcon } from "@/components/settings/linked-accounts";
 import {
@@ -74,8 +74,8 @@ import {
 import { isHeld, loadFailure } from "@/lib/load-failure";
 import { keyedLookup } from "@/lib/lookup";
 import { useManagePaths } from "@/lib/manage-paths";
-import { appNameFromKey } from "@/lib/plugins/consent-handoff";
 import { useReturnToReconnectList } from "@/lib/moves/use-moved-apps";
+import { appNameFromKey } from "@/lib/plugins/consent-handoff";
 import {
   addedByUrlListedOn,
   brokeredAccountsListedOn,
@@ -99,6 +99,7 @@ import { searchTextEntry } from "@/lib/search-text";
  * these runs on your own grant, so it sees exactly what you can see and nothing else.
  */
 export const Route = createFileRoute("/_authed/_app/connections/")({
+  staticData: { arrival: "plugins" },
   loader: async ({ context }) => {
     // A router built without the app's context, as some tests build, has nothing to warm.
     if (!context.queryClient) return;
@@ -388,7 +389,7 @@ function RouteComponent() {
    */
   useReturnToReconnectList();
   const browsing = view === "catalogue";
-  const [search, setSearch] = React.useState("");
+  const [search, setSearch] = useAppsSearch();
   const apps = useQuery(appsQueryOptions());
   const catalogue = useQuery(catalogueQueryOptions());
   const setup = useQuery(appSetupQueryOptions());
@@ -584,37 +585,23 @@ function RouteComponent() {
     capabilities.isPending ||
     // And on whether apps are open, so a slow read never draws the locked-down page and then opens it.
     open === undefined;
+  const count =
+    !loading && !appsError && !connections.error ? matching.length : undefined;
   return (
-    <PageShell
-      className="@container"
-      description={
-        browsing
-          ? "Connect an app available on this OpenBot."
-          : "Manage the accounts your Bots can use."
-      }
-      title={browsing ? "Browse apps" : "Apps"}
+    <PluginsPage
+      active="apps"
+      add={mayAdd ? <AddCustomMcpItem /> : undefined}
+      onSearch={setSearch}
+      search={search}
     >
       {canBrowse && (
         <AppsNavigation
           provider={directoryAvailable ? provider : null}
           browsing={browsing}
-          mayAdd={mayAdd}
+          count={count}
+          search={search}
         />
       )}
-      <AppsToolbar
-        search={search}
-        onSearch={setSearch}
-        count={
-          !loading && !appsError && !connections.error
-            ? `${matching.length} ${matching.length === 1 ? "app" : "apps"}`
-            : undefined
-        }
-        // On the tabs' row when there are tabs; here when there are none.
-        mayAdd={mayAdd && !canBrowse}
-        placeholder={
-          browsing ? "Search available apps" : "Search your connections"
-        }
-      />
       {/*
        * For `?connected=` only the failure is worth saying. A success needs no sentence: the row it
        * came back to now reads "Connected", which is the same news told by the thing it is news
@@ -662,7 +649,11 @@ function RouteComponent() {
       ) : null}
       {/* What a move to OpenBot Cloud left to connect again, and the way to the list of it. */}
       <MovedAppsNotice />
-      <PageSection className="mt-4">
+      <PageSection
+        className={canBrowse ? "mt-4" : undefined}
+        count={canBrowse ? undefined : count}
+        title={canBrowse ? undefined : "Your apps"}
+      >
         {/*
          * BOTH APP READS DECIDE THIS. Apps that loaded (listApps, the catalogue, getAppSetup) beside a
          * listConnections that failed would leave the `connected` set empty and every row
@@ -800,7 +791,7 @@ function RouteComponent() {
           </Item>
         </PageSection>
       )}
-    </PageShell>
+    </PluginsPage>
   );
 }
 

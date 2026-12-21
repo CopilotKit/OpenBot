@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import type { Bot } from "@/lib/api/generated/model";
+import { answerAccountMenu } from "./accounts-api";
 import {
   type ApiRequest,
   adminFrame,
@@ -142,7 +143,8 @@ function api(scenario: Scenario) {
       await held(scenario.readAfter);
     return (
       answerAppsApi(request.url.href, init, state) ??
-      answerBotsList(request.url.href, init, { visible: BOTS, hidden: [] })
+      answerBotsList(request.url.href, init, { visible: BOTS, hidden: [] }) ??
+      answerAccountMenu(request.method, path)
     );
   };
   return { answer, writes };

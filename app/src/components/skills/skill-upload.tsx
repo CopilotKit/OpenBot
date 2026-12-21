@@ -1,12 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useRef } from "react";
-import {
-  IconAlertTriangle,
-  IconCircleCheck,
-  IconCloudUpload,
-  IconX,
-} from "@/components/icons";
+import { IconAlertTriangle, IconCircleCheck, IconX } from "@/components/icons";
 import {
   Alert,
   AlertAction,
@@ -26,14 +21,14 @@ import {
 import { queryClient } from "@/query-client";
 
 /**
- * Upload skill, on the Skills page beside New skill: a skill in the Agent Skills format, as Claude's
+ * Upload skill, in the Plugins Add menu: a skill in the Agent Skills format, as Claude's
  * Download gives it (a zip of the skill's folder, or a `.skill`), a zip of several, or one SKILL.md.
  *
  * The OS file picker opens at once, with no screen of its own: picking the file is the whole
  * question, as in Claude's Customize > Skills. What became of each skill is said where the person is,
  * in one notice under the page's title, a line per skill, until they dismiss it or upload again.
  *
- * Returns the button for the page's action and the notice for the top of its content.
+ * The picker stays mounted when the Add menu closes.
  */
 export function useSkillUpload() {
   const picker = useRef<HTMLInputElement>(null);
@@ -42,40 +37,27 @@ export function useSkillUpload() {
   // moment is not sent.
   const going = useRef(false);
 
-  const action = (
-    <>
-      <input
-        accept={SKILL_UPLOAD_ACCEPT}
-        aria-label="Skill file"
-        className="sr-only"
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          // The same file can be picked again, after it is changed on disk.
-          event.target.value = "";
-          if (!file || going.current) return;
-          going.current = true;
-          upload.mutate(file, {
-            onSettled: () => {
-              going.current = false;
-            },
-          });
-        }}
-        ref={picker}
-        tabIndex={-1}
-        type="file"
-      />
-      <Button
-        disabled={upload.isPending}
-        onClick={() => {
-          if (!going.current) picker.current?.click();
-        }}
-        size="lg"
-        variant="outline"
-      >
-        <IconCloudUpload />
-        {upload.isPending ? "Uploading…" : "Upload skill"}
-      </Button>
-    </>
+  const input = (
+    <input
+      accept={SKILL_UPLOAD_ACCEPT}
+      aria-label="Skill file"
+      className="sr-only"
+      onChange={(event) => {
+        const file = event.target.files?.[0];
+        // The same file can be picked again, after it is changed on disk.
+        event.target.value = "";
+        if (!file || going.current) return;
+        going.current = true;
+        upload.mutate(file, {
+          onSettled: () => {
+            going.current = false;
+          },
+        });
+      }}
+      ref={picker}
+      tabIndex={-1}
+      type="file"
+    />
   );
 
   const name = upload.variables?.name ?? "the file";
@@ -95,7 +77,14 @@ export function useSkillUpload() {
       />
     ) : null;
 
-  return { action, notice };
+  return {
+    input,
+    notice,
+    pending: upload.isPending,
+    pick: () => {
+      if (!going.current) picker.current?.click();
+    },
+  };
 }
 
 /** One upload's answer: a line per skill, then what was said about the upload as a whole. */

@@ -678,7 +678,7 @@ Who decides what is offered depends on who uses the deployment. With `OPENBOT_SI
 | Claude plan | `GET https://api.anthropic.com/v1/models` with the plan's token | Anthropic's own `capabilities.effort` |
 | Any other `OPENAI_BASE_URL` | the endpoint's `/models`, as it is | models.dev, for names it knows |
 
-The default, when nobody has picked, is the operator's model: `BOT_MODEL`, or the model chosen on the Desktop setup screen, while the credential lists it. When nobody named one, or the named one is not in the credential's list (a ChatGPT plan given `gpt-5.5`, say), the default is the middle of the provider's current line: the newest model of each line still current, ordered by price, and the one in the middle (GPT-6.1 Terra, Claude Sonnet, Gemini Flash). A gateway keeps the model its operator named while it lists it. Nothing in OpenBot names a model on the operator's behalf: `docker-compose.yml` leaves `BOT_MODEL` empty when unset, and the Desktop writes it only for a model the person chose. A model nothing describes yet is still listed, and runs on its own default effort.
+The default, when nobody has picked, is the operator's model: `BOT_MODEL`, or the model chosen on the Desktop setup screen, while the credential lists it. When nobody named one, or the named one is not in the credential's list (a ChatGPT plan given `gpt-5.5`, say), the default is the middle of the provider's current line: the newest model of each line still current, ordered by price, and the one in the middle (GPT-6.1 Terra, Claude Sonnet, Gemini Flash). A person who signs in with their own Claude or ChatGPT plan and never picks starts on the plan's strongest everyday model at medium thinking, as Claude Code and Codex do: Claude Opus 5.6 or GPT-6.2 Sol. Claude Opus 5.5 and Sonnet 5.5 stay listed, and a conversation that picked one keeps it. A gateway keeps the model its operator named while it lists it. Nothing in OpenBot names a model on the operator's behalf: `docker-compose.yml` leaves `BOT_MODEL` empty when unset, and the Desktop writes it only for a model the person chose. A model nothing describes yet is still listed, and runs on its own default effort.
 
 Nothing in this is a table OpenBot ships. The listing and the capability data are read at start-up and then every six hours in the background, never on a message. A refresh that fails keeps the last good list. When a provider refuses a model as unknown or unsupported, the list is read again at once, at most once a minute, so a retired model drops out without waiting. Set `OPENBOT_MODEL_CAPABILITIES_URL` to a mirror of models.dev, or `off`.
 
@@ -1148,7 +1148,11 @@ person back in. Calling `configureEmbed` again with the same `apiBaseUrl` and `g
 nothing. A conversation-events socket that closes before it opens renews once and
 reconnects. **Native apps and devices** skip the
 cookie and send `Authorization: Bearer <token>` to `/api/v2` and `/api/copilotkit`, with a token
-that does not carry the session `typ`.
+that does not carry the session `typ`. A refused token gets the same `EMBED_*` code on both (such as
+`EMBED_NO_ORGANIZATION` or `EMBED_EMAIL_TAKEN`) and the same status: `/api/copilotkit` answers
+`{ code, message }`, and `/api/v2` answers an `application/problem+json` problem whose `code` is that
+code and whose `detail` is the sentence to show the person. Read the code, not the status alone: one
+status covers several refusals.
 
 **Removing people.** A bearer token lasts at most five minutes. A web session lasts
 `OPENBOT_EMBED_SESSION_SECONDS` (default an hour) and is not renewed once the host stops issuing

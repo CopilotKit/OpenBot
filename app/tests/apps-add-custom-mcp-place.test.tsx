@@ -6,19 +6,14 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, render } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import {
-  AppsNavigation,
-  AppsToolbar,
-} from "@/components/connections/apps-toolbar";
+  AddCustomMcpItem,
+  PluginsPage,
+} from "@/components/plugins/plugins-page";
 import { settleReactWork } from "./settle-react-work";
-
-/*
- * Add custom MCP sits on the Apps pages' tab row, at its end, beside Your apps and Browse apps: the
- * way to an app neither page lists. Where the pages have no tabs to draw, the search row keeps it, so
- * somebody who may add one always has it.
- */
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
 afterEach(cleanup);
@@ -35,36 +30,34 @@ function renderAt(ui: ReactNode) {
   return render(<RouterProvider router={router} />);
 }
 
-test("on the tab row, after the tabs, for somebody who may add one", async () => {
-  const view = renderAt(<AppsNavigation mayAdd provider={null} />);
-  const nav = await view.findByRole("navigation", { name: "App pages" });
-  const add = within(nav).getByRole("button", { name: "Add custom MCP" });
-  expect(add.getAttribute("href")).toBe("/connections/new");
-  const browse = within(nav).getByRole("tab", { name: "Browse apps" });
-  expect(
-    browse.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-});
-
-test("not on the tab row for somebody who may not", async () => {
-  const view = renderAt(<AppsNavigation provider={null} />);
-  const nav = await view.findByRole("navigation", { name: "App pages" });
-  expect(
-    within(nav).queryByRole("button", { name: "Add custom MCP" }),
-  ).toBeNull();
-});
-
-test("the search row keeps it only when asked to, as a page with no tabs asks", async () => {
-  const withIt = renderAt(<AppsToolbar mayAdd onSearch={() => {}} search="" />);
-  expect(
-    (
-      await withIt.findByRole("button", { name: "Add custom MCP" })
-    ).getAttribute("href"),
-  ).toBe("/connections/new");
-  cleanup();
-  const without = renderAt(
-    <AppsToolbar mayAdd={false} onSearch={() => {}} search="" />,
+test("the shared toolbar places Add after the Plugins tabs", async () => {
+  const view = renderAt(
+    <PluginsPage
+      active="apps"
+      add={<AddCustomMcpItem />}
+      onSearch={() => {}}
+      search=""
+    >
+      <p>Apps</p>
+    </PluginsPage>,
   );
-  await without.findByRole("searchbox", { name: "Search apps" });
-  expect(without.queryByRole("button", { name: "Add custom MCP" })).toBeNull();
+  const nav = await view.findByRole("navigation", { name: "Plugins" });
+  const add = view.getByRole("button", { name: "Add app" });
+  expect(
+    nav.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  await userEvent.setup({ document }).click(add);
+  expect(
+    view.getByRole("menuitem", { name: "Add custom MCP" }).getAttribute("href"),
+  ).toBe("/connections/new");
+});
+
+test("search stays available to somebody who may not add apps", async () => {
+  const view = renderAt(
+    <PluginsPage active="apps" onSearch={() => {}} search="">
+      <p>Apps</p>
+    </PluginsPage>,
+  );
+  await view.findByRole("searchbox", { name: "Search apps" });
+  expect(view.queryByRole("button", { name: "Add app" })).toBeNull();
 });

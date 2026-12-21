@@ -17,6 +17,7 @@ import { followHistory, useOpensFromHere } from "@/lib/history-trail";
 import { AppHotkeys } from "@/lib/hotkeys/app-hotkeys";
 import { KEYBOARD_SHORTCUTS_SECTION } from "@/lib/hotkeys/hotkeys";
 import { setCurrentOrganization } from "@/lib/organizations/current";
+import { LastConversationProvider } from "@/lib/sections";
 import { queryClient } from "@/query-client";
 import { Route as SettingsRoute } from "@/routes/_authed/settings/route";
 
@@ -37,7 +38,9 @@ const rootRoute = createRootRoute({
   component: () => (
     <>
       <AppHotkeys />
-      <Outlet />
+      <LastConversationProvider>
+        <Outlet />
+      </LastConversationProvider>
     </>
   ),
 });
