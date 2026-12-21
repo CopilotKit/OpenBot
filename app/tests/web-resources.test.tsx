@@ -170,6 +170,9 @@ describe("CSS loads nothing from another host", () => {
       "image-set(attr(data-u) 1x)",
       "image-set(later-function(1) 1x)",
       "image-set((var(--u)) 1x)",
+      'image-set(["/a.png"] 1x)',
+      // A `/*` in an unquoted url() is no comment, so this string is still open at the `)`.
+      'image-set(url(/a/*), "*/ ) 1x)',
       "cross-fade(var(--u), red)",
       "-webkit-cross-fade(image-set(var(--u) 1x), red, 50%)",
       "image(var(--u))",
@@ -187,6 +190,16 @@ describe("CSS loads nothing from another host", () => {
         value,
         clean: cssWithoutOutsideLoads(`background-image:${value}`, own),
       }).toEqual({ value, clean: "background-image:none" });
+  });
+
+  // A `/*` in an unquoted url() is no comment: the browser reads the function on past the `)` that
+  // looks like its end, and takes in the var() after it.
+  test("a picture function the browser reads on past its end is written as none", () => {
+    for (const css of [
+      'mask:image-set(url(/a/*), image-set(image-set("/b" */ ) 1x), var(--u) 1x)',
+      'mask:image-set(url(/a/*) 1x), image-set(image-set("/b" */ ) 1x), var(--u) 1x)',
+    ])
+      expect(cssWithoutOutsideLoads(css, own)).toBe("mask:none, var(--u) 1x)");
   });
 
   // Read once from start to end: read again at every level, this took half a minute and then
