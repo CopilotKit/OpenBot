@@ -173,15 +173,23 @@ fn stop(shell: &Shell) -> Result<(), Problem> {
 /// One `local` line: what the tray, the Status window, Settings → Computer and About ask of the
 /// OpenBot this process runs (`LocalInstall`): held (the tray's Running, the status's
 /// `openbotHeld`), set up here (About, the move offer), and its folder.
-fn local_install(shell: &Shell) {
+fn local_install(shell: &Shell, host: &native_vnext::NativeHost) {
     let local = shell.local_install();
+    let held = local.held();
+    let status = crate::native_desktop_status(shell, host, crate::DesktopStatus::without_the_app())
+        .map(|status| serde_json::to_value(status).unwrap_or_default())
+        .map_err(|problem| problem.said);
     let line = serde_json::json!({
         "phase": "local",
         "time_local": local_now(),
         "native": matches!(local, crate::local_openbot::LocalInstall::Native { .. }),
-        "held": local.held(),
+        "held": held,
         "installed": local.installed(),
         "root": local.root(),
+        // The status `desktop_status` answers the Status window and Settings → Computer with,
+        // less the app's own version and log folder, and the tray menu's first line.
+        "status": status,
+        "tray": crate::state_menu_item(held, crate::stop_under_way(shell)).0,
     });
     let mut stdout = std::io::stdout().lock();
     let _ = writeln!(stdout, "{line}");
@@ -268,7 +276,7 @@ fn run(license: &Path) -> Result<(), ()> {
     state(&host);
     let ready = started.and_then(|()| phase("ready", || ready(&shell)));
     if ready.is_ok() {
-        local_install(&shell);
+        local_install(&shell, &host);
     }
     let connected = ready.and_then(|()| match connect_asked() {
         Some(change) => phase("connect", || connect(&shell, change))

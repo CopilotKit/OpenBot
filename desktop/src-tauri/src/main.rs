@@ -11968,6 +11968,18 @@ impl DesktopStatus {
     /// its build and its log folder. Nothing of an installation here is read to answer.
     fn of_the_app_alone<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Self {
         DesktopStatus {
+            version: desktop_version(app),
+            log_folder: logging::folder(app)
+                .ok()
+                .map(|folder| folder.display().to_string()),
+            ..DesktopStatus::without_the_app()
+        }
+    }
+
+    /// Nothing known yet, and none of the app's own facts: what a caller with no app window (the
+    /// proof build's headless setup) fills in.
+    fn without_the_app() -> Self {
+        DesktopStatus {
             openbot_running: false,
             openbot_held: false,
             processes: Vec::new(),
@@ -11979,15 +11991,13 @@ impl DesktopStatus {
             unavailable: None,
             root: String::new(),
             app_port: None,
-            version: desktop_version(app),
+            version: String::new(),
             build: build_description(
                 env!("OPENBOT_BUILD_COMMIT"),
                 env!("OPENBOT_BUILD_BRANCH"),
                 env!("OPENBOT_BUILD_TIME").parse().unwrap_or_default(),
             ),
-            log_folder: logging::folder(app)
-                .ok()
-                .map(|folder| folder.display().to_string()),
+            log_folder: None,
             updating: false,
             stopping: false,
         }
@@ -12040,14 +12050,25 @@ fn read_native_desktop_status<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     host: &native_vnext::NativeHost,
 ) -> Result<DesktopStatus, Problem> {
-    let shell = app.state::<Shell>();
+    native_desktop_status(
+        &app.state::<Shell>(),
+        host,
+        DesktopStatus::of_the_app_alone(app),
+    )
+}
+
+/// What [`read_native_desktop_status`] adds to the app's own facts in `status`: the shell's.
+fn native_desktop_status(
+    shell: &Shell,
+    host: &native_vnext::NativeHost,
+    mut status: DesktopStatus,
+) -> Result<DesktopStatus, Problem> {
     let selected = shell.selected_root.lock().unwrap().clone();
     let root = host.root(selected.as_deref())?;
-    let mut status = DesktopStatus::of_the_app_alone(app);
     status.native = Some(true);
     status.root = root.display().to_string();
     status.updating = shell.updating.load(std::sync::atomic::Ordering::SeqCst);
-    status.stopping = stop_under_way(&shell);
+    status.stopping = stop_under_way(shell);
     #[cfg(any(
         all(target_os = "macos", target_arch = "aarch64"),
         all(target_os = "windows", target_arch = "x86_64")
