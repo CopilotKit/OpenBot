@@ -77,11 +77,7 @@ beforeAll(() => {
             ? await input.clone().text()
             : String(init?.body ?? "");
         writes.push(`${path} ${body}`);
-        const written = approvalWriteResponse(
-          input,
-          { method, body },
-          served,
-        );
+        const written = approvalWriteResponse(input, { method, body }, served);
         if (written) return written;
       }
       const fromInbox = approvalInboxResponse(input, served);

@@ -514,5 +514,38 @@ describe.skipIf(!asked)("Everything in Needs you has an answer", () => {
           await page.close();
         }
       }, 90_000);
+
+      test(`a link to an approval with no conversation (a morning brief's) opens All tasks on it, ready to answer, in ${engine}, ${theme}`, async () => {
+        waiting = ENTRIES.map((one) => one.id);
+        sent = [];
+        const browser = browsers.get(engine);
+        if (!browser) throw new Error(`no ${engine}`);
+        const page = await browser.newPage({
+          viewport: { width: 1280, height: 800 },
+          colorScheme: theme,
+          reducedMotion: "reduce",
+        });
+        page.on("pageerror", (error) => console.error(error));
+        try {
+          await page.goto(
+            `${origin}/chief-of-staff/tasks?entry=${encodeURIComponent(COMMIT_AGAIN.id)}&theme=${theme}`,
+          );
+          const row = page.locator(`[data-entry="${COMMIT_AGAIN.id}"]`);
+          const review = row.getByRole("button", {
+            name: `Review: ${COMMIT_AGAIN.title}`,
+          });
+          await review.waitFor({ timeout: 20_000 });
+          expect(await review.getAttribute("aria-expanded")).toBe("true");
+          await row.getByLabel("What it would send").waitFor();
+          await shoot(page, shot("5-all-tasks"));
+          await row.locator("button[data-decision=deny]").click();
+          await row.waitFor({ state: "detached" });
+          expect(sent).toContain(
+            `${approvalDecisionPath("commit-2")} ${JSON.stringify({ decision: "deny" })}`,
+          );
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
     }
 });

@@ -579,12 +579,10 @@ function AnswerHereRow({
       <BoardRow
         actions={actions}
         actionsBeside={compact}
-        detail={compact || open ? null : entry.detail}
+        // Why it asks: on All tasks under the title, in the sheet at the top of what opens.
+        detail={compact ? null : entry.detail}
         icon={compact ? <EntryBotOrb entry={entry} /> : entryIcon(entry)}
-        meta={[
-          ...(compact ? compactMeta(entry) : entryMeta(entry)),
-          failed,
-        ]}
+        meta={[...(compact ? compactMeta(entry) : entryMeta(entry)), failed]}
         more={more}
         onSelect={more ? toggle : undefined}
         open={open}

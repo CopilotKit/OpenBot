@@ -12,6 +12,7 @@ import { createRoot } from "react-dom/client";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
+import { ChiefOfStaffTasks } from "@/components/chief-of-staff/tasks-tab";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -28,8 +29,8 @@ import { queryClient } from "@/query-client";
  * The app's frame with a conversation that waits on an approval, and Needs you over it, as a page of
  * its own for needs-you-review-browser.test.tsx to bundle and load in a browser: the app's sidebar
  * (its Needs you row), the real conversation at `/channel/$channelId`, the real Needs you sheet the
- * app's frame draws (`_app.tsx`), and a page with no conversation at `/`. What the server holds comes
- * from the test.
+ * app's frame draws (`_app.tsx`), the Tasks list at `/chief-of-staff/tasks`, and a page with no
+ * conversation at `/`. What the server holds comes from the test.
  */
 setCurrentOrganization("default");
 
@@ -99,6 +100,16 @@ const router = createRouter({
           key={CONVERSATION.id}
           runtimeAgentId="general-assistant"
         />
+      ),
+    }),
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/chief-of-staff/tasks",
+      // The Tasks list's own list, as All tasks draws it under its header.
+      component: () => (
+        <main className="overflow-y-auto p-8" data-page="all-tasks">
+          <ChiefOfStaffTasks page={{ chiefOfStaff: null, off: null }} />
+        </main>
       ),
     }),
     createRoute({
