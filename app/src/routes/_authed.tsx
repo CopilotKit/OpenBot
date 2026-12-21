@@ -3,12 +3,13 @@ import { equalJitter } from "@openbot/shared/retry-wait";
 import type { QueryClient } from "@tanstack/react-query";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { LastConversationProvider } from "@/lib/sections";
 import { BotLookProvider } from "../components/agents/bot-look";
 import { AppOpenedReport } from "../components/auth/app-opened";
-import { UsagePixel } from "../components/auth/usage-pixel";
 import { BeingDeletedGate } from "../components/auth/being-deleted-page";
 import { HeldOutGate } from "../components/auth/company-sign-in-page";
 import { SignedOutWatch } from "../components/auth/signed-out-watch";
+import { UsagePixel } from "../components/auth/usage-pixel";
 import { WebPushKeeper } from "../components/delivery/web-push-keeper";
 import { OpenFromApp } from "../components/desktop/open-from-app";
 import { TeamFeaturesDialog } from "../components/edition/team-features-dialog";
@@ -457,7 +458,9 @@ function AuthedApp() {
           <ResumeAccountDeletion />
           {/* A link into an organization the person isn't in says so, with the way home, wherever it opens. */}
           <OtherOrganizationGate>
-            <Outlet />
+            <LastConversationProvider>
+              <Outlet />
+            </LastConversationProvider>
           </OtherOrganizationGate>
         </SkinBotLook>
       </CopilotProvider>

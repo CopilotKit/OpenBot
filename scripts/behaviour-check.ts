@@ -20,7 +20,7 @@
  * on one clock, a Thursday afternoon, whatever day it is really run on, and the check refuses to
  * start if any task's answer would change with the real day (`realDayDependence`).
  *
- *   bun scripts/behaviour-check.ts [--env-file .env] [--model claude-opus-5-5 ...]
+ *   bun scripts/behaviour-check.ts [--env-file .env] [--model claude-opus-5-6 ...]
  *     [--grader claude-sonnet-5-5] [--task <name> ...] [--effort high]
  *
  * Needs ANTHROPIC_API_KEY (yours, in the environment or the env file). About $1-2 a model.
@@ -205,7 +205,7 @@ if (!key) {
   console.error("Set ANTHROPIC_API_KEY, or pass --env-file with it.");
   process.exit(1);
 }
-const models = flag("model").length ? flag("model") : ["claude-opus-5-5"];
+const models = flag("model").length ? flag("model") : ["claude-opus-5-6"];
 const grader = flag("grader")[0] ?? "claude-sonnet-5-5";
 const effort = flag("effort")[0] ?? "high";
 const only = flag("task");

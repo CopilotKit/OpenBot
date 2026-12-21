@@ -13,10 +13,12 @@ import {
   createRootRoute,
   createRouter,
   RouterProvider,
+  useRouterState,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
+import { PluginsNavigation } from "@/components/plugins/plugins-navigation";
 import { TeamFeaturesDialog } from "@/components/edition/team-features-dialog";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import { NewOrganizationDialog } from "@/components/organizations/new-organization-dialog";
@@ -107,6 +109,15 @@ function conversation(id: string, summary: string): ChannelSummary {
   };
 }
 
+function PluginsTestPage() {
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  if (pathname === "/skills") return <PluginsNavigation active="skills" />;
+  if (pathname === "/connections") return <PluginsNavigation active="apps" />;
+  return null;
+}
+
 function renderNarrowApp(
   start = "/channel/models",
   /** A team's OpenBot, for somebody in two organizations who may create another. */
@@ -193,6 +204,7 @@ function renderNarrowApp(
         <SectionProvider>
           <SidebarProvider>
             <AppSidebar />
+            <PluginsTestPage />
             {/* The page's own Show sidebar button, which is how a narrow window opens the sheet. */}
             <SidebarToggle />
             <TeamFeaturesDialog />
@@ -240,7 +252,7 @@ test.each([
     /AI Model and Agent Framework/,
     "/channel/models",
   ],
-  ["Apps (Connections)", "link", /^Apps/, "/connections"],
+  ["Plugins", "link", /^Plugins$/, "/skills"],
   ["New conversation", "button", /^New conversation$/, "/channel/new"],
 ] as const)(
   "picking %s in the narrow sheet closes it and opens the page",
@@ -257,6 +269,37 @@ test.each([
  * Bots opens the Bots page, as every page the sheet opens does, and the sheet closes on it. Opened
  * again, the sheet is on the Bots panel, so the quick list is still a press away.
  */
+test("Plugins opens Skills and stays current when switching to Apps", async () => {
+  const app = renderNarrowApp();
+  const sheet = await app.openSheet();
+  await app.user.click(
+    await within(sheet).findByRole("link", { name: "Plugins" }),
+  );
+  await app.sheetCloses();
+  expect(app.router.state.location.pathname).toBe("/skills");
+  const tabs = app.view.getByRole("navigation", { name: "Plugins" });
+  expect(
+    within(tabs)
+      .getByRole("tab", { name: "Skills" })
+      .getAttribute("aria-selected"),
+  ).toBe("true");
+  await app.user.click(within(tabs).getByRole("tab", { name: "Apps" }));
+  expect(app.router.state.location.pathname).toBe("/connections");
+  expect(
+    within(tabs)
+      .getByRole("tab", { name: "Apps" })
+      .getAttribute("aria-selected"),
+  ).toBe("true");
+  const again = await app.openSheet();
+  expect(
+    within(again)
+      .getByRole("link", { name: "Plugins" })
+      .getAttribute("aria-current"),
+  ).toBe("page");
+  expect(within(again).queryByRole("link", { name: "Skills" })).toBeNull();
+  expect(within(again).queryByRole("link", { name: "Apps" })).toBeNull();
+});
+
 test("picking Bots in the narrow sheet closes it on the Bots page, and the sheet opens again on the Bots panel", async () => {
   const app = renderNarrowApp();
   const sheet = await app.openSheet();
@@ -286,18 +329,12 @@ test("picking Chats in the narrow sheet shows the Conversations panel there and 
   expect(app.router.state.location.pathname).toBe("/bots");
 });
 
-test("Settings in the account menu closes the sheet and opens Settings", async () => {
+test("the Settings rail link closes the narrow drawer and opens Settings", async () => {
   const app = renderNarrowApp();
   const sheet = await app.openSheet();
-  await app.user.click(
-    within(sheet).getByRole("button", { name: /Dana Fresh/ }),
-  );
-  // The menu opens over the sheet; opening it leaves the sheet where it is.
-  const menu = await app.view.findByRole("menu");
-  expect(app.view.getByRole("dialog", { name: "Sidebar" })).toBeTruthy();
-  await app.user.click(
-    within(menu).getByRole("menuitem", { name: "Settings" }),
-  );
+  const settings = within(sheet).getByRole("link", { name: "Settings" });
+  expect(settings.textContent?.trim()).toBe("");
+  await app.user.click(settings);
   await app.sheetCloses();
   expect(app.router.state.location.pathname).toBe("/settings");
 });
