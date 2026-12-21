@@ -142,6 +142,19 @@ describe("CSS loads nothing from another host", () => {
     ].filter((css) => cssWithoutOutsideLoads(css, own).includes("a.example"));
     expect(leaks).toEqual([]);
   });
+
+  test("a url() the browser reads as broken is written as none", () => {
+    for (const css of [
+      "fill:url(/a'b)",
+      "fill:url(/a b)",
+      "fill:url(/a(b)",
+      'fill:url("/a\n)',
+    ])
+      expect({ css, clean: cssWithoutOutsideLoads(css, own) }).toEqual({
+        css,
+        clean: "fill:none",
+      });
+  });
 });
 
 describe("a Mermaid diagram's source", () => {
