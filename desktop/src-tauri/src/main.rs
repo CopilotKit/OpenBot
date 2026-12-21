@@ -10027,10 +10027,12 @@ fn window_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) -
         && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
         && is_owned_app_origin(app, url)
     {
-        if app_makes_room_for_window_buttons(&cleanup_root(
-            &app.state::<Shell>(),
-            &stack::default_root(),
-        )) {
+        if native_build_selected(app)
+            || app_makes_room_for_window_buttons(&cleanup_root(
+                &app.state::<Shell>(),
+                &stack::default_root(),
+            ))
+        {
             WindowPage::OwnedApp
         } else {
             WindowPage::LocalApp
@@ -10048,6 +10050,9 @@ the sidebar's name. Releases before that change (v0.2.0 among them) do not have 
 system's title bar. Every release that runs its server in a container (v0.3.0 on) has it, and this
 app runs no other, so the deployment's Compose file answers: the app's source is in the server
 image, not on disk.
+
+A Self-Contained build is not asked (`window_page`): it shows only the OpenBot it ships with, which
+makes the room, and its folder has no Compose file.
 */
 fn app_makes_room_for_window_buttons(root: &Path) -> bool {
     root.join("docker-compose.yml").is_file() && !deployment::predates_containers(root)
@@ -20058,6 +20063,41 @@ mod tests {
         std::fs::write(root.join("docker-compose.yml"), "services:\n  server: {}\n").unwrap();
         assert!(app_makes_room_for_window_buttons(&root));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The Self-Contained build's own OpenBot gets the overlay title bar Regular's does. Its folder
+    /// has no Compose file to answer for the page's styles, so it got the system's title bar, with
+    /// "OpenBot" beside the window's buttons and a line under it. Where Self-Contained builds are
+    /// made, as the other native tests.
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    #[test]
+    fn a_self_contained_builds_openbot_gets_the_overlay_title_bar() {
+        let page: tauri::Url = "http://127.0.0.1:49310/".parse().unwrap();
+        let shown_on = |host: Result<Option<native_vnext::NativeHost>, Problem>| {
+            let root = test_support::temp_root("titlebar-self-contained");
+            std::fs::create_dir_all(&root).unwrap();
+            let shell = Shell::default();
+            assert!(shell.native_host.set(host).is_ok());
+            *shell.selected_root.lock().unwrap() = Some(root.clone());
+            let app = tauri::test::mock_builder()
+                .manage(shell)
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .unwrap();
+            // As `show_native_openbot` trusts the native front's origin.
+            trust_window_origin(app.handle(), page.as_str());
+            let shown = window_page(app.handle(), &page);
+            let _ = std::fs::remove_dir_all(&root);
+            shown
+        };
+        // Regular, in a folder without a Compose file: an OpenBot older than the overlay.
+        assert_eq!(shown_on(Ok(None)), WindowPage::LocalApp);
+        assert_eq!(
+            shown_on(Ok(Some(native_vnext::testing::host("embedded-postgres")))),
+            WindowPage::OwnedApp
+        );
     }
 
     /// Every release whose server runs in a container makes the room, which is what lets the
