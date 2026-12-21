@@ -1765,8 +1765,8 @@ pub fn database_checked<R: tauri::Runtime>(
 
 /**
 Check the installation's database after a Start, as it came up or as a failed Start left it, on a
-thread of its own: the engine may be slow, and Start never waits on it. The installation this app
-runs now (`Shell::containers`); none when nothing runs from here.
+thread of its own: the engine may be slow, and Start never waits on it. The OpenBot this app runs
+now, however it runs (`LocalOpenBot::database_health`); none when nothing runs from here.
 
 Not in the shell's unit tests, whose fake engines record every command they are given in an order
 those tests assert: the check itself runs against a real engine in `upgrade::real_release`.
@@ -1775,26 +1775,18 @@ pub fn check_database<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if cfg!(test) {
         return;
     }
-    let Some(shell) = app.try_state::<crate::Shell>() else {
+    if app.try_state::<crate::Shell>().is_none() {
         return;
-    };
-    let Some((root, address)) = shell.containers.try_lock().ok().and_then(|containers| {
-        containers
-            .as_ref()
-            .map(|deployment| (deployment.root.clone(), deployment.address.clone()))
-    }) else {
-        return;
-    };
+    }
     let app = app.clone();
+    // On the thread too: Stop holds what `local` reads while it waits on the engine.
     let checking = std::thread::Builder::new()
         .name("openbot-database-health".into())
         .spawn(move || {
-            let health = openbot_desktop_lib::database_health::check(
-                &address,
-                &root,
-                std::time::SystemTime::now(),
-            );
-            database_checked(&app, &health);
+            let health = app.state::<crate::Shell>().local().database_health();
+            if let Some(health) = health {
+                database_checked(&app, &health);
+            }
         });
     if let Err(error) = checking {
         log::warn!("[database] the health check could not start: {error}");

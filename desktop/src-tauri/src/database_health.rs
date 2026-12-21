@@ -304,7 +304,7 @@ fn rfc3339(at_ms: u64) -> String {
 /// stopped) is judged by what was kept alone.
 pub fn check(engine: &Address, root: &Path, now: SystemTime) -> Health {
     let now_ms = millis(now);
-    let mut record = Record::read(root);
+    let record = Record::read(root);
     let container = crate::stack::service_containers(engine, root, ASKED_WITHIN, &["postgres"])
         .ok()
         .and_then(|containers| {
@@ -312,18 +312,34 @@ pub fn check(engine: &Address, root: &Path, now: SystemTime) -> Health {
                 .into_iter()
                 .find(|container| container.service == "postgres")
         });
-    let mut found = Vec::new();
-    if container.is_some() {
+    let log = container.as_ref().and_then(|_| {
         let since = rfc3339(record.since_ms(now_ms));
-        if let Some(log) =
-            crate::stack::service_log_since(engine, root, "postgres", &since, ASKED_WITHIN)
-        {
-            found = crashes_in(&log, now_ms);
-        }
-    }
+        crate::stack::service_log_since(engine, root, "postgres", &since, ASKED_WITHIN)
+    });
+    judged(root, record, container.as_ref(), log.as_deref(), now_ms)
+}
+
+/**
+Check native Self-Contained's database, which runs as a process of this app with no container and
+no engine: by Postgres's own log alone (`native_log`), whose lines are dated as Compose dates a
+container's, with what earlier checks kept. The window and the record are the containers' own.
+*/
+pub fn check_log(root: &Path, log: Option<&str>, now: SystemTime) -> Health {
+    judged(root, Record::read(root), None, log, millis(now))
+}
+
+/// The crashes in `log` kept beside `record`'s, and the database judged by them and `container`.
+fn judged(
+    root: &Path,
+    mut record: Record,
+    container: Option<&ServiceContainer>,
+    log: Option<&str>,
+    now_ms: u64,
+) -> Health {
+    let found = log.map_or_else(Vec::new, |log| crashes_in(log, now_ms));
     record.keep(found, now_ms);
     record.write(root);
-    judge(container.as_ref(), &record.crashes)
+    judge(container, &record.crashes)
 }
 
 /// Repair succeeded at `now`: the window starts again there, and nothing before it counts.
@@ -383,6 +399,54 @@ mod tests {
             oom_killed,
             restarts,
         }
+    }
+
+    /**
+    FOUND ON A NATIVE START. Native Self-Contained's Postgres is a process of this app, with no
+    container and no engine, and its log went nowhere, so its health was never checked: a crash
+    loop went unseen. Its output now goes to its log under the installation (`native_log`), and the
+    check reads it there. What Postgres 17 really printed (`CAPTURED`, without the engine's stamps),
+    as it reaches that log, is three crash restarts; a check again reads none twice.
+    */
+    #[test]
+    fn a_native_database_s_crashes_are_read_from_its_own_log() {
+        let root = std::env::temp_dir().join(format!(
+            "openbot-native-health-{}-{}",
+            std::process::id(),
+            rand::random::<u32>()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let log = crate::native_log::Log::open(&root, crate::native_log::Part::Postgres).unwrap();
+        for line in CAPTURED.lines() {
+            // What Postgres itself printed: the line without the engine's stamp in front.
+            let printed = line.split_once(' ').map_or("", |(_, printed)| printed);
+            log.write_line(printed.as_bytes()).unwrap();
+            // Lines a moment apart, as a crash restart's are.
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let read = || {
+            crate::native_log::text(&root, crate::native_log::Part::Postgres, 1 << 20)
+                .expect("the native database's log")
+        };
+        let health = check_log(&root, Some(&read()), SystemTime::now());
+        assert_eq!(
+            health,
+            Health {
+                cause: Cause::Killed,
+                crashes: 3,
+                signal: Some(9),
+                container_restarts: 0
+            }
+        );
+        assert!(health.crash_looping());
+        assert_eq!(
+            check_log(&root, Some(&read()), SystemTime::now()).crashes,
+            3,
+            "a crash read again is counted once"
+        );
+        // No log at all (a database that never started) is judged by what was kept.
+        assert_eq!(check_log(&root, None, SystemTime::now()).crashes, 3);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     /// The log reader against what Postgres 17 really writes: three crash restarts, the first after

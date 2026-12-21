@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use openbot_desktop_lib::{
     ai_connection::{self, Change, Installation, Settlement},
-    engine,
+    database_health, engine,
     problem::Problem,
     stack, troubleshooting,
 };
@@ -144,7 +144,7 @@ impl LocalOpenBot {
     }
 }
 
-// Logs (audit seam S7).
+// Logs and the database's health (audit seams S7 and S10).
 
 impl Shell {
     /**
@@ -202,6 +202,43 @@ pub(crate) fn native_logs(root: &Path) -> troubleshooting::Local {
         server_log: native_log::text(root, Part::OpenBot, troubleshooting::NATIVE_TAIL_BYTES),
         own_logs: native_log::tails(root, troubleshooting::NATIVE_TAIL_BYTES),
     }
+}
+
+impl LocalOpenBot {
+    /// Its database's health now (`database_health`): Regular's by its Postgres container and that
+    /// container's log, native's by its Postgres process's own log. None when it doesn't run.
+    pub(crate) fn database_health(&self) -> Option<database_health::Health> {
+        let now = std::time::SystemTime::now();
+        match self {
+            LocalOpenBot::Regular { root, address } => {
+                Some(database_health::check(address, root, now))
+            }
+            #[cfg(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(target_os = "windows", target_arch = "x86_64")
+            ))]
+            LocalOpenBot::Native { root } => Some(native_database_health(root, now)),
+            LocalOpenBot::None => None,
+        }
+    }
+}
+
+/// A native installation's database health at `root`, by its Postgres's own log, all of it that
+/// is kept (`native_log::MAX_BYTES`, and the one set aside).
+#[cfg_attr(
+    not(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )),
+    allow(dead_code)
+)]
+pub(crate) fn native_database_health(
+    root: &Path,
+    now: std::time::SystemTime,
+) -> database_health::Health {
+    use openbot_desktop_lib::native_log::{self, Part};
+    let log = native_log::text(root, Part::Postgres, 2 * native_log::MAX_BYTES);
+    database_health::check_log(root, log.as_deref(), now)
 }
 
 /// What a page asking for OpenBot here is told when it doesn't run.
@@ -673,5 +710,48 @@ mod logs_and_health_tests {
             .unwrap();
         assert!(provider.contains("You've hit your limit"), "{provider}");
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    /**
+    FOUND ON A NATIVE START. The database's health after Start read only a Postgres container, so
+    native Self-Contained's database, a process of this app, was never checked. Its health now comes
+    from its own log: a backend Postgres killed with SIGKILL, as Postgres 17 logs it, is seen.
+    */
+    #[test]
+    fn native_database_health_sees_a_crash_in_its_own_log() {
+        let healthy = printed(
+            "native-health-healthy",
+            &[(
+                Part::Postgres,
+                "LOG:  database system is ready to accept connections",
+            )],
+        );
+        let now = std::time::SystemTime::now();
+        assert_eq!(
+            native_database_health(&healthy, now),
+            database_health::Health::healthy()
+        );
+        let crashed = printed(
+            "native-health-crashed",
+            &[
+                (
+                    Part::Postgres,
+                    "2026-12-21 11:00:03.010 PST [81] LOG:  server process (PID 94) was terminated by signal 9: Killed",
+                ),
+                (
+                    Part::Postgres,
+                    "2026-12-21 11:00:03.010 PST [81] LOG:  terminating any other active server processes",
+                ),
+                (
+                    Part::Postgres,
+                    "2026-12-21 11:00:03.011 PST [81] LOG:  all server processes terminated; reinitializing",
+                ),
+            ],
+        );
+        let health = native_database_health(&crashed, now);
+        assert_eq!(health.cause, database_health::Cause::Killed, "{health:?}");
+        assert_eq!((health.crashes, health.signal), (1, Some(9)));
+        let _ = std::fs::remove_dir_all(healthy);
+        let _ = std::fs::remove_dir_all(crashed);
     }
 }

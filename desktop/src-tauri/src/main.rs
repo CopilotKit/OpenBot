@@ -6451,6 +6451,8 @@ async fn start_stack<R: tauri::Runtime>(
             })
             .await;
             ask_status_window_to_read(&status_app);
+            // The database, as it came up or as Start left it, as after Regular's Start.
+            desktop_telemetry::check_database(&status_app);
             return started.map_err(|error| {
                 Problem::with("Native OpenBot Start failed.", error.to_string())
             })?;

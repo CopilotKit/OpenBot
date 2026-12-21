@@ -254,8 +254,11 @@ fn run(license: &Path) -> Result<(), ()> {
             .and_then(|()| phase("ready", || self::ready(&shell))),
         None => Ok(()),
     });
+    let checked = connected.and_then(|()| check_health(&shell, "health"));
     hold();
-    let connected = connected.and_then(|()| save_logs(&shell));
+    let connected = checked
+        .and_then(|()| check_health(&shell, "health-after-hold"))
+        .and_then(|()| save_logs(&shell));
     // Whatever Start did, stop what it started before this process exits.
     let stopped = phase("stop", || stop(&shell));
     connected.and(stopped)
@@ -326,6 +329,22 @@ fn connect(shell: &Shell, given: String) -> Result<(), Problem> {
         settled.restarted_server
     );
     Ok(())
+}
+
+/// `OPENBOT_NATIVE_SETUP_HEALTH`: check the database's health as Start's check does
+/// (`LocalOpenBot::database_health`), and log what it found.
+fn check_health(shell: &Shell, name: &str) -> Result<(), ()> {
+    if std::env::var_os("OPENBOT_NATIVE_SETUP_HEALTH").is_none() {
+        return Ok(());
+    }
+    phase(name, || {
+        let health = shell
+            .local()
+            .database_health()
+            .ok_or_else(|| Problem::refusal("No OpenBot runs here to check."))?;
+        log::info!("[headless] database health: {health:?}");
+        Ok(())
+    })
 }
 
 /// `OPENBOT_NATIVE_SETUP_LOGS`: save troubleshooting logs to that file, as Save logs gathers what
