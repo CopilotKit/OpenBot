@@ -189,6 +189,27 @@ describe("CSS loads nothing from another host", () => {
       }).toEqual({ value, clean: "background-image:none" });
   });
 
+  // Read once from start to end: read again at every level, this took half a minute and then
+  // overflowed the stack, with the page frozen while it did.
+  test("picture functions nested thousands deep are read in one pass", () => {
+    const nested = (address: string) =>
+      `background-image:${"image-set(".repeat(4_000)}"${address}"${" 1x)".repeat(4_000)}`;
+    const started = performance.now();
+    expect(cssWithoutOutsideLoads(nested("/a.png"), own)).toBe(
+      nested("/a.png"),
+    );
+    expect(cssWithoutOutsideLoads(nested("https://a.example/x"), own)).toBe(
+      "background-image:none",
+    );
+    expect(
+      cssWithoutOutsideLoads(
+        `background-image:${"image-set(".repeat(4_000)}`,
+        own,
+      ),
+    ).toBe("background-image:none");
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   test("custom properties elsewhere and pictures of ours stay", () => {
     for (const css of [
       "fill:var(--ink);width:calc(var(--w) * 2);font-family:var(--face, serif)",
