@@ -16,6 +16,8 @@ GUEST_ROOT = "/opt/openbot-managed-stock"
 ASSET_DIR = "/usr/lib/openbot-vnext-qemu"
 SERVICE = "openbot-managed-computer.service"
 CGROUP = "/sys/fs/cgroup/openbotvnext.slice/#{SERVICE}"
+HOST_SHARE_SERVICE = "openbot-vnext-host-share.service"
+HOST_SHARE_FEATURE = "openbot-vnext.host-share"
 BPFT = "/usr/sbin/bpftool"
 PINS = '/sys/fs/bpf/openbot-vnext/${INVOCATION_ID}'
 HOOKS = {
@@ -141,6 +143,9 @@ Dir.mktmpdir(".openbot-guest-", File.dirname(output)) do |temporary|
         abort "The guest data helper failed to compile." unless system(clang, *reporter_flags, data_source, "-o", data_helper)
         install(root, "#{ASSET_DIR}/guest-data", File.binread(data_helper), mode: 0o755)
         install(root, "/etc/systemd/system/openbot-vnext-guest-data.service", File.binread(File.join(__dir__, "guest-data.service")))
+        install(root, "#{ASSET_DIR}/host-share-agent.py", File.binread(File.join(__dir__, "host-share-agent.py")), mode: 0o755)
+        install(root, "/etc/systemd/system/#{HOST_SHARE_SERVICE}", File.binread(File.join(__dir__, "host-share.service")))
+        install(root, "/usr/lib/sysusers.d/openbot-host-share.conf", File.binread(File.join(__dir__, "host-share.sysusers")))
     end
     install(root, "/etc/systemd/system/#{SERVICE}.d/20-vnext-guest-policy.conf", guest_policy_dropin(recorder_ports, split_data))
     assets = Dir.glob("**/*", base: root).sort.select { |path| File.file?(File.join(root, path)) }
@@ -150,7 +155,11 @@ Dir.mktmpdir(".openbot-guest-", File.dirname(output)) do |temporary|
         "recorderLoopbackPorts" => recorder_ports,
         "files" => assets.to_h { |path| [path, Digest::SHA256.file(File.join(root, path)).hexdigest] }
     }
-    manifest["guestDataLayout"] = 1 if split_data
+    if split_data
+        manifest["guestDataLayout"] = 1
+        manifest["features"] = [HOST_SHARE_FEATURE]
+        manifest["enableUnits"] = [HOST_SHARE_SERVICE]
+    end
     install(root, "#{ASSET_DIR}/manifest.json", JSON.pretty_generate(manifest) + "\n")
     File.rename(root, output)
 end

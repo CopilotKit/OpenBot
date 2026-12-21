@@ -1,0 +1,16 @@
+[Unit]
+Description=OpenBot Desktop vNext host folder share agent
+Wants=systemd-sysusers.service
+After=systemd-sysusers.service
+
+[Service]
+Type=simple
+ExecStartPre=/usr/sbin/modprobe -a 9pnet_fd 9p
+ExecStart=/usr/bin/python3 -I /usr/lib/openbot-vnext-qemu/host-share-agent.py
+Restart=always
+RestartSec=1
+Delegate=memory pids
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target
