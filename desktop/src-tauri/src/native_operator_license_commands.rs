@@ -174,6 +174,62 @@ pub(super) fn obtain_evaluation_license(
     result
 }
 
+/**
+The licence scv1 holds for the stack its installation at `scv1` recorded, carried into this native
+installation unchanged: the same token, so the same organization, start and end. The CLI keeps it in
+the stack's `setup.json`, or in `renewal.json` while a renewal it saved hasn't been applied yet,
+which is then the newer one. A licence that has ended is renewed from CopilotKit as the CLI's own
+`local renew` renews it. None when scv1 holds none, or CopilotKit didn't renew it: the account step
+then asks, as on any first run.
+*/
+pub(super) fn carry_scv1_licence(
+    root: &Path,
+    verifier: &Verifier,
+    scv1: &Path,
+) -> Result<Option<Status>, Problem> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Held {
+        license_token: String,
+        #[serde(default)]
+        state: Option<String>,
+    }
+    let Some(dir) = openbot_desktop_lib::local_eval_state::read(scv1, None)
+        .and_then(|state| openbot_desktop_lib::local_update::stack_dir(&state.stack))
+    else {
+        return Ok(None);
+    };
+    let held = |file: &str| {
+        std::fs::read(dir.join(file))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Held>(&bytes).ok())
+    };
+    let token = match held("renewal.json") {
+        Some(renewal) if renewal.state.as_deref() == Some("pending") => renewal.license_token,
+        _ => match held("setup.json") {
+            Some(setup) => setup.license_token,
+            None => return Ok(None),
+        },
+    };
+    let token = Zeroizing::new(token.trim().to_owned());
+    match verifier.import(root, token.clone(), None) {
+        Ok(status) => {
+            log::info!("[scv1 move] the licence from the previous OpenBot carried over");
+            Ok(Some(status))
+        }
+        Err(refused) => {
+            log::info!(
+                "[scv1 move] the previous OpenBot's licence didn't import ({}); renewing it",
+                refused.said
+            );
+            match obtain_evaluation_license(root, verifier, Some(&token), None, "scv1-move")? {
+                Obtained::Imported(status) => Ok(Some(status)),
+                Obtained::Blocked(_) => Ok(None),
+            }
+        }
+    }
+}
+
 fn blocked_problem(reason: &str) -> Problem {
     Problem::refusal(match reason {
         "authentication_required" => "Sign in again, then try again.",

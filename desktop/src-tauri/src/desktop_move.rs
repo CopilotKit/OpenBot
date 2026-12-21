@@ -409,8 +409,8 @@ struct Step {
     progress: Option<f64>,
 }
 
-struct Told<R: tauri::Runtime> {
-    app: tauri::AppHandle<R>,
+pub(crate) struct Told<R: tauri::Runtime> {
+    pub(crate) app: tauri::AppHandle<R>,
 }
 
 impl<R: tauri::Runtime> moving::Progress for Told<R> {
@@ -962,7 +962,12 @@ from here, so they are not counted. Nor is the server's figure for its data (`st
 in one of those, and counting it would promise space the result can't measure.
 */
 fn parts<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<PathBuf> {
-    let root = root(app);
+    parts_at(&root(app))
+}
+
+/// [`parts`] of the installation at `root`.
+pub(crate) fn parts_at(root: &Path) -> Vec<PathBuf> {
+    let root = root.to_path_buf();
     let mut parts = uninstall::installation_parts(&root, dirs::home_dir().as_deref());
     parts.extend(own_machine_disks());
     parts.extend(own_podman::parts(
@@ -974,7 +979,7 @@ fn parts<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<PathBuf> {
 
 /// Where OpenBot ran Podman's installer from: the downloads folder of the installation at `root`,
 /// and of the default one, which is where setup installs the engine from.
-fn downloads(root: &Path) -> Vec<PathBuf> {
+pub(crate) fn downloads(root: &Path) -> Vec<PathBuf> {
     vec![
         openbot_desktop_lib::acquire::download_dir(root),
         openbot_desktop_lib::acquire::download_dir(&stack::default_root()),

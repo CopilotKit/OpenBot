@@ -61,6 +61,14 @@ import {
   ProviderPicker,
   recordedModel,
 } from "./ProviderPicker";
+import {
+  type Scv1Carried,
+  Scv1Carry,
+  scv1Choice,
+  Scv1MoveRun,
+  type Scv1Pending,
+  scv1Pending,
+} from "./Scv1Move";
 import { Lockup, Sections, SetupRail } from "./Sections";
 import { SetupPage } from "./SetupPage";
 import {
@@ -480,6 +488,22 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
   >(null);
   const nativeStartInFlight = useRef(false);
   const nativeStartAskedFromStatus = useRef(false);
+  /*
+   * The OpenBot installed before (Docker or Podman), moved here by the first launch that finds it,
+   * with no question (`Scv1Move`): its licence and AI carried over once this one is prepared, then
+   * Start on its AI, then the move. Null once there is none, or it is done.
+   */
+  const [scv1, setScv1] = useState<Scv1Pending | null>(null);
+  const [scv1Carried, setScv1Carried] = useState<Scv1Carried | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void scv1Pending().then((found) => {
+      if (alive) setScv1(found);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [localStack, setLocalStack] = useState<string | null>(null);
   const [localConnected, setLocalConnected] = useState(false);
   // A relaunch found a connected stack it may start.
@@ -1731,6 +1755,22 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     });
   }, [installAskedFor, checkingResume, running, root]);
 
+  // The earlier OpenBot's AI, carried over: Start on it at the AI step, with nothing to ask, as a
+  // choice made there starts it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the AI step comes up.
+  useEffect(() => {
+    if (!scv1 || !nativeAccount || step !== "model" || nativeLaunch) return;
+    const choice = scv1Choice(scv1Carried);
+    if (!choice) return;
+    const recorded = invoke("record_ai_connection_chosen", {
+      root: root.trim(),
+    }).catch((error) => console.warn("record_ai_connection_chosen", error));
+    chosenModel.current = choice;
+    setModel(choice);
+    setStep("connect");
+    void recorded.then(() => startNative(choice));
+  }, [scv1, nativeAccount, step, scv1Carried]);
+
   // Quit outranks every screen: the app is closing, whatever was on it.
   const quitting = useQuitStatus(false);
   if (quitting) return <ShuttingDown status={quitting} />;
@@ -1973,6 +2013,17 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
       setSteps([]);
       setStep("model");
     };
+    // The earlier OpenBot's licence and AI come over before the account step, which then passes
+    // by itself; until this one is prepared, there is nowhere to put them.
+    if (scv1 && !scv1Carried && preparation?.status !== "failed") {
+      return preparation?.status === "complete" ? (
+        <Scv1Carry root={scv1.root} onDone={setScv1Carried} />
+      ) : (
+        <SetupPage heading="Bringing over your earlier OpenBot">
+          <SetupProgress steps={steps} />
+        </SetupPage>
+      );
+    }
     // Native Self-Contained signs in for its evaluation licence as Regular does. Pasting an
     // operator-issued licence is the secondary choice on that step.
     return (
@@ -2078,6 +2129,21 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     );
   }
 
+  if (nativeAccount && step === "connect" && nativeLaunch?.at === "ready" && scv1)
+    return (
+      <Scv1MoveRun
+        root={scv1.root}
+        starting={steps}
+        onDone={() => {
+          setSteps([]);
+          setScv1(null);
+        }}
+        onStartFresh={() => {
+          setSteps([]);
+          setScv1(null);
+        }}
+      />
+    );
   if (nativeAccount && step === "connect" && nativeLaunch) {
     return (
       <SetupPage

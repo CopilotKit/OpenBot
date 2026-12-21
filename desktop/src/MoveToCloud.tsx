@@ -352,16 +352,19 @@ export function moveOffered(offer: MoveOffer | null): offer is MoveOffer {
 }
 
 type StageState = "pending" | "running" | "done" | "failed";
-type Stages = Record<MoveStage, { state: StageState; progress?: number }>;
+export type Stages = Record<
+  MoveStage,
+  { state: StageState; progress?: number }
+>;
 
-function freshStages(): Stages {
+export function freshStages(): Stages {
   return Object.fromEntries(
     MOVE_STAGES.map(({ stage }) => [stage, { state: "pending" }]),
   ) as Stages;
 }
 
 /** One event applied: a stage that runs or is done means every stage before it is done. */
-function advance(stages: Stages, event: MoveProgress): Stages {
+export function advance(stages: Stages, event: MoveProgress): Stages {
   const at = MOVE_STAGES.findIndex(({ stage }) => stage === event.stage);
   if (at === -1) return stages;
   const next = { ...stages };
@@ -376,7 +379,7 @@ function advance(stages: Stages, event: MoveProgress): Stages {
 }
 
 /** Where a failed move stopped: the stage running then, or the first one not done. */
-function stopped(stages: Stages): Stages {
+export function stopped(stages: Stages): Stages {
   const running = MOVE_STAGES.find(
     ({ stage }) => stages[stage].state === "running",
   );
@@ -387,8 +390,12 @@ function stopped(stages: Stages): Stages {
   return { ...stages, [first.stage]: { state: "failed" } };
 }
 
-function stageRows(stages: Stages): Progress[] {
-  return MOVE_STAGES.map(({ stage, label }) => {
+/** The rows for `stages`, labelled and listed as `labels` gives them. */
+export function stageRows(
+  stages: Stages,
+  labels: readonly { stage: MoveStage; label: string }[] = MOVE_STAGES,
+): Progress[] {
+  return labels.map(({ stage, label }) => {
     const { state, progress } = stages[stage];
     const share =
       state === "running" && progress != null

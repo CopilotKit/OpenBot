@@ -13,6 +13,7 @@ mod desktop_move;
 mod desktop_onepassword;
 mod desktop_page;
 mod desktop_reload;
+mod desktop_scv1_move;
 mod desktop_stall;
 mod desktop_status;
 mod desktop_telemetry;
@@ -8621,6 +8622,16 @@ fn saved_start_environment<R: tauri::Runtime>(
         }
         Err(error) => return Err(Problem::with(RESTART_NEEDS_START, error)),
     };
+    start_environment_with(app, root, &host_token)
+}
+
+/// `saved_start_environment` with the host token given: the credentials Start kept, the ports and
+/// pinned settings from `.env`, the app broker's settings, and `host_token`.
+fn start_environment_with<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    root: &Path,
+    host_token: &str,
+) -> Result<stack::Secrets, Problem> {
     let handed: Vec<&str> = openbot_desktop_lib::vault::SECRETS
         .into_iter()
         .filter(|key| *key != openbot_desktop_lib::saved_intent::COMPATIBLE_CREDENTIAL)
@@ -8646,7 +8657,7 @@ fn saved_start_environment<R: tauri::Runtime>(
         credentials,
         &settings,
         &ports,
-        &host_token,
+        host_token,
     ))
 }
 
@@ -18272,6 +18283,12 @@ fn main() {
             desktop_move::move_to_cloud,
             desktop_move::cancel_move,
             desktop_move::open_moved_cloud,
+            // The move from the OpenBot installed before (scv1) into this one. See
+            // `desktop_scv1_move`.
+            desktop_scv1_move::scv1_move_pending,
+            desktop_scv1_move::scv1_move_carry,
+            desktop_scv1_move::scv1_move_run,
+            desktop_scv1_move::scv1_move_start_fresh,
         ])
         // A packaged application is not a browser tab. Left alone, WebView2 answers a right-click
         // with Back, Refresh, Save as and Print: Back walks the window out of OpenBot with nothing

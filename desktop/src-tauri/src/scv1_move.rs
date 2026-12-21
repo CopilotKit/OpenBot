@@ -1,0 +1,473 @@
+/*!
+The move from OpenBot's Docker/Compose desktop mode (scv1, "Regular", shipped up to 1.2.25) into
+native Self-Contained (scv2) on the same computer, as native Self-Contained's first launch runs it
+by itself.
+
+It is the move to OpenBot Cloud (`move_to_cloud::run`) with the OpenBot Self-Contained server on this
+computer as the destination: the same export from scv1's server, the same import, the same
+verification, and nothing removed unless verification says `matches`. What is scv1→scv2 only is
+here, and is small:
+
+- `find`: the scv1 installation on this computer, if there is one and it hasn't moved yet.
+- `Journal`: how far a move got, so a move cut short goes on from there at the next launch. Each
+  step is safe to do again: the licence and credentials are copied only where scv2 has none, a
+  repeated import adds only what isn't there yet (`moves.yaml`), and the cleanup removes only what
+  is still there.
+- `carry_credentials`: the AI keys and sign-ins scv1 keeps as plain files and in its credential
+  store, copied into scv2's (`vault`, the same store on both sides: owner-only files on a Mac,
+  DPAPI on Windows), so the AI works without entering anything again.
+- `chosen_connection`: the AI connection scv1 last started with, as the setup window would choose
+  it, so scv2 starts on it.
+
+Licence carry-over is `native_operator_license_commands::carry_scv1_licence`; waking scv1's engine,
+starting it at this app's release and removing it afterwards are the app's existing Regular code
+(`desktop_scv1_move`).
+*/
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::problem::Problem;
+use crate::saved_intent::{ModelIntent, SavedIntent};
+
+/// The journal's file, in the move's own folder beside scv2's data (`Journal::folder`).
+pub const JOURNAL: &str = "scv1-move.json";
+
+/// The scv1 installation found on this computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    /// Its folder: `~/OpenBot` unless the person chose another.
+    pub root: PathBuf,
+}
+
+/**
+The scv1 installation among `candidates` (the folder the app last started, then the default one),
+when one is there and has not moved: a folder an app installed OpenBot into, or started it from
+(`preparation::installed_before`). A native installation never has those records, and a folder the
+move removed has nothing left.
+*/
+pub fn find(candidates: &[PathBuf]) -> Option<Found> {
+    candidates
+        .iter()
+        .filter(|root| root.is_absolute())
+        .find(|root| crate::preparation::installed_before(root))
+        .map(|root| Found { root: root.clone() })
+}
+
+/// One step of the move, in order. Each is recorded once done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Step {
+    /// The licence scv1 holds, in scv2's licence store.
+    Licence,
+    /// The AI keys and sign-ins, in scv2's credential store.
+    Credentials,
+    /// The import into scv2 verified `matches`: from here the move has happened.
+    Moved,
+    /// scv1 removed from this computer.
+    Removed,
+}
+
+/// How far the move from `source` got. Kept in `Journal::folder`, written whole or not at all.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Journal {
+    /// The scv1 folder being moved.
+    #[serde(default)]
+    pub source: Option<PathBuf>,
+    /// The steps done.
+    #[serde(default)]
+    pub done: Vec<Step>,
+    /// What the cleanup couldn't remove, in plain words: said once, and never tried again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_behind: Vec<String>,
+    /// The person chose Start fresh when scv1's engine wouldn't start: scv1 stays as it is, and
+    /// no launch moves it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub started_fresh: bool,
+}
+
+/**
+The scv1 installation to move at this launch: the one `find` finds among `candidates`, unless the
+journal in `folder` says this one already moved and was removed, or the person chose Start fresh.
+*/
+pub fn pending(candidates: &[PathBuf], folder: &Path) -> Option<Found> {
+    let found = find(candidates)?;
+    let journal = Journal::read(folder);
+    let settled = journal.source.as_deref() == Some(found.root.as_path())
+        && (journal.started_fresh || journal.has(Step::Removed));
+    (!settled).then_some(found)
+}
+
+impl Journal {
+    /// The move's folder: beside scv2's data folder (`…/OpenBot/Migration`), never inside the
+    /// scv1 folder the cleanup removes, nor inside scv2's own.
+    pub fn folder(native_data: &Path) -> PathBuf {
+        native_data
+            .parent()
+            .unwrap_or(native_data)
+            .join("Migration")
+    }
+
+    /// What is on record in `folder`. A file that can't be read is a move not yet begun.
+    pub fn read(folder: &Path) -> Journal {
+        std::fs::read(folder.join(JOURNAL))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    /// The journal for a move from `source`: the one on record when it is for the same folder,
+    /// else a new one.
+    pub fn for_source(folder: &Path, source: &Path) -> Journal {
+        let kept = Journal::read(folder);
+        if kept.source.as_deref() == Some(source) {
+            kept
+        } else {
+            Journal {
+                source: Some(source.to_path_buf()),
+                ..Journal::default()
+            }
+        }
+    }
+
+    pub fn has(&self, step: Step) -> bool {
+        self.done.contains(&step)
+    }
+
+    /// `step` done, kept in `folder` before anything goes on.
+    pub fn record(&mut self, folder: &Path, step: Step) -> std::io::Result<()> {
+        if !self.has(step) {
+            self.done.push(step);
+            self.done.sort();
+        }
+        self.write(folder)
+    }
+
+    pub fn write(&self, folder: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(folder)?;
+        let path = folder.join(JOURNAL);
+        let partial = folder.join(format!("{JOURNAL}.partial"));
+        std::fs::write(&partial, serde_json::to_vec_pretty(self)?)?;
+        std::fs::rename(&partial, &path)
+    }
+}
+
+/// The credentials, by name in the credential store, that the AI connection runs on. Everything
+/// else scv1 keeps there is its own services' (generated tokens, its database's key), which scv2
+/// mints for itself.
+pub const AI_SECRETS: [&str; 4] = [
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    crate::saved_intent::COMPATIBLE_CREDENTIAL,
+];
+
+/// The plain files that hold the AI sign-ins and the record of what was chosen, by path in the
+/// installation folder.
+pub const AI_FILES: [&str; 7] = [
+    crate::env::CHATGPT_STORE_FILE,
+    crate::ai_connection::CLAUDE_SIGN_IN_FILE,
+    crate::provider_oauth::FILE,
+    crate::chatgpt_sign_in::HOST_ID_FILE,
+    crate::saved_intent::FILE,
+    crate::ai_connection::SETTLED_FILE,
+    crate::ai_connection::CHOSEN_AT_FILE,
+];
+
+/**
+Copy scv1's AI keys and sign-ins from `scv1` into scv2's installation at `native`: each credential
+into the credential store (`vault`), each file as it is, owner-only. Only where scv2 has none of its
+own: run again, it changes nothing. What was copied, by name, never by value.
+*/
+pub fn carry_credentials(scv1: &Path, native: &Path) -> Result<Vec<String>, Problem> {
+    carry_credentials_with(
+        scv1,
+        native,
+        &mut crate::vault::recall,
+        &mut crate::vault::remember,
+    )
+}
+
+pub fn carry_credentials_with(
+    scv1: &Path,
+    native: &Path,
+    recall: &mut dyn FnMut(&Path, &str) -> Result<Option<String>, Problem>,
+    remember: &mut dyn FnMut(&Path, &str, &str) -> Result<(), Problem>,
+) -> Result<Vec<String>, Problem> {
+    let mut carried = Vec::new();
+    for name in AI_SECRETS {
+        let Some(value) = recall(scv1, name)?.filter(|value| !value.trim().is_empty()) else {
+            continue;
+        };
+        if recall(native, name)?.is_some_and(|there| !there.trim().is_empty()) {
+            continue;
+        }
+        remember(native, name, &value)?;
+        carried.push(name.to_owned());
+    }
+    for file in AI_FILES {
+        let from = scv1.join(file);
+        let to = native.join(file);
+        if !from.is_file() || to.exists() {
+            continue;
+        }
+        let bytes = std::fs::read(&from).map_err(|error| {
+            Problem::with(
+                "OpenBot couldn't read your AI sign-in from the previous OpenBot.",
+                format!("{}: {error}", from.display()),
+            )
+        })?;
+        if let Some(folder) = to.parent() {
+            std::fs::create_dir_all(folder).map_err(|error| {
+                Problem::with(
+                    "OpenBot couldn't keep your AI sign-in.",
+                    format!("{}: {error}", folder.display()),
+                )
+            })?;
+        }
+        crate::env::write_private_file(&to, &bytes).map_err(|error| {
+            Problem::with(
+                "OpenBot couldn't keep your AI sign-in.",
+                format!("{}: {error}", to.display()),
+            )
+        })?;
+        carried.push(file.to_owned());
+    }
+    Ok(carried)
+}
+
+/// The AI connection the setup window would send for a saved choice: provider and way in, and for
+/// an endpoint its address and model. The key itself stays in the credential store (`saved`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Connection {
+    pub provider: String,
+    pub login: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+/**
+The connection scv1 last started with, read from what it recorded (`SavedIntent`) and, for an
+endpoint, the address and model its `.env` ran with. None when it recorded none: scv2's setup then
+asks, as on any first run.
+*/
+pub fn chosen_connection(scv1: &Path) -> Option<Connection> {
+    let intent = SavedIntent::read(scv1);
+    let (provider, login) = match intent.model? {
+        ModelIntent::OpenAiApiKey => ("openai", "api-key"),
+        ModelIntent::AnthropicApiKey => ("anthropic", "api-key"),
+        ModelIntent::ClaudePlan => ("anthropic", "plan"),
+        ModelIntent::ChatGptPlan => ("openai", "plan"),
+        ModelIntent::GoogleOauth => ("google", "oauth"),
+        ModelIntent::XaiOauth => ("xai", "oauth"),
+        ModelIntent::CloudflareOauth => ("cloudflare", "oauth"),
+        ModelIntent::CompatibleEndpoint => {
+            let env =
+                crate::env::read_already_set(&scv1.join(".env"), &["OPENAI_BASE_URL", "BOT_MODEL"])
+                    .unwrap_or_default();
+            let base_url = intent
+                .compatible_endpoint
+                .clone()
+                .or_else(|| env.get("OPENAI_BASE_URL").cloned())?;
+            let model = env.get("BOT_MODEL").cloned()?;
+            return Some(Connection {
+                provider: "openai-compatible".into(),
+                login: "endpoint".into(),
+                base_url: Some(base_url),
+                model: Some(model),
+            });
+        }
+    };
+    Some(Connection {
+        provider: provider.into(),
+        login: login.into(),
+        base_url: None,
+        model: None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::temp_root;
+    use std::collections::BTreeMap;
+
+    /// An scv1 folder as 1.2.25 leaves it: its install record, its `.env`, and what it recorded of
+    /// the AI connection.
+    fn scv1(label: &str) -> PathBuf {
+        let root = temp_root(label);
+        std::fs::create_dir_all(root.join(".langchain")).unwrap();
+        std::fs::write(root.join(crate::preparation::FILE), "{}").unwrap();
+        std::fs::write(
+            root.join(".env"),
+            "OPENAI_BASE_URL=http://127.0.0.1:4010/v1\nBOT_MODEL=gpt-5.6-terra\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join(crate::saved_intent::FILE),
+            r#"{"version":1,"categories":["compatible-endpoint-api-key"],"model":"compatible-endpoint","compatible_endpoint":"http://127.0.0.1:4010/v1"}"#,
+        )
+        .unwrap();
+        std::fs::write(root.join(crate::env::CHATGPT_STORE_FILE), "plan-record").unwrap();
+        root
+    }
+
+    #[test]
+    fn finds_only_an_installed_scv1_folder() {
+        let installed = scv1("scv1-find");
+        let native = temp_root("scv1-find-native");
+        std::fs::create_dir_all(&native).unwrap();
+        std::fs::write(native.join(".openbot-native-vnext.json"), "{}").unwrap();
+        assert_eq!(
+            find(&[native.clone(), installed.clone()]),
+            Some(Found {
+                root: installed.clone()
+            })
+        );
+        // A fresh computer, and a folder the move already removed: nothing to move.
+        assert_eq!(find(&[native.clone()]), None);
+        std::fs::remove_dir_all(&installed).unwrap();
+        assert_eq!(find(&[installed, native]), None);
+    }
+
+    /// The AI keys and sign-ins arrive in scv2's store and folder; a second run changes nothing,
+    /// and a key scv2 already holds is never replaced.
+    #[test]
+    fn carries_the_ai_credentials_once_and_never_over_scv2s_own() {
+        let from = scv1("scv1-carry");
+        let to = temp_root("scv1-carry-native");
+        std::fs::create_dir_all(&to).unwrap();
+        let mut store: BTreeMap<(PathBuf, String), String> = BTreeMap::new();
+        store.insert(
+            (
+                from.clone(),
+                crate::saved_intent::COMPATIBLE_CREDENTIAL.into(),
+            ),
+            "endpoint-record".into(),
+        );
+        store.insert((from.clone(), "ANTHROPIC_API_KEY".into()), "sk-scv1".into());
+        store.insert(
+            (to.clone(), "ANTHROPIC_API_KEY".into()),
+            "sk-scv2-own".into(),
+        );
+        store.insert((from.clone(), "OPENAI_API_KEY".into()), "  ".into());
+        let store = std::cell::RefCell::new(store);
+        let run = || {
+            carry_credentials_with(
+                &from,
+                &to,
+                &mut |root, name| {
+                    Ok(store
+                        .borrow()
+                        .get(&(root.to_path_buf(), name.to_owned()))
+                        .cloned())
+                },
+                &mut |root, name, value| {
+                    store
+                        .borrow_mut()
+                        .insert((root.to_path_buf(), name.to_owned()), value.to_owned());
+                    Ok(())
+                },
+            )
+            .unwrap()
+        };
+        let first = run();
+        assert_eq!(
+            first,
+            [
+                crate::saved_intent::COMPATIBLE_CREDENTIAL,
+                crate::env::CHATGPT_STORE_FILE,
+                crate::saved_intent::FILE,
+            ]
+        );
+        assert_eq!(
+            store.borrow().get(&(
+                to.clone(),
+                crate::saved_intent::COMPATIBLE_CREDENTIAL.into()
+            )),
+            Some(&"endpoint-record".to_owned())
+        );
+        assert_eq!(
+            store
+                .borrow()
+                .get(&(to.clone(), "ANTHROPIC_API_KEY".into())),
+            Some(&"sk-scv2-own".to_owned())
+        );
+        assert!(!store
+            .borrow()
+            .contains_key(&(to.clone(), "OPENAI_API_KEY".into())));
+        assert_eq!(
+            std::fs::read_to_string(to.join(crate::env::CHATGPT_STORE_FILE)).unwrap(),
+            "plan-record"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(to.join(crate::env::CHATGPT_STORE_FILE))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        assert!(run().is_empty());
+        // scv2 then starts on what scv1 started on.
+        assert_eq!(
+            chosen_connection(&from),
+            Some(Connection {
+                provider: "openai-compatible".into(),
+                login: "endpoint".into(),
+                base_url: Some("http://127.0.0.1:4010/v1".into()),
+                model: Some("gpt-5.6-terra".into()),
+            })
+        );
+        let _ = std::fs::remove_dir_all(from);
+        let _ = std::fs::remove_dir_all(to);
+    }
+
+    /// A move cut short goes on from its journal at the next launch, for the same scv1 folder only.
+    #[test]
+    fn the_journal_resumes_the_same_move_only() {
+        let data = temp_root("scv1-journal")
+            .join("OpenBot")
+            .join("Self-Contained");
+        let folder = Journal::folder(&data);
+        assert!(folder.ends_with("OpenBot/Migration"));
+        let source = PathBuf::from("/Users/a/OpenBot");
+        let mut journal = Journal::for_source(&folder, &source);
+        assert!(journal.done.is_empty());
+        journal.record(&folder, Step::Credentials).unwrap();
+        journal.record(&folder, Step::Licence).unwrap();
+        journal.record(&folder, Step::Licence).unwrap();
+        let again = Journal::for_source(&folder, &source);
+        assert_eq!(again.done, [Step::Licence, Step::Credentials]);
+        assert!(!again.has(Step::Moved));
+        let other = Journal::for_source(&folder, Path::new("/Users/a/Elsewhere"));
+        assert!(other.done.is_empty());
+        let _ = std::fs::remove_dir_all(folder.parent().unwrap().parent().unwrap());
+    }
+
+    /// Found at each launch until it moved and was removed, or the person chose Start fresh.
+    #[test]
+    fn pending_until_removed_or_started_fresh() {
+        let installed = scv1("scv1-pending");
+        let folder = temp_root("scv1-pending-journal");
+        let candidates = [installed.clone()];
+        assert!(pending(&candidates, &folder).is_some());
+        let mut journal = Journal::for_source(&folder, &installed);
+        journal.record(&folder, Step::Moved).unwrap();
+        assert!(pending(&candidates, &folder).is_some());
+        journal.started_fresh = true;
+        journal.write(&folder).unwrap();
+        assert!(pending(&candidates, &folder).is_none());
+        journal.started_fresh = false;
+        journal.record(&folder, Step::Removed).unwrap();
+        assert!(pending(&candidates, &folder).is_none());
+        let _ = std::fs::remove_dir_all(installed);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+}
