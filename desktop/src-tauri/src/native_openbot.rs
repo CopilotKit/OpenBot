@@ -78,6 +78,8 @@ const DATABASE_POOL: [(&str, &str); 4] = [
     ("OPENBOT_DATABASE_LOCK_POOL_MAX", "1"),
     ("OPENBOT_DATABASE_IDLE_SECONDS", "30"),
 ];
+/// OpenBot's file store, in the installation.
+const FILES_FOLDER: &str = "openbot-objects";
 
 pub(super) struct OpenBot {
     server: Arc<Mutex<OwnedChild>>,
@@ -171,7 +173,7 @@ impl OpenBot {
 
         let database_url = migrate(root, postgres, &psql, &program, database.port)?;
         native_part_progress::step(Step::Files);
-        let files_root = root.join("openbot-objects");
+        let files_root = root.join(FILES_FOLDER);
         create_private(&files_root, true)?;
         let info = fs::symlink_metadata(&files_root).map_err(openbot_problem)?;
         if !info.is_dir() || !owned_private(&files_root, &info) {
@@ -192,7 +194,10 @@ impl OpenBot {
         let files = OwnedChild::launch(Launch {
             executable: &spelled(&rustfs),
             directory: &spelled(root),
-            args: &[spelled(&files_root).into_os_string()],
+            // Relative to the installation, which it runs in: RustFS cannot find a store whose
+            // path has a space in it ("Volume not found"), and on macOS the installation is under
+            // `~/Library/Application Support`.
+            args: &[FILES_FOLDER.into()],
             env: &file_env,
             port: files_port,
             health_path: "/health/ready",
