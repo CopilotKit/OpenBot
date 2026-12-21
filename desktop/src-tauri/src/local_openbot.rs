@@ -183,15 +183,11 @@ impl Shell {
         }
     }
 
-    /// Native: its installation, running or not. None in a Regular build.
+    /// Native: its installation, running or not (`LocalInstall::root`). None in a Regular build.
     fn native_installation(&self) -> Option<PathBuf> {
-        if crate::legacy_engine_profile(self) {
-            return None;
-        }
-        let selected = self.selected_root.lock().unwrap().clone();
-        match self.native_host.get()? {
-            Ok(Some(host)) => host.root(selected.as_deref()).ok(),
-            _ => None,
+        match self.local_install() {
+            install @ LocalInstall::Native { .. } => install.root(),
+            LocalInstall::Regular(_) | LocalInstall::Unusable(_) => None,
         }
     }
 }
