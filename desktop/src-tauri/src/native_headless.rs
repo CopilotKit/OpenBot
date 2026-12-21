@@ -18,7 +18,7 @@
 
 use crate::{
     native_lifecycle, native_operator_license_commands::license_verifier, native_start_locked,
-    native_vnext, prepare_native, start_native, stop_native_intelligence, ChosenModel, Shell,
+    native_vnext, prepare_native, start_native, ChosenModel, Shell,
 };
 use openbot_desktop_lib::{
     local_eval::{Licence, Readiness},
@@ -158,8 +158,13 @@ fn ready(shell: &Shell) -> Result<(), Problem> {
     Ok(())
 }
 
+/// Stop what this process started before it exits, as Quit stops it.
 fn stop(shell: &Shell) -> Result<(), Problem> {
-    match stop_native_intelligence(shell).intelligence {
+    let quit = crate::local_openbot::StopKind::Quit(&mut |_, _| {});
+    match shell
+        .stop_local(quit, &openbot_desktop_lib::stack::default_root())
+        .intelligence
+    {
         None => Ok(()),
         Some(failed) => Err(Problem::refusal(failed)),
     }

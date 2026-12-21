@@ -328,12 +328,28 @@ impl OpenBot {
             self.connection = connection;
             return Ok(false);
         }
+        self.start_server_again(connection).map(|()| true)
+    }
+
+    /**
+    Restart OpenBot itself, as Restart in the Status window and Settings asks: the server started
+    again on the connection it runs on, with its settings read again, while its database, its files
+    and the Computer keep running, so nothing is lost.
+    */
+    pub(super) fn restart(&mut self) -> Result<(), Problem> {
+        self.start_server_again(self.connection.clone())
+    }
+
+    /// Stop the server and start it on `connection`: on a new port, inside the same handle the
+    /// front and the Recorder hold. One that will not start on `connection` is started on the
+    /// connection it ran on again, and the refusal is answered.
+    fn start_server_again(&mut self, connection: Connection) -> Result<(), Problem> {
         let mut server = self.server.lock().unwrap();
         server.stop().map_err(openbot_problem)?;
         let port = free_port()?;
         let (started, port, connection, outcome) =
             match launch_server(&self.program, &self.root, &self.base, &connection, port) {
-                Ok(started) => (started, port, connection, Ok(true)),
+                Ok(started) => (started, port, connection, Ok(())),
                 Err(refused) => {
                     let port = free_port()?;
                     let started = launch_server(

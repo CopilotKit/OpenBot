@@ -1087,8 +1087,12 @@ fn stop_and_quit_end_a_first_start_guest_download_at_once() {
     // Each way to stop, while a first Start is part-way through the image.
     type Stop = fn(&Shell, &Path) -> Stopped;
     let ways: [(&str, Stop); 2] = [
-        ("Stop", |shell, root| stop_everything_for(shell, root)),
-        ("Quit", |shell, _| quit_cleanup(shell, |_, _| {})),
+        ("Stop", |shell, root| {
+            shell.stop_local(local_openbot::StopKind::User, root)
+        }),
+        ("Quit", |shell, root| {
+            shell.stop_local(local_openbot::StopKind::Quit(&mut |_, _| {}), root)
+        }),
     ];
     for (asked, (way, stop)) in ways.into_iter().enumerate() {
         let start = {
@@ -1167,4 +1171,40 @@ fn stop_and_quit_end_a_first_start_guest_download_at_once() {
     // A Stop does not cancel a Start asked after it.
     assert!(native_start_locked(&shell, || Ok(())).is_ok());
     let _ = fs::remove_dir_all(&home);
+}
+
+/// An app update stops native OpenBot as Stop and Quit do. Its stop only ever stopped Regular's
+/// processes and containers, so the native backend, its PostgreSQL, the OpenBot server and the
+/// Computer ran on through the update: orphaned on a Mac, killed mid-write on Windows. A native
+/// stop is asked first of all of the Start a stop ends (`stop_guest_download`), so that count
+/// moving is the update's stop reaching native OpenBot.
+#[test]
+fn an_app_updates_stop_stops_native_openbot() {
+    if test_support::isolated_process(
+        "native_preflight_tests::an_app_updates_stop_stops_native_openbot",
+    ) {
+        return;
+    }
+    let shell = Shell::default();
+    assert!(shell
+        .native_host
+        .set(Ok(Some(native_vnext::testing::host("embedded-postgres"))))
+        .is_ok());
+    assert!(!legacy_engine_profile(&shell));
+    let app = tauri::test::mock_builder()
+        .manage(shell)
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let root = test_support::temp_root("native-update-stop");
+    fs::create_dir_all(&root).unwrap();
+
+    let stops = native_computer_vm::guest_stops();
+    let stopped = stop_for_update(app.handle(), &root);
+    let _ = fs::remove_dir_all(&root);
+
+    assert_eq!(stopped, Ok(()));
+    assert!(
+        native_computer_vm::guest_stops() > stops,
+        "an app update's stop left native OpenBot running"
+    );
 }

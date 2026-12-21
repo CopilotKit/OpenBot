@@ -3346,3 +3346,172 @@ fn a_put_back_that_stopped_between_its_renames_is_finished_on_real_postgres() {
         Some(runtime.join("database/bin")),
     );
 }
+
+/**
+RESTART AND AN APP UPDATE'S STOP, ON A REAL NATIVE START.
+
+Restart (the Status window's, Settings → Computer's) said "OpenBot is not running." to a native
+OpenBot: it asked only for Regular's containers. And an app update's stop stopped only Regular's
+processes and containers, so the native backend, its PostgreSQL, the OpenBot server, its files and
+the Computer ran on through the update: orphaned on a Mac, killed mid-write on Windows.
+
+Restart starts the OpenBot server again, as a new process answering `/health`, on the same
+database: the PostgreSQL process is the same one and the deployment it answers is the same. Then
+the update's stop ends every child this app started, PostgreSQL by its own shutdown (no
+`postmaster.pid` left behind).
+
+`OPENBOT_TEST_PARTS_POLICY`: a keyed parts policy whose feed is up and serves a runtime and a guest
+(`proof-runner.rb start`). `OPENBOT_TEST_NATIVE_LICENSE`: a license that runtime accepts.
+`OPENBOT_TEST_KEEP_HOME`: keep the test's HOME, to read the installation after.
+*/
+#[cfg(unix)]
+#[test]
+#[ignore = "requires a keyed parts policy, its feed serving a runtime and a guest, and a license"]
+fn native_restart_keeps_the_database_and_an_update_stop_ends_every_child() {
+    openbot_desktop_lib::native_vnext_process::set_test_patience(patience_secs());
+    let home = test_support::temp_root("native-restart-update");
+    fs::create_dir_all(&home).unwrap();
+    std::env::set_var("HOME", &home);
+    let host = native_vnext::testing::feed_host();
+    let shell = Shell::default();
+    assert!(shell
+        .native_host
+        .set(Ok(Some(native_vnext::testing::feed_host())))
+        .is_ok());
+    let app = tauri::test::mock_builder()
+        .manage(shell)
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let shell = app.state::<Shell>();
+    let _stop_on_panic = StopNativeOnPanic(|| {
+        let _ = stop_native_intelligence(&app.state::<Shell>());
+    });
+    let root = host.root(None).unwrap();
+    prepare_native(&shell, &host, &root).unwrap();
+    let license = std::env::var_os("OPENBOT_TEST_NATIVE_LICENSE")
+        .expect("set OPENBOT_TEST_NATIVE_LICENSE to a license the feed's runtime accepts");
+    let (root, verifier) = native_operator_license_commands::license_verifier(&host, Some(&root))
+        .unwrap()
+        .unwrap();
+    verifier
+        .import(
+            &root,
+            zeroize::Zeroizing::new(fs::read_to_string(license).unwrap().trim().to_owned()),
+            None,
+        )
+        .unwrap();
+    let model: ChosenModel = serde_json::from_str(
+        r#"{"provider":"openai-compatible","login":"endpoint","baseUrl":"http://127.0.0.1:4010/v1","model":"gpt-5.6-terra","apiKey":"synthetic-aimock-fixture"}"#,
+    )
+    .unwrap();
+    native_start_locked(&shell, || start_native(&shell, &host, &root, model)).unwrap();
+
+    // What this process started, by program.
+    let running = || {
+        live_fixture_children()
+            .into_iter()
+            .filter(|(_, program)| !program.ends_with("bin/ps"))
+            .collect::<Vec<_>>()
+    };
+    let pids = |name: &str| {
+        running()
+            .into_iter()
+            .filter(|(_, program)| program.ends_with(name))
+            .map(|(pid, _)| pid)
+            .collect::<Vec<_>>()
+    };
+    let server = || match pids("openbot/bin/openbot").as_slice() {
+        [pid] => *pid,
+        other => panic!("expected one OpenBot server, found {other:?}"),
+    };
+    let token = native_intelligence::credential(
+        &root,
+        "NATIVE_OPENBOT_INSTALL_TOKEN",
+        native_intelligence::random_hex,
+    )
+    .unwrap();
+    let client = reqwest::blocking::Client::new();
+    let ask = |pid: u32, path: &str| {
+        let answer = client
+            .get(format!("http://127.0.0.1:{}{path}", server_port(pid)))
+            .header("X-OpenBot-Install-Token", token.as_str())
+            .send()
+            .unwrap();
+        (answer.status().as_u16(), answer.text().unwrap())
+    };
+    let mut wrong = Vec::new();
+    let before = server();
+    let database = pids("database/bin/postgres");
+    let deployment = ask(before, "/api/v2/organizations/default/deployment");
+    println!(
+        "started: OpenBot server pid {before}, PostgreSQL {database:?}, all {:?}",
+        running()
+    );
+    assert_eq!(deployment.0, 200, "{}", deployment.1);
+
+    match restart_openbot_now(app.handle()) {
+        Err(problem) => wrong.push(format!("restart refused: {}", problem.said)),
+        Ok(()) => {
+            let after = server();
+            println!("restarted: OpenBot server pid {before} -> {after}");
+            if after == before {
+                wrong.push(format!("restart left the same server process {after}"));
+            }
+            let health = ask(after, "/health");
+            println!("restarted server /health: {}", health.0);
+            if health.0 != 200 {
+                wrong.push(format!(
+                    "the restarted server's /health answered {}",
+                    health.0
+                ));
+            }
+            if ask(after, "/api/v2/organizations/default/deployment") != deployment {
+                wrong.push("the restarted server answers another deployment".into());
+            }
+            if pids("database/bin/postgres") != database {
+                wrong.push("restart started the database again".into());
+            }
+        }
+    }
+
+    let children = running();
+    let stopped = stop_for_update(app.handle(), &root);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !running().is_empty() && std::time::Instant::now() < deadline {
+        // exact-wait: polls this process's own children after the update's stop
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let left = running();
+    println!("update's stop {stopped:?}: before {children:?}, left {left:?}");
+    if stopped.is_err() {
+        wrong.push(format!("the update's stop failed: {stopped:?}"));
+    }
+    if !left.is_empty() {
+        wrong.push(format!("the update's stop left running: {left:?}"));
+    }
+    if root.join("postgres/postmaster.pid").exists() {
+        wrong.push("PostgreSQL did not shut down: postmaster.pid is left".into());
+    }
+    let _ = stop_native_intelligence(&shell);
+    if std::env::var_os("OPENBOT_TEST_KEEP_HOME").is_some() {
+        println!("kept HOME {}", home.display());
+    } else {
+        native_vnext::testing::remove_home(&home);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The port a server this process started answers on: the `PORT` it was started with.
+#[cfg(unix)]
+fn server_port(pid: u32) -> u16 {
+    let output = std::process::Command::new("/bin/ps")
+        .args(["-E", "-ww", "-o", "command=", "-p", &pid.to_string()])
+        .env_clear()
+        .output()
+        .unwrap();
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .split_whitespace()
+        .find_map(|word| word.strip_prefix("PORT=")?.parse().ok())
+        .unwrap_or_else(|| panic!("server {pid} shows no PORT"))
+}

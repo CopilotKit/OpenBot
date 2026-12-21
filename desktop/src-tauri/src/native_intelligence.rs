@@ -411,10 +411,19 @@ impl Intelligence {
 
     /// Run the OpenBot server on `connection` from now on: see [`OpenBot::run_on`].
     pub(super) fn run_openbot_on(&mut self, connection: Connection) -> Result<bool, Problem> {
+        self.openbot()?.run_on(connection)
+    }
+
+    /// Start the OpenBot server again, keeping its database: see [`OpenBot::restart`].
+    pub(super) fn restart_openbot(&mut self) -> Result<(), Problem> {
+        self.openbot()?.restart()
+    }
+
+    /// The OpenBot server that runs on this backend.
+    fn openbot(&mut self) -> Result<&mut OpenBot, Problem> {
         self.openbot
             .as_mut()
-            .ok_or_else(|| lifecycle("OpenBot isn't running on this computer."))?
-            .run_on(connection)
+            .ok_or_else(|| lifecycle("OpenBot isn't running on this computer."))
     }
 
     /// Start OpenBot on `connection`, or, already running, run it on `connection` from now on.

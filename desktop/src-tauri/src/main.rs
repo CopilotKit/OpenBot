@@ -4478,8 +4478,10 @@ async fn download_app_update_recorded<R: tauri::Runtime>(
 
 /**
 What Windows needs done before the updater starts the installer and exits the process: OpenBot
-stopped, as on a Mac after the install (the local Intelligence keeps running), then the cleanup the
-updater does by default, which takes down the windows and the tray icon so none is left behind.
+stopped, as on a Mac after the install (`StopKind::Update`: Regular's local Intelligence keeps
+running; native Self-Contained stops everything it started, PostgreSQL by its own shutdown),
+then the cleanup the updater does by default, which takes down the windows and the tray icon so
+none is left behind.
 
 The exit that follows runs no exit handler, so Quit's cleanup never starts. The installer then
 stops anything still running from the bundled CLI (`windows/hooks.nsh`), replaces the app, and
@@ -4499,10 +4501,10 @@ fn stop_before_installer<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 /**
 Restart into the version just installed, without Quit's cleanup.
 
-OpenBot was already stopped for the update, and the local Intelligence is meant to keep running
-(`stop_for_update`). Tauri ignores `prevent_exit` for a restart, so a cleanup started by the exit it
-sends would be cut off halfway, possibly in the middle of stopping Intelligence. Marking Quit done
-for the restart's exit code makes the exit handler let it through untouched.
+OpenBot was already stopped for the update, and Regular's local Intelligence is meant to keep
+running (`StopKind::Update`). Tauri ignores `prevent_exit` for a restart, so a cleanup started by
+the exit it sends would be cut off halfway, possibly in the middle of stopping Intelligence.
+Marking Quit done for the restart's exit code makes the exit handler let it through untouched.
 
 On a Mac the installed bundle opens again only once this process has exited, through LaunchServices
 and as one instance (`open_in_place_once_exited`), so the Dock keeps the one OpenBot tile. Tauri's
@@ -7319,49 +7321,40 @@ fn stop_everything<R: tauri::Runtime>(app: &tauri::AppHandle<R>, fallback_root: 
     shell
         .update_cancelled
         .store(true, std::sync::atomic::Ordering::SeqCst);
-    stop_everything_for(&shell, fallback_root)
+    shell.stop_local(local_openbot::StopKind::User, fallback_root)
 }
 
-/// Stop OpenBot's own processes and containers so an update can replace their files, without
-/// cancelling that update. The local Intelligence stack is left running: an update does
-/// not touch it, and the restart that follows finds it already up.
+/// Stop OpenBot so an update can replace its files, without cancelling that update
+/// (`StopKind::Update`).
 fn stop_for_update<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     fallback_root: &Path,
 ) -> Result<(), String> {
-    let shell = app.state::<Shell>();
-    let root = root_for_stop(&shell, fallback_root);
-    stop_everything_then(
-        &shell,
-        &root,
-        stack::stop_processes_under,
-        |root| down_owned_containers(&shell, root),
-        |_| Ok(()),
-    )
-    .into_result()
+    app.state::<Shell>()
+        .stop_local(local_openbot::StopKind::Update, fallback_root)
+        .into_result()
 }
 
-/// Stop as the button and the menu bar run it.
+/// Regular's update stop: OpenBot's own processes and containers. The local Intelligence stack
+/// is left running: an update does not touch it, and the restart that follows finds it already
+/// up.
+fn stop_regular_for_update(shell: &Shell, fallback_root: &Path) -> Stopped {
+    let root = root_for_stop(shell, fallback_root);
+    stop_everything_then(
+        shell,
+        &root,
+        stack::stop_processes_under,
+        |root| down_owned_containers(shell, root),
+        |_| Ok(()),
+    )
+}
+
+/// Regular's stop as the button and the menu bar run it (`StopKind::User`).
 ///
-/// The person stopped OpenBot, so nothing starts it again on its own in this session. Only here:
-/// an update's stop (`stop_for_update`) is not theirs, and once it had marked the session, OpenBot
-/// stopped under the window after an update never started again by itself.
-fn stop_everything_for(shell: &Shell, fallback_root: &Path) -> Stopped {
-    shell
-        .stopped_in_session
-        .store(true, std::sync::atomic::Ordering::SeqCst);
-    if !legacy_engine_profile(shell) {
-        #[cfg(any(
-            all(target_os = "macos", target_arch = "aarch64"),
-            all(target_os = "windows", target_arch = "x86_64")
-        ))]
-        return stop_native_intelligence(shell);
-        #[cfg(not(any(
-            all(target_os = "macos", target_arch = "aarch64"),
-            all(target_os = "windows", target_arch = "x86_64")
-        )))]
-        return Stopped::default();
-    }
+/// The person stopped OpenBot, so nothing starts it again on its own in this session. Only for
+/// theirs: an update's stop is not theirs, and once it had marked the session, OpenBot stopped
+/// under the window after an update never started again by itself.
+fn stop_regular(shell: &Shell, fallback_root: &Path) -> Stopped {
     let root = root_for_stop(shell, fallback_root);
     let engine = engine_at_stop(shell, &root);
     let on_podman = on_podman_at_stop(shell, &root);
@@ -7392,27 +7385,15 @@ fn stop_everything_for(shell: &Shell, fallback_root: &Path) -> Stopped {
     stopped
 }
 
-/// Quit's cleanup as the exit handler runs it, telling `progress` as each part starts and ends.
-fn quit_cleanup<P>(shell: &Shell, mut progress: P) -> Stopped
-where
-    P: FnMut(QuitStep, QuitStepState),
-{
-    // A ChatGPT sign-in left waiting would keep its loopback port after Quit.
-    openbot_desktop_lib::chatgpt_sign_in::cancel();
-    if !legacy_engine_profile(shell) {
-        #[cfg(any(
-            all(target_os = "macos", target_arch = "aarch64"),
-            all(target_os = "windows", target_arch = "x86_64")
-        ))]
-        return stop_native_intelligence(shell);
-        #[cfg(not(any(
-            all(target_os = "macos", target_arch = "aarch64"),
-            all(target_os = "windows", target_arch = "x86_64")
-        )))]
-        return Stopped::default();
-    }
-    let engine = engine_at_stop(shell, &cleanup_root(shell, &stack::default_root()));
-    let on_podman = on_podman_at_stop(shell, &cleanup_root(shell, &stack::default_root()));
+/// Regular's Quit cleanup as the exit handler runs it (`StopKind::Quit`), telling `progress` as
+/// each part starts and ends.
+fn quit_regular(
+    shell: &Shell,
+    fallback_root: &Path,
+    progress: &mut dyn FnMut(QuitStep, QuitStepState),
+) -> Stopped {
+    let engine = engine_at_stop(shell, &cleanup_root(shell, fallback_root));
+    let on_podman = on_podman_at_stop(shell, &cleanup_root(shell, fallback_root));
     let (down, intelligence) = healed_once_before(
         |root: &Path| {
             if let Some(address) = engine_for_stop(shell, root) {
@@ -7424,12 +7405,12 @@ where
     );
     let stopped = exit_cleanup_reporting_at(
         shell,
-        &stack::default_root(),
+        fallback_root,
         engine,
         stack::stop_processes_under,
         down,
         intelligence,
-        &mut progress,
+        &mut *progress,
     );
     // Once nothing of OpenBot's runs in it: OpenBot's own machine.
     let machine = stop_own_machine(
@@ -7442,7 +7423,7 @@ where
         progress(QuitStep::StopEngine, QuitStepState::of(&machine));
     }
     // Last: the person's Podman OpenBot paused.
-    give_back_paused_podman(&mut progress);
+    give_back_paused_podman(progress);
     stopped
 }
 
@@ -7468,7 +7449,12 @@ fn quit_cleanup_shown<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Vec<Strin
     let shell = app.state::<Shell>();
     let asked = std::time::Instant::now();
     log_stop_asked(&shell, &stack::default_root(), AskedFrom::Quit);
-    let failures = quit_cleanup(&shell, |step, state| report_quit(app, step, state)).lines();
+    let failures = shell
+        .stop_local(
+            local_openbot::StopKind::Quit(&mut |step, state| report_quit(app, step, state)),
+            &stack::default_root(),
+        )
+        .lines();
     let stopped = if failures.is_empty() {
         Ok(())
     } else {
@@ -12469,8 +12455,7 @@ async fn restart_openbot_from<R: tauri::Runtime>(
 }
 
 /**
-The server made again with the environment Start hands Compose (`saved_start_environment`), so a
-setting changed in `.env` since Start reaches it, as Start from the main window would apply it.
+Restart the OpenBot running here, Regular or native (`LocalOpenBot::restart`).
 
 Compose's own `restart` kept the container as it was made, and Compose documents that a restart
 applies no change to the configuration or environment: a changed `.env` never reached the server.
@@ -12479,20 +12464,7 @@ Held under `Shell::startup`, as Start and Stop are, so neither runs while the se
 fn restart_openbot_now<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(), Problem> {
     let shell = app.state::<Shell>();
     let _startup = shell.startup.lock().unwrap();
-    let root = shell.root.lock().unwrap().clone();
-    let address = shell
-        .containers
-        .lock()
-        .unwrap()
-        .as_ref()
-        .filter(|owned| Some(&owned.root) == root.as_ref())
-        .map(|owned| owned.address.clone());
-    let (Some(root), Some(address)) = (root, address) else {
-        return Err(Problem::plain("OpenBot is not running."));
-    };
-    let secrets = saved_start_environment(app, &address, &root)?;
-    stack::recreate_openbot(&address, &root, &secrets)
-        .map_err(|error| Problem::with("OpenBot could not restart.", error))
+    shell.local().restart(app)
 }
 
 /// Stop, as the menu used to offer it: everything, Intelligence included if OpenBot started it.
@@ -26216,8 +26188,8 @@ mod tests {
             &body[..body.find("\n}\n").unwrap()]
         };
         for (path, rest) in [
-            ("\nfn stop_everything_for(", "stop_everything_at("),
-            ("\nfn quit_cleanup<", "exit_cleanup_reporting_at("),
+            ("\nfn stop_regular(", "stop_everything_at("),
+            ("\nfn quit_regular(", "exit_cleanup_reporting_at("),
         ] {
             let path = body(path);
             let machine = path
@@ -26226,7 +26198,7 @@ mod tests {
             assert!(machine > path.find(rest).unwrap(), "{path}");
             assert!(path.contains("&mut own_machine::ThisComputer"), "{path}");
         }
-        assert!(!body("\nfn stop_for_update<").contains("stop_own_machine("));
+        assert!(!body("\nfn stop_regular_for_update(").contains("stop_own_machine("));
     }
 
     /// The engine does not answer and its machine says it is running: still a failure, said as the
@@ -27345,7 +27317,7 @@ fn main() {
         let shell = Shell::default();
         *shell.root.lock().unwrap() = Some(root.clone());
 
-        let stopped = stop_everything_for(&shell, &root);
+        let stopped = shell.stop_local(local_openbot::StopKind::User, &root);
         assert_eq!(
             stopped,
             Stopped {
@@ -27359,7 +27331,10 @@ fn main() {
         );
 
         *shell.root.lock().unwrap() = Some(root.clone());
-        let quit = quit_cleanup(&shell, |_, _| {});
+        let quit = shell.stop_local(
+            local_openbot::StopKind::Quit(&mut |_, _| {}),
+            &stack::default_root(),
+        );
         assert_eq!(quit.lines(), [NO_CLI_LINE]);
         assert_eq!(
             last_intelligence_timeout(),

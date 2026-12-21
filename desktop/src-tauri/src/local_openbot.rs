@@ -204,3 +204,95 @@ impl Installation for NativeServer<'_> {
         })
     }
 }
+
+// Restart and stop: the one restart and the one stop every caller asks for, whichever way OpenBot
+// runs here.
+
+impl LocalOpenBot {
+    /**
+    Restart OpenBot's server and keep its database. Regular makes the server's container again
+    through Compose with the environment Start hands it (`saved_start_environment`), so a setting
+    changed in `.env` since Start reaches it; the other containers, its database among them, keep
+    running. Native starts the server process again (`native_openbot::OpenBot::restart`) while
+    the backend, PostgreSQL, the files and the Computer keep running.
+    */
+    pub(crate) fn restart<R: tauri::Runtime>(
+        &self,
+        app: &tauri::AppHandle<R>,
+    ) -> Result<(), Problem> {
+        match self {
+            LocalOpenBot::Regular { root, address } => {
+                let secrets = crate::saved_start_environment(app, address, root)?;
+                openbot_desktop_lib::stack::recreate_openbot(address, root, &secrets)
+                    .map_err(|error| Problem::with("OpenBot could not restart.", error))
+            }
+            #[cfg(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(target_os = "windows", target_arch = "x86_64")
+            ))]
+            LocalOpenBot::Native { .. } => {
+                use tauri::Manager as _;
+                app.state::<Shell>()
+                    .native_intelligence
+                    .lock()
+                    .unwrap()
+                    .as_mut()
+                    .ok_or_else(|| Problem::plain(NOT_RUNNING))?
+                    .restart_openbot()
+            }
+            LocalOpenBot::None => Err(Problem::plain(NOT_RUNNING)),
+        }
+    }
+}
+
+/// Why OpenBot on this computer stops (`Shell::stop_local`).
+pub(crate) enum StopKind<'a> {
+    /// A person's Stop: the button, the menu bar, the Status window. Nothing starts OpenBot again
+    /// on its own in this session.
+    User,
+    /// Quit, telling `progress` as each part starts and ends.
+    Quit(&'a mut dyn FnMut(crate::QuitStep, crate::QuitStepState)),
+    /// An app update replaces OpenBot's files. Not the person's stop: OpenBot may start again on
+    /// its own after it.
+    Update,
+}
+
+impl Shell {
+    /**
+    Stop OpenBot on this computer, for a person, for Quit or for an app update: one stop, so every
+    way to ask for one stops the same things.
+
+    Native stops everything this app started for every kind: the backend, its PostgreSQL (by its
+    own shutdown), the OpenBot server, its files and the Computer. An update's stop left them
+    running before: orphaned on a Mac when the app restarted into the update, and killed mid-write
+    on Windows when the installer ended the app. Regular stops by kind: an update's stop leaves
+    the local Intelligence and OpenBot's own machine running, which the update does not touch.
+    */
+    pub(crate) fn stop_local(&self, kind: StopKind<'_>, fallback_root: &Path) -> crate::Stopped {
+        match kind {
+            StopKind::User => self
+                .stopped_in_session
+                .store(true, std::sync::atomic::Ordering::SeqCst),
+            // A ChatGPT sign-in left waiting would keep its loopback port after Quit.
+            StopKind::Quit(_) => openbot_desktop_lib::chatgpt_sign_in::cancel(),
+            StopKind::Update => {}
+        }
+        if !crate::legacy_engine_profile(self) {
+            #[cfg(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(target_os = "windows", target_arch = "x86_64")
+            ))]
+            return crate::stop_native_intelligence(self);
+            #[cfg(not(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(target_os = "windows", target_arch = "x86_64")
+            )))]
+            return crate::Stopped::default();
+        }
+        match kind {
+            StopKind::User => crate::stop_regular(self, fallback_root),
+            StopKind::Quit(progress) => crate::quit_regular(self, fallback_root, progress),
+            StopKind::Update => crate::stop_regular_for_update(self, fallback_root),
+        }
+    }
+}
