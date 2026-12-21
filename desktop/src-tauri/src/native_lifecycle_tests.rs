@@ -296,6 +296,9 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
                 if std::env::var_os("OPENBOT_TEST_NATIVE_FRONT_TURN").is_some() {
                     prove_native_front_turn(&proven.0, &proven.1, &proven.2);
                 }
+                if std::env::var_os("OPENBOT_TEST_NATIVE_ARTIFACTS").is_some() {
+                    prove_native_artifacts(&proven.0, &proven.1, &proven.2, directory);
+                }
                 front = Some(proven);
             }
             #[cfg(unix)]
@@ -813,6 +816,194 @@ fn prove_native_front_turn(client: &reqwest::blocking::Client, origin: &tauri::U
         event["type"] == "RUN_FINISHED" && event["metadata"]["cpki_event_id"] == id
     }));
     println!("owned native front streamed {} strict aimock deltas and read back the same v2 terminal event", deltas.len());
+}
+
+/// Artifacts through the owned front, as the app makes and reads them: a page compiles (the
+/// packaged esbuild and kit) and lands in the installation's own RustFS bucket, saves a second
+/// version, refuses a stale save, restores the first, exports the compiled page, and deletes
+/// with every stored version. A broken object store or compiler fails here.
+fn prove_native_artifacts(
+    client: &reqwest::blocking::Client,
+    origin: &tauri::Url,
+    cookie: &str,
+    root: &Path,
+) {
+    const ARTIFACTS: &str = "/api/v2/organizations/default/artifacts";
+    let send = |method: reqwest::Method,
+                path: &str,
+                body: Option<serde_json::Value>,
+                tag: Option<&str>| {
+        let mut request = client
+            .request(method.clone(), origin.join(path).unwrap())
+            .timeout(patient(120))
+            .header(reqwest::header::COOKIE, cookie);
+        if method != reqwest::Method::GET {
+            request = request
+                .header(
+                    reqwest::header::ORIGIN,
+                    origin.origin().ascii_serialization(),
+                )
+                .header("Idempotency-Key", uuid::Uuid::new_v4().to_string());
+        }
+        if let Some(tag) = tag {
+            request = request.header(reqwest::header::IF_MATCH, tag);
+        }
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        request.send().unwrap()
+    };
+    let json =
+        |response: reqwest::blocking::Response, status: u16| -> (serde_json::Value, String) {
+            let code = response.status().as_u16();
+            let tag = response
+                .headers()
+                .get(reqwest::header::ETAG)
+                .map(|tag| tag.to_str().unwrap().to_owned())
+                .unwrap_or_default();
+            let text = response.text().unwrap();
+            assert_eq!(code, status, "native artifacts answered {code}: {text}");
+            (serde_json::from_str(&text).unwrap_or_default(), tag)
+        };
+    let page = |label: &str| {
+        serde_json::json!({ "entry": "App.tsx", "files": { "App.tsx": format!(
+            "import {{ useState }} from \"react\";\nexport default function App() {{\n  const [n, setN] = useState(0);\n  return (<main><h1>Native artifact {label}</h1><button onClick={{() => setN(n + 1)}}>Clicked {{n}}</button></main>);\n}}\n"
+        ) } })
+    };
+    let (made, first_tag) = json(
+        send(
+            reqwest::Method::POST,
+            ARTIFACTS,
+            Some(
+                serde_json::json!({ "title": "Native artifact", "kind": "page", "content": page("one") }),
+            ),
+            None,
+        ),
+        201,
+    );
+    let id = made["artifact"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(made["version"]["number"], 1);
+    let path = |tail: &str| format!("{ARTIFACTS}/{id}{tail}");
+    // RustFS keeps the bucket under the installation root: the record and its compiled page.
+    let stored = root
+        .join("openbot-objects/openbot-native-artifacts/orgs/default/artifacts")
+        .join(&id);
+    let pages = || fs::read_dir(stored.join("pages")).map_or(0, |entries| entries.count());
+    assert!(
+        stored.join("content").is_dir(),
+        "no stored record in {}",
+        stored.display()
+    );
+    assert_eq!(pages(), 1, "the compiled page is not in the bucket");
+
+    let (content, _) = json(
+        send(reqwest::Method::GET, &path("/content"), None, None),
+        200,
+    );
+    assert_eq!(content["content"]["entry"], "App.tsx");
+    let (saved, second_tag) = json(
+        send(
+            reqwest::Method::PUT,
+            &path("/content"),
+            Some(serde_json::json!({ "content": page("two") })),
+            Some(&first_tag),
+        ),
+        200,
+    );
+    assert_eq!(saved["version"]["number"], 2);
+    assert_eq!(
+        pages(),
+        2,
+        "the second version's compiled page is not in the bucket"
+    );
+    let stale = send(
+        reqwest::Method::PUT,
+        &path("/content"),
+        Some(serde_json::json!({ "content": page("stale") })),
+        Some(&first_tag),
+    );
+    assert_eq!(
+        stale.status(),
+        412,
+        "a save over a stale version must be refused"
+    );
+    let (versions, _) = json(
+        send(reqwest::Method::GET, &path("/versions"), None, None),
+        200,
+    );
+    let mut numbers: Vec<u64> = versions["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|version| version["number"].as_u64().unwrap())
+        .collect();
+    numbers.sort();
+    assert_eq!(numbers, [1, 2]);
+    let (restored, _) = json(
+        send(
+            reqwest::Method::POST,
+            &path("/versions/1/restore"),
+            Some(serde_json::json!({})),
+            Some(&second_tag),
+        ),
+        200,
+    );
+    assert_eq!(restored["version"]["number"], 3);
+    assert_eq!(restored["version"]["restoredFrom"], 1);
+
+    let (mut export, _) = json(
+        send(
+            reqwest::Method::POST,
+            &path("/exports"),
+            Some(serde_json::json!({ "format": "html" })),
+            None,
+        ),
+        202,
+    );
+    let export_id = export["id"].as_str().unwrap().to_owned();
+    let deadline = std::time::Instant::now() + patient(90);
+    while export["status"] == "preparing" {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the HTML export never finished"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        export = json(
+            send(
+                reqwest::Method::GET,
+                &path(&format!("/exports/{export_id}")),
+                None,
+                None,
+            ),
+            200,
+        )
+        .0;
+    }
+    assert_eq!(export["status"], "ready", "HTML export: {export}");
+    let file = send(
+        reqwest::Method::GET,
+        &path(&format!("/exports/{export_id}/file")),
+        None,
+        None,
+    );
+    assert_eq!(file.status(), 200);
+    let html = file.text().unwrap();
+    assert!(
+        html.contains("<script") && html.contains("Native artifact one"),
+        "the exported page is not the restored compiled page"
+    );
+
+    let deleted = send(reqwest::Method::DELETE, &path(""), None, None);
+    assert_eq!(deleted.status(), 204);
+    assert_eq!(
+        send(reqwest::Method::GET, &path(""), None, None).status(),
+        404
+    );
+    assert!(
+        !stored.exists() || pages() == 0,
+        "delete left the compiled pages in the bucket"
+    );
+    println!("owned native front made a page artifact in RustFS ({} bytes exported), versioned, restored and deleted it", html.len());
 }
 
 const TERMINAL: &str = "/api/v2/organizations/default/computers/general-assistant/terminal";
