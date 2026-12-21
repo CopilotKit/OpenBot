@@ -165,6 +165,34 @@ const IMAGE_FUNCTIONS = new Set([
   "src",
 ]);
 
+/**
+ * What else may be written inside a function that names a picture: a gradient, a colour, a number
+ * and a picture's type. Nothing here can stand for an address. A function that isn't here (`var()`,
+ * `env()`, `attr()`, `if()`, one CSS adds later) may be filled in by the browser with one, after
+ * this filter has read it.
+ */
+const PICTURE_ARGUMENTS = new Set([
+  "linear-gradient",
+  "radial-gradient",
+  "conic-gradient",
+  "repeating-linear-gradient",
+  "repeating-radial-gradient",
+  "repeating-conic-gradient",
+  "rgb",
+  "rgba",
+  "hsl",
+  "hsla",
+  "hwb",
+  "lab",
+  "lch",
+  "oklab",
+  "oklch",
+  "color",
+  "color-mix",
+  "calc",
+  "type",
+]);
+
 /*
  * The filter reads CSS the way the browser's tokenizer does (CSS Syntax Level 3, "Tokenization"):
  * a string ends at its own quote or, broken, at a line break; a comment is not read; an unquoted
@@ -189,19 +217,23 @@ function breaksUrl(char: string): boolean {
   );
 }
 
-/** The index just past the string whose quote is at `open`, and whether a line break broke it. */
+/**
+ * The index just past the string whose quote is at `open`, whether a line break broke it, and
+ * whether its own quote closed it.
+ */
 function stringEnd(
   css: string,
   open: number,
-): { end: number; broken: boolean } {
+): { end: number; broken: boolean; closed: boolean } {
   const quote = css[open];
   for (let index = open + 1; index < css.length; index += 1) {
     const char = css[index] as string;
-    if (char === quote) return { end: index + 1, broken: false };
+    if (char === quote) return { end: index + 1, broken: false, closed: true };
     if (char === "\\") index += 1;
-    else if (NEWLINE.test(char)) return { end: index, broken: true };
+    else if (NEWLINE.test(char))
+      return { end: index, broken: true, closed: false };
   }
-  return { end: css.length, broken: false };
+  return { end: css.length, broken: false, closed: false };
 }
 
 /** The index just past the comment that starts at `open`. */
@@ -274,35 +306,93 @@ function unquotedUrl(css: string, from: number): Arguments {
   return { end: css.length, broken, closed: false };
 }
 
-/** The address a `url(…)` names, its quotes and spaces taken off. */
-function urlTarget(inside: string): string {
-  const trimmed = inside.trim();
-  const quoted = /^(['"])([\s\S]*)\1$/.exec(trimmed);
-  return (quoted ? quoted[2] : trimmed) ?? "";
+/**
+ * An address as the browser reads it out of a string or a `url()`: an escaped line break is not
+ * part of it, and an escaped backslash is one backslash (`unescapeCss` wrote out the rest).
+ */
+function addressIn(text: string): string {
+  return text.replace(/\\(?:\r\n|[\n\r\f]|([\s\S]))/g, (_, char) => char ?? "");
 }
 
-/** The strings in a function's arguments, as the browser reads them (comments are not read). */
-function stringsIn(css: string): string[] {
-  const strings: string[] = [];
+/** Whether an address is a reference inside the document or our own. */
+function isOurs(text: string, own: (address: string) => boolean): boolean {
+  const address = addressIn(text);
+  return address.startsWith("#") || (address !== "" && own(address));
+}
+
+/**
+ * Whether what is inside a `url(…)` is ours: one string and nothing else, or an address without
+ * quotes. Anything after the string (a comment, a modifier) or a string left open is not read as ours.
+ */
+function isOurUrl(inside: string, own: (address: string) => boolean): boolean {
+  const target = inside.trim();
+  if (target[0] !== '"' && target[0] !== "'") return isOurs(target, own);
+  const { end, closed } = stringEnd(target, 0);
+  return closed && end === target.length && isOurs(target.slice(1, -1), own);
+}
+
+/** A word, a number with its unit, or a colour's `#…`: nothing the browser fills in or loads. */
+const PICTURE_WORD = /[#a-z0-9_.%+-]+/iy;
+
+/**
+ * Whether everything inside a function that names a picture is read as ours: each string and each
+ * `url()` is a reference or our own address, and the rest is words, numbers and the functions in
+ * `PICTURE_ARGUMENTS`. A list of what may be there, not of what may not, so anything the browser
+ * could fill in later, or that this filter doesn't know, is not ours.
+ */
+function hasOnlyOurPictures(
+  css: string,
+  own: (address: string) => boolean,
+): boolean {
+  let depth = 0;
   let index = 0;
   while (index < css.length) {
-    const char = css[index];
+    const char = css[index] as string;
     if (char === '"' || char === "'") {
-      const { end } = stringEnd(css, index);
-      strings.push(css.slice(index + 1, css[end - 1] === char ? end - 1 : end));
+      const { end, closed } = stringEnd(css, index);
+      if (!closed || !isOurs(css.slice(index + 1, end - 1), own)) return false;
       index = end;
-    } else if (char === "/" && css[index + 1] === "*")
+      continue;
+    }
+    if (char === "/" && css[index + 1] === "*") {
       index = commentEnd(css, index);
-    else index += char === "\\" ? 2 : 1;
+      continue;
+    }
+    if (char === ")") {
+      depth -= 1;
+      if (depth < 0) return false;
+      index += 1;
+      continue;
+    }
+    if (WHITESPACE.test(char) || char === "," || char === "/" || char === "*") {
+      index += 1;
+      continue;
+    }
+    PICTURE_WORD.lastIndex = index;
+    const word = PICTURE_WORD.exec(css)?.[0].toLowerCase();
+    if (!word) return false;
+    const open = index + word.length;
+    if (css[open] !== "(") {
+      index = open;
+    } else if (word === "url") {
+      const { end, broken, closed } = closing(css, open, word);
+      if (broken || !closed || !isOurUrl(css.slice(open + 1, end - 1), own))
+        return false;
+      index = end;
+    } else if (IMAGE_FUNCTIONS.has(word) || PICTURE_ARGUMENTS.has(word)) {
+      depth += 1;
+      index = open + 1;
+    } else return false;
   }
-  return strings;
+  return depth === 0;
 }
 
 /**
  * CSS with nothing in it that loads from another host: `@import` is taken out, and a `url()` or an
- * `image-set()` (and the other functions that name a picture) that names another host becomes
- * `none`. A reference inside the same document (`url(#gradient)`) and an address of this OpenBot's
- * own stay. Read with its escapes written out, token by token, as the browser reads it.
+ * `image-set()` (and the other functions that name a picture) becomes `none` unless all of it is
+ * read as ours: a reference inside the same document (`url(#gradient)`), an address of this
+ * OpenBot's own, and nothing the browser fills in later (`var()`). Read with its escapes written
+ * out, token by token, as the browser reads it.
  */
 export function cssWithoutOutsideLoads(
   input: string,
@@ -348,15 +438,12 @@ export function cssWithoutOutsideLoads(
     const inside = css.slice(open + 1, closed ? end - 1 : end);
     let keep: boolean;
     if (broken) keep = false;
-    else if (fn === "url") {
-      const target = urlTarget(inside);
-      keep = target.startsWith("#") || (target !== "" && own(target));
-    } else {
-      // Every string and every `url()` inside must be a reference or our own.
+    else if (fn === "url") keep = isOurUrl(inside, own);
+    else
       keep =
+        closed &&
         cssWithoutOutsideLoads(inside, own) === inside &&
-        stringsIn(inside).every((value) => value.startsWith("#") || own(value));
-    }
+        hasOnlyOurPictures(inside, own);
     out += css.slice(at, index) + (keep ? whole : "none");
     at = end;
     index = end;
