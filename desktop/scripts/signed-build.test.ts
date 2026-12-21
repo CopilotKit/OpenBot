@@ -463,10 +463,10 @@ test("desktop-build.yml restores no cache for a release", () => {
     };
   };
   const steps = workflow.jobs.app.steps;
-  const bun = steps.find((step) => step.uses?.startsWith("oven-sh/setup-bun@"));
-  expect(bun?.with?.["no-cache"]).toBe(
+  const bun = steps.find((step) => step.uses === "$/.github/actions/setup-bun");
+  expect(bun?.with?.cache).toBe(
     // biome-ignore lint/suspicious/noTemplateCurlyInString: the workflow's own expression, unexpanded.
-    "${{ inputs.channel == 'release' || runner.os == 'Windows' }}",
+    "${{ inputs.channel != 'release' }}",
   );
   const rust = steps.find((step) =>
     step.uses?.startsWith("Swatinem/rust-cache@"),
@@ -483,8 +483,21 @@ test("desktop-build.yml restores no cache for a release", () => {
 // Since 2026-11-11 every startup (windows-latest) run failed in setup-bun with "Unable to locate
 // executable file: C:\Users\runneradmin\.bun\bin\bun.exe": the cached bun.exe is kept relative to
 // the workspace, so one saved on a C: workspace restored beside D: on a runner whose workspace is
-// there. A Windows job installs Bun without the cache.
+// there. A Windows job installs Bun without the cache: .github/actions/setup-bun, which every job
+// installs Bun through, never hands cached-tool the cache on Windows.
 test("setup-bun on a Windows job never restores the cached Bun", () => {
+  const action = Bun.YAML.parse(
+    readFileSync(
+      join(import.meta.dir, "../../.github/actions/setup-bun/action.yml"),
+      "utf8",
+    ),
+  ) as { runs: { steps: { uses?: string; with?: Record<string, unknown> }[] } };
+  const install = action.runs.steps.find(
+    (step) => step.uses === "$/.github/actions/cached-tool",
+  );
+  expect(install?.with?.cache).toEqual(
+    expect.stringContaining("runner.os != 'Windows'"),
+  );
   for (const file of ["ci.yml", "desktop-build.yml"]) {
     const text = readFileSync(
       join(import.meta.dir, "../../.github/workflows", file),
@@ -506,14 +519,13 @@ test("setup-bun on a Windows job never restores the cached Bun", () => {
         JSON.stringify([job["runs-on"], job.strategy]),
       );
       if (!onWindows) continue;
-      for (const step of job.steps ?? []) {
-        if (!step.uses?.startsWith("oven-sh/setup-bun@")) continue;
-        expect({ file, name, noCache: step.with?.["no-cache"] }).toEqual({
+      // Bun only through the action, whose rule above holds on Windows.
+      for (const step of job.steps ?? [])
+        expect({ file, name, uses: step.uses ?? "" }).not.toEqual({
           file,
           name,
-          noCache: expect.stringContaining("runner.os == 'Windows'"),
+          uses: expect.stringMatching(/^oven-sh\/setup-bun@/),
         });
-      }
     }
   }
 });

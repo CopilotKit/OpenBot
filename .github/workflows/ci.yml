@@ -140,14 +140,33 @@ jobs:
       # or empty for at once (scripts/ci-settle.ts): `settle` waits until then, and they wait for it.
       settle_until: ${{ steps.decide.outputs.settle_until }}
     steps:
-      # A pull request's history, without file contents (a diff of names needs only the trees); any
-      # other event needs none.
+      # A pull request's history, whole; any other event needs none. Never a partial clone (a
+      # `filter`): one fetches the blobs it lacks later, one connection at a time, and those fetches
+      # failed CI with "could not fetch <sha> from promisor remote" (scripts/no-partial-clones.test.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &changes-checkout
           persist-credentials: false
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
-          filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *changes-checkout
       # A run that starts after the pull request's head already failed elsewhere stops here, and
       # the pull request's runs of older heads are cancelled, in every workflow
       # (.github/actions/stop-on-failure). CI alone, since it starts on every head: one listing.
@@ -165,9 +184,7 @@ jobs:
         env:
           TESTED: ${{ github.sha }}
         run: test "$(git rev-parse HEAD)" = "$TESTED"
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       # A change to the database merges only once it is up to date with main: its line in
       # .github/database-guard conflicts with any other that merged first (scripts/database-guard.ts).
       - name: A database change carries its guard line
@@ -234,12 +251,31 @@ jobs:
     steps:
       # The rate-limit policy for the requests the handoff makes.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &settle-checkout
           persist-credentials: false
           sparse-checkout: |
             .github/actions/stop-on-failure
             scripts/gh.sh
           sparse-checkout-cone-mode: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *settle-checkout
       - name: Wait for main's batch
         id: wait
         env:
@@ -466,9 +502,7 @@ jobs:
           # Checkout leaves a usable credential in the runner otherwise, which every later step and
           # every action it calls can read. Nothing here pushes.
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       - run: bun run format:check
       - run: bun run lint
@@ -550,9 +584,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       - name: The bundled spec matches its sources
         run: |
@@ -705,11 +737,11 @@ jobs:
       # own, since a pull request's job count is at its budget (.github/ci-budgets.json), and not of
       # `format, lint, types`, whose steps scripts/integrate-upstream.ts runs as they are, unconditioned.
       #
-      # Each starting release's tag, without file contents: its tree says whether it carries
-      # migrations, and the release manifest it attached says which database it left.
+      # Each starting release's tag, its commit alone with its files: its tree says whether it
+      # carries migrations, and its migration journal is read (scripts/release-manifest.ts).
       - name: Fetch the release tags
         if: needs.changes.outputs.release_policy == 'true'
-        run: bash scripts/retry.sh git fetch --no-tags --depth=1 --filter=blob:none origin '+refs/tags/v*:refs/tags/v*'
+        run: bash scripts/retry.sh git fetch --no-tags --depth=1 origin '+refs/tags/v*:refs/tags/v*'
       # As publishing does: every download the cosign installer makes is retried on any error.
       - name: Retry the cosign installer's downloads on any error
         if: needs.changes.outputs.release_policy == 'true'
@@ -785,9 +817,7 @@ jobs:
       - run: npm run --prefix mobile typecheck
       # The phone's tests that load what only its own install has (React, TanStack Query, Expo's
       # modules); the root's `bun test` runs the rest without them (mobile/tests/with-packages/run.ts).
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - run: npm run --prefix mobile test:packages
       # Expo's own checks of the project: its config, its lockfile, and one version of each native
       # module. The comparison against Expo's live list of versions is left out: a patch Expo
@@ -855,9 +885,7 @@ jobs:
       # (scripts/pull-image.sh) then joins this one, as Docker shares a layer's download between
       # pulls of it, rather than starting it then.
       - run: bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE" > /dev/null 2>&1 &
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       # The tests set aside, as `changes` read them for the run, written where the test steps read
       # them; they hold no token (.github/actions/flaky-tests-quarantine). As in every test job.
@@ -1127,9 +1155,7 @@ jobs:
       # (scripts/pull-image.sh) then joins this one, as Docker shares a layer's download between
       # pulls of it, rather than starting it then.
       - run: bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE" > /dev/null 2>&1 &
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       - run: bun run generate:app-config
       - uses: $/.github/actions/flaky-tests-quarantine
@@ -1235,9 +1261,7 @@ jobs:
       # (scripts/pull-image.sh) then joins this one, as Docker shares a layer's download between
       # pulls of it, rather than starting it then.
       - run: bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE" > /dev/null 2>&1 &
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       - run: bun install --frozen-lockfile
         working-directory: desktop
@@ -1309,9 +1333,7 @@ jobs:
           persist-credentials: false
       # Playwright's image pulls while Bun and the installs set up, as in the jobs above.
       - run: bash scripts/pull-image.sh "$PLAYWRIGHT_IMAGE" > /dev/null 2>&1 &
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       - run: bun run generate:app-config
       - uses: $/.github/actions/flaky-tests-quarantine
@@ -1369,9 +1391,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       # Go for the go test fixture (scripts/flaky-tests-runners.test.ts), pinned, never the runner
       # image's, which fetched the fixture's toolchain from the network on every run
       # (scripts/go-pins.test.ts).
@@ -1450,9 +1470,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: test-shard-*
@@ -1504,9 +1522,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       # Go for the go test fixture, pinned, as in a shard (scripts/go-pins.test.ts).
       - name: Go 1.26.11
         uses: $/.github/actions/cached-tool
@@ -1579,15 +1595,12 @@ jobs:
       - name: Check the runner image's tools
         if: runner.os == 'Windows'
         shell: bash
-        run: bash scripts/check-runner-tools.sh bash git
-      # No cached Bun on Windows. The cache keeps bun.exe at a path relative to the workspace, so
-      # one saved by a job whose workspace was on C: restores to D:\Users\... on a runner whose
-      # workspace is on D:, and setup-bun then fails on C:\Users\runneradmin\.bun\bin\bun.exe
-      # ("Unable to locate executable file") instead of downloading Bun.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-          no-cache: ${{ runner.os == 'Windows' }}
+        run: bash scripts/check-runner-tools.sh bash git curl sha256sum cut 7z cygpath uname
+      # No cached Bun on Windows (.github/actions/setup-bun): the cache keeps a file at a path
+      # relative to the workspace, so one saved by a job whose workspace was on C: restores to
+      # D:\Users\... on a runner whose workspace is on D:. Downloaded, with a stall given up and
+      # tried again; curl, sha256sum, cut, uname and 7z (to open the zip) above are what it runs.
+      - uses: $/.github/actions/setup-bun
       # No `bun install`: the test imports only Bun and Node, so it runs without the root bunfig's
       # preloads (a DOM and Base UI, which need the packages). The install was 1.8 to 2.0 of the
       # Windows leg's 4 minutes, over its budget (tests/support/no-preload.toml).
@@ -1668,10 +1681,7 @@ jobs:
           cache: pip
           cache-dependency-path: agent-*/requirements*.txt
       # Bun runs scripts/flaky-tests.ts, which wraps the harness's tests as every test step is.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-          no-cache: true
+      - uses: $/.github/actions/setup-bun
       # The tests set aside, as `changes` read them for the run.
       - uses: $/.github/actions/flaky-tests-quarantine
         with:
@@ -1771,9 +1781,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       # Under scripts/flaky-tests.ts, as every test step (the tests set aside, as `changes` read them).
       - uses: $/.github/actions/flaky-tests-quarantine
@@ -1826,9 +1834,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       - run: bun install --frozen-lockfile
       - run: bun run build
       # On a failure, cancels the run at once (.github/actions/stop-on-failure).
@@ -1991,7 +1997,9 @@ jobs:
           SERVER_CHECK_REPOSITORY: ${{ secrets.SERVER_CHECK_REPOSITORY != '' }}
       # Only the actions its steps use.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &server-checkout
           persist-credentials: false
           sparse-checkout: |
             .github/actions/secrets-preflight
@@ -2001,6 +2009,23 @@ jobs:
           # The merge and its parents: the server's check reads what this pull request adds from the
           # merge's first parent (scripts/ci-changes.ts, ownBase).
           fetch-depth: 2
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *server-checkout
       - name: Switched on
         id: on
         run: |
@@ -2105,7 +2130,9 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &watched-checkout
           persist-credentials: false
           sparse-checkout: |
             .github/actions/stop-on-failure
@@ -2115,10 +2142,24 @@ jobs:
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-          no-cache: true
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *watched-checkout
+      - uses: $/.github/actions/setup-bun
       - name: Every watched workflow passed on this commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -2148,9 +2189,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
+      - uses: $/.github/actions/setup-bun
       # For GitHub's expression parser (@actions/expressions), which reads the jobs' conditions.
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun scripts/ci-budget.ts
@@ -2198,7 +2237,9 @@ jobs:
     steps:
       # The rate-limit policy (scripts/gh.sh) and the release wait's script; git, not the API.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout-2
+        continue-on-error: true
+        with: &verify-checkout-2
           persist-credentials: false
           sparse-checkout: |
             scripts/gh.sh
@@ -2206,6 +2247,23 @@ jobs:
             scripts/retry.sh
             scripts/release-refs.ts
           sparse-checkout-cone-mode: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout-2.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *verify-checkout-2
       # Every job's result from `needs`, which costs no API request
       # (https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#needs-context):
       # a green run reads nothing. Only a red one reads its jobs, once, to name what failed; a rate
@@ -2285,19 +2343,35 @@ jobs:
       # whose stop-on-failure stopped it, or the newer run that replaced it (scripts/cancelled-by.ts).
       # Without it a run another workflow stopped read as a failure of its own shards.
       - if: failure() && contains(join(needs.*.result, ' '), 'cancelled') && hashFiles('scripts/cancelled-by.ts') != ''
+        id: checkout
+        continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        with: &verify-checkout
           persist-credentials: false
           sparse-checkout: |
             scripts/cancelled-by.ts
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: always() && steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: always() && steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *verify-checkout
       - if: failure() && contains(join(needs.*.result, ' '), 'cancelled')
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-          no-cache: true
+        uses: $/.github/actions/setup-bun
       - name: What cancelled this run
         if: failure() && contains(join(needs.*.result, ' '), 'cancelled') && hashFiles('scripts/cancelled-by.ts') != ''
         env:
@@ -2319,10 +2393,7 @@ jobs:
       # request's base commit, so a release that merged after the push still counts. (The checkout
       # at the top of this job has the script.)
       - if: github.event_name == 'pull_request'
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-          no-cache: true
+        uses: $/.github/actions/setup-bun
       - name: The base branch's tip now
         id: main-tip
         if: github.event_name == 'pull_request'

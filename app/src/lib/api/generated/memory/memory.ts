@@ -59,11 +59,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -127,10 +161,22 @@ export const getListMemoriesQueryKey = (
   personId: string,
   params?: ListMemoriesParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/memories`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listMemories>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | MemoryOwnOnlyResponse
+    | MemoryNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | MemoryListUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListMemoriesQueryOptions = <
@@ -182,7 +228,13 @@ export const getListMemoriesQueryOptions = <
     Awaited<ReturnType<typeof listMemories>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listMemories>>,
+      TError
+    >;
+  };
 };
 
 export type ListMemoriesQueryResult = NonNullable<
@@ -198,6 +250,10 @@ export type ListMemoriesQueryError =
   | MemoryListUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of what a person's Bots remember about them in this organization, and in no other they belong to, most recently changed first: the ones they wrote, the ones their Bots formed and are waiting for their review, the ones read in from their sources, and the ones the backend holds for them that OpenBot formed no record of, after OpenBot's own. Paused memories are included; forgotten ones are not. Only the person themselves may list them: an administrator can't either. A missing cursor starts at the first page and nextCursor null ends the list. Every memory is listed, however many there are: follow nextCursor to the end. A page can hold fewer memories than limit, even none, and still have a nextCursor; only nextCursor null ends the list.
+ * @summary List a person's memories
+ */
 export function useListMemories<
   TData = Awaited<ReturnType<typeof listMemories>>,
   TError =
@@ -229,8 +285,12 @@ export function useListMemories<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMemories>>, TError>;
 };
+/**
+ * Return one page of what a person's Bots remember about them in this organization, and in no other they belong to, most recently changed first: the ones they wrote, the ones their Bots formed and are waiting for their review, the ones read in from their sources, and the ones the backend holds for them that OpenBot formed no record of, after OpenBot's own. Paused memories are included; forgotten ones are not. Only the person themselves may list them: an administrator can't either. A missing cursor starts at the first page and nextCursor null ends the list. Every memory is listed, however many there are: follow nextCursor to the end. A page can hold fewer memories than limit, even none, and still have a nextCursor; only nextCursor null ends the list.
+ * @summary List a person's memories
+ */
 export function useListMemories<
   TData = Awaited<ReturnType<typeof listMemories>>,
   TError =
@@ -262,37 +322,12 @@ export function useListMemories<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListMemories<
-  TData = Awaited<ReturnType<typeof listMemories>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | MemoryOwnOnlyResponse
-    | MemoryNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | MemoryListUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListMemoriesParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listMemories>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMemories>>, TError>;
 };
 /**
+ * Return one page of what a person's Bots remember about them in this organization, and in no other they belong to, most recently changed first: the ones they wrote, the ones their Bots formed and are waiting for their review, the ones read in from their sources, and the ones the backend holds for them that OpenBot formed no record of, after OpenBot's own. Paused memories are included; forgotten ones are not. Only the person themselves may list them: an administrator can't either. A missing cursor starts at the first page and nextCursor null ends the list. Every memory is listed, however many there are: follow nextCursor to the end. A page can hold fewer memories than limit, even none, and still have a nextCursor; only nextCursor null ends the list.
  * @summary List a person's memories
  */
-
 export function useListMemories<
   TData = Awaited<ReturnType<typeof listMemories>>,
   TError =
@@ -316,7 +351,36 @@ export function useListMemories<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMemories>>, TError>;
+};
+/**
+ * Return one page of what a person's Bots remember about them in this organization, and in no other they belong to, most recently changed first: the ones they wrote, the ones their Bots formed and are waiting for their review, the ones read in from their sources, and the ones the backend holds for them that OpenBot formed no record of, after OpenBot's own. Paused memories are included; forgotten ones are not. Only the person themselves may list them: an administrator can't either. A missing cursor starts at the first page and nextCursor null ends the list. Every memory is listed, however many there are: follow nextCursor to the end. A page can hold fewer memories than limit, even none, and still have a nextCursor; only nextCursor null ends the list.
+ * @summary List a person's memories
+ */
+export function useListMemories<
+  TData = Awaited<ReturnType<typeof listMemories>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | MemoryOwnOnlyResponse
+    | MemoryNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | MemoryListUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListMemoriesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listMemories>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listMemories>>, TError>;
 } {
   const queryOptions = getListMemoriesQueryOptions(
     organizationId,
@@ -328,7 +392,13 @@ export function useListMemories<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listMemories>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -351,35 +421,14 @@ export const createMemory = async (
   headers: CreateMemoryHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Memory> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Memory>(getCreateMemoryUrl(organizationId, personId), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(createMemoryRequest),
   });
 };
@@ -459,6 +508,7 @@ export type CreateMemoryMutationVariables = {
 };
 
 /**
+ * Write a memory the person's Bots recall from now on. A memory the person writes is theirs and reviewed. Where the backend keeps memory, it is copied there too. Only the person themselves may write one.
  * @summary Remember a fact
  */
 export const useCreateMemory = <
@@ -511,37 +561,16 @@ export const updateMemory = async (
   headers: UpdateMemoryHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<Memory> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<Memory>(
     getUpdateMemoryUrl(organizationId, personId, memoryId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateMemoryRequest),
     },
   );
@@ -626,6 +655,7 @@ export type UpdateMemoryMutationVariables = {
 };
 
 /**
+ * Edit a memory's words, pause or resume it, or accept one a Bot formed or read in. A memory the backend holds that OpenBot formed no record of can be edited, not paused or reviewed. Editing one replaces the copy the backend holds. Only the person themselves may change their memories.
  * @summary Change a memory
  */
 export const useUpdateMemory = <
@@ -678,33 +708,12 @@ export const deleteMemory = async (
   headers: DeleteMemoryHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeleteMemoryUrl(organizationId, personId, memoryId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -786,6 +795,7 @@ export type DeleteMemoryMutationVariables = {
 };
 
 /**
+ * Forget a memory: no Bot recalls it again, the backend's copy is retired, and a fact read in from a source stays forgotten when the source syncs again. Only the person themselves may forget their memories.
  * @summary Forget a memory
  */
 export const useDeleteMemory = <
@@ -863,10 +873,21 @@ export const getListMemorySourcesQueryKey = (
   personId: string,
   params?: ListMemorySourcesParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/memory-sources`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listMemorySources>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | MemoryOwnOnlyResponse
+    | MemoryNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListMemorySourcesQueryOptions = <
@@ -921,7 +942,13 @@ export const getListMemorySourcesQueryOptions = <
     Awaited<ReturnType<typeof listMemorySources>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listMemorySources>>,
+      TError
+    >;
+  };
 };
 
 export type ListMemorySourcesQueryResult = NonNullable<
@@ -936,6 +963,10 @@ export type ListMemorySourcesQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the app actions a person's Bots read facts in from, newest first, each with how its last sync went. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's memory sources
+ */
 export function useListMemorySources<
   TData = Awaited<ReturnType<typeof listMemorySources>>,
   TError =
@@ -970,8 +1001,16 @@ export function useListMemorySources<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listMemorySources>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the app actions a person's Bots read facts in from, newest first, each with how its last sync went. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's memory sources
+ */
 export function useListMemorySources<
   TData = Awaited<ReturnType<typeof listMemorySources>>,
   TError =
@@ -1006,40 +1045,16 @@ export function useListMemorySources<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListMemorySources<
-  TData = Awaited<ReturnType<typeof listMemorySources>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | MemoryOwnOnlyResponse
-    | MemoryNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListMemorySourcesParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listMemorySources>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listMemorySources>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the app actions a person's Bots read facts in from, newest first, each with how its last sync went. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List a person's memory sources
  */
-
 export function useListMemorySources<
   TData = Awaited<ReturnType<typeof listMemorySources>>,
   TError =
@@ -1066,7 +1081,47 @@ export function useListMemorySources<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listMemorySources>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the app actions a person's Bots read facts in from, newest first, each with how its last sync went. Only the person themselves may list them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List a person's memory sources
+ */
+export function useListMemorySources<
+  TData = Awaited<ReturnType<typeof listMemorySources>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | MemoryOwnOnlyResponse
+    | MemoryNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListMemorySourcesParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listMemorySources>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listMemorySources>>,
+    TError
+  >;
 } {
   const queryOptions = getListMemorySourcesQueryOptions(
     organizationId,
@@ -1078,7 +1133,13 @@ export function useListMemorySources<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listMemorySources>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1101,37 +1162,16 @@ export const createMemorySource = async (
   headers: CreateMemorySourceHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<MemorySourceSync> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<MemorySourceSync>(
     getCreateMemorySourceUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(createMemorySourceRequest),
     },
   );
@@ -1213,6 +1253,7 @@ export type CreateMemorySourceMutationVariables = {
 };
 
 /**
+ * Let one of the person's Bots read facts in from one of its app's read actions, and read them in at once. The Bot must be the person's, hold that action, and the app must be connected for them. What it reads in waits for the person's review before any Bot recalls it. Only the person themselves may add a source.
  * @summary Add a memory source
  */
 export const useCreateMemorySource = <
@@ -1268,37 +1309,16 @@ export const updateMemorySource = async (
   headers: UpdateMemorySourceHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<MemorySource> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<MemorySource>(
     getUpdateMemorySourceUrl(organizationId, personId, memorySourceId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateMemorySourceRequest),
     },
   );
@@ -1383,6 +1403,7 @@ export type UpdateMemorySourceMutationVariables = {
 };
 
 /**
+ * Stop a source reading facts in, or start it again; a source switched on syncs at its next turn. What it already read in stays. Only the person themselves may change their sources.
  * @summary Switch a memory source on or off
  */
 export const useUpdateMemorySource = <
@@ -1437,33 +1458,12 @@ export const deleteMemorySource = async (
   headers: DeleteMemorySourceHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeleteMemorySourceUrl(organizationId, personId, memorySourceId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1544,6 +1544,7 @@ export type DeleteMemorySourceMutationVariables = {
 };
 
 /**
+ * Remove a source and forget every fact it read in. Removing one turns that app down for that Bot: OpenBot never adds it back on its own. Only the person themselves may remove their sources.
  * @summary Remove a memory source
  */
 export const useDeleteMemorySource = <
@@ -1598,33 +1599,12 @@ export const syncMemorySource = async (
   headers: SyncMemorySourceHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<MemorySourceSync> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<MemorySourceSync>(
     getSyncMemorySourceUrl(organizationId, personId, memorySourceId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1705,6 +1685,7 @@ export type SyncMemorySourceMutationVariables = {
 };
 
 /**
+ * Read a source's facts in now rather than at its next turn. A source that is off or already syncing is refused. What it reads in waits for the person's review. Only the person themselves may sync their sources.
  * @summary Sync a memory source now
  */
 export const useSyncMemorySource = <
@@ -1755,37 +1736,16 @@ export const importMemories = async (
   headers: ImportMemoriesHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<MemoryImport> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<MemoryImport>(
     getImportMemoriesUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(importMemoriesRequest),
     },
   );
@@ -1866,6 +1826,7 @@ export type ImportMemoriesMutationVariables = {
 };
 
 /**
+ * Read what another assistant (ChatGPT, Claude, Gemini, Grok) answered to OpenBot's memory prompt, pasted in whole, and keep it: each fact about the person as a memory of theirs, and the instructions they gave it added to their standing instructions, under what they already wrote. The answer is read by the model the person's Bots answer on, and split by its lines where there is none or it fails. Imported memories are the person's own and reviewed, so every Bot of theirs recalls them at once. Sending the same answer again adds nothing: a memory already kept, in any case or spacing, or already forgotten, is left alone, and so are instructions already there. Instructions that would take standing instructions past 4,000 characters are kept as memories instead. Where OpenBot keeps no memory (a single-person OpenBot), the facts are added to standing instructions as a list instead, as far as they fit, and keptIn says so. Only the person themselves may import into their memory.
  * @summary Bring in memories from another assistant
  */
 export const useImportMemories = <
@@ -1942,10 +1903,21 @@ export const getListMemorySourceToolsQueryKey = (
   botId: string,
   params?: ListMemorySourceToolsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/memory-source-tools`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listMemorySourceTools>>,
+    | InvalidMemorySourceResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | MemoryNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListMemorySourceToolsQueryOptions = <
@@ -2000,7 +1972,13 @@ export const getListMemorySourceToolsQueryOptions = <
     Awaited<ReturnType<typeof listMemorySourceTools>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listMemorySourceTools>>,
+      TError
+    >;
+  };
 };
 
 export type ListMemorySourceToolsQueryResult = NonNullable<
@@ -2015,6 +1993,10 @@ export type ListMemorySourceToolsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the read actions a Bot holds that can be a memory source for the caller: actions that only read and change nothing, and that list or search the person's own records (mail, messages, issues, pages, files, events), sorted by app, then by label. The caller must be able to use the Bot. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what a Bot could read facts in from
+ */
 export function useListMemorySourceTools<
   TData = Awaited<ReturnType<typeof listMemorySourceTools>>,
   TError =
@@ -2049,8 +2031,16 @@ export function useListMemorySourceTools<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listMemorySourceTools>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the read actions a Bot holds that can be a memory source for the caller: actions that only read and change nothing, and that list or search the person's own records (mail, messages, issues, pages, files, events), sorted by app, then by label. The caller must be able to use the Bot. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what a Bot could read facts in from
+ */
 export function useListMemorySourceTools<
   TData = Awaited<ReturnType<typeof listMemorySourceTools>>,
   TError =
@@ -2085,40 +2075,16 @@ export function useListMemorySourceTools<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListMemorySourceTools<
-  TData = Awaited<ReturnType<typeof listMemorySourceTools>>,
-  TError =
-    | InvalidMemorySourceResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | MemoryNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  params?: ListMemorySourceToolsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listMemorySourceTools>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listMemorySourceTools>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the read actions a Bot holds that can be a memory source for the caller: actions that only read and change nothing, and that list or search the person's own records (mail, messages, issues, pages, files, events), sorted by app, then by label. The caller must be able to use the Bot. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what a Bot could read facts in from
  */
-
 export function useListMemorySourceTools<
   TData = Awaited<ReturnType<typeof listMemorySourceTools>>,
   TError =
@@ -2145,7 +2111,47 @@ export function useListMemorySourceTools<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listMemorySourceTools>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the read actions a Bot holds that can be a memory source for the caller: actions that only read and change nothing, and that list or search the person's own records (mail, messages, issues, pages, files, events), sorted by app, then by label. The caller must be able to use the Bot. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what a Bot could read facts in from
+ */
+export function useListMemorySourceTools<
+  TData = Awaited<ReturnType<typeof listMemorySourceTools>>,
+  TError =
+    | InvalidMemorySourceResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | MemoryNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListMemorySourceToolsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listMemorySourceTools>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listMemorySourceTools>>,
+    TError
+  >;
 } {
   const queryOptions = getListMemorySourceToolsQueryOptions(
     organizationId,
@@ -2157,7 +2163,13 @@ export function useListMemorySourceTools<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listMemorySourceTools>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

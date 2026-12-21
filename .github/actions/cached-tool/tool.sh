@@ -65,7 +65,8 @@ case "${1:-}" in
       # A stall of 30 s with no byte arriving gives the try up and starts the next (--speed-limit,
       # --speed-time), rather than one capped try that eats the whole window: on 16 Dec 2026 a k3d
       # download sat 120 s at 0 bytes, hit --max-time, and no retry was left inside --retry-max-time.
-      curl -fsSL --connect-timeout 20 --speed-limit 1 --speed-time 30 \
+      # (STALL_SECONDS is shorter only in scripts/ci-tool-cache.test.ts, which stalls a download.)
+      curl -fsSL --connect-timeout 20 --speed-limit 1 --speed-time "${STALL_SECONDS:-30}" \
         --retry 5 --retry-all-errors --retry-connrefused --retry-max-time 300 \
         -o "$file.part" "$URL"
       got="$(sum "$file.part")"
@@ -88,7 +89,16 @@ case "${1:-}" in
       case "$file" in
         *.tar.gz | *.tgz) tar -xzf "$file" -C "$dest" "$EXTRACT" ;;
         *.tar.xz) tar -xJf "$file" -C "$dest" "$EXTRACT" ;;
-        *.zip) unzip -q -o "$file" "$EXTRACT" "$EXTRACT/*" -d "$dest" || [ -e "$dest/$EXTRACT" ] ;;
+        # On Windows with 7-Zip, which the Windows runner images list (actions/runner-images,
+        # images/windows/Windows2025-Readme.md, "7zip"), and given Windows paths: the images never
+        # listed unzip, and bash found none on win25-vs2026/20261207.335
+        # (desktop/scripts/prefetch-tauri-tools.sh unpacks the same way).
+        *.zip)
+          case "$(uname -s)" in
+            MINGW* | MSYS* | CYGWIN*) 7z x -y -bso0 -bsp0 "-o$(cygpath -w "$dest")" "$(cygpath -w "$file")" ;;
+            *) unzip -q -o "$file" "$EXTRACT" "$EXTRACT/*" -d "$dest" || [ -e "$dest/$EXTRACT" ] ;;
+          esac
+          ;;
         *) fail "$URL is no archive this action opens (.tar.gz, .tgz, .tar.xz, .zip), so extract must be empty" ;;
       esac
       tool="$dest/$EXTRACT"

@@ -48,6 +48,7 @@ import {
 } from "@/components/channels/composer/kept-first-message";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
+import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { LostBotNotice } from "@/components/channels/lost-bot-notice";
@@ -151,6 +152,11 @@ import {
   liveJoin,
   useKeptAgent,
 } from "@/lib/copilot/kept-agents";
+import {
+  endRedraw,
+  overHeld,
+  useRedrawHeld,
+} from "@/lib/copilot/redrawn-thread";
 import {
   keepTranscript,
   keptTranscript,
@@ -4486,15 +4492,26 @@ export function ChannelChat({
    */
   const earlyShown = earlyHistory !== null;
   /*
+   * What the screen showed, while a join draws the thread again from its replay onto an agent it
+   * emptied: drawn as it went, the conversation went blank mid-run (`redrawn-thread.ts`).
+   */
+  const redrawHeld = useRedrawHeld(agent);
+  /*
    * Every render, as the transcript's messages always were: the agent's list changes in place. The
    * stored history while the join replays it, which empties the agent (see `earlyHistory`), and
    * before even that read is in, what was kept from the last time this conversation was open.
    */
+  const liveMessages = withSettled(
+    channel.threadId,
+    agent.messages,
+  ) as Message[];
   const shown = shownTranscript({
     // With the older steps settled off the agent in front (`live-window.ts`).
     live: earlyShown
       ? earlyHistory
-      : (withSettled(channel.threadId, agent.messages) as Message[]),
+      : redrawHeld
+        ? overHeld(redrawHeld, liveMessages)
+        : liveMessages,
     kept: declared ? (kept?.messages ?? null) : null,
     loading: historyLoading,
   });
@@ -4596,6 +4613,10 @@ export function ChannelChat({
    * when it differs from the copy there, so a conversation sitting open writes nothing.
    */
   const keptAtRest = atRest && historyInRef.current;
+  // A turn over draws the agent's messages alone, whatever a redraw still held (`redrawn-thread.ts`).
+  useEffect(() => {
+    if (atRest) endRedraw(agent);
+  }, [atRest, agent]);
   useEffect(() => {
     if (!keptAtRest) return;
     keepTranscript(
@@ -4810,7 +4831,7 @@ export function ChannelChat({
             // What waits as queued goes once the conversation is free (`askFreeFirst`).
             freeToSend={freeToSend}
             // An unsent reply stays with this conversation when somebody looks at another one.
-            draftKey={`conversation:${channel.id}`}
+            draftKey={conversationDraftKey(channel.id)}
             composerOpening={composerOpenings}
             attachmentLimits={attachmentLimits}
             starterSuggestions={

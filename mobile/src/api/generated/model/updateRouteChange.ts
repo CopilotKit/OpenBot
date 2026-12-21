@@ -6,7 +6,7 @@ import type { NotificationTransport } from "./notificationTransport";
 /**
  * Ways to turn on and off for one kind of update. Every way not named keeps what it has. A route that is all stays all for a way turned on; turning one off leaves every other way on. Every way on is all again.
  */
-export interface UpdateRouteChange {
+export type UpdateRouteChange = {
   /**
    * Ways to turn on.
    * @maxItems 4
@@ -17,4 +17,4 @@ export interface UpdateRouteChange {
    * @maxItems 4
    */
   remove?: NotificationTransport[];
-}
+} & ({ add: NotificationTransport[] } | { remove: NotificationTransport[] });

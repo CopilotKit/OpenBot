@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { type MouseEvent, useEffect, useRef } from "react";
 import { IconChevronRight, IconCircleCheck, IconX } from "@/components/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { TaskListEntry } from "@/lib/api/generated/model";
+import { isNewTabPress } from "@/components/tasks-list/place-link";
 import { failureSaid } from "@/lib/load-failure";
 import { setNeedsYouOpen, useNeedsYouOpen } from "@/lib/needs-you-panel";
 import { groupTasksList } from "@/lib/tasks-list/groups";
@@ -35,8 +36,8 @@ import { EntryRow } from "./tasks-tab";
  * Each row says which Bot it came from and takes its answer on the right (`EntryRow`, compact). All
  * tasks has the rest: what is being handled and what is done. A phone gets it full width.
  *
- * It closes on Esc, a click on the page behind it, its ✕, and when an answer takes the person to
- * another page (Work on it, Open), which it would otherwise cover.
+ * It closes on Esc, a click on the page behind it, its ✕, and when an answer takes the person
+ * somewhere (Review, Answer, Open, Work on it, All tasks), which it would otherwise cover.
  *
  * The count is the Tasks list's Needs you group (`groupTasksList`), the one its row counts.
  */
@@ -62,6 +63,7 @@ export function NeedsYouPanel() {
             : "gap-0 overflow-hidden p-0 data-[side=right]:w-[460px] data-[side=right]:sm:max-w-[calc(100vw-1rem)]"
         }
         data-needs-you-panel=""
+        onClickCapture={closeOnGoing}
         showCloseButton={false}
         side="right"
         variant={mobile ? "default" : "inset"}
@@ -73,6 +75,22 @@ export function NeedsYouPanel() {
       </SheetContent>
     </Sheet>
   );
+}
+
+/**
+ * A press on a link in the sheet that goes somewhere in this tab closes it, whether or not it changes
+ * the page. Closing only when the address moved left the sheet open over the very conversation it
+ * pointed to: Review on an approval in the conversation already open did nothing (found in
+ * dogfooding, 20 Dec 2026), and so did All tasks over All tasks. Every leader's panel closes on the
+ * pick: Microsoft Teams' activity feed jumps to the message, and a modal drawer closes on the item
+ * chosen (Material). A link that opens another tab, or a press held with a modifier, leaves it open.
+ */
+function closeOnGoing(event: MouseEvent<HTMLElement>) {
+  if (isNewTabPress(event)) return;
+  const link =
+    event.target instanceof Element ? event.target.closest("a[href]") : null;
+  if (!link || link.getAttribute("target") === "_blank") return;
+  setNeedsYouOpen(false);
 }
 
 function PanelBody() {

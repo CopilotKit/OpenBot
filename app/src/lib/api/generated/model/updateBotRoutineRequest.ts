@@ -5,7 +5,7 @@ import type { BotRoutineDestinationRequest } from "./botRoutineDestinationReques
 import type { BotRoutineOnlyIfRequest } from "./botRoutineOnlyIfRequest";
 import type { TimeZoneName } from "./timeZoneName";
 
-export interface UpdateBotRoutineRequest {
+export type UpdateBotRoutineRequest = {
   /**
    * @minLength 1
    * @maxLength 100
@@ -28,4 +28,11 @@ export interface UpdateBotRoutineRequest {
   destination?: BotRoutineDestinationRequest;
   /** Its Only if condition, checked before each run against the event that started it. Null takes the condition away, so every event runs it. Only for a routine an app event starts (startedBy): refused for a routine on a schedule, which runs every time it is due. */
   onlyIf?: BotRoutineOnlyIfRequest | null;
-}
+} & (
+  | { title: string }
+  | { instruction: string }
+  | { cron: string }
+  | { timezone: TimeZoneName }
+  | { destination: BotRoutineDestinationRequest }
+  | { onlyIf: BotRoutineOnlyIfRequest | null }
+);

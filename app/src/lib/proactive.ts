@@ -266,8 +266,9 @@ export const removeProactiveSetting = (id: string) =>
  * Where Work on it took an item: the API's `CheckInItemWork`. The server decides by whether it runs
  * task threads. With them on, the item became a task in a conversation of its own (`task`), which
  * arrives on the lists through the tasks query. With them off, no task was made: `conversation` is
- * the person's own conversation with the item's Bot and the message to send there, so the Bot works
- * on it in that conversation like any other request.
+ * a conversation of the person's own with the item's Bot, made for this item alone, and the message
+ * to send there, so the Bot works on it there like any other request. A server from before answered
+ * the person's one conversation with the Bot, shared by every item.
  */
 export type ItemWork = CheckInItemWork;
 

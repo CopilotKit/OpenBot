@@ -28,6 +28,10 @@ import {
 } from "@/components/channels/canvas";
 import { CanvasPanel } from "@/components/channels/canvas-panel";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import {
+  conversationDraftKey,
+  putWordsInBox,
+} from "@/components/channels/composer/saved-draft";
 import { ConversationActions } from "@/components/channels/conversation-actions";
 import {
   FILES_AND_LINKS,
@@ -95,6 +99,12 @@ const chatSearchSchema = z.object({
   canvas: z.boolean().optional(),
   /** Opens the conversation's Files and links beside it (conversation-files.tsx). */
   files: z.boolean().optional(),
+  /**
+   * Words to put in the conversation's box, unsent, as Home's `?ask=` puts them in Home's: a link's
+   * message for a Bot ("Chief of Staff, plan my week with me…"), sent only when the person sends it.
+   * Taken off the address once in the box, so going back or reloading doesn't put them there again.
+   */
+  ask: z.string().max(2000).optional(),
   ...artifactPanelSearch,
 });
 
@@ -124,8 +134,23 @@ export const Route = createFileRoute("/_authed/_app/channel/$channelId")({
 
 function RouteComponent() {
   const { channelId } = Route.useParams();
-  const { settings, watch, details, canvas, files, artifact, artifactVersion } =
-    Route.useSearch();
+  const {
+    settings,
+    watch,
+    details,
+    canvas,
+    files,
+    artifact,
+    artifactVersion,
+    ask,
+  } = Route.useSearch();
+  /*
+   * A link's words go in the box before the box reads what it keeps (`putWordsInBox`): this renders
+   * before the conversation's box mounts, and the box reads its kept words once, as it mounts.
+   */
+  useState(() =>
+    ask ? putWordsInBox(conversationDraftKey(channelId), ask) : false,
+  );
   const channel = useQuery(channelQueryOptions(channelId));
   /*
    * While the conversation's own read is on its way, it is named from the sidebar's list when the
@@ -166,6 +191,13 @@ function RouteComponent() {
   // The Chief of Staff's own conversation is its page: it adds what it has to this one.
   const chief = useIsChiefOfStaffConversation(channelId);
   const navigate = Route.useNavigate();
+  useEffect(() => {
+    if (ask === undefined) return;
+    void navigate({
+      replace: true,
+      search: (previous) => ({ ...previous, ask: undefined }),
+    });
+  }, [ask, navigate]);
   const opensFromHere = useOpensFromHere();
   const isSettingsOpen = settings === true;
   const prefersReducedMotion = useReducedMotion();

@@ -6,8 +6,8 @@
  * shared/app-name.ts and shared/event-name.ts, and of the look sentences, clocks and zones in
  * shared/proactivity-look-words.ts, shared/scheduled-time.ts and shared/person-time-zone.ts, and of
  * `withoutOpenBotNotes` in shared/openbot-notes.ts, and of `desktopStepEnding` in shared/desktop-step.ts with
- * `ownToolAttempt` and `ownToolFailedLabel`, and of `settingsAsk` and `routinesAsk` in shared/tool-name.ts
- * (scripts/generate-mobile-shared.ts).
+ * `ownToolAttempt` and `ownToolFailedLabel`, and of `settingsAsk`, `routinesAsk`, `approvalPhrase` and `shareWords` in
+ * shared/tool-name.ts (scripts/generate-mobile-shared.ts).
  */
 
 /** A tool call's name in words. */
@@ -46,6 +46,36 @@ export function settingsAsk(
  * (`target.change.subject`): "run “Morning brief” now". Undefined for the other Routines tools.
  */
 export function routinesAsk(tool: string, target: unknown): string | undefined;
+
+/**
+ * What an approval asks to do and where, as one phrase, in the words every card and line uses (shared/tool-name.ts):
+ * "send email on Gmail", "share private information with Sam Rivera's Bot “Pipeline”". `whose` names the Bot for a
+ * phrase with no subject; without it, a command on its computer is "on its computer".
+ */
+export function approvalPhrase(
+  action: {
+    toolRef: string;
+    scope: string;
+    target?: unknown;
+    account?: string;
+    args?: unknown;
+  },
+  whose?: string,
+  titleOf?: (key: string) => string | null | undefined,
+): string;
+
+/**
+ * What a request to share something private says under its title: what is shared, who reads it and why, and the text
+ * itself, which is instructions for another Bot when `forBot` (shared/tool-name.ts). Undefined for any other request.
+ */
+export function shareWords(action: {
+  toolRef: string;
+  scope?: string;
+  target?: unknown;
+  args?: unknown;
+}):
+  | { caption: string | undefined; text: string | undefined; forBot: boolean }
+  | undefined;
 
 /**
  * How a step on a person's Windows computer ended when it didn't simply happen, read from its answer as text

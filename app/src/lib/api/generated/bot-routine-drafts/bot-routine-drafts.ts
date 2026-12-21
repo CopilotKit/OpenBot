@@ -43,11 +43,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -85,37 +119,16 @@ export const draftBotRoutine = async (
   headers: DraftBotRoutineHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotRoutineDraftReading> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotRoutineDraftReading>(
     getDraftBotRoutineUrl(organizationId, botId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botRoutineDraftRequest),
     },
   );
@@ -200,6 +213,7 @@ export type DraftBotRoutineMutationVariables = {
 };
 
 /**
+ * Bot Admin. Read a description in plain words, such as "Every weekday at 9, summarize deals that changed overnight", and make it a routine of this Bot, paused, so it can be tested before it is switched on (resumeBotRoutineOrTrigger). The routine is the caller's: it runs as them, with their own accounts, and its runs post in a conversation of theirs with the Bot, begun at its first run. When the description leaves out something a routine needs, such as the hour, nothing is made and the answer says what is missing. Only this Bot's owner, a Bot admin of it or an administrator of the organization may ask, and only where Bot Admin is on (BOT_ADMIN_OFF otherwise). A repeated request with the same Idempotency-Key and body returns the first answer without reading the description again.
  * @summary Draft a routine for a Bot from a description
  */
 export const useDraftBotRoutine = <
@@ -266,9 +280,20 @@ export const getGetBotRoutineQueryKey = (
   botId: string,
   routineId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/routines/${routineId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotRoutine>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotRoutinesForbiddenResponse
+    | BotRoutineItemNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotRoutineQueryOptions = <
@@ -321,7 +346,13 @@ export const getGetBotRoutineQueryOptions = <
     Awaited<ReturnType<typeof getBotRoutine>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotRoutine>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotRoutineQueryResult = NonNullable<
@@ -336,6 +367,10 @@ export type GetBotRoutineQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Bot Admin. One routine of this Bot, whoever set it up, with what it does, its schedule, where its runs post, whether it is a draft never switched on, and the caller's own newest test of it. A conversation is named only for the person who set the routine up. The same people as listBotRoutinesAndTriggers may ask.
+ * @summary Get one of a Bot's routines in full
+ */
 export function useGetBotRoutine<
   TData = Awaited<ReturnType<typeof getBotRoutine>>,
   TError =
@@ -366,8 +401,16 @@ export function useGetBotRoutine<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotRoutine>>,
+    TError
+  >;
 };
+/**
+ * Bot Admin. One routine of this Bot, whoever set it up, with what it does, its schedule, where its runs post, whether it is a draft never switched on, and the caller's own newest test of it. A conversation is named only for the person who set the routine up. The same people as listBotRoutinesAndTriggers may ask.
+ * @summary Get one of a Bot's routines in full
+ */
 export function useGetBotRoutine<
   TData = Awaited<ReturnType<typeof getBotRoutine>>,
   TError =
@@ -398,36 +441,16 @@ export function useGetBotRoutine<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotRoutine<
-  TData = Awaited<ReturnType<typeof getBotRoutine>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotRoutinesForbiddenResponse
-    | BotRoutineItemNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  routineId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getBotRoutine>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotRoutine>>,
+    TError
+  >;
 };
 /**
+ * Bot Admin. One routine of this Bot, whoever set it up, with what it does, its schedule, where its runs post, whether it is a draft never switched on, and the caller's own newest test of it. A conversation is named only for the person who set the routine up. The same people as listBotRoutinesAndTriggers may ask.
  * @summary Get one of a Bot's routines in full
  */
-
 export function useGetBotRoutine<
   TData = Awaited<ReturnType<typeof getBotRoutine>>,
   TError =
@@ -450,7 +473,43 @@ export function useGetBotRoutine<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotRoutine>>,
+    TError
+  >;
+};
+/**
+ * Bot Admin. One routine of this Bot, whoever set it up, with what it does, its schedule, where its runs post, whether it is a draft never switched on, and the caller's own newest test of it. A conversation is named only for the person who set the routine up. The same people as listBotRoutinesAndTriggers may ask.
+ * @summary Get one of a Bot's routines in full
+ */
+export function useGetBotRoutine<
+  TData = Awaited<ReturnType<typeof getBotRoutine>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotRoutinesForbiddenResponse
+    | BotRoutineItemNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  routineId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotRoutine>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotRoutine>>,
+    TError
+  >;
 } {
   const queryOptions = getGetBotRoutineQueryOptions(
     organizationId,
@@ -462,7 +521,13 @@ export function useGetBotRoutine<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotRoutine>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -487,37 +552,16 @@ export const updateBotRoutine = async (
   headers: UpdateBotRoutineHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotRoutineDetailResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotRoutineDetailResponse>(
     getUpdateBotRoutineUrl(organizationId, botId, routineId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateBotRoutineRequest),
     },
   );
@@ -601,6 +645,7 @@ export type UpdateBotRoutineMutationVariables = {
 };
 
 /**
+ * Bot Admin. Change a routine of this Bot, whoever set it up: its name, what the Bot does, its schedule, its time zone, where its runs post (the same conversation every run, a new conversation each run with a title made from a template, or one conversation per event key), or for a routine an app event starts its Only if condition (onlyIf). Only the fields sent change. The routine stays the person's who set it up and still runs as them, whoever changes it. A new schedule follows the same rules as a new routine's. Recorded on the audit trail with who changed it, before and after. The same people as listBotRoutinesAndTriggers may ask. A repeated request with the same Idempotency-Key and body returns the first result.
  * @summary Change one of a Bot's routines
  */
 export const useUpdateBotRoutine = <
@@ -653,37 +698,16 @@ export const testBotRoutine = async (
   headers: TestBotRoutineHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotRoutineTestResponse> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotRoutineTestResponse>(
     getTestBotRoutineUrl(organizationId, botId, routineId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botRoutineTestRequest),
     },
   );
@@ -766,6 +790,7 @@ export type TestBotRoutineMutationVariables = {
 };
 
 /**
+ * Bot Admin. Run the routine once, now, for real, with its output going only to the caller: the Bot carries out its instruction as the caller, with the caller's own accounts and role, in a new conversation of the caller's with the Bot, and nothing goes where the routine posts. Paused and drafted routines can be tested. Anything the run writes to an app really happens unless writes is simulated, when each change to an app counts as done for the test and is never sent; the caller chooses one after being warned, so writes has no default. Accepted, not finished: getBotRoutineTest follows it, and the answer says the input it used and the answer of its Only if condition. Not the routine's run: its history, its failure count and its last run are left as they were. Refused while another test of it by the caller is still going. Recorded on the audit trail. The same people as listBotRoutinesAndTriggers may ask.
  * @summary Test one of a Bot's routines now
  */
 export const useTestBotRoutine = <
@@ -833,9 +858,20 @@ export const getGetBotRoutineTestQueryKey = (
   routineId: string,
   testId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/routines/${routineId}/tests/${testId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotRoutineTest>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotRoutinesForbiddenResponse
+    | BotRoutineItemNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotRoutineTestQueryOptions = <
@@ -895,7 +931,13 @@ export const getGetBotRoutineTestQueryOptions = <
     Awaited<ReturnType<typeof getBotRoutineTest>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotRoutineTest>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotRoutineTestQueryResult = NonNullable<
@@ -910,6 +952,10 @@ export type GetBotRoutineTestQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Bot Admin. One test of the routine, as it stands now: running, waiting on the tester, or how it ended, with the input it used, the answer of its Only if condition, whether writes were simulated and how many, and the tester's conversation where the Bot answered. Only the person who ran the test may read it; for anybody else it is not found.
+ * @summary Get a test of one of a Bot's routines
+ */
 export function useGetBotRoutineTest<
   TData = Awaited<ReturnType<typeof getBotRoutineTest>>,
   TError =
@@ -945,8 +991,16 @@ export function useGetBotRoutineTest<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotRoutineTest>>,
+    TError
+  >;
 };
+/**
+ * Bot Admin. One test of the routine, as it stands now: running, waiting on the tester, or how it ended, with the input it used, the answer of its Only if condition, whether writes were simulated and how many, and the tester's conversation where the Bot answered. Only the person who ran the test may read it; for anybody else it is not found.
+ * @summary Get a test of one of a Bot's routines
+ */
 export function useGetBotRoutineTest<
   TData = Awaited<ReturnType<typeof getBotRoutineTest>>,
   TError =
@@ -982,41 +1036,16 @@ export function useGetBotRoutineTest<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotRoutineTest<
-  TData = Awaited<ReturnType<typeof getBotRoutineTest>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotRoutinesForbiddenResponse
-    | BotRoutineItemNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  routineId: string,
-  testId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getBotRoutineTest>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotRoutineTest>>,
+    TError
+  >;
 };
 /**
+ * Bot Admin. One test of the routine, as it stands now: running, waiting on the tester, or how it ended, with the input it used, the answer of its Only if condition, whether writes were simulated and how many, and the tester's conversation where the Bot answered. Only the person who ran the test may read it; for anybody else it is not found.
  * @summary Get a test of one of a Bot's routines
  */
-
 export function useGetBotRoutineTest<
   TData = Awaited<ReturnType<typeof getBotRoutineTest>>,
   TError =
@@ -1044,7 +1073,48 @@ export function useGetBotRoutineTest<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotRoutineTest>>,
+    TError
+  >;
+};
+/**
+ * Bot Admin. One test of the routine, as it stands now: running, waiting on the tester, or how it ended, with the input it used, the answer of its Only if condition, whether writes were simulated and how many, and the tester's conversation where the Bot answered. Only the person who ran the test may read it; for anybody else it is not found.
+ * @summary Get a test of one of a Bot's routines
+ */
+export function useGetBotRoutineTest<
+  TData = Awaited<ReturnType<typeof getBotRoutineTest>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotRoutinesForbiddenResponse
+    | BotRoutineItemNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  routineId: string,
+  testId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotRoutineTest>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotRoutineTest>>,
+    TError
+  >;
 } {
   const queryOptions = getGetBotRoutineTestQueryOptions(
     organizationId,
@@ -1057,7 +1127,13 @@ export function useGetBotRoutineTest<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotRoutineTest>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

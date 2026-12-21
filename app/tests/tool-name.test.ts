@@ -350,8 +350,19 @@ describe("naming what an approval asks to do", () => {
         args: { audience: "Pipeline Bot", recipients: 1 },
       }),
     ).toEqual({
-      action: "share private information with",
-      place: "Pipeline Bot",
+      action: "share your private information with",
+      place: "someone else's Bot “Pipeline Bot”",
+    });
+    // Named by whose Bot it is where the server says so, never by an id or as if it were OpenBot's.
+    expect(
+      approvalWords({
+        toolRef: "openbot/share_private_information",
+        scope: "handoff:usr_sam",
+        args: { audience: "Sam Rivera's Bot “LangGraph (TypeScript)”" },
+      }),
+    ).toEqual({
+      action: "share your private information with",
+      place: "Sam Rivera's Bot “LangGraph (TypeScript)”",
     });
     // A share named by its address alone says who in words, never the address.
     expect(

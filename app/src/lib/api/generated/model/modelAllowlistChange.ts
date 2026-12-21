@@ -6,7 +6,7 @@ import type { AllowlistEntry } from "./allowlistEntry";
 /**
  * What changes about the model allowlist: only the parts sent. Every model not named keeps its place.
  */
-export interface ModelAllowlistChange {
+export type ModelAllowlistChange = {
   /** Whether the list limits anything. Off, every model is allowed. */
   enabled?: boolean;
   /**
@@ -19,4 +19,8 @@ export interface ModelAllowlistChange {
    * @maxItems 500
    */
   removeModels?: AllowlistEntry[];
-}
+} & (
+  | { enabled: boolean }
+  | { addModels: AllowlistEntry[] }
+  | { removeModels: AllowlistEntry[] }
+);

@@ -2,7 +2,7 @@ import {
   APPROVAL_CHOICES,
   choiceWords,
 } from "@openbot/shared/approval-choices";
-import { standingChoices } from "@openbot/shared/standing-rule";
+import { offeredChoices, standingOf } from "@openbot/shared/standing-rule";
 import {
   approvalDetails,
   approvalItemOf,
@@ -96,6 +96,7 @@ function useWaiting(agentId: string | undefined) {
   return {
     error: inbox.error,
     failure: readFailure(inbox),
+    loading: inbox.isPending,
     questions: (inbox.data?.questions ?? []).filter((question) =>
       ours(question.conversationBotId ?? question.botId),
     ),
@@ -163,7 +164,7 @@ function QuestionRow({
  * text. Its own fields (the audience's key, a count of recipients, the text's fingerprint) are the
  * server's, and listed here as "Audience", "Recipients" and "Preview" they said less than the card.
  */
-function ApprovalDetails({
+export function ApprovalDetails({
   action,
   className,
 }: {
@@ -265,6 +266,8 @@ function RequestRow({
   const words = approvalWords(request.action, titleOf);
   // A share says who it goes to in its title, as its card does: "wants to hand this to Ledger Bot".
   const share = shareOf(request.action) !== null;
+  // Exactly the answers the server takes on it (`offeredChoices`).
+  const offered = offeredChoices(request);
   return (
     <Item size="sm">
       <ItemMedia variant="icon">
@@ -303,10 +306,12 @@ function RequestRow({
         </ItemFooter>
       ) : (
         <ItemFooter className="flex-wrap justify-start pl-11">
-          <Button {...answerWith("allow_once")} size="sm">
-            {APPROVAL_CHOICES.allow_once.label}
-          </Button>
-          {standingChoices(request.action).map((choice) => (
+          {offered.includes("allow_once") ? (
+            <Button {...answerWith("allow_once")} size="sm">
+              {APPROVAL_CHOICES.allow_once.label}
+            </Button>
+          ) : null}
+          {standingOf(offered).map((choice) => (
             <Button
               key={choice}
               {...answerWith(choice)}
@@ -450,10 +455,13 @@ export function AnswerDialog({
   question,
   open,
   onOpenChange,
+  onAnswered,
 }: {
   question: WaitingQuestion;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Once the server has the answer: a list that holds the question reads itself again. */
+  onAnswered?: () => void;
 }) {
   const [text, setText] = useState("");
   const answer = useMutation(answerPersonQuestionMutationOptions(queryClient));
@@ -466,7 +474,12 @@ export function AnswerDialog({
     if (!ready) return;
     answer.mutate(
       { id: question.id, response: text },
-      { onSuccess: () => onOpenChange(false) },
+      {
+        onSuccess: () => {
+          onOpenChange(false);
+          onAnswered?.();
+        },
+      },
     );
   };
   return (
@@ -548,13 +561,16 @@ export function AnswerDialog({
  * Allow for this conversation and Always allow for this Bot in the menu; for a hand-off, Don't do it and I
  * did it myself. The action's own row and the row of a task waiting on it both answer with these.
  */
-function RequestAnswers({
+export function RequestAnswers({
   request,
   more = null,
+  onAnswered,
 }: {
   request: WaitingRequest;
   /** Menu items of the row it answers on (a task's Mark done and Open), put in this one's menu. */
   more?: ReactNode;
+  /** Once the server has the answer: a list that holds the request reads itself again. */
+  onAnswered?: () => void;
 }) {
   const decision = useMutation(decideApprovalMutationOptions(queryClient));
   const words = approvalWords(
@@ -563,8 +579,11 @@ function RequestAnswers({
   );
   const handOff = request.action.policy?.behaviour === "hand_off";
   const answerWith = answerProps(decision.isPending, (choice) =>
-    decision.mutate({ id: request.id, choice }),
+    decision.mutate({ id: request.id, choice }, { onSuccess: onAnswered }),
   );
+  // Exactly the answers the server takes on it (`offeredChoices`): the menu holds its standing ones.
+  const offered = offeredChoices(request);
+  const standing = standingOf(offered);
   return (
     <>
       {decision.error ? (
@@ -586,10 +605,12 @@ function RequestAnswers({
           <Button {...answerWith("deny")} size="sm" variant="outline">
             Deny
           </Button>
-          <Button {...answerWith("allow_once")} size="sm">
-            Allow
-          </Button>
-          {standingChoices(request.action).length > 0 ? (
+          {offered.includes("allow_once") ? (
+            <Button {...answerWith("allow_once")} size="sm">
+              Allow
+            </Button>
+          ) : null}
+          {standing.length > 0 ? (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -603,7 +624,7 @@ function RequestAnswers({
                 <IconDots />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className={ROW_MENU_WIDTH}>
-                {standingChoices(request.action).map((choice) => (
+                {standing.map((choice) => (
                   <DropdownMenuItem key={choice} {...answerWith(choice)}>
                     {choiceWords(choice, request.action.policy?.site).label}
                   </DropdownMenuItem>
@@ -678,13 +699,22 @@ function RequestBoardRow({ request }: { request: WaitingRequest }) {
  * Answer, for a question a task waits on, from the board: the dialog with the whole question and
  * the box to answer in, so the person answers without opening the thread. And Dismiss beside it.
  */
-function QuestionAnswers({
+export function QuestionAnswers({
   question,
   more = null,
+  label,
+  variant = "default",
+  onAnswered,
 }: {
   question: WaitingQuestion;
   /** Menu items of the row it answers on (a task's Mark done and Open), in a menu after Dismiss. */
   more?: ReactNode;
+  /** What Answer says to a screen reader, where the row's other answers name their row. */
+  label?: string;
+  /** Outlined, as every answer in the Needs you sheet is. */
+  variant?: "default" | "outline";
+  /** Once the server has the answer or the dismissal: a list that holds it reads itself again. */
+  onAnswered?: () => void;
 }) {
   const [answering, setAnswering] = useState(false);
   const dismiss = useMutation(
@@ -697,13 +727,20 @@ function QuestionAnswers({
           {failureSaid(dismiss.error)}
         </span>
       ) : null}
-      <Button onClick={() => setAnswering(true)} size="sm">
+      <Button
+        aria-label={label}
+        onClick={() => setAnswering(true)}
+        size="sm"
+        variant={variant}
+      >
         Answer
       </Button>
       <Button
         aria-label={`Dismiss ${question.question}`}
         disabled={dismiss.isPending}
-        onClick={() => dismiss.mutate({ id: question.id })}
+        onClick={() =>
+          dismiss.mutate({ id: question.id }, { onSuccess: onAnswered })
+        }
         size="icon-sm"
         variant="ghost"
       >
@@ -713,12 +750,28 @@ function QuestionAnswers({
         <RowMenu label={`More for ${question.question}`}>{more}</RowMenu>
       ) : null}
       <AnswerDialog
+        onAnswered={onAnswered}
         onOpenChange={setAnswering}
         open={answering}
         question={question}
       />
     </>
   );
+}
+
+/**
+ * What waits on the person in the approval inbox, by its id: the action waiting on a decision, or the
+ * question waiting on an answer, for a list that names it by id (the Tasks list, Needs you). Undefined
+ * while the inbox loads, and once it is answered.
+ */
+export function useWaitingById() {
+  const waiting = useWaiting(undefined);
+  return {
+    loading: waiting.loading,
+    failure: waiting.failure,
+    request: (id: string) => waiting.pending.find((one) => one.id === id),
+    question: (id: string) => waiting.questions.find((one) => one.id === id),
+  };
 }
 
 /**
