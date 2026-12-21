@@ -399,10 +399,15 @@ async function style(page: Page) {
   });
 }
 
+/**
+ * Lays the page out as the app does, then takes a picture when asked for one.
+ * Always styled, pictures or not: an unstyled sheet sits under its own modal
+ * backdrop, which takes every click, where a person's styled sheet sits above it.
+ */
 async function shoot(page: Page, name: string) {
-  if (!shots) return;
   await style(page);
   await still(page);
+  if (!shots) return;
   mkdirSync(shots, { recursive: true });
   await page.screenshot({
     path: join(shots, `needs-you-answer-here-${name}.png`),
