@@ -117,6 +117,24 @@ beforeAll(() => {
         return workOn();
       }
       if (
+        path === `${ORGANIZATION_PATH}/check-in-items/i1/feedback` &&
+        method === "POST" &&
+        item
+      ) {
+        // Not useful hides it, as Dismiss does.
+        item = {
+          ...item,
+          status: "dismissed",
+          feedback: {
+            verdict: "not_useful",
+            reasons: [],
+            ownWords: null,
+            at: new Date().toISOString(),
+          },
+        };
+        return Response.json({ checkInItem: item });
+      }
+      if (
         path === `${ORGANIZATION_PATH}/check-in-items/i1/dismiss` &&
         method === "POST" &&
         item
@@ -341,4 +359,28 @@ test("an item already started is answered started false, and the reply is sent t
     expect(router.state.location.pathname).toBe("/channel/conv_acme"),
   );
   expect(takeFirstMessage("conv_acme")?.text).toBe("Remind me on Monday");
+});
+
+test("Not useful hides it, and the page reads as dismissed", async () => {
+  item = found();
+  const { view } = await open();
+  await userEvent.click(
+    await view.findByRole("button", { name: "Not useful" }),
+  );
+  // The popover's own Not useful sends it.
+  const dialog = await view.findByRole("dialog");
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "Not useful" }),
+  );
+  await waitFor(() =>
+    expect(sent).toContain(
+      `POST ${ORGANIZATION_PATH}/check-in-items/i1/feedback {"verdict":"not_useful"}`,
+    ),
+  );
+  await view.findByText("You dismissed this.");
+  expect(
+    within(view.container).queryByRole("button", {
+      name: "Remind me on Monday",
+    }),
+  ).toBeNull();
 });

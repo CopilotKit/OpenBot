@@ -408,6 +408,8 @@ export const feedbackMutationOptions = (queryClient: QueryClient) =>
         fallback: "Couldn't send that. Try again.",
       }),
     onSuccess: ({ checkInItem }, { id, botId }) => {
+      // The item as the server now has it: its own page reads it, and Not useful hid it.
+      queryClient.setQueryData(checkInItemKeys.detail(id), checkInItem);
       queryClient.setQueryData<ProactiveSuggestion[]>(
         proactiveKeys.suggestions,
         (items) =>
