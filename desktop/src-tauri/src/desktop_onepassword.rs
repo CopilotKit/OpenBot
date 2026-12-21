@@ -1778,7 +1778,8 @@ fn fill_blocking<R: tauri::Runtime>(
 }
 
 /// `onepassword_fill`: one fill of the request the page named, off the main thread. The page is
-/// told the request's status and outcome, or a refusal's sentence, and nothing else. The fill that
+/// told the request's status and outcome, or a refusal's `for_page` sentence, and nothing else:
+/// never what 1Password or its helper answered, which only the window says. The fill that
 /// pauses every fill rebuilds the menus, now and when the pause ends by itself. A fill thread that
 /// panics is the desktop's own failure: `WindowFailed`, which counts toward nothing.
 pub(crate) async fn fill_now<R: tauri::Runtime>(
@@ -1786,7 +1787,7 @@ pub(crate) async fn fill_now<R: tauri::Runtime>(
     request_id: String,
 ) -> Result<Filled, String> {
     if !enabled(&app) {
-        return Err(Refusal::Unavailable.said());
+        return Err(Refusal::Unavailable.for_page());
     }
     tauri::async_runtime::spawn_blocking(move || {
         let gate = gate(&app);
@@ -1806,7 +1807,7 @@ pub(crate) async fn fill_now<R: tauri::Runtime>(
         log::error!("[1password] the fill stopped unexpectedly: {error}");
         Err(Refusal::WindowFailed)
     })
-    .map_err(|refusal| refusal.said())
+    .map_err(|refusal| refusal.for_page())
 }
 
 /// Every picker command answers only the picker window, from the app's own local page: a remote
@@ -2304,7 +2305,7 @@ mod tests {
         assert_eq!(available_now(app.handle()), Available { available: false });
         assert_eq!(
             tauri::async_runtime::block_on(fill_now(app.handle().clone(), "r1".into())).map(|_| ()),
-            Err(Refusal::Unavailable.said())
+            Err(Refusal::NotFilled.said())
         );
         let onepassword = &app.state::<Shell>().onepassword;
         assert!(onepassword.helper.get().is_none(), "the helper was created");

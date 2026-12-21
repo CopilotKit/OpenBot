@@ -3,10 +3,11 @@ Website passwords from the person's 1Password, for OpenBot's sign-in requests, i
 Desktop only.
 
 Only a small helper bundled with the app talks to 1Password (`helper.rs`); this shell decides
-everything else. What a page ever sees of a failure is `Refusal::said`: one of its fixed sentences,
-or, for `Refusal::Server`, the OpenBot server's own problem sentence (`server.rs` replaces its
-control and format characters with spaces and keeps at most 300 characters). Never a value, a
-title, a website, an id or a word the helper or 1Password wrote.
+everything else. What a page ever sees of a failure is `Refusal::for_page`: "Nothing was filled
+from 1Password." for anything 1Password or the helper answered, otherwise one of `said`'s fixed
+sentences, or, for `Refusal::Server`, the OpenBot server's own problem sentence (`server.rs`
+replaces its control and format characters with spaces and keeps at most 300 characters). Never a
+value, a title, a website, an id or a word the helper or 1Password wrote.
 
 A password travels as a `Secret` from the helper's answer line to the one submit it is read for. It
 is never printed or written down, and the copies this code holds are wiped when dropped. Some
@@ -174,6 +175,36 @@ impl Refusal {
         sentence.to_owned()
     }
 
+    /// The sentence the page is told, the one place a fill's answer to the page is made
+    /// (`fill_now`). Whatever 1Password or its helper answered, or whether this copy can fill at
+    /// all, the page gets `NotFilled`'s sentence: only the desktop's window says why. Only what is
+    /// about the request, the desktop's own pause and gate, or its window keeps its own sentence.
+    pub fn for_page(&self) -> String {
+        match self {
+            Refusal::Unavailable
+            | Refusal::NotFilled
+            | Refusal::NotChecked(_)
+            | Refusal::NotEnabled
+            | Refusal::Locked
+            | Refusal::Denied
+            | Refusal::NotFound
+            | Refusal::AccountNotFound
+            | Refusal::Refused
+            | Refusal::SessionExpired
+            | Refusal::RateLimited
+            | Refusal::UntrustedLibrary
+            | Refusal::Unreachable => Refusal::NotFilled.said(),
+            Refusal::Busy
+            | Refusal::Paused
+            | Refusal::WindowFailed
+            | Refusal::NotOpen
+            | Refusal::NotSignedIn
+            | Refusal::BadRequest
+            | Refusal::SentUnknown
+            | Refusal::Server(_) => self.said(),
+        }
+    }
+
     /// The sentence the desktop's own window shows for it, during a fill for `site`: `said`, but
     /// for `NotChecked` the refusal itself, in words that are true before any login is picked.
     pub fn in_window(&self, site: &str) -> String {
@@ -302,6 +333,29 @@ mod tests {
             );
         }
         assert_ne!(Refusal::Unreachable.said(), Refusal::Refused.said());
+    }
+
+    #[test]
+    fn the_page_hears_nothing_was_filled_for_every_refusal_about_1password() {
+        for refusal in every_refusal() {
+            let own_sentence = matches!(
+                refusal,
+                Refusal::Busy
+                    | Refusal::Paused
+                    | Refusal::WindowFailed
+                    | Refusal::NotOpen
+                    | Refusal::NotSignedIn
+                    | Refusal::BadRequest
+                    | Refusal::SentUnknown
+                    | Refusal::Server(_)
+            );
+            let expected = if own_sentence {
+                refusal.said()
+            } else {
+                Refusal::NotFilled.said()
+            };
+            assert_eq!(refusal.for_page(), expected, "{refusal:?}");
+        }
     }
 
     #[test]

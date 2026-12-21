@@ -1105,6 +1105,41 @@ mod onepassword_ipc {
         shell.showing("closed");
     }
 
+    /// Through the real IPC and the real window: a helper that can't be reached, or that is
+    /// missing or fails its check (`Unavailable` from `helper.rs`'s `start`), after Continue. The
+    /// window says why; the page gets only the one sentence, whatever 1Password's answer was.
+    #[test]
+    fn the_page_hears_only_nothing_was_filled_when_the_helper_fails() {
+        for refusal in [Refusal::Unreachable, Refusal::Unavailable, Refusal::Locked] {
+            let shell = Picking::paging();
+            shell.use_fakes(desktop_onepassword::Fakes {
+                vault: Some(Arc::new(Vault::Refuses(refusal.clone()))),
+                server: Some(Arc::new(RecordingServer::default())),
+                ui: None,
+                enabled: Some(true),
+            });
+            let filling = shell.page_filling("r1");
+            shell.showing("begin");
+            let shown = answer(
+                &shell.picker(),
+                SETUP,
+                "onepassword_begin_answer",
+                serde_json::json!({ "account": "Work" }),
+            );
+            let said = refusal.said();
+            let refused = serde_json::json!({ "fill": 1, "step": "refused", "sentence": said });
+            assert_eq!(shown, Ok(refused), "{refusal:?}: what the window said");
+            assert_eq!(
+                filling.join().unwrap(),
+                Err(serde_json::json!(Refusal::NotFilled.said())),
+                "{refusal:?}: what the page was told"
+            );
+            assert_eq!(shell.showing("refused")["sentence"], refusal.said());
+            desktop_onepassword::picker_closed(&shell.handle());
+            shell.showing("closed");
+        }
+    }
+
     /// An account longer than the desktop takes never reaches 1Password: the helper would refuse
     /// the request line (over 64 KiB) and the person would be told 1Password couldn't be reached.
     /// Continue is refused with a sentence that says why, the account step stays, and a Continue
@@ -2522,8 +2557,9 @@ mod onepassword_ipc {
 
     /// OpenBot's page may ask both commands from the OpenBot this shell owns and from the relay of
     /// the one it is connected to, and from nowhere else: everywhere else Tauri's ACL refuses both
-    /// before either runs. A build with no helper, as every test build is, can't fill, and says so
-    /// in its sentence without asking the server or the person anything.
+    /// before either runs. A build with no helper, as every test build is, can't fill: it says so
+    /// in `onepassword_available`, and a fill gets the one sentence, without asking the server or
+    /// the person anything.
     #[test]
     fn the_page_commands_answer_only_the_owned_app_and_the_relay() {
         let shell = Picking::paging();
@@ -2536,7 +2572,7 @@ mod onepassword_ipc {
             ui: Some(ui.clone()),
             enabled: Some(true),
         });
-        let unavailable = Err(serde_json::json!(Refusal::Unavailable.said()));
+        let unavailable = Err(serde_json::json!(Refusal::NotFilled.said()));
         let fill = serde_json::json!({ "signInRequestId": "r1" });
         let asks = |from: &str| {
             (
@@ -2624,7 +2660,7 @@ mod onepassword_ipc {
 
     /// With `OPENBOT_DESKTOP_ONEPASSWORD` unset (`enabled: None` reads the environment), through
     /// the real IPC and its ACL: the page is told fills are unavailable, a fill is refused with
-    /// the desktop's own sentence, and nothing is reached: not 1Password (the helper), not the
+    /// the one sentence, and nothing is reached: not 1Password (the helper), not the
     /// server, not a window, and the shell's helper is never even created.
     #[test]
     fn with_the_variable_unset_the_page_is_told_unavailable_and_nothing_is_reached() {
@@ -2650,7 +2686,7 @@ mod onepassword_ipc {
         );
         assert_eq!(
             shell.page(&page, FILL, serde_json::json!({ "signInRequestId": "r1" })),
-            Err(serde_json::json!(Refusal::Unavailable.said()))
+            Err(serde_json::json!(Refusal::NotFilled.said()))
         );
         assert_eq!(vault.reached(), 0, "1Password was reached");
         assert_eq!(server.requested(), Vec::<String>::new());
@@ -2743,7 +2779,7 @@ mod onepassword_ipc {
         );
         assert_eq!(
             shell.page(&page, FILL, fill.clone()),
-            Err(serde_json::json!(Refusal::Unavailable.said()))
+            Err(serde_json::json!(Refusal::NotFilled.said()))
         );
         let picker = tauri::WebviewWindowBuilder::new(&shell.app, PICKER, Default::default())
             .build()
