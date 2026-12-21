@@ -118,7 +118,9 @@ export function LastConversationProvider({
   useEffect(() => {
     if (!pathname || !isConversationPath(pathname)) return;
     setLast({ key, path: pathname });
-    if (key) sessionStore().setItem(key, pathname);
+    if (!key) return;
+    const storage = sessionStore();
+    if (storage.getItem(key) !== pathname) storage.setItem(key, pathname);
   }, [key, pathname]);
   const saved = key ? sessionStore().getItem(key) : null;
   const lastPath = last && last.key === key ? last.path : saved;

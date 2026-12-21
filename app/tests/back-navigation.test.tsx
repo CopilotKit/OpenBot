@@ -256,8 +256,25 @@ describe.skipIf(!asked)("Back goes back to where the person came from", () => {
       const page = await open(browser(), "/");
       try {
         await on(page, "Conversations");
+        type WriteLogWindow = Window & { conversationWrites?: string[] };
+        await page.evaluate(() => {
+          const writes: string[] = [];
+          (window as WriteLogWindow).conversationWrites = writes;
+          const setItem = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (key: string, value: string) {
+            if (
+              this === window.sessionStorage &&
+              key.startsWith("openbot.last-conversation:")
+            )
+              writes.push(value);
+            setItem.call(this, key, value);
+          };
+        });
+        const writes = () =>
+          page.evaluate(() => (window as WriteLogWindow).conversationWrites);
         await page.getByRole("link", { name: "Research", exact: true }).click();
         await on(page, "Research");
+        await expectSettled(writes).toEqual(["/channel/c-1"]);
         await page.getByRole("link", { name: "Settings" }).click();
         await on(page, "General");
         await page.getByRole("link", { name: "Notifications" }).click();
@@ -275,6 +292,9 @@ describe.skipIf(!asked)("Back goes back to where the person came from", () => {
         await on(page, "Research");
         await page.goBack();
         expect(await on(page, "Conversations")).toBe("/");
+
+        // Going to Settings, Home or the same conversation leaves the saved path alone.
+        expect(await writes()).toEqual(["/channel/c-1"]);
       } finally {
         await page.context().close();
       }

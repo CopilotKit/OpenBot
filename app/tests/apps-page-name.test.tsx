@@ -204,17 +204,18 @@ test.each(["team", "personal"] as const)(
     expect(header).not.toBeNull();
     const tabs = await within(main).findByRole("tablist", { name: "Plugins" });
     expect(header?.contains(tabs)).toBe(true);
-    expect(
-      within(main).getByRole("button", { name: "Add skill" }),
-    ).toBeTruthy();
+    const addSkill = within(main).getByRole("button", { name: "Add skill" });
+    const skillsSearch = within(main).getByRole("searchbox", {
+      name: "Search skills",
+    });
+    expect(header?.contains(addSkill)).toBe(false);
+    expect(addSkill.parentElement?.contains(skillsSearch)).toBe(true);
+    expect(addSkill.getAttribute("aria-haspopup")).toBe("menu");
     expect(
       within(tabs).getByRole("tab", { name: "Skills", selected: true }),
     ).toBeTruthy();
 
-    await user.type(
-      within(main).getByRole("searchbox", { name: "Search skills" }),
-      "Notion",
-    );
+    await user.type(skillsSearch, "Notion");
     await user.click(within(tabs).getByRole("tab", { name: "Apps" }));
     expect(router.state.location.pathname).toBe("/connections");
     await within(main).findByRole("heading", { level: 1, name: "Plugins" });
@@ -228,7 +229,10 @@ test.each(["team", "personal"] as const)(
       { name: "Search apps" },
     );
     expect(search.value).toBe("");
-    await user.click(within(main).getByRole("button", { name: "Add app" }));
+    const addApp = within(main).getByRole("button", { name: "Add app" });
+    expect(main.querySelector("header")?.contains(addApp)).toBe(false);
+    expect(addApp.parentElement?.contains(search)).toBe(true);
+    await user.click(addApp);
     expect(
       view
         .getByRole("menuitem", { name: "Add custom MCP" })
