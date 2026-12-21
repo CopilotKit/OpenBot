@@ -30,8 +30,8 @@ speaks Anthropic's Messages API wherever it is pointed, so it takes Anthropic's 
 `agent-langgraph-ts/src/models.ts`).
 
 THE THINKING-BINDING CONTROL. On the Claude models with preserved thinking (Fable 5.1 and 5.2,
-Mythos 5.1 and 5.2, Opus 5.5, Sonnet 5.5, Haiku 5.5) each thinking block sent back is checked
-against everything before it (https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks).
+Mythos 5.1 and 5.2, Opus 5.5 and 5.6, Sonnet 5.5 and 5.6, Haiku 5.5) each thinking block sent
+back is checked against everything before it (https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks).
 None of these engines is append-only yet (a framework may rebuild `system` or `tools` per run), so on
 a route that says `history_before_must_be_unchanged` each request asks for
 `thinking.block_binding.prefix_mismatch_behavior: "drop_block"` with the beta
@@ -59,7 +59,7 @@ BLOCK_BINDING = {"prefix_mismatch_behavior": "drop_block"}
 GATEWAY_PATH = "/api/model-provider/"
 
 _PRESERVES_THINKING = re.compile(
-    r"(?:^|[^a-z0-9])claude-(?:fable-5-[12]|mythos-5-[12]|opus-5-5|sonnet-5-5|haiku-5-5)"
+    r"(?:^|[^a-z0-9])claude-(?:fable-5-[12]|mythos-5-[12]|opus-5-[56]|sonnet-5-[56]|haiku-5-5)"
     r"(?!-\d{1,2}(?:\D|$))(?![a-z0-9.])"
 )
 
