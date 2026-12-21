@@ -6,7 +6,11 @@
  * tagged on its `release/X.Y` branch, and the merge back into main is squashed, so the tag is not
  * an ancestor of main. The notes start where that tag and this commit's history part (their merge
  * base), which for a stable release from main is the tag itself and for a final is the commit its
- * release branch was cut from. Every commit after it is matched to the pull request that merged it
+ * release branch was cut from. A patch (X.Y.1 and later) is not merged onto its branch: Create
+ * release PR adds one commit, "Bring main at <sha> into release/X.Y for vX.Y.Z", whose tree is main's
+ * at that commit. So when the previous tag's history holds such a commit, the notes start at the main
+ * commit it names, which is what that release shipped; otherwise the second patch on a branch would
+ * repeat the first patch's notes. Every commit after it is matched to the pull request that merged it
  * (the one whose merge commit it is), and that pull request's description is read for its
  * `## Changelog` note (scripts/release-notes.ts).
  *
@@ -40,6 +44,8 @@ export type CollectDeps = {
   mergeBase: (a: string, b: string) => string;
   /** The commits after `base` up to `head`, or every commit up to `head` when base is undefined. */
   commits: (base: string | undefined, head: string) => string[];
+  /** The subjects of the commits after `base` up to `head` along first parents, newest first. */
+  subjects: (base: string, head: string) => { sha: string; subject: string }[];
   /** The pull requests GitHub associates with a commit. */
   pullsOf: (sha: string) => ApiPull[];
   /** A file's text at a commit, or undefined when it isn't there. */
@@ -147,6 +153,29 @@ export function isReleaseSystemPull(
   );
 }
 
+/** The subject Create release PR gives the commit that brings main's tree into a release branch. */
+const BROUGHT_FROM_MAIN =
+  /^Bring main at ([0-9a-f]{40}) into release\/\d+\.\d+ for v\d+\.\d+\.\d+/;
+
+/**
+ * Where the notes after `previousTag` start. That is the merge base of the tag and `head`, unless
+ * the tag's release brought main's tree into its branch (a patch): then it is the main commit the
+ * newest such commit names, when that commit is in `head`'s history.
+ */
+export function notesBase(
+  previousTag: string,
+  head: string,
+  deps: Pick<CollectDeps, "mergeBase" | "subjects">,
+): string {
+  const base = deps.mergeBase(previousTag, head);
+  for (const { subject } of deps.subjects(base, previousTag)) {
+    const brought = BROUGHT_FROM_MAIN.exec(subject)?.[1];
+    if (!brought) continue;
+    return deps.mergeBase(brought, head) === brought ? brought : base;
+  }
+  return base;
+}
+
 /** The notes of every pull request the release of `version` at `head` ships. */
 export function collectNotes(
   version: string,
@@ -156,7 +185,7 @@ export function collectNotes(
 ): Collected {
   const tags = deps.tags();
   const previousTag = previousStableTag(tags, version);
-  const base = previousTag ? deps.mergeBase(previousTag, head) : undefined;
+  const base = previousTag ? notesBase(previousTag, head, deps) : undefined;
   const first = firstPrerelease(tags, version);
   const pulls = new Map<number, ApiPull>();
   const withoutPull: string[] = [];
@@ -232,6 +261,17 @@ export function liveCollectDeps(root: string, repository: string): CollectDeps {
       exec(["git", "rev-list", base ? `${base}..${head}` : head], root)
         .split("\n")
         .filter(Boolean),
+    subjects: (base, head) =>
+      exec(
+        ["git", "log", "--first-parent", "--format=%H %s", `${base}..${head}`],
+        root,
+      )
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => ({
+          sha: line.slice(0, line.indexOf(" ")),
+          subject: line.slice(line.indexOf(" ") + 1),
+        })),
     show: (ref, path) => {
       const result = Bun.spawnSync(["git", "show", `${ref}:${path}`], {
         cwd: root,
