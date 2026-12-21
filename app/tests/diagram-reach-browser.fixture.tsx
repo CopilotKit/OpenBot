@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import { ArtifactKindView } from "@/components/artifacts/kinds";
 import { sanitizeMermaidSvg } from "@/components/artifacts/kinds/sanitize";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { MALFORMED, OUT } from "./css-outside-forms";
 
 /**
  * SVG diagrams whose own styles try to reach past the diagram, for diagram-styles-browser.test.tsx:
@@ -12,20 +13,11 @@ import { TooltipProvider } from "@/components/ui/tooltip";
  * on `outside.test`.
  */
 
-const OUT = "https://outside.test";
-
 const svg = (style: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="40" height="40"><style>${style}</style><rect width="10" height="10"/></svg>`;
 
 const DIAGRAMS: Record<string, string> = {
-  "Bad url": svg(
-    `svg{fill:url(#a'b);background-image:url(${OUT}/badurl-style.png);--x:'c)'}`,
-  ),
-  // A string can't hold a line break: the browser ends it there, and reads on.
-  "Bad string": svg(
-    `svg{fill:url("#a
-);background-image:url(${OUT}/badstring-style.png);--y:"}`,
-  ),
+  ...MALFORMED,
   "Nested at-rules": svg(
     `@media all { @font-face { font-family: ReachFace; src: local("Courier New"); } @keyframes reachfade { from { opacity: 0 } to { opacity: 1 } } }
 @supports (display: block) { @font-face { font-family: ReachFaceTwo; src: local("Courier New"); } @media all { @keyframes reachfadetwo { from { opacity: 0 } to { opacity: 1 } } } }
