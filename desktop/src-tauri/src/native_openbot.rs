@@ -68,7 +68,7 @@ const LOGIN: &str = "desktop_openbot_login";
 const DB: &str = "openbot";
 const BOTS: &str = "/api/v2/organizations/default/bots";
 const DEPLOYMENT: &str = "/api/v2/organizations/default/deployment";
-/// The server's database pools (openbot-backend `config.ts` `databasePool`). Requests 2 and the
+/// The server's database pools (its `databasePool` setting). Requests 2 and the
 /// work across organizations 1, as OpenBot Cloud runs; the LISTEN and scheduled-work connections
 /// it holds besides are its own, outside the pools; at most 1 lock connection, open only while
 /// such work runs. So at most 6 connections, and a pool with no statement for 30 s closes.
@@ -281,8 +281,8 @@ impl OpenBot {
             pair("OTEL_SDK_DISABLED", "true"),
         ]);
         export_tools(profile, &mut environment)?;
-        // One person's server: OpenBot Cloud's pool sizes (openbot-backend
-        // deploy/cloud/values/openbot-cloud.yaml `database.pool`). PostgreSQL forks a process per
+        // One person's server: OpenBot Cloud's pool sizes (its deployment's `database.pool`).
+        // PostgreSQL forks a process per
         // connection, and the defaults (5 + 2 pooled, 2 held) kept 9 of them.
         environment.extend(DATABASE_POOL.map(|(name, value)| pair(name, value)));
         if let Some(recorder) = &recorder {
