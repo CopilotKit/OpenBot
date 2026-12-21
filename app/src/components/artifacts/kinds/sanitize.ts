@@ -239,6 +239,26 @@ function keptRule(rule: CSSRule): boolean {
 }
 
 /**
+ * Each style rule's selector, made to keep its meaning inside `@scope`.
+ *
+ * In `@scope` a selector without `:scope` is read from the scope's root down, so one that names the
+ * `<svg>` itself (Mermaid's `#<diagram id> .node rect`) would match nothing. Wrapped as
+ * `:where(:scope):is(S), :where(:scope) :is(S)`, the selector is read as written and what it styles
+ * must still be the `<svg>` or inside it. The selector list is the browser's own, set back through
+ * the CSSOM, so no selector is split by hand. One the browser refuses to wrap (a pseudo-element can't
+ * go in `:is()`) keeps its own selector, still confined, read from the root down.
+ */
+function rootInclusive(rules: CSSRuleList): void {
+  for (const rule of rules) {
+    if (rule instanceof CSSStyleRule) {
+      const selector = rule.selectorText;
+      rule.selectorText = `:where(:scope):is(${selector}), :where(:scope) :is(${selector})`;
+    } else if (rule instanceof CSSMediaRule || rule instanceof CSSSupportsRule)
+      rootInclusive(rule.cssRules);
+  }
+}
+
+/**
  * A diagram's own stylesheet, confined to the diagram.
  *
  * A diagram is drawn in the app's own page, and a `<style>` there styles the whole page: a Bot's
@@ -255,6 +275,7 @@ function confined(css: string): string {
   } catch {
     return "";
   }
+  rootInclusive(sheet.cssRules);
   const rules = [...sheet.cssRules]
     .filter(keptRule)
     .map((rule) => rule.cssText);
