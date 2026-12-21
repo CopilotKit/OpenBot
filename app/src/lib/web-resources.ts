@@ -338,7 +338,8 @@ const PICTURE_WORD = /[#a-z0-9_.%+-]+/iy;
  * Whether everything inside a function that names a picture is read as ours: each string and each
  * `url()` is a reference or our own address, and the rest is words, numbers and the functions in
  * `PICTURE_ARGUMENTS`. A list of what may be there, not of what may not, so anything the browser
- * could fill in later, or that this filter doesn't know, is not ours.
+ * could fill in later, or that this filter doesn't know, is not ours. Read once from start to end,
+ * however deep the functions are nested.
  */
 function hasOnlyOurPictures(
   css: string,
@@ -439,11 +440,7 @@ export function cssWithoutOutsideLoads(
     let keep: boolean;
     if (broken) keep = false;
     else if (fn === "url") keep = isOurUrl(inside, own);
-    else
-      keep =
-        closed &&
-        cssWithoutOutsideLoads(inside, own) === inside &&
-        hasOnlyOurPictures(inside, own);
+    else keep = closed && hasOnlyOurPictures(inside, own);
     out += css.slice(at, index) + (keep ? whole : "none");
     at = end;
     index = end;
