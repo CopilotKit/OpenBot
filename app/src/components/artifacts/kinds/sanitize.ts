@@ -101,6 +101,31 @@ function keepsAddress(name: string, node: Element, value: string): boolean {
   return local || raster || web;
 }
 
+/**
+ * A `style` attribute checked again as the browser reads it: its declarations as the browser's own
+ * CSS parser keeps them, written out the browser's way (every address quoted, every string closed).
+ * If one of those still loads from another host, the attribute becomes that text with it taken out;
+ * otherwise it stays as it was, so Mermaid's own styles are not rewritten.
+ */
+function asDeclared(css: string): string {
+  const declared = document.createElement("div").style;
+  declared.cssText = css;
+  const read = declared.cssText;
+  const clean = cssWithoutOutsideLoads(read);
+  return clean === read ? css : clean;
+}
+
+/** Every block of declarations in a stylesheet, at any depth. */
+function* declarationBlocks(
+  rules: CSSRuleList,
+): Generator<CSSStyleDeclaration> {
+  for (const rule of rules) {
+    if ("style" in rule) yield (rule as CSSStyleRule).style;
+    if ("cssRules" in rule)
+      yield* declarationBlocks((rule as CSSGroupingRule).cssRules);
+  }
+}
+
 function instance() {
   if (purifier) return purifier;
   purifier = DOMPurify(window);
@@ -159,7 +184,8 @@ function instance() {
     for (const attribute of [...node.attributes]) {
       if (WORDS.has(attribute.name) || !MAY_LOAD_CSS.test(attribute.value))
         continue;
-      const clean = cssWithoutOutsideLoads(attribute.value);
+      let clean = cssWithoutOutsideLoads(attribute.value);
+      if (attribute.name === "style") clean = asDeclared(clean);
       if (clean !== attribute.value) node.setAttribute(attribute.name, clean);
     }
     if (tag === "a" && node.getAttribute("href")) {
@@ -276,6 +302,13 @@ function confined(css: string): string {
     return "";
   }
   rootInclusive(sheet.cssRules);
+  // Checked again as the browser read it: a declaration the text filter could have misread is now
+  // written out the browser's way, and one that still loads from another host is taken out.
+  for (const block of declarationBlocks(sheet.cssRules)) {
+    const read = block.cssText;
+    const clean = cssWithoutOutsideLoads(read);
+    if (clean !== read) block.cssText = clean;
+  }
   const rules = [...sheet.cssRules]
     .filter(keptRule)
     .map((rule) => rule.cssText);
