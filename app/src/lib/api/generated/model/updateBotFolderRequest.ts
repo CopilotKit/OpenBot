@@ -3,7 +3,7 @@
  */
 import type { BotFolderName } from "./botFolderName";
 
-export interface UpdateBotFolderRequest {
+export type UpdateBotFolderRequest = {
   name?: BotFolderName;
   /**
    * A folder of the same place to move it into. Null moves it to the top of its place.
@@ -13,4 +13,4 @@ export interface UpdateBotFolderRequest {
    * @pattern ^[A-Za-z0-9_-]+$
    */
   parentId?: string | null;
-}
+} & ({ name: BotFolderName } | { parentId: string | null });

@@ -11,27 +11,32 @@ import * as zod from "zod";
  * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization: a Bot's owner and its Bot admins are refused, as a Bot's audit log is only visible to super admins.
  * @summary List a Bot's audit log
  */
+export const listBotAuditLogPathOrganizationIdMin = 1;
+
+export const listBotAuditLogPathBotIdMin = 1;
 
 export const listBotAuditLogPathBotIdRegExp = new RegExp("\\S");
 
 export const ListBotAuditLogParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listBotAuditLogPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(listBotAuditLogPathBotIdMin)
     .regex(listBotAuditLogPathBotIdRegExp)
     .describe("The Bot's id."),
 });
 
 export const listBotAuditLogQueryKindDefault = `all`;
 export const listBotAuditLogQueryLimitDefault = 5;
+export const listBotAuditLogQueryLimitMin = 1;
 export const listBotAuditLogQueryLimitMax = 100;
 
+export const listBotAuditLogQueryCursorMin = 1;
 export const listBotAuditLogQueryCursorMax = 500;
 
 export const ListBotAuditLogQueryParams = zod.object({
@@ -43,19 +48,23 @@ export const ListBotAuditLogQueryParams = zod.object({
     ),
   limit: zod
     .int()
-    .min(1)
+    .min(listBotAuditLogQueryLimitMin)
     .max(listBotAuditLogQueryLimitMax)
     .default(listBotAuditLogQueryLimitDefault)
     .describe("How many entries a page holds."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listBotAuditLogQueryCursorMin)
     .max(listBotAuditLogQueryCursorMax)
     .optional()
     .describe("Where the next, older page starts, as nextCursor gave it."),
 });
 
 export const listBotAuditLogResponseTotalMin = 0;
+
+export const listBotAuditLogResponseRetentionAuditDaysMin = 1;
+
+export const listBotAuditLogResponseRetentionConversationDaysMin = 1;
 
 export const ListBotAuditLogResponse = zod
   .object({
@@ -148,14 +157,14 @@ export const ListBotAuditLogResponse = zod
       .object({
         auditDays: zod
           .int()
-          .min(1)
+          .min(listBotAuditLogResponseRetentionAuditDaysMin)
           .nullable()
           .describe(
             "How many days the organization's audit trail, and so the Bot's changes, are kept. Null where nothing removes them.",
           ),
         conversationDays: zod
           .int()
-          .min(1)
+          .min(listBotAuditLogResponseRetentionConversationDaysMin)
           .describe(
             "How many days of conversation events and traces the audit log reaches back.",
           ),
@@ -172,25 +181,29 @@ export const ListBotAuditLogResponse = zod
  * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization. A run that isn't this Bot's is not found.
  * @summary Read a run's trace
  */
+export const getBotRunTracePathOrganizationIdMin = 1;
+
+export const getBotRunTracePathBotIdMin = 1;
 
 export const getBotRunTracePathBotIdRegExp = new RegExp("\\S");
+export const getBotRunTracePathRunIdMin = 1;
 export const getBotRunTracePathRunIdMax = 200;
 
 export const GetBotRunTraceParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getBotRunTracePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(getBotRunTracePathBotIdMin)
     .regex(getBotRunTracePathBotIdRegExp)
     .describe("The Bot's id."),
   runId: zod
     .string()
-    .min(1)
+    .min(getBotRunTracePathRunIdMin)
     .max(getBotRunTracePathRunIdMax)
     .describe("The run, as an audit log entry names it (runId)."),
 });
@@ -212,6 +225,8 @@ export const getBotRunTraceResponseTotalsCodeRunsMin = 0;
 export const getBotRunTraceResponseStepsItemOffsetMsMin = 0;
 
 export const getBotRunTraceResponseStepsItemDurationMsMin = 0;
+
+export const getBotRunTraceResponseRetentionDaysMin = 1;
 
 export const GetBotRunTraceResponse = zod
   .object({
@@ -344,7 +359,10 @@ export const GetBotRunTraceResponse = zod
       .describe(
         "Whether the run's tool calls, skills and code runs could be read. unavailable: the trace holds its model calls alone.",
       ),
-    retentionDays: zod.int().min(1).describe("How many days traces are kept."),
+    retentionDays: zod
+      .int()
+      .min(getBotRunTraceResponseRetentionDaysMin)
+      .describe("How many days traces are kept."),
   })
   .describe("One run of a Bot, step by step, without what anybody wrote.");
 
@@ -354,25 +372,29 @@ export const GetBotRunTraceResponse = zod
  * Every export is recorded on the audit trail (bot.trace_exported), and shows in the Bot's audit log. Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
  * @summary Export a run's trace
  */
+export const exportBotRunTracePathOrganizationIdMin = 1;
+
+export const exportBotRunTracePathBotIdMin = 1;
 
 export const exportBotRunTracePathBotIdRegExp = new RegExp("\\S");
+export const exportBotRunTracePathRunIdMin = 1;
 export const exportBotRunTracePathRunIdMax = 200;
 
 export const ExportBotRunTraceParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(exportBotRunTracePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(exportBotRunTracePathBotIdMin)
     .regex(exportBotRunTracePathBotIdRegExp)
     .describe("The Bot's id."),
   runId: zod
     .string()
-    .min(1)
+    .min(exportBotRunTracePathRunIdMin)
     .max(exportBotRunTracePathRunIdMax)
     .describe("The run, as an audit log entry names it (runId)."),
 });
@@ -400,22 +422,29 @@ export const ExportBotRunTraceResponse = zod
  * Every export is recorded on the audit trail (bot.compliance_exported) with whose items it held, and shows in the Bot's audit log. Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
  * @summary Export a Bot's compliance file
  */
+export const exportBotCompliancePathOrganizationIdMin = 1;
+
+export const exportBotCompliancePathBotIdMin = 1;
 
 export const exportBotCompliancePathBotIdRegExp = new RegExp("\\S");
 
 export const ExportBotComplianceParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(exportBotCompliancePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(exportBotCompliancePathBotIdMin)
     .regex(exportBotCompliancePathBotIdRegExp)
     .describe("The Bot's id."),
 });
+
+export const exportBotComplianceResponseRetentionAuditDaysMin = 1;
+
+export const exportBotComplianceResponseRetentionConversationDaysMin = 1;
 
 export const ExportBotComplianceResponse = zod
   .object({
@@ -436,14 +465,14 @@ export const ExportBotComplianceResponse = zod
       .object({
         auditDays: zod
           .int()
-          .min(1)
+          .min(exportBotComplianceResponseRetentionAuditDaysMin)
           .nullable()
           .describe(
             "How many days the organization's audit trail, and so the Bot's changes, are kept. Null where nothing removes them.",
           ),
         conversationDays: zod
           .int()
-          .min(1)
+          .min(exportBotComplianceResponseRetentionConversationDaysMin)
           .describe(
             "How many days of conversation events and traces the audit log reaches back.",
           ),

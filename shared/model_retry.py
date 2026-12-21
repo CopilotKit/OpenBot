@@ -478,6 +478,40 @@ def _kinds(link: BaseException) -> str:
     return " ".join(kinds).lower()
 
 
+def _code_status(value: Any) -> int | None:
+    """An HTTP status written as an error's `code`: a number, or its three digits."""
+    if isinstance(value, str) and re.fullmatch(r"[45]\d\d", value):
+        value = int(value)
+    if isinstance(value, int) and not isinstance(value, bool) and 400 <= value <= 599:
+        return value
+    return None
+
+
+def _body_status(link: BaseException) -> int | None:
+    """The HTTP status a provider's error sent inside a stream gives as its `code` (Google's
+    `{"code": 503, …}`, OpenRouter's `{"code": 502, …}`, LiteLLM's `"code": "500"`), as
+    `bodyStatusOf` in model-retry.ts reads it."""
+    for name in ("body", "details"):
+        value = _attribute(link, name)
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                continue
+        if isinstance(value, list):
+            value = value[0] if value else None
+        level = value if isinstance(value, dict) else None
+        depth = 0
+        while level is not None and depth < 4:
+            status = _code_status(level.get("code"))
+            if status is not None:
+                return status
+            nested = level.get("error")
+            level = nested if isinstance(nested, dict) else None
+            depth += 1
+    return None
+
+
 def _class_names(link: BaseException) -> set[str]:
     return {cls.__name__ for cls in type(link).__mro__}
 
@@ -519,8 +553,12 @@ def sort_model_failure(error: BaseException, now: Callable[[], float] = time.tim
             headers = next((h for h in map(_headers, chain) if h is not None), None)
         # Every link's words: an SDK's wrapper can carry what its cause's body said.
         return sort_provider_answer(status, headers, text, _kinds(link), now)
-    # A provider's error part way through a stream that began with a 200 (Anthropic's
-    # `overloaded_error` event, OpenAI's `server_error`): its kind says.
+    # A provider's error part way through a stream that began with a 200, with its status as its code.
+    for link in chain:
+        status = _body_status(link)
+        if status is not None:
+            return sort_provider_answer(status, _headers(link), text, _kinds(link), now)
+    # Else (Anthropic's `overloaded_error` event, OpenAI's `server_error`) its kind says.
     for link in chain:
         kinds = _kinds(link)
         if not kinds:

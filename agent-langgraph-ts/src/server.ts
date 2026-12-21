@@ -10,7 +10,8 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
-import { getHeapStatistics } from "node:v8";
+import { getHeapStatistics, setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import type { BaseEvent, RunAgentInput } from "@ag-ui/core";
 import { RunAgentInputSchema } from "@ag-ui/core/schemas";
 import { EventEncoder } from "@ag-ui/encoder";
@@ -91,24 +92,67 @@ export const MOST_HEAP_SHARE = 0.9;
  */
 export const PEAK_PER_BODY_BYTE = 6;
 
-/** How full this process's heap is: its ceiling, and how much of it is in use now. */
-export type HeapReading = { limit: () => number; live: () => number };
+/**
+ * How full this process's heap is: its ceiling, how much of it is in use now, and a full collection,
+ * after which what is in use is what is truly live. `collect` says whether it collected: at most once
+ * in {@link COLLECT_AT_MOST_EVERY_MS}.
+ */
+export type HeapReading = {
+  limit: () => number;
+  live: () => number;
+  collect: () => boolean;
+};
 
 /**
- * This process's heap, read as Envoy and under-pressure read theirs: the heap in use now. That counts
- * garbage not yet collected too, so near the ceiling it may refuse a run the engine had room for; V8
- * collects before it gives up, and the server dials a refused run again, at this copy or another, a
- * second or more later. What was in use right after the last full collection is no better: anything
- * the engine took on since is missing from it, and taking a run on that reading is how it dies.
+ * The most often the engine collects its heap before refusing a run: once a second, the Retry-After
+ * it answers with, so a caller dialling again gets a fresh reading and a heap that really is full is
+ * not collected on every run sent to it.
+ */
+export const COLLECT_AT_MOST_EVERY_MS = 1000;
+
+/**
+ * V8's full collection, reached as jest-leak-detector reaches it when the process was not started
+ * with `--expose-gc`: exposed for the moment it is fetched, then hidden again.
+ */
+function fullCollection(): () => void {
+  const exposed = (globalThis as { gc?: () => void }).gc;
+  if (exposed) return exposed;
+  setFlagsFromString("--expose-gc");
+  const gc = runInNewContext("gc") as () => void;
+  setFlagsFromString("--no-expose-gc");
+  return gc;
+}
+
+/**
+ * This process's heap, read as Envoy and under-pressure read theirs: the heap in use now. What was in
+ * use right after the last full collection is no better: anything the engine took on since is missing
+ * from it, and taking a run on that reading is how it dies.
+ *
+ * The heap in use counts garbage not yet collected too. FOUND IN CI, 20 Dec 2026: two of the largest
+ * runs ended, and the next of the same size was refused 503 as if the heap were full. 117 MB was in
+ * use, of which 38 MB was live; the rest was what the two runs left behind. It was 1 MB from the line,
+ * so it went either way. So before refusing, the engine collects and reads again, as Elasticsearch's
+ * real-memory circuit breaker has G1 collect and checks again before it trips
+ * (github.com/elastic/elasticsearch/pull/58674). It refuses only a run the live heap has no room for.
  *
  * The ceiling is `heap_size_limit`, the one `runBudget` divides. It counts the young generation too:
  * 12 to 24 MB on Node 22, which the image runs (Dockerfile), but about 96 MB on Node 26, where a
  * 160 MB old space reads as 256 MB. Measured 17 Dec 2026; the engine's tests run on Node 22 as CI does.
  */
 export function processHeap(): HeapReading {
+  let gc: (() => void) | undefined;
+  let collectedAt = Number.NEGATIVE_INFINITY;
   return {
     limit: () => getHeapStatistics().heap_size_limit,
     live: () => getHeapStatistics().used_heap_size,
+    collect: () => {
+      const now = performance.now();
+      if (now - collectedAt < COLLECT_AT_MOST_EVERY_MS) return false;
+      collectedAt = now;
+      gc ??= fullCollection();
+      gc();
+      return true;
+    },
   };
 }
 
@@ -247,11 +291,14 @@ export type ServerOptions = Omit<RunOptions, "emit" | "signal"> & {
   budget?: RunBudget;
 };
 
-/** Whether the heap has room for a run of `bytes` now (see {@link MOST_HEAP_SHARE}). */
+/**
+ * Whether the heap has room for a run of `bytes` now (see {@link MOST_HEAP_SHARE}): as it reads, or,
+ * if it reads too full, once its garbage is collected (see {@link processHeap}).
+ */
 export function heapHasRoom(heap: HeapReading, bytes: number): boolean {
-  return (
-    heap.live() + PEAK_PER_BODY_BYTE * bytes <= MOST_HEAP_SHARE * heap.limit()
-  );
+  const fits = () =>
+    heap.live() + PEAK_PER_BODY_BYTE * bytes <= MOST_HEAP_SHARE * heap.limit();
+  return fits() || (heap.collect() && fits());
 }
 
 /**

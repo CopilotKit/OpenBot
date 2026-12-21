@@ -21,9 +21,7 @@ export type ListBotBrowserNetworkRequestsParams = {
    * @maximum 500
    */
   limit?: number;
-  /**
-   * Only the requests that failed: no answer (`failure`) or an answer of 400 or above. Left out, every request.
-   */
+  /** Only the requests that failed: no answer (`failure`) or an answer of 400 or above. Left out, every request. */
   failedOnly?: boolean;
   /**
    * Only requests of this kind, as `resourceType` names it (document, script, fetch...). Left out, every kind.

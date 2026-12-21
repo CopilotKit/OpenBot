@@ -1,4 +1,8 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   createFileRoute,
   Link,
@@ -29,9 +33,11 @@ import { StarterSuggestions } from "@/components/starter-tour/starter-suggestion
 import { buttonVariants } from "@/components/ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { CHIEF_OF_STAFF_LINK, linkedBot } from "@/lib/agents/linked-bot";
 import { agentListQueryOptions, isSharedWithYou } from "@/lib/agents/queries";
 import { firstConversationGreeting, wroteInAny } from "@/lib/auth/greeting";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { addressedByName } from "@/lib/channels/addressed-by-name";
 import {
   beginPendingStart,
   endPendingStart,
@@ -44,6 +50,7 @@ import {
 } from "@/lib/channels/pending-start";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { fallbackBot, useStartChannel } from "@/lib/channels/start";
+import { chiefOfStaffQueryOptions } from "@/lib/chief-of-staff/queries";
 import {
   deploymentCapabilitiesQueryOptions,
   useAttachmentLimits,
@@ -61,6 +68,7 @@ import {
 import { usePickedBotModel, usePickerCatalogue } from "@/lib/models/run-model";
 import { newId } from "@/lib/new-id";
 import {
+  type FirstTaskRun,
   type FirstTaskState,
   useFirstTaskHandOff,
 } from "@/lib/onboarding/first-task";
@@ -145,6 +153,11 @@ export const Route = createFileRoute("/_authed/_app/")({
    *
    * `bot`: the Bot the box sends to, for good, as pressing a Bot in the Bots panel opens it. Its chip can't be taken out
    * of the box, and nothing else is offered for `@`. A Bot the person can't see is ignored, and the box is home's own.
+   * A link that can't know the person's own Bot's id names it the same way for everyone (`linkedBot`):
+   * `chief-of-staff` is their Chief of Staff, a built-in's install id (`general-assistant`) their own copy of it.
+   *
+   * Words in `ask` that speak to a Bot by name ("Chief of Staff, plan my week") go to that Bot when sent, with no
+   * `@` (`pickBotFor`), as emails already sent rely on.
    */
   validateSearch: z.object({
     ask: z.string().max(2000).optional(),
@@ -198,8 +211,28 @@ function RouteComponent() {
    */
   const personal = capabilities.data?.edition === "personal";
   const { ask, bot } = useSearch({ strict: false });
+  /*
+   * The person's own Chief of Staff, for a link that names it (`?bot=chief-of-staff`, or words that
+   * speak to it). Read only then; the sidebar reads it anyway. Reading it makes it when the person has
+   * none yet, so a Bots list read before that doesn't hold it: it is read again once.
+   */
+  const queryClient = useQueryClient();
+  const chiefOfStaff = useQuery({
+    ...chiefOfStaffQueryOptions(),
+    enabled: bot === CHIEF_OF_STAFF_LINK || ask !== undefined,
+  });
+  const chiefOfStaffBotId = chiefOfStaff.data?.chiefOfStaff?.botId;
+  const rosterReadAgain = useRef(false);
+  useEffect(() => {
+    if (!chiefOfStaffBotId || !agents || rosterReadAgain.current) return;
+    if (agents.some((agent) => agent.id === chiefOfStaffBotId)) return;
+    rosterReadAgain.current = true;
+    void queryClient.invalidateQueries({
+      queryKey: agentListQueryOptions().queryKey,
+    });
+  }, [agents, chiefOfStaffBotId, queryClient]);
   /** The Bot the box is locked to (`?bot=`), from the person's own roster: a stale id is no Bot. */
-  const lockedBot = bot ? agents?.find((agent) => agent.id === bot) : undefined;
+  const lockedBot = linkedBot(bot, agents, chiefOfStaffBotId);
   /*
    * Where the box keeps its unsent words: home's own, and each locked Bot's box its own. One key for
    * the box and for the start that sends from it, so a sent message's words are let go: the start
@@ -270,12 +303,20 @@ function RouteComponent() {
   );
   /** The default Bot: who a message with no `@` goes to. */
   const fallback = fallbackBot(agents);
+  /** The Bot the box's words speak to by name, which a send with no `@` goes to (`pickBotFor`). */
+  const namedByWords = (text: string) => {
+    const named = addressedByName(text, agents);
+    return named.kind === "one" ? named.bot.id : null;
+  };
   /*
    * The model and thinking effort to run on, picked before OpenBot has picked the Bot. It starts on
    * the catalogue's default, or on the Bot's own when the box already names one, and is saved with the conversation the Bot answers in, before the first
    * message runs, as `/channel/new` saves it.
    */
-  /** The Bot named with `@` in the box, before sending: null while OpenBot is still to pick. */
+  /**
+   * The Bot named in the box before sending, with `@` or by name in its words: null while it goes to
+   * the default Bot.
+   */
   const [mentioned, setMentioned] = useState<string | null>(null);
   /*
    * The Bot the first message goes to when the box already says: locked to it, or named with `@`.
@@ -307,6 +348,7 @@ function RouteComponent() {
     pendingId: string,
     draft: ComposerDraft,
     starter = false,
+    firstTaskRun?: FirstTaskRun,
   ) => {
     const { startChosen, startPicked } = starter ? suggested : typedStart;
     // A `/` skill stays at the start of the words, where the server finds it and gives the Bot its
@@ -322,6 +364,7 @@ function RouteComponent() {
           pick,
           pendingId,
           draft.attachments,
+          firstTaskRun,
         );
         notUsed?.();
         return;
@@ -380,7 +423,11 @@ function RouteComponent() {
    * the Bot is picked and the channel made behind it; see `pending-start.ts`. Waiting here for both
    * is what kept send looking dead for seconds.
    */
-  const send = async (draft: ComposerDraft, starter = false) => {
+  const send = async (
+    draft: ComposerDraft,
+    starter = false,
+    firstTaskRun?: FirstTaskRun,
+  ) => {
     setError(null);
     const pendingId = newId();
     beginPendingStart(pendingId, {
@@ -391,7 +438,7 @@ function RouteComponent() {
       params: { startId: pendingId },
       to: "/start/$startId",
     });
-    void startBehind(pendingId, draft, starter);
+    void startBehind(pendingId, draft, starter, firstTaskRun);
   };
 
   /*
@@ -401,15 +448,19 @@ function RouteComponent() {
    * failure puts back only its reason.
    */
   const starterBot = lockedBot ?? fallback;
-  useFirstTaskHandOff((text) => {
+  useFirstTaskHandOff((text, run) => {
     if (!starterBot) return;
-    void send({
-      text,
-      commandIds: [],
-      attachments: [],
-      agentId: starterBot.id,
-      isEmpty: false,
-    });
+    void send(
+      {
+        text,
+        commandIds: [],
+        attachments: [],
+        agentId: starterBot.id,
+        isEmpty: false,
+      },
+      false,
+      run,
+    );
   }, starterBot !== undefined);
 
   return (
@@ -469,15 +520,18 @@ function RouteComponent() {
              * not choose is the kind of surprise that costs trust the first time it happens. It
              * names the default Bot, who a message with no `@` goes to. One line, cut short rather
              * than wrapped, so a long name can't move the heading. Not said with a Bot in the box
-             * for good: that Bot answers everything there.
+             * for good: that Bot answers everything there. Words that speak to a Bot by name, or
+             * its `@`, change who it names: the Bot the message will go to.
              */}
             <p
               className={cn(
                 "w-full truncate text-sm font-light text-muted-foreground text-center",
                 (!fallback || lockedBot) && "invisible",
               )}
+              data-answers={(addressed ?? fallback)?.id}
             >
-              {fallback?.name ?? "Your Bot"} answers. Type @ to choose.
+              {(addressed ?? fallback)?.name ?? "Your Bot"} answers. Type @ to
+              choose.
             </p>
             {/* The starter tasks start at the box's left edge, over its first word. */}
             <div
@@ -535,6 +589,7 @@ function RouteComponent() {
                 draftKey={draftKey}
                 attachmentLimits={attachmentLimits}
                 onAddressedChange={setMentioned}
+                {...(lockedBot ? {} : { addressedByWords: namedByWords })}
                 modelPicker={
                   <ModelPicker
                     // A Bot connected from outside OpenBot picks its own model: nothing to pick here.

@@ -1,7 +1,14 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, within } from "@testing-library/react";
+import { shareWords } from "@openbot/shared/tool-name";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  within,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { InlineApproval } from "@/components/approvals/inline-approval";
 import { WaitingForYou } from "@/components/approvals/waiting";
@@ -103,13 +110,25 @@ function draw(node: ReactNode) {
   );
 }
 
-const SENTENCE =
-  "Ledger Bot belongs to someone else, so this also shares the text below with them.";
+/** What the share is, who reads it and why, in the words every card uses (shared/tool-name.ts). */
+const SENTENCE = shareWords(share.action)?.caption ?? "";
 
-/** Says who reads it and shows the whole text; none of the server's own fields. */
-function readsAsTheCard(scope: HTMLElement) {
+/**
+ * Says what it shares and who reads it, and shows the whole text when asked; none of the server's
+ * own fields. FOUND IN DOGFOODING (18 Dec 2026): a Chief of Staff's instructions to a colleague's
+ * Bot, shown first and whole, made the card unreadable, so instructions for another Bot wait behind
+ * Show the instructions.
+ */
+async function readsAsTheCard(scope: HTMLElement) {
   const view = within(scope);
+  expect(SENTENCE).toContain("Ledger Bot");
   expect(view.getByText(SENTENCE)).toBeTruthy();
+  expect(view.queryByLabelText("What it would send")).toBeNull();
+  const show = view.getByRole("button", { name: "Show the instructions" });
+  expect(show.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => {
+    fireEvent.click(show);
+  });
   // The whole text, each paragraph drawn as the conversation draws it.
   const said = view.getByLabelText("What it would send");
   expect(
@@ -126,8 +145,8 @@ function readsAsTheCard(scope: HTMLElement) {
 test("on the Needs you board, a hand-off's share reads as its card does: who reads it, and the whole text", async () => {
   serving();
   const view = draw(<BotNeedsYou agentId="dana-desk" />);
-  await view.findByLabelText("What it would send");
-  readsAsTheCard(view.container);
+  await view.findByRole("button", { name: "Show the instructions" });
+  await readsAsTheCard(view.container);
   // Titled as the card is, who it goes to included.
   expect(view.getByText("Hand this to Ledger Bot")).toBeTruthy();
 });
@@ -135,8 +154,8 @@ test("on the Needs you board, a hand-off's share reads as its card does: who rea
 test("on the Bot's page, the same", async () => {
   serving();
   const view = draw(<WaitingForYou agentId="dana-desk" />);
-  await view.findByLabelText("What it would send");
-  readsAsTheCard(view.container);
+  await view.findByRole("button", { name: "Show the instructions" });
+  await readsAsTheCard(view.container);
   expect(
     view.getByText("Dana Desk wants to hand this to Ledger Bot"),
   ).toBeTruthy();
@@ -150,5 +169,5 @@ test("in the conversation, the card shows the whole text", async () => {
   const card = await view.findByRole("region", {
     name: "Waiting for your approval",
   });
-  readsAsTheCard(card);
+  await readsAsTheCard(card);
 });

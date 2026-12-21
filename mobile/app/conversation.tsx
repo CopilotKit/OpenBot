@@ -2201,11 +2201,13 @@ const ApprovalHere = memo(function ApprovalHere({
       caption={card.caption}
       busy={busy}
       error={error}
-      options={approvalChoices(request.action).map((choice) => ({
-        value: choice,
-        label: decisionLabel(request.action, choice),
-        description: decisionDescription(request.action, choice),
-      }))}
+      options={approvalChoices(request.action, request.allowedDecisions).map(
+        (choice) => ({
+          value: choice,
+          label: decisionLabel(request.action, choice),
+          description: decisionDescription(request.action, choice),
+        }),
+      )}
       onSubmit={(choice) => void onDecide(request.id, choice as PhoneDecision)}
     >
       <ApprovalLines card={card} />

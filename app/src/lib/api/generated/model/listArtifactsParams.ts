@@ -7,9 +7,7 @@ import type { CursorParameter } from "./cursorParameter";
 import type { LimitParameter } from "./limitParameter";
 
 export type ListArtifactsParams = {
-  /**
-   * Which artifacts to list. all when absent.
-   */
+  /** Which artifacts to list. all when absent. */
   view?: ArtifactListView;
   /**
    * Part of an artifact's title, matched without regard to case. Leading and trailing spaces are ignored; empty lists every one.

@@ -128,3 +128,16 @@ export function stepForNumber(step: number | undefined): StepId | null {
   if (step === undefined) return null;
   return STEP_ORDER.find((id) => STEP_NUMBER[id] === step) ?? null;
 }
+
+/** The agreement lives on its own route but accounts for Welcome in the progress dashes. */
+export function setupProgress(
+  ids: readonly StepId[],
+  step: StepId,
+  terms: boolean,
+) {
+  const offset = Number(terms && !ids.includes("welcome"));
+  return {
+    position: ids.indexOf(step) + 1 + offset,
+    total: ids.length + offset,
+  };
+}

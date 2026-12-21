@@ -3,7 +3,7 @@
  */
 import type { TimeZoneName } from "./timeZoneName";
 
-export interface UpdateMorningBriefSettingsRequest {
+export type UpdateMorningBriefSettingsRequest = {
   /** Turn the morning brief on or off. */
   enabled?: boolean;
   /**
@@ -13,4 +13,4 @@ export interface UpdateMorningBriefSettingsRequest {
   time?: string;
   /** The person's own IANA time zone (America/Los_Angeles), the one the brief and every run no app starts are read in. OpenBot keeps the zone of the first device a person uses and never changes it from another device on its own: this is how the person changes it. One OpenBot doesn't know is refused. */
   timeZone?: TimeZoneName;
-}
+} & ({ enabled: boolean } | { time: string } | { timeZone: TimeZoneName });

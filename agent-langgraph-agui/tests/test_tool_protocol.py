@@ -534,7 +534,8 @@ async def test_a_stream_that_breaks_part_way_through_a_call_says_the_connection_
     assert "TEXT_MESSAGE_CONTENT" in types and "TOOL_CALL_START" in types, types
     assert types.count("RUN_ERROR") == 1 and types[-1] == "RUN_ERROR", events[-1]
     assert events[-1]["code"] == "OPENBOT_MODEL_REFUSED"
-    assert events[-1]["metadata"] == {"errorCategory": "unknown"}
+    # Handed on unretried (a call can't be taken back mid-write): the server's carry-on runs it on.
+    assert events[-1]["metadata"] == {"errorCategory": "unknown", "retryCount": 0}
     # An OpenAI-compatible base URL that is not OpenAI's names nobody.
     assert events[-1]["message"] == (
         "Connection dropped (ECONNRESET) before your model provider finished answering."

@@ -1,6 +1,8 @@
 /** Section `<sources>`: where an answer came from, said out loud, and how much to look up. */
 
 import { asParagraphs } from "./format";
+import { DEFAULT_PROMPT_FORM } from "./forms/default";
+import type { PromptForm } from "./prompt-form";
 
 /**
  * Where an answer came from, said out loud.
@@ -57,28 +59,11 @@ import { asParagraphs } from "./format";
  * back to them, "...without digging into turn-by-turn, which the person didn't ask for". That is
  * said once, with the other words a Bot never writes to them (`CLEAN_OUTPUT_LINES`).
  */
-/** How much to look up, as claude.ai's prompt scales it: for Claude and every model but GPT. */
-const HOW_MUCH_LINES = [
-  "Look things up as much as the job needs: about one search for a single fact, three to eight for a",
-  "question with several parts, eight to twenty for research, a comparison or a brief. Search each",
-  "item it names on its own, reword a search that misses, and read the page, not only its snippet.",
-];
-
-/**
- * How much to look up, said to GPT (`gathersOnce`, context-gathering.ts): no count to reach, and
- * named items searched together where one search finds them. FOUND IN THE PARITY RUNS (PX-57,
- * GPT-6.1 Sol, 12 Dec 2026): "eight to twenty for ... a brief. Search each item it names on its own"
- * read as a quota, 63 Slack searches against ChatGPT's 7, 23 of them empty. OpenAI's 5.6 guide:
- * "start with one broad search", another "only when a required fact ... is missing". How much to look
- * up is said once, in `<context_gathering>`; this keeps only what is about searching well (the 5.6
- * guide: state each rule once).
+/*
+ * How much to look up is said in the form's words (`PromptForm.howMuchToLookUp`): claude.ai's scale
+ * in the default form (forms/default.ts), no count to reach in GPT's (forms/gpt.ts).
  */
-const GPT_HOW_MUCH_LINES = [
-  "Search for several named items at once where one search can find them, reword a search that",
-  "misses, and read the page, not only its snippet.",
-];
-
-function provenanceLines(gpt: boolean): string[] {
+function provenanceLines(form: PromptForm): string[] {
   return [
     "Say where an answer came from. Cite what you read with your tools, with a link to it when it has",
     "one, in your reply and in anything you write from it.",
@@ -91,7 +76,7 @@ function provenanceLines(gpt: boolean): string[] {
     "read it somewhere you can name. Saying 'I have not checked this against your",
     "own policy or the current regulation' costs a sentence; being confidently wrong costs far more.",
     "",
-    ...(gpt ? GPT_HOW_MUCH_LINES : HOW_MUCH_LINES),
+    ...form.howMuchToLookUp,
     "Stop when every part of your answer rests on something you read. When more than one answer could",
     "fit, test each in the whole list you read against the most specific facts in the request (such",
     "as the source named) before you settle, rather than only backing the one you favour.",
@@ -105,9 +90,11 @@ function provenanceLines(gpt: boolean): string[] {
   ];
 }
 
-export function provenanceGuidance(options: { gpt?: boolean } = {}): string {
-  return asParagraphs(provenanceLines(options.gpt === true));
+export function provenanceGuidance(
+  options: { form?: PromptForm } = {},
+): string {
+  return asParagraphs(provenanceLines(options.form ?? DEFAULT_PROMPT_FORM));
 }
 
-/** Where answers come from, as every model but GPT is told it (`provenanceGuidance`). */
+/** Where answers come from, in the default form (`provenanceGuidance`). */
 export const PROVENANCE_GUIDANCE = provenanceGuidance();

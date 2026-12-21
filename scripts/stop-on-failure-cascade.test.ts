@@ -33,6 +33,7 @@ const WORKFLOWS = ".github/workflows";
 const STOP = "$/.github/actions/stop-on-failure";
 
 type Step = {
+  name?: string;
   if?: string;
   uses?: string;
   run?: string;
@@ -400,15 +401,13 @@ describe("a run that starts after the head failed elsewhere stops before its wor
         // scripts/runner-tools.test.ts puts first), before any of the job's work.
         return (
           at >= 0 &&
-          steps
-            .slice(0, at)
-            .every(
-              (step) =>
-                step.uses?.startsWith("actions/checkout@") ||
-                (step.run ?? "").startsWith(
-                  "bash scripts/check-runner-tools.sh",
-                ),
-            ) &&
+          steps.slice(0, at).every(
+            (step) =>
+              step.uses?.startsWith("actions/checkout@") ||
+              // the clearing between a checkout and its second try (scripts/ci-downloads.test.ts)
+              step.name === "Clear the first try's checkout" ||
+              (step.run ?? "").startsWith("bash scripts/check-runner-tools.sh"),
+          ) &&
           !steps[at].if &&
           job.permissions?.actions === "write"
         );

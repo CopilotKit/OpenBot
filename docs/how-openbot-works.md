@@ -187,10 +187,11 @@ work: the chat keeps its history and takes on the project's instructions and fil
 A shared conversation holds people from your organization and the Bots they bring. Its Bots work for
 the conversation, not for any one person in it, so they can't use anyone's own accounts, memory or
 saved sign-ins. Ask one for something that is only yours ("check my inbox") and it says so and
-suggests a conversation of your own, unless your organization has Bot admin (your own apps, below). Shared conversations are offered to some people only, as the
-person who runs your OpenBot chooses, and an admin can turn them off for the whole organization
-(below). If you don't see them, they aren't offered to you yet, or your organization turned them
-off. Only people they're offered to can be in one.
+suggests a conversation of your own, unless your organization has Bot admin (your own apps, below). Shared conversations are offered in some organizations only, as the
+person who runs your OpenBot chooses (the same organizations that get Bot admin), to everyone in
+them, and an admin can turn them off for the whole organization (below). If you don't see them,
+your organization doesn't have them yet, or it turned them off. Only people in your organization
+can be in one.
 
 - **Starting one.** Press **New conversation** at the top of the conversation list and add people to
   **To:** as well as Bots, then send your first message. From a group, press the number of people at
@@ -265,7 +266,7 @@ off. Only people they're offered to can be in one.
 - **Turning it off.** Admins only. Press your picture at the bottom of the sidebar, choose
   **Settings**, switch to **Admin** at the top of the Settings sidebar, open **People**, and under
   **Working together** turn **Shared conversations** off or on. Off, nobody in your organization can
-  start or open one. On, the people your OpenBot offers them to can. You can also ask any Bot to turn
+  start or open one. On, everyone in your organization can, where your OpenBot offers them. You can also ask any Bot to turn
   it off or on; it shows a card, and asks you every time.
 
 ### Sharing a Bot's conversations and what it learns

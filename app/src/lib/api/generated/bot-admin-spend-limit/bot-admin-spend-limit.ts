@@ -33,11 +33,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -88,9 +122,19 @@ export const getGetBotSpendLimitQueryKey = (
   organizationId: string,
   botId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/spend-limit`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotSpendLimit>>,
+    | UnauthenticatedResponse
+    | BotSpendLimitRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotSpendLimitQueryOptions = <
@@ -140,7 +184,13 @@ export const getGetBotSpendLimitQueryOptions = <
     Awaited<ReturnType<typeof getBotSpendLimit>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotSpendLimit>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotSpendLimitQueryResult = NonNullable<
@@ -154,6 +204,12 @@ export type GetBotSpendLimitQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return a Bot's monthly spend limit, if it has one, and its estimated spend this month (UTC), so far: the same estimate getBotUsage gives, from the tokens every run reported at each model's public list price. state says where the spend stands against the limit: none (no limit), under, near (past warnAt of the limit, where an app draws the bar amber) or reached (new conversations and runs are refused with BOT_SPEND_LIMIT_REACHED until resetsAt, or until an admin raises the limit). canChange says whether the caller may change it: only the organization's admins can.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise). An administrator of the organization reads any Bot's; the Bot's owner and its Bot admins read that Bot's (Bot Admin's access model). Anybody else is refused.
+ * @summary Read a Bot's monthly spend limit
+ */
 export function useGetBotSpendLimit<
   TData = Awaited<ReturnType<typeof getBotSpendLimit>>,
   TError =
@@ -186,8 +242,18 @@ export function useGetBotSpendLimit<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotSpendLimit>>,
+    TError
+  >;
 };
+/**
+ * Return a Bot's monthly spend limit, if it has one, and its estimated spend this month (UTC), so far: the same estimate getBotUsage gives, from the tokens every run reported at each model's public list price. state says where the spend stands against the limit: none (no limit), under, near (past warnAt of the limit, where an app draws the bar amber) or reached (new conversations and runs are refused with BOT_SPEND_LIMIT_REACHED until resetsAt, or until an admin raises the limit). canChange says whether the caller may change it: only the organization's admins can.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise). An administrator of the organization reads any Bot's; the Bot's owner and its Bot admins read that Bot's (Bot Admin's access model). Anybody else is refused.
+ * @summary Read a Bot's monthly spend limit
+ */
 export function useGetBotSpendLimit<
   TData = Awaited<ReturnType<typeof getBotSpendLimit>>,
   TError =
@@ -220,38 +286,18 @@ export function useGetBotSpendLimit<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotSpendLimit<
-  TData = Awaited<ReturnType<typeof getBotSpendLimit>>,
-  TError =
-    | UnauthenticatedResponse
-    | BotSpendLimitRefusedResponse
-    | BotNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getBotSpendLimit>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotSpendLimit>>,
+    TError
+  >;
 };
 /**
+ * Return a Bot's monthly spend limit, if it has one, and its estimated spend this month (UTC), so far: the same estimate getBotUsage gives, from the tokens every run reported at each model's public list price. state says where the spend stands against the limit: none (no limit), under, near (past warnAt of the limit, where an app draws the bar amber) or reached (new conversations and runs are refused with BOT_SPEND_LIMIT_REACHED until resetsAt, or until an admin raises the limit). canChange says whether the caller may change it: only the organization's admins can.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise). An administrator of the organization reads any Bot's; the Bot's owner and its Bot admins read that Bot's (Bot Admin's access model). Anybody else is refused.
  * @summary Read a Bot's monthly spend limit
  */
-
 export function useGetBotSpendLimit<
   TData = Awaited<ReturnType<typeof getBotSpendLimit>>,
   TError =
@@ -276,7 +322,47 @@ export function useGetBotSpendLimit<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotSpendLimit>>,
+    TError
+  >;
+};
+/**
+ * Return a Bot's monthly spend limit, if it has one, and its estimated spend this month (UTC), so far: the same estimate getBotUsage gives, from the tokens every run reported at each model's public list price. state says where the spend stands against the limit: none (no limit), under, near (past warnAt of the limit, where an app draws the bar amber) or reached (new conversations and runs are refused with BOT_SPEND_LIMIT_REACHED until resetsAt, or until an admin raises the limit). canChange says whether the caller may change it: only the organization's admins can.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise). An administrator of the organization reads any Bot's; the Bot's owner and its Bot admins read that Bot's (Bot Admin's access model). Anybody else is refused.
+ * @summary Read a Bot's monthly spend limit
+ */
+export function useGetBotSpendLimit<
+  TData = Awaited<ReturnType<typeof getBotSpendLimit>>,
+  TError =
+    | UnauthenticatedResponse
+    | BotSpendLimitRefusedResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotSpendLimit>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotSpendLimit>>,
+    TError
+  >;
 } {
   const queryOptions = getGetBotSpendLimitQueryOptions(
     organizationId,
@@ -287,7 +373,13 @@ export function useGetBotSpendLimit<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotSpendLimit>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -312,37 +404,16 @@ export const putBotSpendLimit = async (
   headers: PutBotSpendLimitHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotSpendLimit> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotSpendLimit>(
     getPutBotSpendLimitUrl(organizationId, botId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botSpendLimitRequest),
     },
   );
@@ -422,6 +493,9 @@ export type PutBotSpendLimitMutationVariables = {
 };
 
 /**
+ * Set a Bot's monthly spend limit, in US dollars, or change the one it has. It holds from the Bot's next conversation or run: a reply already running finishes. A Bot whose spend this month is already at or past the new limit refuses new conversations and runs at once (BOT_SPEND_LIMIT_REACHED); raising the limit above its spend lets them start again. Only the organization's admins can (PERMISSION_DENIED otherwise); the Bot's owner and its Bot admins read it but can't change it. Setting the limit it already has changes nothing. Recorded on the audit trail with the limit before and after. Returns the Bot's spend limit as it now is.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise).
  * @summary Set or change a Bot's monthly spend limit
  */
 export const usePutBotSpendLimit = <
@@ -472,33 +546,12 @@ export const deleteBotSpendLimit = async (
   headers: DeleteBotSpendLimitHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotSpendLimit> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotSpendLimit>(
     getDeleteBotSpendLimitUrl(organizationId, botId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -568,6 +621,9 @@ export type DeleteBotSpendLimitMutationVariables = {
 };
 
 /**
+ * Take a Bot's monthly spend limit away, so nothing about its spend refuses a run. A Bot that was refused for its limit starts again at its next conversation or run. Only the organization's admins can (PERMISSION_DENIED otherwise). Removing a limit the Bot doesn't have changes nothing. Recorded on the audit trail. Returns the Bot's spend limit as it now is.
+ *
+ * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise).
  * @summary Remove a Bot's monthly spend limit
  */
 export const useDeleteBotSpendLimit = <
