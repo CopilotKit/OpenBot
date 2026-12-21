@@ -117,6 +117,7 @@ impl Postgres {
                 "-c",
             ])
             .arg(format!("hba_file={}", plain(&hba).display()))
+            .args(super::DATABASE_SETTINGS)
             .stdin(Stdio::null());
         native_log::output_to(&mut postgres, Some(&log));
         let mut child = postgres.spawn().map_err(lifecycle)?;

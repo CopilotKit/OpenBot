@@ -101,6 +101,24 @@ const DB: &str = "intelligence_app";
 const LOGIN: &str = "desktop_runtime";
 const ORG: &str = "OpenBot Desktop";
 const TIMEOUT: Duration = Duration::from_secs(120);
+/**
+The embedded PostgreSQL's settings for one person's computer, on every platform.
+
+- `io_method=sync`: PostgreSQL 18's default (`worker`) keeps 3 `io worker` processes; a desktop's
+  database reads and writes directly, as PostgreSQL 17 did.
+- `max_connections=80`: what the two servers can open at most (the OpenBot server 6, see
+  `native_openbot`; Intelligence about 50 with the Recorder's Learning pools), Desktop's own
+  checks, and room to spare. PostgreSQL's default is 100. Only connections in use are processes.
+*/
+pub(super) const DATABASE_SETTINGS: [&str; 4] =
+    ["-c", "io_method=sync", "-c", "max_connections=80"];
+/// The backend's own database pools (Intelligence `app-database-pool.ts` `POOL_SIZE`, default 10;
+/// trajectory capture's, default 4 and at least 3). Each pool opens a connection only when it has
+/// to, and keeps it for 10 minutes.
+const DATABASE_POOL: [(&str, &str); 2] = [
+    ("POOL_SIZE", "3"),
+    ("APP_API_TRAJECTORY_CAPTURE_POOL_SIZE", "3"),
+];
 
 pub(super) fn free_port() -> Result<u16, Problem> {
     TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
@@ -299,6 +317,8 @@ impl Intelligence {
             pair("DATABASE_URL", runtime),
             pair("LEARNING_QUEUE_DATABASE_URL", runtime),
             pair("OTEL_SDK_DISABLED", "true"),
+            pair(DATABASE_POOL[0].0, DATABASE_POOL[0].1),
+            pair(DATABASE_POOL[1].0, DATABASE_POOL[1].1),
             // A local evaluation licence runs only on the installation that wrote this evidence
             // (Intelligence `assertLocalDemoRuntime`). An operator-issued licence ignores it.
             pair("APP_LOCAL_DEMO_IDENTITY_FILE", spelled(&evidence)),
@@ -732,6 +752,7 @@ impl Postgres {
             .arg(&socket.0)
             .args(["-c", "listen_addresses=", "-c"])
             .arg(format!("hba_file={}", hba.display()))
+            .args(DATABASE_SETTINGS)
             .stdin(Stdio::null());
         native_log::output_to(&mut command, Some(&log));
         let mut child = command.spawn().map_err(lifecycle)?;

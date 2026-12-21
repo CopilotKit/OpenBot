@@ -3515,3 +3515,47 @@ fn server_port(pid: u32) -> u16 {
         .find_map(|word| word.strip_prefix("PORT=")?.parse().ok())
         .unwrap_or_else(|| panic!("server {pid} shows no PORT"))
 }
+
+/// The runtime's real PostgreSQL takes the settings Start gives it, and with them reads and writes
+/// itself (no `io worker` processes) and admits the connections both servers can open.
+/// `OPENBOT_TEST_RUNTIME_DIR`: a runtime tree (`database/bin/{initdb,postgres}`).
+#[cfg(unix)]
+#[test]
+#[ignore = "needs a runtime tree: OPENBOT_TEST_RUNTIME_DIR"]
+fn the_embedded_postgres_runs_with_the_desktop_settings() {
+    let runtime = std::path::PathBuf::from(std::env::var("OPENBOT_TEST_RUNTIME_DIR").unwrap());
+    let bin = runtime.join("database/bin");
+    let data = test_support::temp_root("native-pg-settings").join("postgres");
+    let _ = fs::remove_dir_all(&data);
+    fs::create_dir_all(data.parent().unwrap()).unwrap();
+    let initdb = std::process::Command::new(bin.join("initdb"))
+        .env_clear()
+        .env("LC_ALL", "C")
+        .args(["-A", "trust", "--no-sync", "-D"])
+        .arg(&data)
+        .output()
+        .unwrap();
+    assert!(initdb.status.success(), "initdb: {initdb:?}");
+    let effective = |name: &str| {
+        let output = std::process::Command::new(bin.join("postgres"))
+            .env_clear()
+            .env("LC_ALL", "C")
+            .arg("-D")
+            .arg(&data)
+            .args(crate::native_intelligence::DATABASE_SETTINGS)
+            .args(["-C", name])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "postgres -C {name}: {output:?}");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    assert_eq!(effective("io_method"), "sync");
+    let most: u32 = effective("max_connections").parse().unwrap();
+    // The OpenBot server's 6 (native_openbot `DATABASE_POOL`), Intelligence's pools with the
+    // Recorder's Learning on (about 50), Desktop's own checks, and PostgreSQL's 3 reserved.
+    assert!(
+        (64..100).contains(&most),
+        "max_connections {most} leaves no headroom or is PostgreSQL's default"
+    );
+    let _ = fs::remove_dir_all(&data);
+}
