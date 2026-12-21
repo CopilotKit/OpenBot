@@ -1105,9 +1105,10 @@ mod onepassword_ipc {
         shell.showing("closed");
     }
 
-    /// Through the real IPC and the real window: a helper that can't be reached, or that is
-    /// missing or fails its check (`Unavailable` from `helper.rs`'s `start`), after Continue. The
-    /// window says why; the page gets only the one sentence, whatever 1Password's answer was.
+    /// Through the real IPC and the real window, after Continue: a helper that can't be reached,
+    /// or that is missing or fails its check (`Unavailable` from `helper.rs`'s `start`), and a
+    /// 1Password that is locked (`Locked`). The window says why; the page gets only the one
+    /// sentence, whatever the helper or 1Password answered.
     #[test]
     fn the_page_hears_only_nothing_was_filled_when_the_helper_fails() {
         for refusal in [Refusal::Unreachable, Refusal::Unavailable, Refusal::Locked] {
@@ -2660,8 +2661,8 @@ mod onepassword_ipc {
 
     /// With `OPENBOT_DESKTOP_ONEPASSWORD` unset (`enabled: None` reads the environment), through
     /// the real IPC and its ACL: the page is told fills are unavailable, a fill is refused with
-    /// the one sentence, and nothing is reached: not 1Password (the helper), not the
-    /// server, not a window, and the shell's helper is never even created.
+    /// the one sentence, and nothing is reached: not 1Password (the fake vault is never asked),
+    /// not the server, not a window.
     #[test]
     fn with_the_variable_unset_the_page_is_told_unavailable_and_nothing_is_reached() {
         assert!(

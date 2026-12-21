@@ -4,10 +4,11 @@ Desktop only.
 
 Only a small helper bundled with the app talks to 1Password (`helper.rs`); this shell decides
 everything else. What a page ever sees of a failure is `Refusal::for_page`: "Nothing was filled
-from 1Password." for anything 1Password or the helper answered, otherwise one of `said`'s fixed
+from 1Password." for anything 1Password or the helper answered and whenever this copy can't fill
+at all (fills turned off, or no helper in this build), otherwise one of `said`'s fixed
 sentences, or, for `Refusal::Server`, the OpenBot server's own problem sentence (`server.rs`
-replaces its control and format characters with spaces and keeps at most 300 characters). Never a
-value, a title, a website, an id or a word the helper or 1Password wrote.
+replaces its control and format characters with spaces and keeps at most 300 characters). Never
+a value, a title, a website, an id or a word the helper or 1Password wrote.
 
 A password travels as a `Secret` from the helper's answer line to the one submit it is read for. It
 is never printed or written down, and the copies this code holds are wiped when dropped. Some
