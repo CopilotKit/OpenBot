@@ -4643,6 +4643,34 @@ table ip nat { # handle 5
         assert_eq!(explain_machine_error("WSL/0X80070422"), stopped.said);
     }
 
+    /// #4361: WSL's own install was broken, so `wsl --import` stopped on
+    /// `Wsl/CallMsi/Install/REGDB_E_CLASSNOTREG`, and the window said only "Try again". Trying
+    /// again failed the same way every time. The person reads what is wrong and how to fix it.
+    #[test]
+    fn a_broken_wsl_install_is_said_with_its_fix() {
+        let detail = "podman machine init openbot --cpus 4 --memory 6144 --disk-size 60 --rootful \
+            --image ~\\OpenBot\\openbot-engine\\podman-machine.x86_64.wsl.tar.zst \
+            --update-connection=false exited with status 125; stdout: Importing operating system \
+            into WSL (this may take a few minutes on a new WSL install)...\nClass not registered \
+            \nError code: Wsl/CallMsi/Install/REGDB_E_CLASSNOTREG\nIf this error was unexpected, \
+            please consider searching for existing issues or filing a new issue at \
+            https://github.com/microsoft/WSL/issues.; stderr: Error: the WSL import of guest OS \
+            failed: command C:\\WINDOWS\\system32\\wsl.exe [wsl --import podman-openbot \
+            ~\\OpenBot\\engine\\containers\\podman\\machine\\wsl\\wsldist\\openbot \
+            ~\\OpenBot\\engine\\containers\\podman\\machine\\wsl\\openbot-amd64 --version 2] \
+            failed: exit status 0xffffffff";
+        let stopped = StepOutcome::stopped(Step::CreateMachine, detail);
+        assert!(!stopped.ok);
+        assert_ne!(stopped.said, crate::setup_cause::MACHINE_FAILED);
+        assert!(
+            stopped.said.contains("github.com/microsoft/wsl/releases"),
+            "{}",
+            stopped.said
+        );
+        assert_eq!(stopped.detail.as_deref(), Some(detail));
+        assert_eq!(stopped.problem().said, stopped.said);
+    }
+
     #[test]
     fn other_disabled_services_do_not_get_wsl_instructions() {
         for error in ["Error 0x80070422", "WSL import failed"] {
