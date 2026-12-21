@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
+import { OpenBotUpdateDot } from "@/components/admin/openbot-update-notice";
 import AgentOrb from "@/components/agents/orb/agent-orb";
 import { BrandName } from "@/components/edition/brand-name";
 import {
@@ -9,7 +10,11 @@ import {
   IconLogout,
   IconMessages,
 } from "@/components/icons";
-import { Strip, StripItem } from "@/components/layout/strip";
+import {
+  Strip,
+  StripItem,
+  stripItemClassName,
+} from "@/components/layout/strip";
 import { openNewOrganization } from "@/components/organizations/new-organization-dialog";
 import { OrganizationMenuItems } from "@/components/organizations/organization-menu";
 import { useSwitchOrganization } from "@/components/organizations/use-switch-organization";
@@ -17,17 +22,24 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
-  DropdownMenuShortcut,
 } from "@/components/ui/dropdown-menu";
 import { useSidebar } from "@/components/ui/sidebar";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { useSignOutOffered } from "@/lib/auth/sign-out-offered";
 import { desktopConnectionQueryOptions } from "@/lib/desktop/queries";
 import { desktopShell } from "@/lib/desktop/shell";
 import { appConfig } from "@/lib/generated/application-config";
+import { useBackToApp } from "@/lib/history-trail";
 import { formatHotkey, getHotkey, hotkeyCombos } from "@/lib/hotkeys/hotkeys";
+import { isPlainClick } from "@/lib/link-clicks";
 import {
   type NavigationLink,
   onTheStrip,
+  sidebarNavigation,
   useNavigationItems,
 } from "@/lib/navigation";
 import {
@@ -38,6 +50,7 @@ import {
   CONVERSATIONS,
   type SectionId,
   sectionHasPanel,
+  useLastConversation,
   useOpenSection,
 } from "@/lib/sections";
 import { COMPUTER_SECTION } from "@/lib/settings/computer-sections";
@@ -142,8 +155,8 @@ function PageItem({ item }: { item: NavigationLink }) {
     select: (state) => state.location.pathname,
   });
   const recording = useLiveRecording();
-  // Skills says when a recording is live: teaching a Bot a task is how a skill is recorded.
-  const recordingHere = item.id === "skills" ? recording : null;
+  // Keep the recording indicator with Skills under Plugins.
+  const recordingHere = item.id === "plugins" ? recording : null;
   return (
     <StripItem
       active={section === item.id}
@@ -194,22 +207,7 @@ function ConnectInsteadItem() {
   );
 }
 
-/**
- * The account at the strip's foot, and the menu it opens. Whose account it is (name and email),
- * then a short list: the organization being worked in, which opens the switcher; Settings; Help,
- * which holds Get the desktop app, Get troubleshooting logs and the version; and Sign out. With
- * OpenBot on this computer, there is no sign-in to end: the row says where OpenBot runs, and
- * Connect to an OpenBot takes Sign out's place.
- *
- * Settings is the one entry for an admin too, and Admin is not listed beside it: Settings opens on
- * Personal, and the switch at the top of its sidebar goes to Admin in one press
- * (`SettingsAreaSwitch`), as Notion and Linear put a workspace's admin pages inside their one
- * Settings (Atai, #openbot-dogfooding, 2026-12-09). Admin stays in the shared list, so the switch,
- * the command menu and its own addresses still find it.
- *
- * OpenBot for Business is offered only outside a shared organization: somebody working in one
- * already has what it describes.
- */
+/** The account menu holds organization switching, help, and signing out. */
 function StripAccount() {
   const navigation = useNavigationItems();
   const signOut = useSignOut();
@@ -219,14 +217,6 @@ function StripAccount() {
   const invitationsWaiting = useWaitingInvitationCount();
   const switchOrganization = useSwitchOrganization();
   const { setOpenMobile } = useSidebar();
-  const settingsHotkey = getHotkey("settings");
-  const settingsCombo = hotkeyCombos(settingsHotkey)[0];
-  const settingsKeys = settingsCombo ? formatHotkey(settingsCombo) : null;
-  const macShortcut = settingsKeys?.[0] === "⌘";
-  const settingsShortcut = settingsKeys?.join(macShortcut ? "" : "+");
-  const settingsAriaShortcut = settingsKeys
-    ? `${macShortcut ? "Meta" : "Control"}+${settingsKeys.at(-1)}`
-    : undefined;
   const inSharedOrganization =
     organizationChoices?.organizations.some(
       (organization) =>
@@ -258,13 +248,9 @@ function StripAccount() {
         ) : null}
         {navigation
           .filter((item) => item.section === "account")
-          .filter((item) => item.id !== "admin")
           .filter((item) => item.kind !== "dialog" || !inSharedOrganization)
           .map((item) => (
             <DropdownMenuItem
-              aria-keyshortcuts={
-                item.id === "settings" ? settingsAriaShortcut : undefined
-              }
               className={accountMenuItemClassName}
               key={item.id}
               nativeButton={item.kind === "dialog"}
@@ -279,14 +265,6 @@ function StripAccount() {
             >
               <item.icon />
               <BrandName>{item.label}</BrandName>
-              {item.id === "settings" && settingsShortcut ? (
-                <DropdownMenuShortcut
-                  aria-hidden="true"
-                  className="whitespace-nowrap tracking-normal"
-                >
-                  {settingsShortcut}
-                </DropdownMenuShortcut>
-              ) : null}
             </DropdownMenuItem>
           ))}
         <HelpMenu itemClassName={accountMenuItemClassName} />
@@ -309,49 +287,132 @@ function StripAccount() {
   );
 }
 
-/**
- * The app's strip: the orb, Conversations, the main menu's destinations in the shared list's order
- * (`lib/navigation.ts`), and the account at the foot, with the release the server runs under it on
- * OpenBot Cloud. Conversations switches the panel and leaves the page alone; Bots opens its page with
- * its panel beside it; any other opens its page.
- */
-export function SectionStrip() {
+export type SettingsArea = "settings" | "admin";
+
+function SettingsRailLink({
+  item,
+  area,
+}: {
+  item: NavigationLink;
+  area?: SettingsArea;
+}) {
+  const { open, setOpen, isMobile } = useSidebar();
+  const descriptionId = useId();
+  const admin = item.id === "admin";
+  const label = admin ? "Admin settings" : item.label;
+  const current = area === item.id;
+  const settingsHotkey = getHotkey("settings");
+  const settingsCombo = hotkeyCombos(settingsHotkey)[0];
+  const settingsKeys = settingsCombo ? formatHotkey(settingsCombo) : null;
+  const macShortcut = settingsKeys?.[0] === "⌘";
+  const settingsAriaShortcut = settingsKeys
+    ? `${macShortcut ? "Meta" : "Control"}+${settingsKeys.at(-1)}`
+    : undefined;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Link
+            aria-current={current ? "page" : undefined}
+            aria-describedby={admin ? descriptionId : undefined}
+            aria-keyshortcuts={admin ? undefined : settingsAriaShortcut}
+            aria-label={label}
+            className={stripItemClassName}
+            data-active={current ? "" : undefined}
+            onClick={(event) => {
+              if (current && !isMobile && !open && isPlainClick(event)) {
+                event.preventDefault();
+                setOpen(true);
+              }
+            }}
+            to={item.to}
+          />
+        }
+      >
+        <item.icon aria-hidden="true" />
+        {admin ? (
+          <span className="absolute top-1 right-1 flex" id={descriptionId}>
+            <OpenBotUpdateDot />
+          </span>
+        ) : null}
+      </TooltipTrigger>
+      <TooltipContent align="center" side="right" sideOffset={8}>
+        {label}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+function ConfigurationLinks({ items }: { items: NavigationLink[] }) {
+  const lastConversation = useLastConversation();
+  const backToConversation = useBackToApp(lastConversation);
+  const { setOpenMobile } = useSidebar();
+  return (
+    <>
+      <StripItem
+        icon={IconMessages}
+        label="Chats"
+        onClick={(event) => {
+          if (lastConversation === "/") return;
+          backToConversation(event);
+          if (event.defaultPrevented) setOpenMobile(false);
+        }}
+        render={<Link to={lastConversation} />}
+      />
+      {items.map((item) => (
+        <StripItem
+          icon={item.icon}
+          key={item.id}
+          label={STRIP_NAMES[item.id] ?? item.label}
+          render={<Link to={item.to} />}
+        />
+      ))}
+    </>
+  );
+}
+
+/** The shared rail. Settings areas link back to the app instead of toggling its panels. */
+export function SectionStrip({ area }: { area?: SettingsArea }) {
   const navigation = useNavigationItems();
+  const primary = sidebarNavigation(navigation).filter(onTheStrip);
   return (
     <Strip
       footer={
         <>
-          <StripAccount />
+          <div className="flex w-full flex-col items-center gap-2">
+            {navigation.map((item) =>
+              item.section === "utility" ? (
+                <SettingsRailLink area={area} item={item} key={item.id} />
+              ) : null,
+            )}
+            <StripAccount />
+          </div>
           <StripVersion />
         </>
       }
       header={<HomeOrb />}
     >
-      {/*
-       * No count on Bots: the one number is the Chief of Staff's, at the top of Conversations. What
-       * waits on the person still reaches them as a browser notice, sent from here.
-       */}
-      <AttentionNotices />
-      <PanelItem
-        icon={IconMessages}
-        id={CONVERSATIONS}
-        label={STRIP_NAMES[CONVERSATIONS] ?? "Conversations"}
-      />
-      {navigation
-        .filter(onTheStrip)
-        .map((item) =>
-          sectionHasPanel(item.id) ? (
-            <PanelItem
-              icon={item.icon}
-              id={item.id}
-              key={item.id}
-              label={STRIP_NAMES[item.id] ?? item.label}
-              to={item.to}
-            />
-          ) : (
-            <PageItem item={item} key={item.id} />
-          ),
-        )}
+      {area ? (
+        <ConfigurationLinks items={primary} />
+      ) : (
+        <>
+          <AttentionNotices />
+          <PanelItem icon={IconMessages} id={CONVERSATIONS} label="Chats" />
+          {primary.map((item) =>
+            sectionHasPanel(item.id) ? (
+              <PanelItem
+                icon={item.icon}
+                id={item.id}
+                key={item.id}
+                label={STRIP_NAMES[item.id] ?? item.label}
+                to={item.to}
+              />
+            ) : (
+              <PageItem item={item} key={item.id} />
+            ),
+          )}
+        </>
+      )}
     </Strip>
   );
 }

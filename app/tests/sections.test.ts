@@ -1,17 +1,18 @@
 import { expect, test } from "bun:test";
-import { sectionForPath, sectionHasPanel } from "@/lib/sections";
+import {
+  sectionForPath,
+  sectionHasPanel,
+  sectionRoutesFor,
+} from "@/lib/sections";
 
 /*
  * The strip lights the section the page belongs to, so the rule from an address to a section is
  * what keeps the strip and the page in step.
  */
 
-const routes = [
-  { id: "artifacts", to: "/artifacts" },
-  { id: "bots", to: "/bots" },
-  { id: "routines", to: "/routines" },
-  { id: "connections", to: "/connections" },
-] as const;
+import { NAVIGATION } from "@/lib/navigation";
+
+const routes = sectionRoutesFor(NAVIGATION);
 
 test.each([
   ["/", "conversations"],
@@ -23,9 +24,12 @@ test.each([
   // What Bots made is a section of its own, on the strip, not a page in the Conversations panel.
   ["/artifacts", "artifacts"],
   ["/artifacts/a1", "artifacts"],
-  // The apps to reconnect after the move are Connections', loaded fresh or reloaded.
-  ["/reconnect", "connections"],
-  ["/reconnect/gmail", "connections"],
+  ["/skills", "plugins"],
+  ["/skills/research", "plugins"],
+  ["/connections", "plugins"],
+  ["/connections/browse/composio", "plugins"],
+  ["/reconnect", "plugins"],
+  ["/reconnect/gmail", "plugins"],
 ] as const)("%s belongs to %s", (pathname, section) => {
   expect(sectionForPath(pathname, routes)).toBe(section);
 });

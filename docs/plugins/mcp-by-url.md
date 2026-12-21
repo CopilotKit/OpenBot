@@ -1,7 +1,7 @@
 # MCP servers added by URL
 
 Any remote MCP server OpenBot doesn't list (Figma's, Fireflies', your own) can be added by its
-address from **Connections → Add custom MCP**, or by an admin from **Admin → Apps → Add custom
+address from **Plugins → Apps → Add app → Add custom MCP**, or by an admin from **Admin → Apps → Add custom
 MCP**, and given to Bots like any other app. A Bot can do the same when asked ("add a custom MCP
 server at https://example.com/mcp"): its `add_custom_mcp` tool runs the same checks, and the person
 approves it on a card first.

@@ -149,9 +149,8 @@ export function sidebarToggleShown({
 
 /**
  * The shared width as a shell draws it (`--sidebar-width`): no more than `SIDEBAR_MAX_SHARE` of the
- * window, and never under the panel's floor, plus the strip beside a strip, since Admin and
- * Settings, which have no strip, may be dragged down to the floor alone. In CSS, so it follows the
- * window as it is resized or zoomed without anybody dragging, and the remembered width is untouched.
+ * window and never under the panel's floor plus the rail, where present. CSS follows the window
+ * as it resizes or zooms and keeps the remembered width.
  */
 export function sidebarWidthStyle(
   width: string,
