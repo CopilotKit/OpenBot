@@ -24,10 +24,12 @@ const ORIGIN = "http://openbot.test";
 
 const browsers: [string, Browser][] = [];
 let script: string;
+let reachScript: string;
 
 beforeAll(async () => {
   if (!asked) return;
   script = await bundle("diagram-styles-browser.fixture.tsx");
+  reachScript = await bundle("diagram-reach-browser.fixture.tsx");
   const playwright = await import("playwright-core");
   await launchBrowserEngines(
     playwright,
@@ -42,6 +44,7 @@ afterAll(async () => {
 
 async function open(
   engine: string,
+  fixture: "styles" | "reach" = "styles",
 ): Promise<{ page: Page; outside: string[]; errors: string[] }> {
   const browser = browsers.find(([name]) => name === engine)?.[1];
   if (!browser) throw new Error(`no ${engine}`);
@@ -66,7 +69,10 @@ async function open(
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/screens.js")
-      return route.fulfill({ contentType: "text/javascript", body: script });
+      return route.fulfill({
+        contentType: "text/javascript",
+        body: fixture === "reach" ? reachScript : script,
+      });
     if (path === "/")
       return route.fulfill({
         contentType: "text/html",
@@ -75,10 +81,15 @@ async function open(
     return route.fulfill({ status: 404, body: "" });
   });
   await page.goto(`${ORIGIN}/`);
-  await page.getByRole("heading", { name: "Diagram styles" }).waitFor();
+  await page
+    .getByRole("heading", {
+      name: fixture === "reach" ? "Diagram reach" : "Diagram styles",
+    })
+    .waitFor();
   await page.waitForFunction(
-    () => document.querySelector('section[aria-label] [role="img"] svg rect'),
-    undefined,
+    (count) =>
+      document.querySelectorAll("section[aria-label] svg rect").length >= count,
+    fixture === "reach" ? 5 : 1,
     { timeout: 20_000 },
   );
   await still(page);
@@ -128,4 +139,95 @@ describe.skipIf(!asked)("a Bot's SVG styles only itself", () => {
         await page.close();
       }
     }, 60_000);
+});
+
+/**
+ * Styles that try to reach past the diagram another way (diagram-reach-browser.fixture.tsx): a
+ * declaration hidden from the filter behind a quote in an unquoted `url()` or a line break in a
+ * string, a font or an animation named inside `@media` or `@supports`, and an `<svg>` styled to
+ * cover the window.
+ */
+describe.skipIf(!asked)("a Bot's SVG reaches nothing past itself", () => {
+  for (const engine of engines) {
+    test(`a declaration hidden behind a malformed url or string loads nothing, in ${engine}`, async () => {
+      const { page, outside, errors } = await open(engine, "reach");
+      try {
+        await still(page);
+        expect(outside).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test(`a font or an animation named in @media or @supports stays out of the page, in ${engine}`, async () => {
+      const { page, errors } = await open(engine, "reach");
+      try {
+        const seen = await page.evaluate(async () => {
+          await document.fonts.ready;
+          const opacity = (id: string) =>
+            getComputedStyle(document.getElementById(id) as HTMLElement)
+              .opacity;
+          return {
+            families: [...document.fonts].map((font) =>
+              font.family.replace(/["']/g, ""),
+            ),
+            fade: opacity("fade"),
+            fadeTwo: opacity("fade-two"),
+          };
+        });
+        expect(seen.families).not.toContain("ReachFace");
+        expect(seen.families).not.toContain("ReachFaceTwo");
+        // Paused at its start, an animation the page found would hold the text at opacity 0.
+        expect(seen.fade).toBe("1");
+        expect(seen.fadeTwo).toBe("1");
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test(`a diagram styled to cover the window stays in its own box, in ${engine}`, async () => {
+      const { page, errors } = await open(engine, "reach");
+      try {
+        const seen = await page.evaluate(() => {
+          const heading = document.querySelector("h1") as HTMLElement;
+          const box = heading.getBoundingClientRect();
+          const top = document.elementFromPoint(
+            box.x + box.width / 2,
+            box.y + box.height / 2,
+          );
+          const cover = document.querySelector(
+            'section[aria-label="Cover"] svg',
+          ) as SVGSVGElement;
+          const host = cover.parentElement as HTMLElement;
+          const drawn = host.getBoundingClientRect();
+          const corner = document.elementFromPoint(
+            innerWidth - 2,
+            innerHeight - 2,
+          );
+          return {
+            atHeading: top === heading,
+            hostAtTop: drawn.top > box.bottom - 1,
+            cornerIsCover:
+              corner?.closest('section[aria-label="Cover"]') !== null &&
+              corner !== null &&
+              !(
+                drawn.left <= innerWidth - 2 &&
+                drawn.right >= innerWidth - 2 &&
+                drawn.top <= innerHeight - 2 &&
+                drawn.bottom >= innerHeight - 2
+              ),
+          };
+        });
+        // What a person clicks on the heading is the heading, not the diagram laid over it.
+        expect(seen.atHeading).toBe(true);
+        expect(seen.hostAtTop).toBe(true);
+        expect(seen.cornerIsCover).toBe(false);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+  }
 });
