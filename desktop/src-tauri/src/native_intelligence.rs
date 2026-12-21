@@ -97,8 +97,37 @@ pub(super) use windows::{command as clean, host_environment, search_path};
 use windows::{hold_installation, private_owner};
 use zeroize::Zeroizing;
 
-const DB: &str = "intelligence_app";
-const LOGIN: &str = "desktop_runtime";
+/// The embedded PostgreSQL's databases and logins, named for what uses them: Platform (the
+/// product name of Intelligence) and OpenBot. A backend shows as `<login> <database>` in `ps`.
+/// The OpenBot login reaches the server's own `openbot_app` and `openbot_system` roles by
+/// membership (`native_openbot::migrate`), so those keep their names.
+pub(crate) const PLATFORM_DATABASE: &str = "platform";
+pub(crate) const PLATFORM_LOGIN: &str = "platform";
+pub(crate) const OPENBOT_DATABASE: &str = "openbot";
+pub(crate) const OPENBOT_LOGIN: &str = "openbot";
+/// The NOLOGIN role that holds the Platform login's rights (Intelligence `provision-runtime-login`).
+const PLATFORM_ROLE: &str = "desktop_intelligence_role";
+const DB: &str = PLATFORM_DATABASE;
+const LOGIN: &str = PLATFORM_LOGIN;
+
+/// The sealed authentication rules: each login reaches only its own database, by SCRAM, and every
+/// other login needs a password. `kind` is `local` (Unix socket) or `host`; `address` is empty for
+/// `local` and the loopback address for `host`.
+pub(super) fn sealed_rules(kind: &str, address: &str) -> String {
+    let at = if address.is_empty() {
+        String::new()
+    } else {
+        format!(" {address}")
+    };
+    format!(
+        "{kind} {OPENBOT_DATABASE} {OPENBOT_LOGIN}{at} scram-sha-256\n\
+         {kind} all {OPENBOT_LOGIN}{at} reject\n\
+         {kind} {PLATFORM_DATABASE} {PLATFORM_LOGIN}{at} scram-sha-256\n\
+         {kind} all {PLATFORM_LOGIN}{at} reject\n\
+         {kind} all all{at} scram-sha-256\n"
+    )
+}
+
 const ORG: &str = "OpenBot Desktop";
 const TIMEOUT: Duration = Duration::from_secs(120);
 /**
@@ -227,7 +256,7 @@ impl Intelligence {
             clean(&psql).args(database(&owner_admin)).args([
                 "-XAt",
                 "-c",
-                "SELECT 1 FROM pg_database WHERE datname = 'intelligence_app'",
+                &format!("SELECT 1 FROM pg_database WHERE datname = '{DB}'"),
             ]),
             "Query the native database",
         )?
@@ -240,7 +269,7 @@ impl Intelligence {
                     "-v",
                     "ON_ERROR_STOP=1",
                     "-c",
-                    "CREATE DATABASE intelligence_app",
+                    &format!("CREATE DATABASE {DB}"),
                 ]),
                 "Create the native database",
             )?;
@@ -567,7 +596,7 @@ fn prepare_database(
             .args(["--no-env-file", "./provision-runtime-login.js"])
             .env("PSQL_DATABASE_URL", owner)
             .env("RUNTIME_DATABASE_URL", runtime)
-            .env("RUNTIME_ROLE", "desktop_intelligence_role"),
+            .env("RUNTIME_ROLE", PLATFORM_ROLE),
         "Provision an unprivileged backend database login",
     )?;
 
@@ -837,7 +866,8 @@ impl Postgres {
                 .0
                 .join(format!("pg-hba-{}", Uuid::new_v4().simple()));
             let mut file = private_record(&replacement)?;
-            file.write_all(b"local openbot desktop_openbot_login scram-sha-256\nlocal all desktop_openbot_login reject\nlocal intelligence_app desktop_runtime scram-sha-256\nlocal all desktop_runtime reject\nlocal all all scram-sha-256\n").map_err(lifecycle)?;
+            file.write_all(sealed_rules("local", "").as_bytes())
+                .map_err(lifecycle)?;
             file.sync_all().map_err(lifecycle)?;
             fs::rename(replacement, self.socket.0.join("pg_hba.conf")).map_err(lifecycle)?;
             self.admin = Some(password);
@@ -1058,4 +1088,30 @@ fn lifecycle(detail: impl std::fmt::Display) -> Problem {
         "OpenBot could not complete that action.",
         detail.to_string(),
     )
+}
+
+#[cfg(test)]
+mod database_name_tests {
+    /// Each login reaches only its own database: the Platform login `platform` the database
+    /// `platform`, the OpenBot login `openbot` the database `openbot`. A rule that names another
+    /// login than the one each part connects as locks that part out at Start.
+    #[test]
+    fn sealed_rules_pair_each_login_with_its_own_database() {
+        assert_eq!(
+            super::sealed_rules("local", ""),
+            "local openbot openbot scram-sha-256\n\
+             local all openbot reject\n\
+             local platform platform scram-sha-256\n\
+             local all platform reject\n\
+             local all all scram-sha-256\n"
+        );
+        assert_eq!(
+            super::sealed_rules("host", "127.0.0.1/32"),
+            "host openbot openbot 127.0.0.1/32 scram-sha-256\n\
+             host all openbot 127.0.0.1/32 reject\n\
+             host platform platform 127.0.0.1/32 scram-sha-256\n\
+             host all platform 127.0.0.1/32 reject\n\
+             host all all 127.0.0.1/32 scram-sha-256\n"
+        );
+    }
 }

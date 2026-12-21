@@ -28,9 +28,6 @@ use std::{
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-/// The rules every owned cluster starts with: the Mac's sealed rules, over loopback TCP.
-const HBA: &str = "host openbot desktop_openbot_login 127.0.0.1/32 scram-sha-256\nhost all desktop_openbot_login 127.0.0.1/32 reject\nhost intelligence_app desktop_runtime 127.0.0.1/32 scram-sha-256\nhost all desktop_runtime 127.0.0.1/32 reject\nhost all all 127.0.0.1/32 scram-sha-256\n";
-
 /// A child of a bundled Windows program: an empty environment but for what Windows itself needs
 /// (Winsock and the CRT read `SystemRoot`), run from its plain path so it finds its own files.
 pub(crate) fn command(program: &Path) -> Command {
@@ -96,7 +93,8 @@ impl Postgres {
         let socket = PrivateSocket(scratch);
         let hba = socket.0.join("pg_hba.conf");
         private_record(&hba)?
-            .write_all(HBA.as_bytes())
+            // The Mac's sealed rules, over loopback TCP.
+            .write_all(super::sealed_rules("host", "127.0.0.1/32").as_bytes())
             .map_err(lifecycle)?;
         let port = super::free_port()?;
         // Its own log under the installation, as every native process's is (`native_log`).
@@ -682,7 +680,7 @@ pub(super) fn prepare_database(
             .bun("./provision-runtime-login.js")
             .env("PSQL_DATABASE_URL", owner)
             .env("RUNTIME_DATABASE_URL", runtime)
-            .env("RUNTIME_ROLE", "desktop_intelligence_role"),
+            .env("RUNTIME_ROLE", super::PLATFORM_ROLE),
         "Provision an unprivileged backend database login",
     )?;
     bootstrap_self_hosted(&steps, &migrations, scratch, key, org, config_b64)

@@ -64,8 +64,7 @@ fn spelled(path: &Path) -> PathBuf {
 #[cfg(windows)]
 use crate::native_computer_vm::plain as spelled;
 
-const LOGIN: &str = "desktop_openbot_login";
-const DB: &str = "openbot";
+use crate::native_intelligence::{OPENBOT_DATABASE as DB, OPENBOT_LOGIN as LOGIN};
 const BOTS: &str = "/api/v2/organizations/default/bots";
 const DEPLOYMENT: &str = "/api/v2/organizations/default/deployment";
 /// The server's database pools (its `databasePool` setting). Requests 2 and the
@@ -618,7 +617,7 @@ fn migrate(
         .admin_query(
             psql,
             "postgres",
-            "SELECT 1 FROM pg_database WHERE datname = 'openbot';",
+            &format!("SELECT 1 FROM pg_database WHERE datname = '{DB}';"),
         )?
         .stdout
         .is_empty()
@@ -632,7 +631,7 @@ fn migrate(
     postgres.admin_query(
         psql,
         "postgres",
-        "REVOKE CONNECT ON DATABASE openbot FROM PUBLIC;",
+        &format!("REVOKE CONNECT ON DATABASE {DB} FROM PUBLIC;"),
     )?;
     let elevation = Zeroizing::new(format!(
         "ALTER ROLE {LOGIN} LOGIN SUPERUSER PASSWORD '{}';",
@@ -676,8 +675,8 @@ fn migrate(
     }
     migrated?;
     roles?;
-    let hardened = postgres.admin_query(psql, "postgres",
-        "SELECT count(*) = 3 AND bool_and(NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls) FROM pg_roles WHERE rolname IN ('desktop_openbot_login', 'openbot_app', 'openbot_system');")?;
+    let hardened = postgres.admin_query(psql, "postgres", &format!(
+        "SELECT count(*) = 3 AND bool_and(NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls) FROM pg_roles WHERE rolname IN ('{LOGIN}', 'openbot_app', 'openbot_system');"))?;
     if hardened.stdout != b"t\n" {
         return Err(openbot_problem(
             "Native OpenBot database roles were not demoted.",
