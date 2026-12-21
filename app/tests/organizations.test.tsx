@@ -383,12 +383,12 @@ async function open(start = "/") {
 }
 
 test.each([
-  { platform: "MacIntel", modifier: "Meta", label: "⌘,", desktop: true },
-  { platform: "Win32", modifier: "Control", label: "Ctrl+,", desktop: true },
-  { platform: "Win32", modifier: "Control", label: null, desktop: false },
+  { platform: "MacIntel", modifier: "Meta", desktop: true },
+  { platform: "Win32", modifier: "Control", desktop: true },
+  { platform: "Win32", modifier: "Control", desktop: false },
 ])(
   "the Settings shortcut in $platform (Desktop: $desktop)",
-  async ({ platform, modifier, label, desktop }) => {
+  async ({ platform, modifier, desktop }) => {
     const originalPlatform = Object.getOwnPropertyDescriptor(
       navigator,
       "platform",
@@ -406,17 +406,12 @@ test.each([
     }
     try {
       const app = await open();
-      const menu = await app.openAccountMenu();
-      const settings = within(menu).getByRole("menuitem", { name: "Settings" });
+      const settings = await app.view.findByRole("link", {
+        name: "Settings",
+      });
       expect(settings.getAttribute("aria-keyshortcuts")).toBe(
         desktop ? `${modifier}+,` : null,
       );
-      expect(
-        settings.querySelector('[data-slot="dropdown-menu-shortcut"]')
-          ?.textContent ?? null,
-      ).toBe(label);
-
-      await app.person.keyboard("{Escape}");
       const otherModifier = modifier === "Meta" ? "Control" : "Meta";
       await app.person.keyboard(`{${otherModifier}>},{/${otherModifier}}`);
       expect(app.router.state.location.pathname).toBe("/");
@@ -428,11 +423,7 @@ test.each([
         );
       } else {
         expect(app.router.state.location.pathname).toBe("/");
-        await app.person.click(
-          within(await app.openAccountMenu()).getByRole("menuitem", {
-            name: "Settings",
-          }),
-        );
+        await app.person.click(settings);
         await waitFor(() =>
           expect(app.router.state.location.pathname).toBe("/settings"),
         );
@@ -760,9 +751,8 @@ test("on an OpenBot that lists no organizations the account menu has no organiza
   server.active = ONLY.id;
   const unlisted = await open();
   const before = await accountMenuMarkup(unlisted);
-  // Teams are in Settings, next to Organization, so the menu has only the account's own rows. Admin
-  // is inside Settings, behind its switch.
-  expect(before.words).toEqual(["Settings", "Help", "Sign out"]);
+  // Settings has its own rail link, so the menu has only the account's own rows.
+  expect(before.words).toEqual(["Help", "Sign out"]);
   expect(before.row).not.toContain("Acme");
   expect(unlisted.view.queryByText("Current organization")).toBeNull();
   expect(unlisted.view.queryByRole("menuitemradio")).toBeNull();
@@ -777,7 +767,7 @@ test("on an OpenBot that lists no organizations the account menu has no organiza
   expect(requests).toContain("GET /api/v2/people/me/organizations");
   // The organization row names the one being worked in, under its label; its settings are in
   // Settings.
-  expect(now.words).toEqual(["Acme", "Settings", "Help", "Sign out"]);
+  expect(now.words).toEqual(["Acme", "Help", "Sign out"]);
   expect(now.row).toContain("Acme");
   // Under its label, and set apart from the account's pages by a divider.
   expect(now.menu).toContain("Current organization");

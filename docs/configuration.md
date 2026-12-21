@@ -945,6 +945,12 @@ screen, which is what guarantees a way back in. Everybody else's role is decided
 SAML and OpenID Connect providers are not configured here. They are registered while the deployment
 runs, under Admin → Identity providers, and routed by email domain.
 
+Signing in through an organization's provider makes the person a member of that organization.
+Somebody the organization removed (Admin → People → **Remove**, `revokePersonAccess`, or its SCIM
+directory) is not made a member again by signing in through its provider: they stay removed until an
+admin presses **Restore** (`restorePersonAccess`), they accept a new invitation, or, for a removal
+by the directory, the directory makes them active again.
+
 **Registering an OpenID Connect provider needs its endpoints in `TRUSTED_ORIGINS`.** Better Auth
 fetches the discovery document and refuses any endpoint inside it that is not a trusted origin, which
 is what stops a registration pointing the deployment at an address of somebody else's choosing. It is
@@ -1148,11 +1154,21 @@ person back in. Calling `configureEmbed` again with the same `apiBaseUrl` and `g
 nothing. A conversation-events socket that closes before it opens renews once and
 reconnects. **Native apps and devices** skip the
 cookie and send `Authorization: Bearer <token>` to `/api/v2` and `/api/copilotkit`, with a token
-that does not carry the session `typ`.
+that does not carry the session `typ`. A refused token gets the same `EMBED_*` code on both (such as
+`EMBED_NO_ORGANIZATION` or `EMBED_EMAIL_TAKEN`) and the same status: `/api/copilotkit` answers
+`{ code, message }`, and `/api/v2` answers an `application/problem+json` problem whose `code` is that
+code and whose `detail` is the sentence to show the person. Read the code, not the status alone: one
+status covers several refusals.
 
 **Removing people.** A bearer token lasts at most five minutes. A web session lasts
 `OPENBOT_EMBED_SESSION_SECONDS` (default an hour) and is not renewed once the host stops issuing
-tokens. To remove someone at once, use `revokePersonAccess` with an admin API key, or SCIM.
+tokens. To remove someone at once, use `revokePersonAccess` with an admin API key, or SCIM. The
+removal lasts: the host's next token for that person, session or bearer, is refused with `403` and
+`EMBED_REFUSED_REVOKED`, whatever `role` it names. They stay removed until an admin restores them
+(`restorePersonAccess`, or **Restore** under Admin → People), or, for a removal by SCIM, until the
+directory makes them active again. With one organization per host `org.id`, removing someone ends
+their membership of that organization only: a token naming another host organization they belong to
+still signs them in there.
 
 **Trust.** OpenBot knows an embedded person by the issuer and `sub` alone, never by email. A token
 with a new `sub` and an email another account already holds is refused (`EMBED_EMAIL_TAKEN`). The

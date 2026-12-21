@@ -68,7 +68,11 @@ import {
   loadFailure,
 } from "@/lib/load-failure";
 import { memoriesQueryOptions } from "@/lib/memory";
-import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
+import {
+  isNavigationLink,
+  sidebarNavigation,
+  useNavigationItems,
+} from "@/lib/navigation";
 import { routinesQueryOptions } from "@/lib/routines/queries";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -588,7 +592,7 @@ function WorkspaceLinks({
    */
   const drawerOnly = "md:hidden";
   // Routines and Memories are OpenDots' own rows above, so the shared list's are left out.
-  const navigation = useNavigationItems().filter(
+  const navigation = sidebarNavigation(useNavigationItems()).filter(
     (item) => !OPENDOTS_OWN.has(item.id),
   );
   return (
