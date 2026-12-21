@@ -190,6 +190,8 @@ const PICTURE_ARGUMENTS = new Set([
   "color",
   "color-mix",
   "calc",
+  "min",
+  "light-dark",
   "type",
 ]);
 
@@ -380,9 +382,9 @@ function hasOnlyOurPictures(
     if (css[open] !== "(") {
       index = open;
     } else if (word === "url") {
-      const { end, broken, closed } = closing(css, open, word);
-      if (broken || !closed || !isOurUrl(css.slice(open + 1, end - 1), own))
-        return false;
+      // Always closed: the function around it is, and was read to its end past this one's.
+      const { end, broken } = closing(css, open, word);
+      if (broken || !isOurUrl(css.slice(open + 1, end - 1), own)) return false;
       index = end;
     } else if (IMAGE_FUNCTIONS.has(word) || PICTURE_ARGUMENTS.has(word)) {
       depth += 1;
@@ -392,16 +394,219 @@ function hasOnlyOurPictures(
   return depth === 0;
 }
 
+/** What a taken-out picture is written as: a word of its own, whatever stands beside it. */
+const NOTHING = " none ";
+
+/*
+ * THE LAST PASS. What the filter wrote is read once more, by a rule that knows no strings and no
+ * comments: every `url()` and every function that names a picture, wherever it stands, must be ours.
+ * So a place where the filter reads CSS otherwise than the browser does still leaves no address. Each
+ * character is read a fixed number of times, however long the text or deep its functions.
+ */
+
+/** Any escape there still is reads as one character more here, as `unescapeCss` would write it out. */
+function step(css: string, at: number): number {
+  return css[at] === "\\" && css[at + 1] === "\\" ? 2 : 1;
+}
+
+/** The index of the quote that closes the string opened at `open`, line breaks and all, or -1. */
+function quoteEnd(css: string, open: number): number {
+  let index = open + 1;
+  while (index < css.length) {
+    if (css[index] === css[open]) return index;
+    const next = index + step(css, index);
+    index = css[index] === "\\" ? next + step(css, next) : next;
+  }
+  return -1;
+}
+
+/** The index of the `)` that closes the `(` at `open`, or -1. */
+function parenEnd(css: string, open: number): number {
+  let depth = 0;
+  for (let index = open; index < css.length; index += 1) {
+    const char = css[index];
+    if (char === '"' || char === "'") {
+      index = quoteEnd(css, index);
+      if (index === -1) return -1;
+    } else if (char === "(") depth += 1;
+    else if (char === ")") {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return -1;
+}
+
+const NAME_LETTER = /[a-z0-9-]/i;
+
+/** The function whose `(` is at `open`, by the letters straight before it, and where they start. */
+function functionAt(css: string, open: number): { fn: string; start: number } {
+  let from = open;
+  while (from > 0 && NAME_LETTER.test(css[from - 1] as string)) from -= 1;
+  const word = css.slice(from, open);
+  const first = word.search(/-?[a-z]/i);
+  return first === -1
+    ? { fn: "", start: open }
+    : { fn: word.slice(first).toLowerCase(), start: from + first };
+}
+
+/** Whether an address is a reference or our own, its escapes read as `step` counts them. */
+function isOurText(text: string, own: (address: string) => boolean): boolean {
+  const address = text.replaceAll("\\\\", "\\");
+  return address.startsWith("#") || own(address);
+}
+
+/** Whether what is inside a `url(…)`, its quotes and spaces taken off, is ours. */
+function isOurTarget(
+  inside: string,
+  own: (address: string) => boolean,
+): boolean {
+  const trimmed = inside.trim();
+  const target = /^(['"])([\s\S]*)\1$/.exec(trimmed)?.[2] ?? trimmed;
+  return target !== "" && isOurText(target, own);
+}
+
+/** Whether every string and every `url()` between two places in a picture's function is ours. */
+function namesOnlyOurs(
+  css: string,
+  from: number,
+  to: number,
+  own: (address: string) => boolean,
+): boolean {
+  // An escape in here would be read again at every level: nothing of ours is written with one.
+  if (css.slice(from, to).includes("\\\\")) return false;
+  let index = from;
+  /** The end of the string being read, where a function that names a picture has no place. */
+  let string = -1;
+  while (index < to) {
+    const char = css[index];
+    if (index === string) string = -1;
+    else if (string === -1 && (char === '"' || char === "'")) {
+      string = quoteEnd(css, index);
+      if (string === -1 || !isOurText(css.slice(index + 1, string), own))
+        return false;
+    } else if (char === "(") {
+      const { fn } = functionAt(css, index);
+      if (IMAGE_FUNCTIONS.has(fn) && string !== -1) return false;
+      if (fn === "url") {
+        const end = parenEnd(css, index);
+        if (end === -1 || end >= (string === -1 ? to : string)) return false;
+        const inside = css.slice(index + 1, end).trim();
+        const quoted = /^['"]/.test(inside);
+        if (
+          quoted
+            ? quoteEnd(inside, 0) !== inside.length - 1
+            : /['"]/.test(inside)
+        )
+          return false;
+        if (!isOurTarget(inside, own)) return false;
+        index = end;
+      }
+    }
+    index += 1;
+  }
+  return true;
+}
+
+/** How many functions, or strings, never closed are read past: each is read to the end of the text. */
+const UNCLOSED = 16;
+
+/** Whether the text after a function never closed names nothing that isn't ours, as its argument. */
+function restIsOurs(
+  rest: string,
+  fn: string,
+  own: (address: string) => boolean,
+): boolean {
+  if (fn === "url") return isOurTarget(rest, own);
+  if (rest.includes("\\\\")) return false;
+  let unclosed = 0;
+  for (let index = 0; index < rest.length; index += 1) {
+    if (rest[index] !== '"' && rest[index] !== "'") continue;
+    const end = quoteEnd(rest, index);
+    if (end === -1) {
+      unclosed += 1;
+      if (unclosed > UNCLOSED) return false;
+    } else if (!isOurText(rest.slice(index + 1, end), own)) return false;
+    else index = end;
+  }
+  return true;
+}
+
+/** The last pass: CSS as the filter wrote it, with anything not ours it still names taken out. */
+function withoutAddressesLeft(
+  written: string,
+  own: (address: string) => boolean,
+): string {
+  const css = written.replace(/@import\b[^;]*;?/gi, " ");
+  let out = "";
+  let at = 0;
+  let unclosed = 0;
+  for (;;) {
+    const open = css.indexOf("(", at);
+    if (open === -1) return out + css.slice(at);
+    const { fn, start } = functionAt(css, open);
+    if (fn !== "url" && !IMAGE_FUNCTIONS.has(fn)) {
+      out += css.slice(at, open + 1);
+      at = open + 1;
+      continue;
+    }
+    const end = parenEnd(css, open);
+    if (end === -1) {
+      // Never closed: the last address in the text, or the word in a string (`content:"url("`). All
+      // the rest is inside it, and is read on. Too many, or one not ours, and the rest goes.
+      unclosed += 1;
+      if (unclosed > UNCLOSED || !restIsOurs(css.slice(open + 1), fn, own))
+        return out + css.slice(at, start) + NOTHING;
+      out += css.slice(at, open + 1);
+      at = open + 1;
+      continue;
+    }
+    const keep =
+      fn === "url"
+        ? isOurTarget(css.slice(open + 1, end), own)
+        : namesOnlyOurs(css, open + 1, end, own);
+    out += keep ? css.slice(at, end + 1) : css.slice(at, start) + NOTHING;
+    at = end + 1;
+  }
+}
+
+/** Whether CSS written out again (by the browser, say) names an address the last pass takes out. */
+export function namesOutsideAddress(
+  css: string,
+  own: (address: string) => boolean = (address) => isOwnAddress(address),
+): boolean {
+  const read = unescapeCss(css);
+  return withoutAddressesLeft(read, own) !== read;
+}
+
+/** How often CSS the last pass changed is read again before all of it goes. */
+const PASSES = 4;
+
 /**
  * CSS with nothing in it that loads from another host: `@import` is taken out, and a `url()` or an
  * `image-set()` (and the other functions that name a picture) becomes `none` unless all of it is
  * read as ours: a reference inside the same document (`url(#gradient)`), an address of this
  * OpenBot's own, and nothing the browser fills in later (`var()`). Read with its escapes written
- * out, token by token, as the browser reads it.
+ * out, token by token, and what that leaves is read once more (`withoutAddressesLeft`). When the
+ * last pass takes something out, the rest is filtered again, since it may now read otherwise.
  */
 export function cssWithoutOutsideLoads(
   input: string,
   own: (address: string) => boolean = (address) => isOwnAddress(address),
+): string {
+  let css = withoutOutsideTokens(input, own);
+  for (let pass = 0; pass < PASSES; pass += 1) {
+    const left = withoutAddressesLeft(css, own);
+    if (left === css) return css;
+    css = withoutOutsideTokens(left, own);
+  }
+  return "";
+}
+
+/** The filter's first reading, token by token (`cssWithoutOutsideLoads`). */
+function withoutOutsideTokens(
+  input: string,
+  own: (address: string) => boolean,
 ): string {
   const css = unescapeCss(input).replace(/@import\b[^;]*;?/gi, "");
   let out = "";
@@ -445,7 +650,7 @@ export function cssWithoutOutsideLoads(
     if (broken) keep = false;
     else if (fn === "url") keep = isOurUrl(inside, own);
     else keep = closed && hasOnlyOurPictures(inside, own);
-    out += css.slice(at, index) + (keep ? whole : "none");
+    out += css.slice(at, index) + (keep ? whole : NOTHING);
     at = end;
     index = end;
   }
