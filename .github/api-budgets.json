@@ -91,6 +91,7 @@
     "mobile-update.yml": { "rest": 2, "graphql": 0 },
     "model-lifecycle.yml": { "rest": 0, "graphql": 0 },
     "model-lock.yml": { "rest": 0, "graphql": 0 },
+    "native-live.yml": { "rest": 2, "graphql": 0 },
     "native-part-publish.yml": { "rest": 3, "graphql": 0 },
     "publish-release.yml": { "rest": 40, "graphql": 5 },
     "release-freeze-check.yml": { "rest": 1, "graphql": 0 },

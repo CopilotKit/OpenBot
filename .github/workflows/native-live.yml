@@ -1,0 +1,140 @@
+name: Native live
+
+# The native Self-Contained app's live proof, on Apple silicon: the ignored lifecycle test
+# (`native_lifecycle_tests::self_contained_setup_from_a_verified_bundle_requires_operator_enrollment`)
+# with the owned front and the artifact round trip on. Prepare from a loopback feed of a runtime built
+# here from the approved native input, enrollment, Start, the verified guest boot, then a page artifact
+# made, stored, versioned, shown in the app from the artifacts host (its contentUrl answers 200 HTML
+# that only the app's origin may frame), restored, exported and deleted.
+# desktop/scripts/native-live-proof.rb runs all of it.
+#
+# Started by hand: the `native-live` label on a pull request from this repository, or a dispatch.
+# It takes a macOS runner for about half an hour, more than Desktop's per-push budget allows
+# (.github/ci-budgets.json), so like Windows signing's label it is somebody asking for it, not
+# something every push starts.
+on:
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+
+permissions: {}
+
+# One proof per pull request at a time. Only a newer push ends a pull request's run in progress; a
+# label or a re-run on the same commit waits for it, and runs by hand never cancel
+# (scripts/workflow-concurrency.test.ts).
+concurrency:
+  group: native-live-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.run_attempt == '1' }}
+
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
+
+jobs:
+  proof:
+    name: native live (macOS arm64)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && github.event.action == 'labeled' &&
+       github.event.label.name == 'native-live' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: depot-macos-27
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      # The approved native input artifact.
+      actions: read
+    steps:
+      # A real operator license: the approved runtime trusts only the production license key.
+      - name: Secrets this job reads are set
+        uses: $/.github/actions/secrets-preflight
+        timeout-minutes: 1
+        with:
+          required: OPENBOT_NATIVE_TEST_LICENSE
+        env:
+          OPENBOT_NATIVE_TEST_LICENSE: ${{ secrets.OPENBOT_NATIVE_TEST_LICENSE != '' }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      # Rust from the runner's own rustup, as Desktop's jobs take it.
+      - name: Rust stable
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: "1"
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          echo CARGO_INCREMENTAL=0 >> "$GITHUB_ENV"
+          echo CARGO_TERM_COLOR=always >> "$GITHUB_ENV"
+          rustc --version --verbose
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: desktop/src-tauri
+          shared-key: native-live
+      # The approved input, artifact and stage spec pin the runtime publish takes
+      # (native-part-publish.yml, runtime-mac), with the same checks.
+      - name: Prepare approved native runtime input
+        id: native_input
+        shell: ruby {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RUN_ID: ${{ vars.OPENBOT_NATIVE_MAC_INPUT_RUN_ID }}
+          INPUT_ARTIFACT_ID: ${{ vars.OPENBOT_NATIVE_MAC_INPUT_ARTIFACT_ID }}
+          SPEC_PIN: ${{ vars.OPENBOT_NATIVE_MAC_STAGE_SPEC_SHA256 }}
+        run: |
+          require "digest"
+          require "json"
+          require "open3"
+          require "tmpdir"
+
+          run_id, artifact_id, pin = ENV.values_at("INPUT_RUN_ID", "INPUT_ARTIFACT_ID", "SPEC_PIN")
+          abort "Approved native input artifact and spec pin are required" unless
+              [run_id, artifact_id].all? { |id| /\A[1-9][0-9]*\z/.match?(id.to_s) } &&
+              /\A[0-9a-f]{64}\z/.match?(pin.to_s)
+          repo_id = Integer(ENV.fetch("GITHUB_REPOSITORY_ID"))
+          api = "repos/#{ENV.fetch("GITHUB_REPOSITORY")}/actions/artifacts/#{artifact_id}"
+          output, status = Open3.capture2("bash", "scripts/gh.sh", "api", api)
+          abort "Could not read native input artifact metadata" unless status.success?
+          artifact = JSON.parse(output)
+          run = artifact.fetch("workflow_run")
+          zip_pin = artifact.fetch("digest")
+          abort "Native input artifact does not belong to the approved same-repository run" unless
+              artifact["id"] == Integer(artifact_id) && artifact["expired"] == false &&
+              run["id"] == Integer(run_id) && run["repository_id"] == repo_id &&
+              run["head_repository_id"] == repo_id && /\Asha256:[0-9a-f]{64}\z/.match?(zip_pin)
+          root = Dir.mktmpdir("openbot-native-live-", File.realpath(ENV.fetch("RUNNER_TEMP")))
+          zip = File.join(root, "artifact.zip")
+          File.open(zip, "wb") { |file| system("bash", "scripts/gh.sh", "api", "#{api}/zip", out: file, exception: true) }
+          abort "Native input artifact digest changed" unless "sha256:#{Digest::SHA256.file(zip).hexdigest}" == zip_pin
+          clean_env = { "PATH" => "/usr/bin:/bin" }
+          system(clean_env, "/usr/bin/tar", "-xf", zip, "-C", root, "native-guest-inputs.tar",
+              unsetenv_others: true, exception: true)
+          input = File.join(root, "input")
+          Dir.mkdir(input, 0o700)
+          system(clean_env, "/usr/bin/tar", "-xpf", File.join(root, "native-guest-inputs.tar"), "-C", input,
+              "--no-same-owner", "--no-acls", "--no-xattrs", "--no-fflags", unsetenv_others: true, exception: true)
+          spec = File.join(input, "stage-spec.json")
+          abort "Native stage spec differs from its approved SHA-256" unless
+              File.lstat(spec).file? && Digest::SHA256.file(spec).hexdigest == pin
+          record = JSON.parse(File.binread(spec))
+          abort "Native stage spec is not for aarch64-apple-darwin" unless record["target"] == "aarch64-apple-darwin"
+          File.open(ENV.fetch("GITHUB_OUTPUT"), "a") do |file|
+              file.puts("input=#{File.join(input, record.fetch('bundled_resources'))}",
+                  "pin=#{record.fetch('bundled_manifest_sha256')}")
+          end
+      - name: Write the test operator license
+        env:
+          LICENSE: ${{ secrets.OPENBOT_NATIVE_TEST_LICENSE }}
+        run: |
+          umask 077
+          printf '%s' "$LICENSE" > "$RUNNER_TEMP/operator-license"
+      - name: Native live lifecycle and artifacts proof
+        env:
+          INPUT: ${{ steps.native_input.outputs.input }}
+          PIN: ${{ steps.native_input.outputs.pin }}
+        run: |
+          ruby desktop/scripts/native-live-proof.rb --input "$INPUT" --manifest-sha256 "$PIN" \
+            --license "$RUNNER_TEMP/operator-license" --work "$RUNNER_TEMP/native-live"
+      - name: Remove the operator license
+        if: always()
+        run: rm -f "$RUNNER_TEMP/operator-license"

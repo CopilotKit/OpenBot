@@ -151,6 +151,8 @@ const REQUIRED: Record<string, string> = {
     "the signed disk images it publishes",
   ".github/workflows/native-part-publish.yml | runtime-mac | Prepare approved native runtime input":
     "the approved native input the runtime is built from",
+  ".github/workflows/native-live.yml | proof | Prepare approved native runtime input":
+    "the approved native input the live proof's runtime is built from",
   ".github/workflows/native-part-publish.yml | sign | actions/download-artifact native-runtime-${{ inputs.host_target }}-${{ github.run_id }}-${{ github.run_attempt }}":
     "the signed, notarized runtime archive it signs a descriptor for",
   ".github/workflows/native-part-publish.yml | publish | actions/download-artifact native-${{ inputs.part }}-${{ inputs.host_target }}-${{ inputs.channel }}-${{ inputs.sequence }}":

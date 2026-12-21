@@ -80,6 +80,11 @@
       "cores": 8,
       "why": "Depot's macOS 27 runner, its only size: the native runtime is signed and notarized with codesign and notarytool. Run by hand, rarely.",
       "runs": []
+    },
+    "native-live.yml:proof": {
+      "cores": 8,
+      "why": "Depot's macOS 27 runner, its only size: the native app's live proof needs Apple silicon and its hypervisor for the managed guest. Run by hand or by label, rarely.",
+      "runs": []
     }
   }
 }
