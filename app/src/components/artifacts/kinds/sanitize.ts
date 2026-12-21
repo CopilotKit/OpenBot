@@ -262,13 +262,13 @@ export type SanitizedSvg = { svg: string; held: number };
  * property, a layer, a counter style, a fallback position, a page, or a scope of its own.
  */
 function keptRule(rule: CSSRule): boolean {
-  const nested = (globalThis as { CSSNestedDeclarations?: typeof CSSRule })
-    .CSSNestedDeclarations;
   return (
     rule instanceof CSSStyleRule ||
     rule instanceof CSSMediaRule ||
     rule instanceof CSSSupportsRule ||
-    (nested !== undefined && rule instanceof nested)
+    // Only where the browser nests CSS.
+    (typeof CSSNestedDeclarations !== "undefined" &&
+      rule instanceof CSSNestedDeclarations)
   );
 }
 
