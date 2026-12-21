@@ -725,3 +725,82 @@ test("a found item already being worked on opens its conversation, wherever the 
     "/channel/conv_robin",
   );
 });
+
+/*
+ * EVERY ROW IN THE SHEET OPENS THE SAME PANEL, BESIDE IT (Guido, 2026-12-21). Something a Bot found,
+ * a question, an approval: the row's words open it in a panel to the sheet's left, and the sheet stays
+ * open, so the person goes down the list. A found item has one way in, its words: no Work on it
+ * beside them. A question's answers are in the panel, not an Answer on its row.
+ */
+test("with item pages, every row in the sheet opens the panel beside it, and the sheet stays open", async () => {
+  offers = OFFERS_ITEM_PAGES;
+  waitingInRunsOwnThread();
+  list = listing(
+    [FOUND, UNPLACED_APPROVAL, UNPLACED_QUESTION].map((one, index) => ({
+      ...one,
+      rank: index + 1,
+    })),
+  );
+  const sheet = await openSheet();
+  const where = within(sheet);
+  const found = await where.findByRole("link", { name: FOUND.title });
+  await waitFor(() => expect(placeOf(found)).toBe("/items/i1"));
+  expectEveryRowAnswerable(sheet);
+  // One way in: no Work on it, no Answer on a row.
+  expect(where.queryAllByRole("button", { name: "Work on it" })).toEqual([]);
+  expect(where.queryAllByRole("button", { name: /^Answer/ })).toEqual([]);
+
+  await act(() => userEvent.click(found));
+  await waitFor(() =>
+    expect(document.querySelector("[data-item-dialog]")).not.toBeNull(),
+  );
+  expect(document.querySelector("[data-needs-you-panel]")).not.toBeNull();
+
+  // The approval: what it would do, and its answers, in the same panel.
+  await act(() =>
+    userEvent.click(
+      where.getByRole("button", { name: UNPLACED_APPROVAL.title }),
+    ),
+  );
+  const panel = () =>
+    within(document.querySelector("[data-item-dialog]") as HTMLElement);
+  expect(await panel().findByRole("button", { name: /^Allow/ })).toBeTruthy();
+  expect(document.querySelector("[data-needs-you-panel]")).not.toBeNull();
+
+  // The question: what the Bot asked, and the box to answer in.
+  await act(() =>
+    userEvent.click(
+      where.getByRole("button", { name: UNPLACED_QUESTION.title }),
+    ),
+  );
+  expect(
+    await panel().findByRole("heading", {
+      name: /Play Store Manager is asking you/,
+    }),
+  ).toBeTruthy();
+  expect(panel().getByText(UNPLACED_QUESTION.title)).toBeTruthy();
+});
+
+test("closing the sheet closes the panel beside it, and it doesn't come back when the sheet opens again", async () => {
+  offers = OFFERS_ITEM_PAGES;
+  waitingInRunsOwnThread();
+  list = listing([UNPLACED_QUESTION]);
+  const sheet = await openSheet();
+  const row = await within(sheet).findByRole("button", {
+    name: UNPLACED_QUESTION.title,
+  });
+  await act(() => userEvent.click(row));
+  await waitFor(() =>
+    expect(document.querySelector("[data-item-dialog]")).not.toBeNull(),
+  );
+  act(() => setNeedsYouOpen(false));
+  await waitFor(() =>
+    expect(document.querySelector("[data-item-dialog]")).toBeNull(),
+  );
+  act(() => setNeedsYouOpen(true));
+  await waitFor(() =>
+    expect(document.querySelector("[data-needs-you-panel]")).not.toBeNull(),
+  );
+  await act(() => settleReactWork());
+  expect(document.querySelector("[data-item-dialog]")).toBeNull();
+});
