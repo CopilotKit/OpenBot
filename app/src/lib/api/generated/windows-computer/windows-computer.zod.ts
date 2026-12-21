@@ -1007,7 +1007,7 @@ export const ListWindowsComputersResponse = zod.object({
 });
 
 /**
- * Return the VMs OpenBot made here whose Windows computer is gone and whose removal failed: the cloud provider refused to delete them, so they may still be running. OpenBot retries a failed one on the next round of its sweep (roughly every 5 minutes), and each round handles a limited number, so deleting one in the cloud provider clears it from this list on a later round. A removal that is still running, or one that failed to record its outcome, holds its claim on the record for 35 minutes and is not retried before that. The list does not include a VM an administrator told OpenBot to forget (that is logged as forgotten and its record is dropped). A record whose removal failed while a cloud provider was set up stays listed if the provider is later removed, and nothing retries it then; with no provider set up OpenBot tries no removal, so a VM is not newly listed. Only an administrator of the organization may read them. One page at a time, newest first by since. A missing cursor starts at the first page and nextCursor null ends the list; limit and cursor work as in the API's other lists. A page may hold fewer items than limit, even none, while nextCursor is still set: a record that cannot be described by this schema is left out (and logged by the server). Keep following nextCursor until it is null.
+ * Return the VMs OpenBot made here whose Windows computer is gone and whose removal failed, whatever the cause, so they may still be running. OpenBot retries a failed one on a later round of its sweep (each round handles a limited number, oldest-tried first), so deleting one in the cloud provider clears it from this list on a later round. A removal that is still running, or one that failed to record its outcome, holds its claim on the record for 35 minutes and is not retried before that. The list does not include a VM an administrator told OpenBot to forget (that is logged as forgotten and its record is dropped). A record whose removal failed while a cloud provider was set up stays listed if the provider is later removed, and nothing retries it then; with no provider set up OpenBot tries no removal, so a VM is not newly listed. Only an administrator of the organization may read them. One page at a time, newest first by since. A missing cursor starts at the first page and nextCursor null ends the list; limit and cursor work as in the API's other lists. A page may hold fewer items than limit, even none, while nextCursor is still set: a record that cannot be described by this schema is left out (and logged by the server). Keep following nextCursor until it is null.
  * @summary List the Windows VMs OpenBot left behind
  */
 export const listLeftBehindWindowsVmsPathOrganizationIdMin = 1;
@@ -1092,7 +1092,7 @@ export const ListLeftBehindWindowsVmsResponse = zod.object({
           since: zod.iso
             .datetime({ offset: true })
             .describe(
-              "When OpenBot first recorded the VM: the time of the first attempt to make it, kept across retries. For a VM adopted from a machine row an earlier OpenBot release made without a record, it is when that record was written. The list is ordered by this value, newest first.",
+              "When OpenBot first recorded the VM: the time of the first attempt to make it, kept across retries. For a VM adopted from a machine row an earlier OpenBot release made without a record, it is when that machine row was made by the earlier release. The list is ordered by this value, newest first.",
             ),
           lastTriedAt: zod.iso
             .datetime({ offset: true })
@@ -1102,7 +1102,7 @@ export const ListLeftBehindWindowsVmsResponse = zod.object({
           error: zod
             .string()
             .describe(
-              "Why the last try failed: the cloud provider's own message, as the provider worded it, so its length and wording are the provider's. Always set (never null): a VM is listed only after at least one removal failed.",
+              "Why the last try failed, in OpenBot's own sentence. It usually quotes the first line of the cloud provider's message, so its length and wording then follow the provider's. A sign-in failure leaves the provider's text out on purpose, and any other unexpected error is the fixed sentence \"The Windows computer couldn't be removed.\" Always set (never null): a VM is listed only after at least one removal failed.",
             ),
         })
         .describe(

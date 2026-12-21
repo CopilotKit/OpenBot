@@ -138,7 +138,8 @@ export const getListLeftBehindWindowsVmsResponseMock =
         person: { email: "person@example.com", name: "Example Person" },
         since: "2026-11-20T09:12:00.000Z",
         lastTriedAt: "2026-11-20T10:00:00.000Z",
-        error: "The VM could not be deleted.",
+        error:
+          "Azure could not complete the request (OperationNotAllowed): The operation could not be completed.",
       },
     ],
     nextCursor: null,

@@ -15,10 +15,10 @@ export interface LeftBehindWindowsVm {
   vm: string;
   /** Who it was for, as People names them. Absent when no person was recorded for the VM, and when the person it was recorded for no longer exists (for example, deleted). */
   person?: LeftBehindWindowsVmPerson;
-  /** When OpenBot first recorded the VM: the time of the first attempt to make it, kept across retries. For a VM adopted from a machine row an earlier OpenBot release made without a record, it is when that record was written. The list is ordered by this value, newest first. */
+  /** When OpenBot first recorded the VM: the time of the first attempt to make it, kept across retries. For a VM adopted from a machine row an earlier OpenBot release made without a record, it is when that machine row was made by the earlier release. The list is ordered by this value, newest first. */
   since: string;
   /** When OpenBot last tried to delete it. Always set (never null): a VM is listed only after at least one removal failed. */
   lastTriedAt: string;
-  /** Why the last try failed: the cloud provider's own message, as the provider worded it, so its length and wording are the provider's. Always set (never null): a VM is listed only after at least one removal failed. */
+  /** Why the last try failed, in OpenBot's own sentence. It usually quotes the first line of the cloud provider's message, so its length and wording then follow the provider's. A sign-in failure leaves the provider's text out on purpose, and any other unexpected error is the fixed sentence "The Windows computer couldn't be removed." Always set (never null): a VM is listed only after at least one removal failed. */
   error: string;
 }

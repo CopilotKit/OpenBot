@@ -82,7 +82,8 @@ describe("what the trail says a row was", () => {
 
   test("a Windows VM left behind reads, for every payload the server writes, as it came out", () => {
     // Payloads as the server writes them (machines/operations.ts `removeRecorded`): the first failed
-    // removal carries `error`; the later try that worked carries `outcome` "removed" or "gone".
+    // removal carries `error`; a removal that worked (even on the first try) or a VM found gone after an
+    // earlier failure carries `outcome` "removed" or "gone".
     // `personId` is there when a person was recorded, `organizationId` when the organization is gone.
     const base = { computer: "windows", vm: "vm-1" };
     const rows: [string, Record<string, unknown>, AuditOutcome][] = [
