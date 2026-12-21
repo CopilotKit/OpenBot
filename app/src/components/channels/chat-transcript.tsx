@@ -1609,7 +1609,7 @@ function ItemReplyOrigin({
       )}
       <div className="flex justify-end">
         <p
-          className="max-w-[80%] rounded-2xl bg-muted px-3 py-2 text-sm [overflow-wrap:anywhere]"
+          className="max-w-[80%] rounded-xl bg-muted px-3 py-2 text-sm [overflow-wrap:anywhere]"
           data-slot="turn-origin-reply"
         >
           {origin.reply}

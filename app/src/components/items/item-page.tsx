@@ -161,7 +161,7 @@ export function ItemPage({ itemId }: { itemId: string }) {
       {open && !replying ? <ItemThumbs item={item} /> : null}
       {replying ? (
         <div className="flex flex-col items-end gap-1" data-slot="item-reply">
-          <p className="max-w-[80%] rounded-2xl bg-muted px-3 py-2 text-sm [overflow-wrap:anywhere]">
+          <p className="max-w-[80%] rounded-xl bg-muted px-3 py-2 text-sm [overflow-wrap:anywhere]">
             {replying}
           </p>
           <p className="text-muted-foreground text-xs" role="status">
