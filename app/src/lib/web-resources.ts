@@ -165,25 +165,113 @@ const IMAGE_FUNCTIONS = new Set([
   "src",
 ]);
 
-/** The index just past the `)` that closes the function whose `(` is at `open`, or -1. */
-function closing(css: string, open: number): number {
-  let depth = 0;
-  let quote: string | null = null;
-  for (let index = open; index < css.length; index += 1) {
+/*
+ * The filter reads CSS the way the browser's tokenizer does (CSS Syntax Level 3, "Tokenization"):
+ * a string ends at its own quote or, broken, at a line break; a comment is not read; an unquoted
+ * `url(` ends at its `)`, and a quote, a `(`, a control character or a space before more text makes
+ * it a broken url, which runs on to the next `)`. A function is only a name at the start of a word.
+ * Anything broken that would load is written out as `none`: it never loads, as the browser treats it,
+ * and what comes after it is read on, as the browser reads on.
+ */
+
+const NEWLINE = /[\n\r\f]/;
+const WHITESPACE = /[\t\n\r\f ]/;
+const NAME_CHAR = /[a-z0-9_\-\u0080-\u{10ffff}\\]/iu;
+/** A character that makes an unquoted `url(` broken: a quote, a `(` or a control character. */
+function breaksUrl(char: string): boolean {
+  if (char === '"' || char === "'" || char === "(") return true;
+  const code = char.charCodeAt(0);
+  return (
+    code <= 0x08 ||
+    code === 0x0b ||
+    (code >= 0x0e && code <= 0x1f) ||
+    code === 0x7f
+  );
+}
+
+/** The index just past the string whose quote is at `open`, and whether a line break broke it. */
+function stringEnd(
+  css: string,
+  open: number,
+): { end: number; broken: boolean } {
+  const quote = css[open];
+  for (let index = open + 1; index < css.length; index += 1) {
+    const char = css[index] as string;
+    if (char === quote) return { end: index + 1, broken: false };
+    if (char === "\\") index += 1;
+    else if (NEWLINE.test(char)) return { end: index, broken: true };
+  }
+  return { end: css.length, broken: false };
+}
+
+/** The index just past the comment that starts at `open`. */
+function commentEnd(css: string, open: number): number {
+  const close = css.indexOf("*/", open + 2);
+  return close === -1 ? css.length : close + 2;
+}
+
+/** Where a function's arguments end, whether a `)` closed them, and whether any were broken. */
+type Arguments = { end: number; broken: boolean; closed: boolean };
+
+/**
+ * The index just past the `)` that closes the function whose `(` is at `open` (or the end of the
+ * text), and whether the browser reads anything in it as broken.
+ */
+function closing(css: string, open: number, fn: string): Arguments {
+  let index = open + 1;
+  if (fn === "url") {
+    while (index < css.length && WHITESPACE.test(css[index] as string))
+      index += 1;
+    if (css[index] !== '"' && css[index] !== "'")
+      return unquotedUrl(css, index);
+  }
+  let depth = 1;
+  let broken = false;
+  while (index < css.length) {
     const char = css[index];
-    if (quote) {
-      if (char === "\\") index += 1;
-      else if (char === quote) quote = null;
+    if (char === '"' || char === "'") {
+      const string = stringEnd(css, index);
+      broken ||= string.broken;
+      index = string.end;
       continue;
     }
-    if (char === '"' || char === "'") quote = char;
+    if (char === "/" && css[index + 1] === "*") {
+      index = commentEnd(css, index);
+      continue;
+    }
+    if (char === "\\") index += 1;
     else if (char === "(") depth += 1;
     else if (char === ")") {
       depth -= 1;
-      if (depth === 0) return index + 1;
+      if (depth === 0) return { end: index + 1, broken, closed: true };
     }
+    index += 1;
   }
-  return -1;
+  return { end: css.length, broken, closed: false };
+}
+
+/** An unquoted `url(`'s end, from its first character past the spaces, as the browser reads it. */
+function unquotedUrl(css: string, from: number): Arguments {
+  let broken = false;
+  for (let index = from; index < css.length; index += 1) {
+    const char = css[index] as string;
+    if (char === ")") return { end: index + 1, broken, closed: true };
+    if (broken) {
+      if (char === "\\") index += 1;
+      continue;
+    }
+    if (char === "\\") {
+      if (NEWLINE.test(css[index + 1] ?? "")) broken = true;
+      else index += 1;
+    } else if (WHITESPACE.test(char)) {
+      let next = index;
+      while (next < css.length && WHITESPACE.test(css[next] as string))
+        next += 1;
+      if (next >= css.length || css[next] === ")") index = next - 1;
+      else broken = true;
+    } else if (breaksUrl(char)) broken = true;
+  }
+  return { end: css.length, broken, closed: false };
 }
 
 /** The address a `url(…)` names, its quotes and spaces taken off. */
@@ -193,11 +281,28 @@ function urlTarget(inside: string): string {
   return (quoted ? quoted[2] : trimmed) ?? "";
 }
 
+/** The strings in a function's arguments, as the browser reads them (comments are not read). */
+function stringsIn(css: string): string[] {
+  const strings: string[] = [];
+  let index = 0;
+  while (index < css.length) {
+    const char = css[index];
+    if (char === '"' || char === "'") {
+      const { end } = stringEnd(css, index);
+      strings.push(css.slice(index + 1, css[end - 1] === char ? end - 1 : end));
+      index = end;
+    } else if (char === "/" && css[index + 1] === "*")
+      index = commentEnd(css, index);
+    else index += char === "\\" ? 2 : 1;
+  }
+  return strings;
+}
+
 /**
  * CSS with nothing in it that loads from another host: `@import` is taken out, and a `url()` or an
  * `image-set()` (and the other functions that name a picture) that names another host becomes
  * `none`. A reference inside the same document (`url(#gradient)`) and an address of this OpenBot's
- * own stay. Read with its escapes written out, as the browser reads it.
+ * own stay. Read with its escapes written out, token by token, as the browser reads it.
  */
 export function cssWithoutOutsideLoads(
   input: string,
@@ -206,38 +311,55 @@ export function cssWithoutOutsideLoads(
   const css = unescapeCss(input).replace(/@import\b[^;]*;?/gi, "");
   let out = "";
   let at = 0;
-  const name = /(-?[a-z][a-z0-9-]*)\(/gi;
-  for (;;) {
-    name.lastIndex = at;
-    const match = name.exec(css);
-    if (!match) break;
-    const fn = (match[1] ?? "").toLowerCase();
-    const open = match.index + match[0].length - 1;
-    if (fn !== "url" && !IMAGE_FUNCTIONS.has(fn)) {
-      // Not one that loads: read on inside it, for a `url()` nested in a `var()` fallback and the like.
-      out += css.slice(at, open + 1);
-      at = open + 1;
+  let index = 0;
+  const name = /(-?[a-z][a-z0-9-]*)\(/iy;
+  while (index < css.length) {
+    const char = css[index] as string;
+    if (char === '"' || char === "'") {
+      index = stringEnd(css, index).end;
       continue;
     }
-    const end = closing(css, open);
-    const whole =
-      end === -1 ? css.slice(match.index) : css.slice(match.index, end);
-    const inside = whole.slice(match[0].length, end === -1 ? undefined : -1);
+    if (char === "/" && css[index + 1] === "*") {
+      index = commentEnd(css, index);
+      continue;
+    }
+    if (char === "\\") {
+      index += 2;
+      continue;
+    }
+    name.lastIndex = index;
+    const match =
+      index > 0 && NAME_CHAR.test(css[index - 1] as string)
+        ? null
+        : name.exec(css);
+    if (!match) {
+      index += 1;
+      continue;
+    }
+    const fn = (match[1] ?? "").toLowerCase();
+    const open = index + match[0].length - 1;
+    if (fn !== "url" && !IMAGE_FUNCTIONS.has(fn)) {
+      // Not one that loads: read on inside it, for a `url()` nested in a `var()` fallback and the like.
+      index = open + 1;
+      continue;
+    }
+    const { end, broken, closed } = closing(css, open, fn);
+    const whole = css.slice(index, end);
+    const inside = css.slice(open + 1, closed ? end - 1 : end);
     let keep: boolean;
-    if (fn === "url") {
+    if (broken) keep = false;
+    else if (fn === "url") {
       const target = urlTarget(inside);
       keep = target.startsWith("#") || (target !== "" && own(target));
     } else {
       // Every string and every `url()` inside must be a reference or our own.
-      const strings = [
-        ...inside.matchAll(/(['"])((?:\\.|(?!\1)[\s\S])*)\1/g),
-      ].map((found) => found[2] ?? "");
       keep =
         cssWithoutOutsideLoads(inside, own) === inside &&
-        strings.every((value) => value.startsWith("#") || own(value));
+        stringsIn(inside).every((value) => value.startsWith("#") || own(value));
     }
-    out += css.slice(at, match.index) + (keep ? whole : "none");
-    at = end === -1 ? css.length : end;
+    out += css.slice(at, index) + (keep ? whole : "none");
+    at = end;
+    index = end;
   }
   return out + css.slice(at);
 }
