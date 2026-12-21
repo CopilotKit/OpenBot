@@ -57,6 +57,10 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 - When the memory service is overloaded or out of reach (a 408, 429 or any 5xx, its load balancer's included), OpenBot holds memory back and asks again later, sooner at first and then less often, instead of resending every memory on every pass. Memories stay in OpenBot meanwhile, and nothing is lost.
 - Sending the server `SIGUSR2` writes one heap snapshot to its temporary directory and logs where it went, for diagnosing memory. Nothing else changes.
 
+**New for you.**
+
+- Claude Opus 5.6 and Claude Sonnet 5.6 are in the model picker on every Bot that runs Claude, with progress lines between tool calls and the same thinking and caching behaviour as the 5.5 models. A Claude sign-in nobody picked a model for now starts on Opus 5.6. Opus 5.5 and Sonnet 5.5 stay available, and a model somebody picked stays theirs.
+
 ## 1.3.1
 
 **OpenBot Desktop.**
