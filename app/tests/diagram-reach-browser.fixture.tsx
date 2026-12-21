@@ -75,7 +75,7 @@ if (root)
         ))}
         <section aria-label="Mermaid style">
           <div
-            // The sanitiser's own output is what is under test.
+            // biome-ignore lint/security/noDangerouslySetInnerHtml: the sanitiser's own output is what is under test.
             dangerouslySetInnerHTML={{ __html: MERMAID_STYLE }}
           />
         </section>
