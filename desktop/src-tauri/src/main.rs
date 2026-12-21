@@ -139,6 +139,16 @@ struct Shell {
     ))]
     native_front:
         Mutex<Option<std::sync::Arc<openbot_desktop_lib::native_owned_front::NativeOwnedFront>>>,
+    /// The installation a test says the native OpenBot server serves, in place of a launched
+    /// backend's (`Shell::local`).
+    #[cfg(all(
+        test,
+        any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        )
+    ))]
+    native_serving_for_test: Mutex<Option<PathBuf>>,
     /// An upgrade, or the app updating itself, excludes ordinary Start/Repair without replacing
     /// the supervisor.
     updating: std::sync::atomic::AtomicBool,
@@ -9268,16 +9278,60 @@ fn show_native_openbot<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<(
     let window = app
         .get_webview_window("main")
         .ok_or("the OpenBot window is not there to show it in")?;
-    let destination = format!("/#{FROM_SETUP}");
-    let entry = tauri::async_runtime::block_on(front.issue_entry(&destination))
-        .map_err(|error| Problem::with("Could not open native OpenBot.", error.to_string()))?;
-    // This origin is held through shell teardown. It only needs the app window grants.
-    trust_window_origin(app, front.origin());
+    let entry = native_front_entry(app, &front, &format!("/#{FROM_SETUP}"))?;
     window
         .navigate(entry)
         .map_err(|_| Problem::plain("OpenBot could not navigate to its app."))?;
     bring_to_front(app, "OpenBot is showing");
     Ok(())
+}
+
+/// A one-time address into the native OpenBot at `destination`, which gives the window its
+/// session, with the front's origin trusted for the window.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn native_front_entry<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    front: &openbot_desktop_lib::native_owned_front::NativeOwnedFront,
+    destination: &str,
+) -> Result<tauri::Url, Problem> {
+    let entry = tauri::async_runtime::block_on(front.issue_entry(destination))
+        .map_err(|error| Problem::with("Could not open native OpenBot.", error.to_string()))?;
+    // This origin is held through shell teardown. It only needs the app window grants.
+    trust_window_origin(app, front.origin());
+    Ok(entry)
+}
+
+/// What the window shows the OpenBot here through, as the OpenBot running here (`Shell::local`)
+/// says.
+enum Showing {
+    /// This installation's ports, whose app `owned_app` proves this installation's (Regular).
+    Ports(openbot_env::Ports),
+    /// The front this app holds for the OpenBot server it runs itself (native).
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    Front(std::sync::Arc<openbot_desktop_lib::native_owned_front::NativeOwnedFront>),
+}
+
+/// How the window shows the OpenBot here: through the front of the one this app runs, else from
+/// the installation's ports. Waits for a Start that holds the native backend, so never on the
+/// event-loop thread.
+fn showing<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Showing, Problem> {
+    #[cfg(any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    ))]
+    {
+        let shell = app.state::<Shell>();
+        if let Some(front) = shell.local().front(&shell) {
+            return Ok(Showing::Front(front));
+        }
+    }
+    ports_for_shell(app).map(Showing::Ports)
 }
 
 fn ports_for_shell<R: tauri::Runtime>(
@@ -11824,25 +11878,46 @@ the main window goes there. True when it did. Otherwise, with OpenBot stopped or
 without the page, the Status window does the job.
 */
 fn show_status_in_app<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    if !has_computer_settings(app) {
-        return false;
-    }
-    let root = cleanup_root(&app.state::<Shell>(), &stack::default_root());
-    let shell = app.state::<Shell>();
-    let Some((mut url, address)) = ports_for_shell(app)
-        .ok()
-        .and_then(|ports| owned_app(&shell, &root, &ports))
-        .and_then(|(url, address)| Some((url.parse::<tauri::Url>().ok()?, address)))
-    else {
-        return false;
-    };
     let Some(window) = app.get_webview_window("main") else {
         return false;
     };
-    url.set_path(COMPUTER_SETTINGS_PATH);
-    trust_owned_app(app, url.as_str());
-    // Through the entry address, so the window has the install's cookie (`owned_app_entry`).
-    let load = owned_app_entry(&shell, &root, &address, &url);
+    let load = match showing(app) {
+        // The OpenBot this app runs ships with this app, and has the page.
+        #[cfg(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        ))]
+        Ok(Showing::Front(front)) => {
+            match native_front_entry(app, &front, COMPUTER_SETTINGS_PATH) {
+                Ok(entry) => entry,
+                Err(problem) => {
+                    log::warn!(
+                        "[status] could not open this computer's settings: {}",
+                        logging::Failure::described(&problem)
+                    );
+                    return false;
+                }
+            }
+        }
+        Ok(Showing::Ports(ports)) => {
+            if !has_computer_settings(app) {
+                return false;
+            }
+            let root = cleanup_root(&app.state::<Shell>(), &stack::default_root());
+            let shell = app.state::<Shell>();
+            let Some((mut url, address)) = owned_app(&shell, &root, &ports)
+                .and_then(|(url, address)| Some((url.parse::<tauri::Url>().ok()?, address)))
+            else {
+                return false;
+            };
+            url.set_path(COMPUTER_SETTINGS_PATH);
+            trust_owned_app(app, url.as_str());
+            // Through the entry address, so the window has the install's cookie
+            // (`owned_app_entry`).
+            owned_app_entry(&shell, &root, &address, &url)
+        }
+        Err(_) => return false,
+    };
     if window.navigate(load).is_err() {
         return false;
     }
@@ -15837,17 +15912,7 @@ fn show_whichever_applies<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         desktop_connected::show_window(app);
         return;
     }
-    match ports_for_shell(app) {
-        Ok(ports) => {
-            reopen_on(app, ports);
-        }
-        Err(problem) => {
-            *app.state::<Shell>().last_failure.lock().unwrap() = Some(problem);
-            if let Err(error) = show_setup_and_focus(app.clone()) {
-                log::warn!("[window] could not show setup: {error}");
-            }
-        }
-    }
+    reopen(app);
 }
 
 /**
@@ -15861,25 +15926,36 @@ a notification asked on the event-loop thread, before the window showed: nothing
 window and menu of the app froze, until they answered. The window now comes forward on the press,
 on the page it already shows, and moves only if it belongs elsewhere, as before.
 */
-fn reopen_on<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    ports: openbot_env::Ports,
-) -> Option<std::thread::JoinHandle<()>> {
+fn reopen<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<std::thread::JoinHandle<()>> {
     let window = app.get_webview_window("main")?;
     show_in_front(app, &window, "OpenBot is showing");
     let placing = app.clone();
     std::thread::Builder::new()
         .name("openbot-restore".into())
-        .spawn(move || place_window_on(&placing, &ports))
+        .spawn(move || place_window(&placing))
         .map_err(|error| log::warn!("[window] could not decide which page to show: {error}"))
         .ok()
 }
 
+/// The window on the page it belongs on, from how the OpenBot here is shown (`showing`), and on
+/// setup, which says why, when that can't be read.
+fn place_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    match showing(app) {
+        Ok(showing) => place_window_on(app, &showing),
+        Err(problem) => {
+            *app.state::<Shell>().last_failure.lock().unwrap() = Some(problem);
+            if let Err(error) = show_setup(app.clone()) {
+                log::warn!("[window] could not show setup: {error}");
+            }
+        }
+    }
+}
+
 /// The window on the page it belongs on (`place_window_on`), then shown and in front, all on the
-/// caller's thread: what `reopen_on` does, for the tests of where the window goes.
+/// caller's thread: what `reopen` does, for the tests of where the window goes.
 #[cfg(test)]
 fn restore_window_on<R: tauri::Runtime>(app: &tauri::AppHandle<R>, ports: &openbot_env::Ports) {
-    place_window_on(app, ports);
+    place_window_on(app, &Showing::Ports(*ports));
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
@@ -15904,9 +15980,9 @@ fn show_in_front<R: tauri::Runtime>(
 }
 
 /// The page the window belongs on: OpenBot here, when this installation's own is up and this app
-/// is new enough for it, and setup otherwise. Asks OpenBot's server and the engine, so never on the
-/// event-loop thread (`reopen_on`).
-fn place_window_on<R: tauri::Runtime>(app: &tauri::AppHandle<R>, ports: &openbot_env::Ports) {
+/// is new enough for it, or the OpenBot this app runs itself, and setup otherwise. Asks OpenBot's
+/// server and the engine, so never on the event-loop thread (`reopen`).
+fn place_window_on<R: tauri::Runtime>(app: &tauri::AppHandle<R>, showing: &Showing) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
@@ -15942,25 +16018,32 @@ fn place_window_on<R: tauri::Runtime>(app: &tauri::AppHandle<R>, ports: &openbot
     // A successful app-port response alone may belong to another installation or application.
     // The page the window belongs on, and the address it loads it at: for the owned app, through its
     // entry address (`owned_app_entry`), and only when the window is not on that app already.
-    let destination = startup.as_ref().and_then(|_| {
-        let root = cleanup_root(&shell, &stack::default_root());
-        if let Some((url, address)) = (!recovery_required_or_pending_quit_notice(&shell, &root))
-            .then(|| owned_app(&shell, &root, ports))
-            .flatten()
-            // One that needs a newer app stays on setup, which says so.
-            .filter(|(_, address)| local_app_too_old(&shell, &root, address, ports).is_none())
-        {
-            hold_shown_deployment(app, &shell, &root, address.clone(), ports.server);
-            refresh_menus(app);
-            trust_owned_app(app, &url);
-            let page: tauri::Url = url.parse().ok()?;
-            let entered = owned_app_entry(&shell, &root, &address, &page);
-            Some((page, entered))
-        } else {
-            setup_destination(app)
-                .ok()
-                .map(|setup| (setup.clone(), setup))
+    let destination = startup.as_ref().and_then(|_| match showing {
+        Showing::Ports(ports) => {
+            let root = cleanup_root(&shell, &stack::default_root());
+            if let Some((url, address)) = (!recovery_required_or_pending_quit_notice(&shell, &root))
+                .then(|| owned_app(&shell, &root, ports))
+                .flatten()
+                // One that needs a newer app stays on setup, which says so.
+                .filter(|(_, address)| local_app_too_old(&shell, &root, address, ports).is_none())
+            {
+                hold_shown_deployment(app, &shell, &root, address.clone(), ports.server);
+                refresh_menus(app);
+                trust_owned_app(app, &url);
+                let page: tauri::Url = url.parse().ok()?;
+                let entered = owned_app_entry(&shell, &root, &address, &page);
+                Some((page, entered))
+            } else {
+                setup_destination(app)
+                    .ok()
+                    .map(|setup| (setup.clone(), setup))
+            }
         }
+        #[cfg(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64")
+        ))]
+        Showing::Front(front) => front_destination(app, &window, front),
     });
     if let Some((destination, load)) = destination {
         let already_showing = window
@@ -15968,6 +16051,41 @@ fn place_window_on<R: tauri::Runtime>(app: &tauri::AppHandle<R>, ports: &openbot
             .is_ok_and(|current| same_window_app(&current, &destination));
         if !already_showing {
             let _ = window.navigate(load);
+        }
+    }
+}
+
+/// The OpenBot this app runs, at `front`, entered by a one-time address (`native_front_entry`),
+/// unless the window shows it already: entering it again would reload the page and lose what the
+/// person was in the middle of.
+#[cfg(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+))]
+fn front_destination<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    window: &tauri::WebviewWindow<R>,
+    front: &openbot_desktop_lib::native_owned_front::NativeOwnedFront,
+) -> Option<(tauri::Url, tauri::Url)> {
+    let page: tauri::Url = front.origin().parse().ok()?;
+    if window
+        .url()
+        .is_ok_and(|current| same_window_app(&current, &page))
+    {
+        log::info!("[window] the window already shows the OpenBot this app runs");
+        return None;
+    }
+    match native_front_entry(app, front, "/") {
+        Ok(entry) => {
+            log::info!("[window] showing the OpenBot this app runs, at {page}");
+            Some((page, entry))
+        }
+        Err(problem) => {
+            log::warn!(
+                "[window] could not show the OpenBot this app runs: {}",
+                logging::Failure::described(&problem)
+            );
+            None
         }
     }
 }
