@@ -97,7 +97,10 @@ describe.skipIf(!asked)("a Bot's SVG styles only itself", () => {
           ) as HTMLElement;
           const deny = document.querySelector('[data-choice="deny"]');
           const rect = document.querySelector(
-            "section[aria-label] svg rect",
+            "section[aria-label] svg rect.inside",
+          ) as SVGRectElement;
+          const named = document.querySelector(
+            "section[aria-label] svg rect.named",
           ) as SVGRectElement;
           return {
             headingColor: getComputedStyle(heading).color,
@@ -105,10 +108,13 @@ describe.skipIf(!asked)("a Bot's SVG styles only itself", () => {
             allowShown: getComputedStyle(allow).visibility,
             denyAfter: deny ? getComputedStyle(deny, "::after").content : "",
             insideFill: getComputedStyle(rect).fill,
+            namedFill: getComputedStyle(named).fill,
           };
         });
-        // The diagram's own rule still draws it.
+        // The diagram's own rules still draw it, including one that names the <svg> itself, as
+        // Mermaid's do.
         expect(seen.insideFill).toBe("rgb(0, 128, 0)");
+        expect(seen.namedFill).toBe("rgb(0, 0, 255)");
         // Nothing in its stylesheet was asked for from another host.
         await still(page);
         expect(outside).toEqual([]);
