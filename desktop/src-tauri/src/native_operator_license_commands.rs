@@ -176,15 +176,15 @@ pub(super) fn obtain_evaluation_license(
 
 fn blocked_problem(reason: &str) -> Problem {
     Problem::refusal(match reason {
-        "authentication_required" => "Sign in to CopilotKit, then try again.",
+        "authentication_required" => "Sign in again, then try again.",
         "eula_acceptance_required" => "Accept the current evaluation agreement, then try again.",
-        "eula_unavailable" => "No evaluation agreement is available right now. Contact CopilotKit.",
-        _ => "CopilotKit did not issue an evaluation license. Try again.",
+        "eula_unavailable" => "No evaluation agreement is available right now. Try again later.",
+        _ => "OpenBot did not get an evaluation license. Try again.",
     })
 }
 
 fn could_not_get() -> Problem {
-    Problem::refusal("OpenBot could not get an evaluation license from CopilotKit.")
+    Problem::refusal("OpenBot could not get an evaluation license.")
 }
 
 fn require_setup_page<R: tauri::Runtime>(window: &WebviewWindow<R>) -> Result<(), Problem> {

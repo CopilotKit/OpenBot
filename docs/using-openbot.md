@@ -826,7 +826,7 @@ this:
    downloads it at the first Start (step 5).
 2. **Account.** OpenBot opens CopilotKit's sign-in in your browser. Approve it. If the evaluation
    agreement shows, read it and press **Accept**. OpenBot then gets the free 30-day license
-   ("Getting your free license from CopilotKit…") and goes on to AI. If OpenBot is still getting
+   ("Getting your free license key…") and goes on to AI. If OpenBot is still getting
    ready on this computer, the screen says "You’re signed in. Getting OpenBot ready on this
    computer…" until it is. If CopilotKit does not issue the license, the screen says why: press
    **Try again**, or **Sign in again** to start the step over. A license this computer already has

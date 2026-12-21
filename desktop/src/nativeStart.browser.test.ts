@@ -152,13 +152,7 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
         await page
           .getByRole("button", { name: "Install", exact: true })
           .click();
-        await page
-          .getByText("Deployment license verified.", { exact: true })
-          .waitFor({ timeout: 4_000 });
-        console.log("Actual renderer displayed verified native account.");
-        await page
-          .getByRole("button", { name: "Continue", exact: true })
-          .click();
+        // A license already held passes the Account step straight through, to Connect your AI.
         await page
           .getByRole("heading", { name: "Connect your AI" })
           .waitFor({ timeout: 4_000 });
@@ -416,10 +410,7 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
         control?.setAnswer("start_stack", { mode: "value", value: null });
       });
       await page.getByRole("button", { name: "Install", exact: true }).click();
-      await page
-        .getByText("Deployment license verified.", { exact: true })
-        .waitFor({ timeout: 4_000 });
-      await page.getByRole("button", { name: "Continue", exact: true }).click();
+      // A license already held passes the Account step straight through.
       await page.getByText("Anthropic", { exact: true }).click();
       await page
         .getByRole("tab", { name: "Use an API key", exact: true })

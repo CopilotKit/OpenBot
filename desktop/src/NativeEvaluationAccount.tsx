@@ -220,7 +220,7 @@ export function NativeEvaluationAccount({
             You’re signed in. Getting OpenBot ready on this computer…
           </StatusLine>
         ) : (
-          <StatusLine>Getting your free license from CopilotKit…</StatusLine>
+          <StatusLine>Getting your free license key…</StatusLine>
         ))}
       {seen.at === "failed" && (
         <>

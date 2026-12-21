@@ -563,7 +563,7 @@ fn renew_evaluation_if_due(
         Ok(crate::native_operator_license_commands::Obtained::Imported(_)) => Ok(()),
         Ok(_) | Err(_) if due.still_valid => Ok(()),
         _ => Err(Problem::refusal(
-            "The evaluation license has ended. Open OpenBot setup and sign in to CopilotKit to renew it.",
+            "The evaluation license has ended. Open OpenBot setup and sign in again to renew it.",
         )),
     }
 }
