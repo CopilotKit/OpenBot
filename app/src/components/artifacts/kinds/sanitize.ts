@@ -2,6 +2,7 @@ import DOMPurify, { type Config } from "dompurify";
 import {
   cssWithoutOutsideLoads,
   isOwnAddress,
+  namesOutsideAddress,
   ownSrcset,
 } from "@/lib/web-resources";
 
@@ -328,7 +329,11 @@ function confined(css: string): string {
     const clean = cssWithoutOutsideLoads(read);
     if (clean !== read) block.cssText = clean;
   }
-  const rules = [...sheet.cssRules].map((rule) => rule.cssText);
+  // The last pass again over each rule as it is written out, its selector and conditions included. A
+  // rule goes whole: taking out a part could take a brace with it and end the `@scope` early.
+  const rules = [...sheet.cssRules]
+    .map((rule) => rule.cssText)
+    .filter((rule) => !namesOutsideAddress(rule));
   return rules.length > 0 ? `@scope {\n${rules.join("\n")}\n}` : "";
 }
 

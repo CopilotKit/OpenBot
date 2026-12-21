@@ -161,6 +161,12 @@ describe("CSS loads nothing from another host", () => {
     expect(leaks).toEqual([]);
   });
 
+  test("a string ends at a line break, and what follows is read", () => {
+    expect(
+      cssWithoutOutsideLoads('--x:"\n;mask:image-set(var(--u) 1x);--y:"', own),
+    ).toBe('--x:"\n;mask: none ;--y:"');
+  });
+
   test("a url() the browser reads as broken is written as none", () => {
     for (const css of [
       "fill:url(/a'b)",
@@ -207,6 +213,7 @@ describe("CSS loads nothing from another host", () => {
     'url("http://a.example" @localhost/")',
     // Broken for the space in it, inside a function that is not.
     "image-set(url(/a b) 1x)",
+    'image-set(url("ht\\\ntps://a.example/x") 1x)',
   ];
   test("a function that names a picture stays only when every argument is read as ours", () => {
     for (const value of pictures)
@@ -253,6 +260,10 @@ describe("CSS loads nothing from another host", () => {
       ".a::before{content:'(';color:red}/* it's */.b{background:url(/a.png)}",
       "filter:url(#f) drop-shadow(0 0 2px rgb(0 0 0/50%))",
       "fill:var(--ink);stroke:var(--a, url(#g))",
+      "fill:url(#g",
+      'background-image:image-set(/* var(--a) */ "/a.png" 1x)',
+      ".a::before{content:'url('}.b{color:red}",
+      ".a::before{content:'src('}.b{content:'x';color:red}",
     ]) {
       expect(leftToRemove(css, own)).toBe(false);
       expect(cssWithoutOutsideLoads(css, own)).toBe(css);
