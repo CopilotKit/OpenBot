@@ -67,12 +67,13 @@ use crate::native_computer_vm::plain as spelled;
 use crate::native_intelligence::{OPENBOT_DATABASE as DB, OPENBOT_LOGIN as LOGIN};
 const BOTS: &str = "/api/v2/organizations/default/bots";
 const DEPLOYMENT: &str = "/api/v2/organizations/default/deployment";
-/// The server's database pools (its `databasePool` setting). Requests 2 and the
-/// work across organizations 1, as OpenBot Cloud runs; the LISTEN and scheduled-work connections
+/// The server's database pools (its `databasePool` setting), at their least: one connection for
+/// requests and one for the work across organizations. The two log in as different roles
+/// (row-level security), so they cannot share one. The LISTEN and scheduled-work connections
 /// it holds besides are its own, outside the pools; at most 1 lock connection, open only while
-/// such work runs. So at most 6 connections, and a pool with no statement for 30 s closes.
+/// such work runs. So 4 steady, at most 5, and a pool with no statement for 30 s closes.
 const DATABASE_POOL: [(&str, &str); 4] = [
-    ("OPENBOT_DATABASE_POOL_MAX", "2"),
+    ("OPENBOT_DATABASE_POOL_MAX", "1"),
     ("OPENBOT_DATABASE_SYSTEM_POOL_MAX", "1"),
     ("OPENBOT_DATABASE_LOCK_POOL_MAX", "1"),
     ("OPENBOT_DATABASE_IDLE_SECONDS", "30"),
@@ -284,8 +285,7 @@ impl OpenBot {
             pair("OTEL_SDK_DISABLED", "true"),
         ]);
         export_tools(profile, &mut environment)?;
-        // One person's server: OpenBot Cloud's pool sizes (its deployment's `database.pool`).
-        // PostgreSQL forks a process per
+        // One person's server: its pools at their least. PostgreSQL forks a process per
         // connection, and the defaults (5 + 2 pooled, 2 held) kept 9 of them.
         environment.extend(DATABASE_POOL.map(|(name, value)| pair(name, value)));
         // THE ARTIFACTS HOST, as Regular names it (`docker-compose.yml`: `ARTIFACTS_PUBLIC_HOST`,
