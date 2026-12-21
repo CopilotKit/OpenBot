@@ -156,7 +156,9 @@ fn self_contained_setup_from_a_verified_bundle_requires_operator_enrollment() {
             "PGlite cannot apply the required backend migrations in this build. Use the embedded PostgreSQL build."
         );
         // No installation root was made.
-        assert!(!home.join("OpenBot-native/pglite").exists());
+        assert!(!openbot_desktop_lib::native_dirs::data_under_home(&home)
+            .join("pglite")
+            .exists());
         assert!(!home.join("OpenBot").exists());
         assert!(!command_log.exists());
         println!("default root {root}; PGlite prepare refused before root creation: {refusal:?}");
@@ -1183,7 +1185,8 @@ fn prepare_downloads_the_runtime_from_the_parts_feed() {
         .unwrap()
         .expect("a build with a parts policy compiled in");
     let parts = host.parts_root().unwrap();
-    let installation = home.join("OpenBot-native/embedded-postgres");
+    let installation =
+        openbot_desktop_lib::native_dirs::data_under_home(&home).join("embedded-postgres");
     let shell = Shell::default();
     assert!(shell.native_host.set(Ok(Some(host))).is_ok());
     let app = tauri::test::mock_builder()
@@ -1261,10 +1264,8 @@ fn prepare_downloads_the_runtime_from_the_parts_feed() {
 fn prepare_root_is_not_legacy(home: &Path, directory: &Path) -> bool {
     !home.join("OpenBot").exists()
         && directory
-            == home
-                .canonicalize()
-                .unwrap()
-                .join("OpenBot-native/embedded-postgres")
+            == openbot_desktop_lib::native_dirs::data_under_home(&home.canonicalize().unwrap())
+                .join("embedded-postgres")
 }
 
 /// Installing a newer native Desktop over a prepared installation is the update path. The record

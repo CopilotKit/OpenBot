@@ -187,6 +187,10 @@ pub(super) fn prepare(
     let parent = root
         .parent()
         .expect("native provider directories have a parent");
+    // `~/Library/Application Support/OpenBot` (`%LOCALAPPDATA%\OpenBot`) may not be there yet.
+    if let Some(above) = parent.parent() {
+        fs::create_dir_all(above).map_err(prepare_error)?;
+    }
     create_private(parent, true)?;
     if host.root(Some(&root))? != root {
         return Err(prepare_error(

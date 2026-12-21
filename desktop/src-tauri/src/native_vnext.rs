@@ -5,16 +5,17 @@
 //!   the installation root. It holds no runtime and no path beside the executable, so it is the same
 //!   on every platform and is cached for the life of the app.
 //! - [`Runtime`] is the backend runtime the active record names, under
-//!   `~/OpenBot-native/parts/runtime/<manifest_sha256>/`. It is resolved again at each use (Prepare,
+//!   `parts/runtime/<manifest_sha256>/` in the native data folder (`native_dirs`: on macOS
+//!   `~/Library/Application Support/OpenBot/Self-Contained`). It is resolved again at each use (Prepare,
 //!   licence import, every Start, the update check) and never cached: the active record can change
 //!   between uses.
 //!
 //! A native build with no runtime yet is still native and never falls back to the stock engine.
 
 use openbot_desktop_lib::{
+    native_dirs::{self, Location},
     native_parts::{self, PartKind, PartsPolicy, TreeError},
     problem::Problem,
-    stack,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -191,22 +192,34 @@ fn read_fault_said(kind: io::ErrorKind, problem: Problem) -> Fault {
 pub(super) fn no_runtime() -> Problem {
     Problem::with(
         "OpenBot hasn't finished setting up on this computer yet.",
-        "No backend runtime is active under OpenBot-native/parts/runtime.",
+        "No backend runtime is active in the native parts store (parts/runtime).",
     )
 }
 
-/// `<home>/OpenBot-native`: the native installation roots and the parts store live here, on every
-/// platform. Nothing native resolves beside the executable.
-fn native_home(home: &Path) -> PathBuf {
-    home.join("OpenBot-native")
+/// The folder the native installation roots and the parts store live in: this system's own data
+/// folder (`native_dirs`), or `~/OpenBot-native` while an installation there has not been moved
+/// (`native_relocate`: it could not be). Nothing native resolves beside the executable.
+fn native_home() -> Result<Location, Problem> {
+    let layout = native_dirs::current()
+        .ok_or_else(|| invalid_root("This account has no home or application data folder."))?;
+    Ok(if crate::native_relocate::stays_in_legacy(&layout) {
+        layout.legacy
+    } else {
+        layout.data
+    })
 }
 
 impl NativeHost {
-    /// `None`: no parts policy is compiled in, so this is the stock app.
+    /// `None`: no parts policy is compiled in, so this is the stock app. A native build first moves
+    /// an installation out of `~/OpenBot-native`, once per process, before anything of it runs.
     pub(super) fn from_build() -> Result<Option<Self>, Problem> {
         match PartsPolicy::compiled() {
             Ok(None) => Ok(None),
-            Ok(Some(policy)) => Self::from_policy(policy).map(Some),
+            Ok(Some(policy)) => {
+                let host = Self::from_policy(policy)?;
+                crate::native_relocate::once();
+                Ok(Some(host))
+            }
             Err(error) => Err(invalid_package(error)),
         }
     }
@@ -254,21 +267,20 @@ impl NativeHost {
         self.provider.directory()
     }
 
-    /// `~/OpenBot-native/parts`, from the person's home alone.
+    /// `parts` in the native data folder (`native_home`), from the person's own folders alone.
     pub(super) fn parts_root(&self) -> Result<PathBuf, Problem> {
-        let legacy = stack::default_root();
-        let home = legacy.parent().expect("default installation has a home");
-        let home = home.canonicalize().map_err(invalid_root)?;
-        Ok(native_parts::parts_root(&native_home(&home)))
+        let place = native_home()?;
+        let anchor = place.anchor.canonicalize().map_err(invalid_root)?;
+        Ok(native_parts::parts_root(&anchor.join(&place.relative)))
     }
 
     /// A native provider never inherits a legacy deployment or another provider's root.
     /// Inspect existing ancestors without creating a fresh installation.
     pub(super) fn root(&self, selected: Option<&Path>) -> Result<PathBuf, Problem> {
-        let legacy = stack::default_root();
-        let home = legacy.parent().expect("default installation has a home");
+        let place = native_home()?;
+        let home = place.anchor.as_path();
         let canonical_home = home.canonicalize().map_err(invalid_root)?;
-        let relative = Path::new("OpenBot-native").join(self.provider.directory());
+        let relative = place.relative.join(self.provider.directory());
         let root = canonical_home.join(&relative);
         if selected.is_some_and(|selected| selected != root && selected != home.join(&relative)) {
             return Err(invalid_root(
@@ -1226,8 +1238,8 @@ mod runtime_tests {
     /// The Windows install shape (spike, Dec 19): the per-user NSIS install puts the executable in
     /// `%LOCALAPPDATA%\OpenBot\` with `native-vnext\` beside it, and no `Resources` folder above it.
     /// The old lookup took `<exe>/../../Resources/native-vnext` on every platform and failed there
-    /// with "os error 3". The runtime now resolves from the person's home alone,
-    /// `<home>/OpenBot-native/parts/runtime/<manifest_sha256>/`, named by the active record; a tree
+    /// with "os error 3". The runtime now resolves from the person's own folders alone,
+    /// `<native data folder>/parts/runtime/<manifest_sha256>/`, named by the active record; a tree
     /// beside the executable, of either shape, is never used.
     #[test]
     fn the_runtime_resolves_from_the_home_parts_store_never_beside_the_executable() {
@@ -1240,6 +1252,7 @@ mod runtime_tests {
         fs::create_dir_all(&home).unwrap();
         std::env::set_var("HOME", &home);
         std::env::set_var("USERPROFILE", &home);
+        std::env::set_var("LOCALAPPDATA", home.join("AppData/Local"));
         let install = home.join("AppData/Local/OpenBot");
         fs::create_dir_all(&install).unwrap();
         fs::write(install.join("openbot-desktop.exe"), b"MZ").unwrap();
@@ -1250,10 +1263,13 @@ mod runtime_tests {
             &[],
         );
         let host = testing::host("embedded-postgres");
-        let parts = home
+        // This system's native data folder (`native_dirs`), never beside the executable.
+        let place = openbot_desktop_lib::native_dirs::current().unwrap().data;
+        let parts = place
+            .anchor
             .canonicalize()
             .unwrap()
-            .join("OpenBot-native")
+            .join(&place.relative)
             .join("parts");
         assert_eq!(host.parts_root().unwrap(), parts);
         // Trees beside the executable, NSIS- or bundle-shaped, are not a runtime.

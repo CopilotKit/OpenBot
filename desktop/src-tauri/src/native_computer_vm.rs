@@ -769,7 +769,25 @@ fn prepare_disk(state: &Path, tool: &Path, base: &Path, name: &str) -> Result<Pa
         // An interrupted provisioning command only leaves a private staging directory.
         fs::rename(stage, &disk).map_err(problem)?;
     }
-    let info = image_info(tool, &disk)?;
+    let mut info = image_info(tool, &disk)?;
+    if moved_backing(&info, base) {
+        // The installation was moved (`native_relocate`): the overlay names the same verified
+        // base where it used to be. Point it at the base where it is now; only the header changes.
+        run(
+            Command::new(tool)
+                .env_clear()
+                .args(["rebase", "-u", "-f", "qcow2", "-F", "qcow2", "-b"])
+                .arg(plain(base))
+                .arg(plain(&disk)),
+            "Point the private Computer disk at its moved base",
+        )?;
+        log::info!(
+            "[guest] the Computer disk {} now backs onto {}",
+            disk.display(),
+            base.display()
+        );
+        info = image_info(tool, &disk)?;
+    }
     if info["backing-filename"].as_str().map(Path::new) != Some(plain(base).as_path())
         || info["backing-filename-format"] != "qcow2"
         || info["virtual-size"] != base_info["virtual-size"]
@@ -780,6 +798,20 @@ fn prepare_disk(state: &Path, tool: &Path, base: &Path, name: &str) -> Result<Pa
         ));
     }
     Ok(disk)
+}
+
+/// The overlay `info` describes names `base` where it used to be: a backing file of the same name
+/// (the verified image's digest is in it), at a path that no longer exists, in qcow2. Anything else
+/// is left for the check that follows to refuse.
+fn moved_backing(info: &Value, base: &Path) -> bool {
+    let Some(recorded) = info["backing-filename"].as_str().map(Path::new) else {
+        return false;
+    };
+    recorded != plain(base).as_path()
+        && recorded.is_absolute()
+        && recorded.file_name() == base.file_name()
+        && info["backing-filename-format"] == "qcow2"
+        && matches!(fs::symlink_metadata(recorded), Err(error) if error.kind() == io::ErrorKind::NotFound)
 }
 
 /// The private durable data disk, and whether the guest has already initialized it.

@@ -18,10 +18,8 @@ fn operator_license_ipc_preserves_the_owned_installation() {
     let home = fixture.join("desktop-home");
     fs::create_dir_all(&home).unwrap();
     std::env::set_var("HOME", &home);
-    let root = home
-        .canonicalize()
-        .unwrap()
-        .join("OpenBot-native/embedded-postgres");
+    let root = openbot_desktop_lib::native_dirs::data_under_home(&home.canonicalize().unwrap())
+        .join("embedded-postgres");
     let bundle = home.join("native-vnext");
 
     let files = [

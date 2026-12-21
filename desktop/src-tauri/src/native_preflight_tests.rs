@@ -79,11 +79,9 @@ fn self_contained_preflight_uses_its_own_root_and_never_asks_an_engine() {
         let engines = fs::read_to_string(&command_log).unwrap_or_default();
         println!("root={root:?}, engine trace={engines:?}");
         if let Some(provider) = provider {
-            let expected = home
-                .canonicalize()
-                .unwrap()
-                .join("OpenBot-native")
-                .join(provider);
+            let expected =
+                openbot_desktop_lib::native_dirs::data_under_home(&home.canonicalize().unwrap())
+                    .join(provider);
             assert_eq!(root.unwrap(), serde_json::json!(expected));
             let detected = detected.unwrap();
             assert_eq!(detected["kind"], "native-preflight");

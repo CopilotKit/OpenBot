@@ -310,7 +310,7 @@ fn require_stopped(data: &Path) -> Result<(), Problem> {
 /// does not say: it is judged as PostgreSQL judges it at start (`CreateLockFile`), by whether the
 /// PID on its first line is a live process (`alive`). A file that cannot be read or has no PID yet
 /// (a start writing it) counts as running.
-fn running(data: &Path) -> bool {
+pub(super) fn running(data: &Path) -> bool {
     let text = match fs::read_to_string(data.join(POSTMASTER_PID)) {
         Ok(text) => text,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return false,

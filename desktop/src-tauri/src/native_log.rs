@@ -1,6 +1,7 @@
 /*!
-Native Self-Contained: what each process this app owns prints, kept in a file of its own under the
-installation, `<root>/logs/<part>.log`, for Get Troubleshooting Logs and the database's health check.
+Native Self-Contained: what each process this app owns prints, kept in a file of its own in the
+system's log folder (`~/Library/Logs/OpenBot/Self-Contained/<provider>/<part>.log` on macOS; see
+`native_dirs`), for Get Troubleshooting Logs and the database's health check.
 
 Before, every one of them printed to nothing (`Stdio::null()`, and QEMU's `-serial none`), so a
 native OpenBot that failed or misbehaved left no word of why: no server log, no backend log, no
@@ -19,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
-/// The folder under the installation that holds the logs.
+/// The folder under an installation outside the native data folder that holds its logs.
 pub const FOLDER: &str = "logs";
 
 /// A log grows to this, then starts again with the previous one kept beside it.
@@ -64,9 +65,10 @@ impl Part {
     }
 }
 
-/// `<root>/logs/<part>.log`.
+/// `<part>.log` in the installation's log folder: the system's log folder for an installation in
+/// the native data folder (`native_dirs::logs_for`), else `<root>/logs`.
 pub fn path(root: &Path, part: Part) -> PathBuf {
-    root.join(FOLDER).join(format!("{}.log", part.name()))
+    crate::native_dirs::logs_for(root).join(format!("{}.log", part.name()))
 }
 
 /// The end of `part`'s log, oldest first, within `max_bytes` across it and the one set aside:
@@ -124,6 +126,11 @@ impl Log {
     pub fn open(root: &Path, part: Part) -> io::Result<Self> {
         let path = path(root, part);
         let folder = path.parent().expect("a log has a folder");
+        // `~/Library/Logs/OpenBot/Self-Contained` may not be there yet; the log folder itself is
+        // made private below.
+        if let Some(above) = folder.parent() {
+            fs::create_dir_all(above)?;
+        }
         create_private_folder(folder)?;
         let file = open_private(&path)?;
         let written = file.metadata()?.len();
