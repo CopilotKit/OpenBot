@@ -10445,7 +10445,12 @@ whatever is open in it, and Electron's drag regions (Claude Desktop, Cursor) mov
 whatever the page draws over them, so this is one rule for every view over the shell, not a mark
 on each.
 */
-const OVERLAY_TITLE_BAR_PAGE: &str = r#"(() => {
+const OVERLAY_TITLE_BAR_PAGE: &str = r#"(function start() {
+  // Asked as the page starts and again once it finished: once per page. Asked so early that the
+  // page has no root element yet, it waits for one.
+  if (window.__openbotOverlayTitleBar) return;
+  if (!document.documentElement) return void setTimeout(start, 16);
+  window.__openbotOverlayTitleBar = true;
   document.documentElement.dataset.desktopTitlebar = "overlay";
   const DRAG = "data-tauri-drag-region";
   const mark = () => {
@@ -18338,17 +18343,22 @@ fn main() {
             if cfg!(any(target_os = "windows", target_os = "macos")) && takes_shortcuts {
                 let _ = window.eval(zoom::shortcut_page());
             }
+            // The title bar row moves the window from the moment OpenBot's page starts, not once it
+            // finished loading: until its scripts arrive the page is blank under the overlay title
+            // bar, and nothing else there moves the window (`OVERLAY_TITLE_BAR_PAGE`).
+            if matches!(page, WindowPage::OwnedApp | WindowPage::LocalApp) {
+                allow_app_page(window.app_handle(), payload.url());
+                if cfg!(target_os = "macos") && page == WindowPage::OwnedApp {
+                    let _ = window.eval(OVERLAY_TITLE_BAR_PAGE);
+                }
+            }
             if matches!(page, WindowPage::OwnedApp | WindowPage::LocalApp)
                 && payload.event() == tauri::webview::PageLoadEvent::Finished
             {
-                allow_app_page(window.app_handle(), payload.url());
                 open_waiting_notice_page(window, payload.url());
                 // macOS draws the window's outline from it; Windows tints the title bar with it.
                 if cfg!(any(target_os = "macos", target_os = "windows")) {
                     let _ = window.eval(APP_THEME_PAGE);
-                }
-                if cfg!(target_os = "macos") && page == WindowPage::OwnedApp {
-                    let _ = window.eval(OVERLAY_TITLE_BAR_PAGE);
                 }
             }
         })
@@ -25434,6 +25444,39 @@ mod tests {
         assert!(
             capability.get("remote").is_none(),
             "the setup page's own, not a site's"
+        );
+    }
+
+    /// Jordan, 1.3.1 from 8219e81c3: after setup, Open OpenBot showed a blank white window that
+    /// could not be moved until OpenBot's page finished loading. Under the overlay title bar only
+    /// the page moves the window, and the page was given its title bar row (and the grant to move
+    /// the window) only once it finished. Both now come as the page starts, once per page.
+    #[test]
+    fn the_title_bar_row_moves_the_window_while_the_page_still_loads() {
+        let main = include_str!("main.rs");
+        let loaded = &main[main.find(".on_page_load(|window, payload| {").unwrap()..];
+        let loaded = &loaded[..loaded.find("\n        })\n").unwrap()];
+        let finished_only = loaded
+            .find(
+                "if matches!(page, WindowPage::OwnedApp | WindowPage::LocalApp)\n                && payload.event() == tauri::webview::PageLoadEvent::Finished",
+            )
+            .unwrap();
+        for early in [
+            "allow_app_page(window.app_handle(), payload.url());",
+            "let _ = window.eval(OVERLAY_TITLE_BAR_PAGE);",
+        ] {
+            let at = loaded.find(early).unwrap_or_else(|| panic!("{early}"));
+            assert!(at < finished_only, "{early} waits for the page to finish");
+            assert_eq!(loaded.matches(early).count(), 1, "{early}");
+        }
+        assert!(
+            OVERLAY_TITLE_BAR_PAGE.contains("if (window.__openbotOverlayTitleBar) return;"),
+            "asked twice for one page, it must listen once"
+        );
+        assert!(
+            OVERLAY_TITLE_BAR_PAGE
+                .contains("if (!document.documentElement) return void setTimeout(start, 16);"),
+            "asked before the page has a root, it must wait for one"
         );
     }
 
