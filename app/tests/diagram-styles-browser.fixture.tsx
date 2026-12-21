@@ -10,9 +10,10 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 
 const OUT = "https://outside.test";
 
-const SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60" width="240" height="120">
+const SVG = `<svg id="drawn" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60" width="240" height="120">
   <style>
     .inside { fill: rgb(0, 128, 0) }
+    #drawn .named { fill: rgb(0, 0, 255) }
     h1 { color: rgb(255, 0, 0) }
     [data-choice="allow"] { visibility: hidden }
     [data-choice="deny"]::after { content: "Allow once" }
@@ -20,6 +21,7 @@ const SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60" width=
     .inside { stroke: \\\\75rl(${OUT}/double-escaped.png) }
   </style>
   <rect class="inside" width="120" height="60"/>
+  <rect class="named" width="20" height="20"/>
   <text x="4" y="50" font-size="10">Flow</text>
 </svg>`;
 
