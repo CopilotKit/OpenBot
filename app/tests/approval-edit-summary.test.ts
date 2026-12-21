@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { actionSummary, approvalDetails } from "@openbot/shared/tool-name";
+import {
+  actionSummary,
+  approvalCardLines,
+  approvalDetails,
+} from "@openbot/shared/tool-name";
 import {
   DOCS_LAYOUT,
   DOCS_PAGE_BREAK,
@@ -144,4 +148,28 @@ test("a message's structure still reads as its words", () => {
       ],
     }).message,
   ).toBe("Thanks\nPipeline update – week 49");
+});
+
+test("a card shows both values when an action changes a field the item already has", () => {
+  const { lines } = approvalCardLines(
+    {
+      subject: "Spring lookbook shoot",
+      budget: "$2,000",
+      to: "sam@example.test",
+    },
+    {
+      draftId: "d1",
+      subject: "Winter lookbook shoot",
+      budget: "$5,000",
+      to: "sam@example.test",
+    },
+  );
+  expect(lines).toEqual([
+    { label: "To", value: "sam@example.test" },
+    { label: "Subject (now)", value: "Spring lookbook shoot" },
+    { label: "Budget (now)", value: "$2,000" },
+    { label: "Subject (new)", value: "Winter lookbook shoot" },
+    { label: "Draft ID", value: "d1" },
+    { label: "Budget (new)", value: "$5,000" },
+  ]);
 });

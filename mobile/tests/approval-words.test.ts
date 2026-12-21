@@ -729,6 +729,21 @@ test("an action on something named by its id shows what the server says it is, b
   ]);
 });
 
+test("a card shows both values when an action changes a field the item already has", () => {
+  const card = approvalCard({
+    botId: "scout",
+    toolRef: "composio-gmail/GMAIL_UPDATE_DRAFT",
+    scope: "composio-gmail",
+    args: { draft_id: "d1", subject: "Winter lookbook shoot" },
+    target: { item: { subject: "Spring lookbook shoot" } },
+  });
+  expect(card.lines).toEqual([
+    { label: "Subject (now)", value: "Spring lookbook shoot" },
+    { label: "Draft ID", value: "d1" },
+    { label: "Subject (new)", value: "Winter lookbook shoot" },
+  ]);
+});
+
 /*
  * FOUND IN DOGFOODING (18 Dec 2026, OpenBot Mobile, Notifications): a Chief of Staff's share with a
  * colleague's Bot read "Chief of Staff wants to share private information on

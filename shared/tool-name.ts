@@ -1903,6 +1903,49 @@ export function actionSummary(args: unknown): {
   };
 }
 
+/**
+ * An approval card's lines: what the item an action names is now, then what the action would
+ * make it. A label both give with the same value is shown once, as the app has it; a label the
+ * action changes is shown twice, "(now)" and "(new)", so an approver sees the change they are
+ * approving rather than only what is already there.
+ */
+export function approvalCardLines(
+  item: unknown,
+  args: unknown,
+): {
+  lines: { label: string; value: string }[];
+  message: string | undefined;
+  /** The message is the item's preview, not words the action writes. */
+  preview: boolean;
+} {
+  const described = actionSummary(item);
+  const called = actionSummary(args);
+  const current = [...described.where, ...described.title, ...described.rest];
+  const proposed = [...called.where, ...called.title, ...called.rest];
+  const lines: { label: string; value: string }[] = [];
+  const seen = new Set<string>();
+  for (const [source, rows, other] of [
+    ["now", current, proposed],
+    ["new", proposed, current],
+  ] as const)
+    for (const line of rows) {
+      if (seen.has(`${source}:${line.label}`)) continue;
+      seen.add(`${source}:${line.label}`);
+      const counterpart = other.find((row) => row.label === line.label);
+      if (source === "new" && counterpart?.value === line.value) continue;
+      lines.push(
+        counterpart && counterpart.value !== line.value
+          ? { label: `${line.label} (${source})`, value: line.value }
+          : line,
+      );
+    }
+  return {
+    lines,
+    message: called.message ?? described.message,
+    preview: !called.message && Boolean(described.message),
+  };
+}
+
 /** An HTML body as its words, so a card shows the letter rather than its markup. */
 function plainText(text: string): string {
   if (!/<\/?[a-z][^>]*>/i.test(text)) return text;

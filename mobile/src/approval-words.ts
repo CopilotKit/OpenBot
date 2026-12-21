@@ -740,7 +740,9 @@ export function approvalDetails(
 /**
  * An app action's lines, with what its id names first: who a draft goes to, its subject, a file's
  * name, as the server described it (`target.item`; `approvalItemOf` in shared/tool-name.ts). A
- * "Send draft on Gmail" card showed only the draft's id (staging, 12 Dec 2026).
+ * "Send draft on Gmail" card showed only the draft's id (staging, 12 Dec 2026). A label the
+ * action changes is shown "(now)" and "(new)", as the web card shows it (`approvalCardLines`);
+ * the same value both ways is shown once.
  */
 export function actionDetails(
   target: unknown,
@@ -750,10 +752,26 @@ export function actionDetails(
     target && typeof target === "object" && !Array.isArray(target)
       ? (target as { item?: unknown }).item
       : undefined;
-  return [...approvalDetails(item), ...approvalDetails(args)].filter(
-    (line, index, all) =>
-      all.findIndex((other) => other.label === line.label) === index,
-  );
+  const current = approvalDetails(item);
+  const proposed = approvalDetails(args);
+  const lines: { label: string; value: string }[] = [];
+  const seen = new Set<string>();
+  for (const [source, rows, other] of [
+    ["now", current, proposed],
+    ["new", proposed, current],
+  ] as const)
+    for (const line of rows) {
+      if (seen.has(`${source}:${line.label}`)) continue;
+      seen.add(`${source}:${line.label}`);
+      const counterpart = other.find((row) => row.label === line.label);
+      if (source === "new" && counterpart?.value === line.value) continue;
+      lines.push(
+        counterpart && counterpart.value !== line.value
+          ? { label: `${line.label} (${source})`, value: line.value }
+          : line,
+      );
+    }
+  return lines;
 }
 
 /**
