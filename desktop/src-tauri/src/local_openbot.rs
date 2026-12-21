@@ -976,6 +976,7 @@ mod installed_and_status_tests {
             port,
             health_path: "/health",
             timeout: Duration::from_secs(30),
+            log: None,
         })
         .unwrap();
         let child = Arc::new(Mutex::new(child));
