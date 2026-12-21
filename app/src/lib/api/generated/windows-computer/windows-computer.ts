@@ -1829,10 +1829,21 @@ export const getListLeftBehindWindowsVmsQueryKey = (
   organizationId: string,
   params?: ListLeftBehindWindowsVmsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/windows-computers/left-behind`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputersNotManagedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListLeftBehindWindowsVmsQueryOptions = <
@@ -1882,7 +1893,13 @@ export const getListLeftBehindWindowsVmsQueryOptions = <
     Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+      TError
+    >;
+  };
 };
 
 export type ListLeftBehindWindowsVmsQueryResult = NonNullable<
@@ -1897,6 +1914,10 @@ export type ListLeftBehindWindowsVmsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the VMs OpenBot made here whose Windows computer is gone and whose removal failed: the cloud provider refused to delete them, so they may still be running. OpenBot retries a failed one on the next round of its sweep (roughly every 5 minutes), and each round handles a limited number, so deleting one in the cloud provider clears it from this list on a later round. A removal that is still running, or one that failed to record its outcome, holds its claim on the record for 35 minutes and is not retried before that. The list does not include a VM an administrator told OpenBot to forget (that is logged as forgotten and its record is dropped). A record whose removal failed while a cloud provider was set up stays listed if the provider is later removed, and nothing retries it then; with no provider set up OpenBot tries no removal, so a VM is not newly listed. Only an administrator of the organization may read them. One page at a time, newest first by since. A missing cursor starts at the first page and nextCursor null ends the list; limit and cursor work as in the API's other lists. A page may hold fewer items than limit, even none, while nextCursor is still set: a record that cannot be described by this schema is left out (and logged by the server). Keep following nextCursor until it is null.
+ * @summary List the Windows VMs OpenBot left behind
+ */
 export function useListLeftBehindWindowsVms<
   TData = Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
   TError =
@@ -1930,8 +1951,16 @@ export function useListLeftBehindWindowsVms<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+    TError
+  >;
 };
+/**
+ * Return the VMs OpenBot made here whose Windows computer is gone and whose removal failed: the cloud provider refused to delete them, so they may still be running. OpenBot retries a failed one on the next round of its sweep (roughly every 5 minutes), and each round handles a limited number, so deleting one in the cloud provider clears it from this list on a later round. A removal that is still running, or one that failed to record its outcome, holds its claim on the record for 35 minutes and is not retried before that. The list does not include a VM an administrator told OpenBot to forget (that is logged as forgotten and its record is dropped). A record whose removal failed while a cloud provider was set up stays listed if the provider is later removed, and nothing retries it then; with no provider set up OpenBot tries no removal, so a VM is not newly listed. Only an administrator of the organization may read them. One page at a time, newest first by since. A missing cursor starts at the first page and nextCursor null ends the list; limit and cursor work as in the API's other lists. A page may hold fewer items than limit, even none, while nextCursor is still set: a record that cannot be described by this schema is left out (and logged by the server). Keep following nextCursor until it is null.
+ * @summary List the Windows VMs OpenBot left behind
+ */
 export function useListLeftBehindWindowsVms<
   TData = Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
   TError =
@@ -1965,39 +1994,16 @@ export function useListLeftBehindWindowsVms<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListLeftBehindWindowsVms<
-  TData = Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | WindowsComputersNotManagedResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListLeftBehindWindowsVmsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+    TError
+  >;
 };
 /**
+ * Return the VMs OpenBot made here whose Windows computer is gone and whose removal failed: the cloud provider refused to delete them, so they may still be running. OpenBot retries a failed one on the next round of its sweep (roughly every 5 minutes), and each round handles a limited number, so deleting one in the cloud provider clears it from this list on a later round. A removal that is still running, or one that failed to record its outcome, holds its claim on the record for 35 minutes and is not retried before that. The list does not include a VM an administrator told OpenBot to forget (that is logged as forgotten and its record is dropped). A record whose removal failed while a cloud provider was set up stays listed if the provider is later removed, and nothing retries it then; with no provider set up OpenBot tries no removal, so a VM is not newly listed. Only an administrator of the organization may read them. One page at a time, newest first by since. A missing cursor starts at the first page and nextCursor null ends the list; limit and cursor work as in the API's other lists. A page may hold fewer items than limit, even none, while nextCursor is still set: a record that cannot be described by this schema is left out (and logged by the server). Keep following nextCursor until it is null.
  * @summary List the Windows VMs OpenBot left behind
  */
-
 export function useListLeftBehindWindowsVms<
   TData = Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
   TError =
@@ -2023,7 +2029,46 @@ export function useListLeftBehindWindowsVms<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+    TError
+  >;
+};
+/**
+ * Return the VMs OpenBot made here whose Windows computer is gone and whose removal failed: the cloud provider refused to delete them, so they may still be running. OpenBot retries a failed one on the next round of its sweep (roughly every 5 minutes), and each round handles a limited number, so deleting one in the cloud provider clears it from this list on a later round. A removal that is still running, or one that failed to record its outcome, holds its claim on the record for 35 minutes and is not retried before that. The list does not include a VM an administrator told OpenBot to forget (that is logged as forgotten and its record is dropped). A record whose removal failed while a cloud provider was set up stays listed if the provider is later removed, and nothing retries it then; with no provider set up OpenBot tries no removal, so a VM is not newly listed. Only an administrator of the organization may read them. One page at a time, newest first by since. A missing cursor starts at the first page and nextCursor null ends the list; limit and cursor work as in the API's other lists. A page may hold fewer items than limit, even none, while nextCursor is still set: a record that cannot be described by this schema is left out (and logged by the server). Keep following nextCursor until it is null.
+ * @summary List the Windows VMs OpenBot left behind
+ */
+export function useListLeftBehindWindowsVms<
+  TData = Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputersNotManagedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListLeftBehindWindowsVmsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+    TError
+  >;
 } {
   const queryOptions = getListLeftBehindWindowsVmsQueryOptions(
     organizationId,
@@ -2034,7 +2079,13 @@ export function useListLeftBehindWindowsVms<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listLeftBehindWindowsVms>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

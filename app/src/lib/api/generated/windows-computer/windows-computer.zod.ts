@@ -1010,19 +1010,22 @@ export const ListWindowsComputersResponse = zod.object({
  * Return the VMs OpenBot made here whose Windows computer is gone and whose removal failed: the cloud provider refused to delete them, so they may still be running. OpenBot retries a failed one on the next round of its sweep (roughly every 5 minutes), and each round handles a limited number, so deleting one in the cloud provider clears it from this list on a later round. A removal that is still running, or one that failed to record its outcome, holds its claim on the record for 35 minutes and is not retried before that. The list does not include a VM an administrator told OpenBot to forget (that is logged as forgotten and its record is dropped). A record whose removal failed while a cloud provider was set up stays listed if the provider is later removed, and nothing retries it then; with no provider set up OpenBot tries no removal, so a VM is not newly listed. Only an administrator of the organization may read them. One page at a time, newest first by since. A missing cursor starts at the first page and nextCursor null ends the list; limit and cursor work as in the API's other lists. A page may hold fewer items than limit, even none, while nextCursor is still set: a record that cannot be described by this schema is left out (and logged by the server). Keep following nextCursor until it is null.
  * @summary List the Windows VMs OpenBot left behind
  */
+export const listLeftBehindWindowsVmsPathOrganizationIdMin = 1;
 
 export const ListLeftBehindWindowsVmsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listLeftBehindWindowsVmsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
 export const listLeftBehindWindowsVmsQueryLimitDefault = 50;
+export const listLeftBehindWindowsVmsQueryLimitMin = 1;
 export const listLeftBehindWindowsVmsQueryLimitMax = 100;
 
+export const listLeftBehindWindowsVmsQueryCursorMin = 1;
 export const listLeftBehindWindowsVmsQueryCursorMax = 4096;
 
 export const listLeftBehindWindowsVmsQueryCursorRegExp = new RegExp(
@@ -1032,13 +1035,13 @@ export const listLeftBehindWindowsVmsQueryCursorRegExp = new RegExp(
 export const ListLeftBehindWindowsVmsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listLeftBehindWindowsVmsQueryLimitMin)
     .max(listLeftBehindWindowsVmsQueryLimitMax)
     .default(listLeftBehindWindowsVmsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listLeftBehindWindowsVmsQueryCursorMin)
     .max(listLeftBehindWindowsVmsQueryCursorMax)
     .regex(listLeftBehindWindowsVmsQueryCursorRegExp)
     .optional()
@@ -1047,6 +1050,7 @@ export const ListLeftBehindWindowsVmsQueryParams = zod.object({
     ),
 });
 
+export const listLeftBehindWindowsVmsResponseItemsItemVmMin = 1;
 export const listLeftBehindWindowsVmsResponseItemsItemVmMax = 256;
 
 export const listLeftBehindWindowsVmsResponseItemsMax = 100;
@@ -1064,7 +1068,7 @@ export const ListLeftBehindWindowsVmsResponse = zod.object({
         .object({
           vm: zod
             .string()
-            .min(1)
+            .min(listLeftBehindWindowsVmsResponseItemsItemVmMin)
             .max(listLeftBehindWindowsVmsResponseItemsItemVmMax)
             .describe("The VM's name at the cloud provider."),
           person: zod
