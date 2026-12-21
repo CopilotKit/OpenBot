@@ -255,7 +255,9 @@ function confined(css: string): string {
   } catch {
     return "";
   }
-  const rules = [...sheet.cssRules].filter(keptRule).map((rule) => rule.cssText);
+  const rules = [...sheet.cssRules]
+    .filter(keptRule)
+    .map((rule) => rule.cssText);
   return rules.length > 0 ? `@scope {\n${rules.join("\n")}\n}` : "";
 }
 
