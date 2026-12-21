@@ -1,12 +1,13 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Navigate } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { Navigate, useNavigate } from "@tanstack/react-router";
+import { type ReactNode, useRef } from "react";
 import { ChannelAvatar } from "@/components/channels/avatar";
 import { Composer, type ComposerDraft } from "@/components/channels/composer";
 import {
   ComposerColumn,
   transcriptColumn,
 } from "@/components/channels/conversation-columns";
+import { stashFirstMessage } from "@/components/channels/transcript-messages";
 import { IconArrowUpRight, IconChevronRight } from "@/components/icons";
 import { SidebarToggle } from "@/components/layout/sidebar-toggle";
 import {
@@ -19,7 +20,10 @@ import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { CheckInItem } from "@/lib/api/generated/model";
 import { checkInItemQueryOptions } from "@/lib/check-in-items/queries";
 import { failureSaid } from "@/lib/load-failure";
-import { resolveSuggestionMutationOptions } from "@/lib/proactive";
+import {
+  replyToItemMutationOptions,
+  resolveSuggestionMutationOptions,
+} from "@/lib/proactive";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -40,6 +44,10 @@ export function ItemPage({ itemId }: { itemId: string }) {
   const read = useQuery(checkInItemQueryOptions(itemId));
   const names = useBotNames(read.data);
   const dismiss = useMutation(resolveSuggestionMutationOptions(queryClient));
+  const navigate = useNavigate();
+  const reply = useMutation(replyToItemMutationOptions(queryClient));
+  // Set on the press itself, so a second press before the request is sent finds it taken.
+  const sending = useRef(false);
 
   if (read.error)
     return (
@@ -69,7 +77,35 @@ export function ItemPage({ itemId }: { itemId: string }) {
       : item.status === "superseded"
         ? `${names(item.botId)} cleared this. It no longer needs you.`
         : null;
-  const send = (_text: string) => {};
+  /*
+   * The first reply starts the conversation, and the page goes there: started by the server, its
+   * first turn is already the Bot's. An item already started elsewhere (another device) is answered
+   * with its conversation unstarted: the reply goes there as the person's own message.
+   */
+  const send = (text: string) => {
+    const words = text.trim();
+    if (!words || sending.current) return;
+    sending.current = true;
+    reply.mutate(
+      { id: item.id, reply: words },
+      {
+        onSuccess: (work) => {
+          const conversation = work.conversation;
+          if (!conversation) return;
+          if (!conversation.started) stashFirstMessage(conversation.id, words);
+          void navigate({
+            to: "/channel/$channelId",
+            params: { channelId: conversation.id },
+            replace: true,
+          });
+        },
+        onSettled: () => {
+          sending.current = false;
+        },
+      },
+    );
+  };
+  const replying = reply.isPending ? reply.variables.reply : null;
 
   return (
     <Frame
@@ -92,13 +128,22 @@ export function ItemPage({ itemId }: { itemId: string }) {
       }
       footer={
         open ? (
-          <ItemComposer name={replyName} onSend={(draft) => send(draft.text)} />
+          <ItemComposer
+            error={replying ? null : reply.error}
+            // A refused reply goes back into the box, to send again or change.
+            {...(reply.error && !replying
+              ? { kept: reply.variables?.reply ?? "" }
+              : {})}
+            name={replyName}
+            onSend={(draft) => send(draft.text)}
+            sending={Boolean(replying)}
+          />
         ) : null
       }
     >
       <ItemOrigin item={item} names={names} />
       <ItemMessage item={item} name={replyName} />
-      {open && item.nextSteps?.length ? (
+      {open && !replying && item.nextSteps?.length ? (
         <div className="flex flex-col gap-1.5 pl-9" data-slot="item-steps">
           {item.nextSteps.map((step) => (
             <Button
@@ -113,7 +158,17 @@ export function ItemPage({ itemId }: { itemId: string }) {
           ))}
         </div>
       ) : null}
-      {open ? <ItemThumbs item={item} /> : null}
+      {open && !replying ? <ItemThumbs item={item} /> : null}
+      {replying ? (
+        <div className="flex flex-col items-end gap-1" data-slot="item-reply">
+          <p className="max-w-[80%] rounded-2xl bg-muted px-3 py-2 text-sm [overflow-wrap:anywhere]">
+            {replying}
+          </p>
+          <p className="text-muted-foreground text-xs" role="status">
+            Starting the conversation…
+          </p>
+        </div>
+      ) : null}
       {ended ? (
         <p className="text-muted-foreground text-sm" role="status">
           {ended}
@@ -268,17 +323,33 @@ function ItemThumbs({ item }: { item: CheckInItem }) {
 function ItemComposer({
   name,
   onSend,
+  sending,
+  error,
+  kept,
 }: {
   name: string;
   onSend: (draft: ComposerDraft) => void;
+  sending: boolean;
+  error: Error | null;
+  /** A refused reply, put back in the box. */
+  kept?: string;
 }) {
   return (
     <ComposerColumn>
+      {error ? (
+        <p className="pb-2 text-destructive text-sm" role="alert">
+          {failureSaid(error)}
+        </p>
+      ) : null}
       <Composer
         dictates={false}
+        disabled={sending}
+        // A new box for a refused reply, so it starts with the words that were sent.
+        key={kept ?? ""}
         label={`Reply to ${name}`}
         onSubmit={onSend}
         placeholder={`Reply to ${name}…`}
+        {...(kept ? { initialValue: kept } : {})}
       />
     </ComposerColumn>
   );

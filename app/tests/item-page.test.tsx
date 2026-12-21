@@ -14,6 +14,7 @@ import {
 import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MotionGlobalConfig } from "motion/react";
+import { takeFirstMessage } from "@/components/channels/transcript-messages";
 import { ItemPage } from "@/components/items/item-page";
 import { getGetBotResponseMock } from "@/lib/api/generated/bots/bots.msw";
 import type { CheckInItem } from "@/lib/api/generated/model";
@@ -42,6 +43,8 @@ const CHIEF = {
 };
 
 let item: CheckInItem | undefined;
+/** How the server answers Work on it with a reply: the conversation, or a refusal. */
+let workOn: (() => Response) | undefined;
 /** Every request the page made, as `<METHOD> <path> <body>`. */
 let sent: string[] = [];
 
@@ -105,6 +108,15 @@ beforeAll(() => {
       if (path === `${ORGANIZATION_PATH}/check-in-items/i1` && item)
         return Response.json({ checkInItem: item });
       if (
+        path === `${ORGANIZATION_PATH}/check-in-items/i1/work-on` &&
+        method === "POST" &&
+        workOn
+      ) {
+        // The answer waits a beat, as a server's does, so a second press lands while it is on its way.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return workOn();
+      }
+      if (
         path === `${ORGANIZATION_PATH}/check-in-items/i1/dismiss` &&
         method === "POST" &&
         item
@@ -121,6 +133,7 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   item = undefined;
+  workOn = undefined;
   sent = [];
 });
 afterAll(async () => {
@@ -246,4 +259,86 @@ test("Dismiss hides it, and the page reads as dismissed", async () => {
   await userEvent.click(dismiss);
   await view.findByText("You dismissed this.");
   expect(sent).toContain(`POST ${ORGANIZATION_PATH}/check-in-items/i1/dismiss`);
+});
+
+/** Work on it's answer: the item started, in a conversation of its own. */
+function startedIn(conversationId: string, started: boolean) {
+  return () =>
+    Response.json({
+      checkInItem: {
+        ...(item as CheckInItem),
+        status: "started",
+        conversationId,
+      },
+      task: null,
+      conversation: { id: conversationId, message: "the ask", started },
+    });
+}
+
+const WORK_ON = `POST ${ORGANIZATION_PATH}/check-in-items/i1/work-on`;
+const workOns = () => sent.filter((line) => line.startsWith(WORK_ON));
+
+test("pressing a step sends it as the reply and opens the conversation", async () => {
+  item = found();
+  workOn = startedIn("conv_acme", true);
+  const { view, router } = await open();
+  await userEvent.click(
+    await view.findByRole("button", {
+      name: "Draft a reply saying yes to annual billing",
+    }),
+  );
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/channel/conv_acme"),
+  );
+  expect(workOns()).toEqual([
+    `${WORK_ON} ${JSON.stringify({
+      startInConversation: true,
+      reply: "Draft a reply saying yes to annual billing",
+    })}`,
+  ]);
+  // Started by the server: nothing is left for the conversation to send in the person's name.
+  expect(takeFirstMessage("conv_acme")).toBeNull();
+});
+
+test("a reply the server refuses says why, and offers the replies again", async () => {
+  item = found();
+  workOn = () => problemResponse(409, "Inbox Bot has no runs left today.");
+  const { view, router } = await open();
+  await userEvent.click(
+    await view.findByRole("button", { name: "Ask Sam in Slack first" }),
+  );
+  const alert = await view.findByRole("alert");
+  expect(alert.textContent).toContain("Inbox Bot has no runs left today.");
+  expect(router.state.location.pathname).toBe("/items/i1");
+  expect(
+    view.getByRole("button", { name: "Ask Sam in Slack first" }),
+  ).toBeTruthy();
+});
+
+test("a second press while the first is on its way sends once", async () => {
+  item = found();
+  workOn = startedIn("conv_acme", true);
+  const { view, router } = await open();
+  const step = await view.findByRole("button", {
+    name: "Remind me on Monday",
+  });
+  await userEvent.click(step);
+  if (step.isConnected) await userEvent.click(step);
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/channel/conv_acme"),
+  );
+  expect(workOns()).toHaveLength(1);
+});
+
+test("an item already started is answered started false, and the reply is sent there as the person's message", async () => {
+  item = found();
+  workOn = startedIn("conv_acme", false);
+  const { view, router } = await open();
+  await userEvent.click(
+    await view.findByRole("button", { name: "Remind me on Monday" }),
+  );
+  await waitFor(() =>
+    expect(router.state.location.pathname).toBe("/channel/conv_acme"),
+  );
+  expect(takeFirstMessage("conv_acme")?.text).toBe("Remind me on Monday");
 });

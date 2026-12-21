@@ -298,6 +298,45 @@ export const resolveSuggestion = async (
   return null;
 };
 
+/**
+ * The person's first reply on an item's own page (docs/proactivity.md, "Your Tasks list"): the
+ * server starts the Bot on it in the item's own conversation, the reply on the turn's origin line,
+ * and the item leaves Needs you. Sent only where the server offers it (`useItemConversations`).
+ */
+export const replyToItem = (id: string, reply: string): Promise<ItemWork> =>
+  workOnCheckInItem(
+    organizationId(),
+    id,
+    once(),
+    { startInConversation: true, reply },
+    { fallback: "Couldn't start the conversation. Try again." },
+  );
+
+/**
+ * Reply on an item's page. Once the server has answered, every list that holds the item reads again:
+ * it has left Needs you for its conversation.
+ */
+export const replyToItemMutationOptions = (queryClient: QueryClient) =>
+  mutationOptions({
+    mutationFn: ({ id, reply }: { id: string; reply: string }) =>
+      replyToItem(id, reply),
+    onSuccess: (_work, { id }) => {
+      queryClient.setQueryData<ProactiveSuggestion[]>(
+        proactiveKeys.suggestions,
+        (items) => items?.filter((item) => item.id !== id),
+      );
+      inBackground(
+        settleProactive(queryClient)(),
+        queryClient.invalidateQueries({ queryKey: checkInItemKeys.all }),
+        queryClient.invalidateQueries({ queryKey: taskKeys.all }),
+        queryClient.invalidateQueries({ queryKey: tasksListKeys.all }),
+        queryClient.invalidateQueries({
+          queryKey: botLifecycleKeys.attention,
+        }),
+      );
+    },
+  });
+
 /** A setting's check-ins produce items, so a change to either refreshes both. */
 const settleProactive = (queryClient: QueryClient) => () =>
   Promise.all([
