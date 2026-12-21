@@ -1013,21 +1013,13 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
     }
   }, 120_000);
 
-  test("without the mark, on Windows or in a browser, every corner is where it has always been", async () => {
-    // Measured on main without the mark, so a sidebar that moves outside the desktop fails. Measured
-    // again after the strip was redrawn wider (#2124), which moved its pieces on purpose, and again
-    // when this test first ran in CI: the strip's orb is an `AgentOrb` now, whose sphere sits a pixel
-    // inside its box, and the panel's heading had come to sit a pixel higher on main by then. On the
-    // 15/16 type scale the heading's line is shorter, centred in the same row, so its top is 1px lower.
-    // Then the panel moved into the page's card: 8px clear of the strip and inside the card's 1px
-    // border, so its heading is 9px further right and 1px lower.
-    // Then Admin's and Settings' lists moved into the card too, so Back to app is 1px further in each
-    // way, inside the card's border.
-    const before: Record<string, Awaited<ReturnType<typeof corner>>> = {
+  test("the web and Windows frames line up without the macOS titlebar inset", async () => {
+    // The main app now reaches the window edge. Admin keeps its own inset.
+    const expected: Record<string, Awaited<ReturnType<typeof corner>>> = {
       "app-conversations": {
-        orb: { x: 23, y: 23 },
-        firstSection: { x: 8, y: 64 },
-        heading: { x: 89, y: 22 },
+        orb: { x: 15, y: 15 },
+        firstSection: { x: 0, y: 56 },
+        heading: { x: 72, y: 13 },
         back: null,
       },
       admin: {
@@ -1039,7 +1031,7 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
     };
     for (const [engine, browser] of engines) {
       const seen: Record<string, Awaited<ReturnType<typeof corner>>> = {};
-      for (const name of Object.keys(before)) {
+      for (const name of Object.keys(expected)) {
         const shown = CASES.find((each) => each.name === name) as Case;
         const page = await open(browser, shown, false);
         try {
@@ -1048,20 +1040,6 @@ describe.skipIf(!asked)("the sidebar and the window's buttons", () => {
           await page.close();
         }
       }
-      // WebKit draws the card's border at half a pixel on a 2x screen (`--hairline`), where Chromium
-      // draws a whole one, so the heading inside it sits half a pixel higher and rounds a pixel up.
-      const expected =
-        engine === "webkit"
-          ? {
-              ...before,
-              "app-conversations": {
-                ...(before["app-conversations"] as Awaited<
-                  ReturnType<typeof corner>
-                >),
-                heading: { x: 89, y: 21 },
-              },
-            }
-          : before;
       expect({ engine, seen }).toEqual({ engine, seen: expected });
     }
   }, 120_000);

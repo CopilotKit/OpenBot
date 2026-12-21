@@ -6,9 +6,7 @@ import type { BotAuditKindParameter } from "./botAuditKindParameter";
 import type { BotAuditLimitParameter } from "./botAuditLimitParameter";
 
 export type ListBotAuditLogParams = {
-  /**
-   * Which entries: all, conversations (conversation events only) or changes (changes only).
-   */
+  /** Which entries: all, conversations (conversation events only) or changes (changes only). */
   kind?: BotAuditKindParameter;
   /**
    * How many entries a page holds.

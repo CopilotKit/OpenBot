@@ -41,12 +41,47 @@ import type {
 } from "../model";
 
 import { apiRequest } from "../../request";
-
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
+import { bugReportForm } from "../../bug-report-form";
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -86,48 +121,11 @@ export const createBugReport = async (
   headers: CreateBugReportHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BugReport> => {
-  const formData = new FormData();
-  formData.append(`whatHappened`, createBugReportRequest.whatHappened);
-  if (createBugReportRequest.expected !== undefined) {
-    formData.append(`expected`, createBugReportRequest.expected);
-  }
-  if (createBugReportRequest.pageUrl !== undefined) {
-    formData.append(`pageUrl`, createBugReportRequest.pageUrl);
-  }
-  if (createBugReportRequest.client !== undefined) {
-    formData.append(`client`, JSON.stringify(createBugReportRequest.client));
-  }
-  if (createBugReportRequest.attachments !== undefined) {
-    createBugReportRequest.attachments.forEach((value) =>
-      formData.append(`attachments`, value),
-    );
-  }
-
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
+  const formData = bugReportForm(createBugReportRequest);
   return apiRequest<BugReport>(getCreateBugReportUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
     body: formData,
   });
 };
@@ -206,6 +204,13 @@ export type CreateBugReportMutationVariables = {
 };
 
 /**
+ * Report something that went wrong to CopilotKit, the people who make OpenBot. The report goes to CopilotKit and nowhere else: not to the organization's admins, and not into this OpenBot's own records once it is sent. The answer says where it went (sentTo copilotkit) and its issue there (issue, such as FOR-123). When it can't be sent just now, it is refused with 503 and BUG_REPORTS_UNAVAILABLE, nothing is kept, and the person can send it again.
+ *
+ * The person says what happened (whatHappened) and, if they like, what they expected, and may add up to 3 files: screenshots (PNG, JPEG, WebP or GIF), a PDF, or text (plain text, a log or JSON). A file may be up to 10 MB, and the files together up to 25 MB; a larger one is refused with 413 and PAYLOAD_TOO_LARGE, whose detail names the file. A file's type is read from its bytes, never from its name or the type it was sent as, and a file of any other type is refused with BUG_REPORT_ATTACHMENT_TYPE (415). A picture is sent without its metadata (EXIF, GPS and the like).
+ *
+ * The app sends the page the person was on (pageUrl, its path with no query) and what it knows of itself (client): its version, whether it is the web app or OpenBot Desktop, the browser, and the requests that failed in the last few minutes, by their X-Request-Id. The server adds the rest itself, at the moment the report is made: OpenBot's version and the person's runs in the last 30 minutes and how each ended. None of it is answered back: it is for the people at CopilotKit who look into the report. Nothing secret, nobody's name or email address, and nothing anybody wrote in a conversation goes with it.
+ *
+ * Where whoever runs this OpenBot has switched bug reporting off (getDeployment's bugReports is false), a report is refused with 404 and BUG_REPORTS_OFF, and nothing is sent. A person may report up to 10 bugs an hour; more is refused with 429 and RATE_LIMITED.
  * @summary Report a bug
  */
 export const useCreateBugReport = <
@@ -285,10 +290,22 @@ export const getListBugReportsQueryKey = (
   organizationId: string,
   params?: ListBugReportsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bug-reports`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listBugReports>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BugReportsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListBugReportsQueryOptions = <
@@ -330,7 +347,13 @@ export const getListBugReportsQueryOptions = <
     Awaited<ReturnType<typeof listBugReports>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBugReports>>,
+      TError
+    >;
+  };
 };
 
 export type ListBugReportsQueryResult = NonNullable<
@@ -346,6 +369,13 @@ export type ListBugReportsQueryError =
   | BugReportsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Deprecated: a report goes to CopilotKit and OpenBot doesn't keep it, so there is nothing to list. Kept for apps from before 1.2.14, which show Your bug reports and Admin, Bug reports. It answers an empty list (bugReports empty, nextCursor null). The answer to createBugReport says where a report went and its issue.
+ *
+ * Before 1.2.14: the caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list. With search, only the reports that match, newest first; a cursor is read only with the search it was given with.
+ * @deprecated
+ * @summary List bug reports (deprecated)
+ */
 export function useListBugReports<
   TData = Awaited<ReturnType<typeof listBugReports>>,
   TError =
@@ -376,8 +406,19 @@ export function useListBugReports<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBugReports>>,
+    TError
+  >;
 };
+/**
+ * Deprecated: a report goes to CopilotKit and OpenBot doesn't keep it, so there is nothing to list. Kept for apps from before 1.2.14, which show Your bug reports and Admin, Bug reports. It answers an empty list (bugReports empty, nextCursor null). The answer to createBugReport says where a report went and its issue.
+ *
+ * Before 1.2.14: the caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list. With search, only the reports that match, newest first; a cursor is read only with the search it was given with.
+ * @deprecated
+ * @summary List bug reports (deprecated)
+ */
 export function useListBugReports<
   TData = Awaited<ReturnType<typeof listBugReports>>,
   TError =
@@ -408,37 +449,19 @@ export function useListBugReports<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListBugReports<
-  TData = Awaited<ReturnType<typeof listBugReports>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | BugReportsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListBugReportsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listBugReports>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBugReports>>,
+    TError
+  >;
 };
 /**
+ * Deprecated: a report goes to CopilotKit and OpenBot doesn't keep it, so there is nothing to list. Kept for apps from before 1.2.14, which show Your bug reports and Admin, Bug reports. It answers an empty list (bugReports empty, nextCursor null). The answer to createBugReport says where a report went and its issue.
+ *
+ * Before 1.2.14: the caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list. With search, only the reports that match, newest first; a cursor is read only with the search it was given with.
  * @deprecated
  * @summary List bug reports (deprecated)
  */
-
 export function useListBugReports<
   TData = Awaited<ReturnType<typeof listBugReports>>,
   TError =
@@ -461,7 +484,46 @@ export function useListBugReports<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBugReports>>,
+    TError
+  >;
+};
+/**
+ * Deprecated: a report goes to CopilotKit and OpenBot doesn't keep it, so there is nothing to list. Kept for apps from before 1.2.14, which show Your bug reports and Admin, Bug reports. It answers an empty list (bugReports empty, nextCursor null). The answer to createBugReport says where a report went and its issue.
+ *
+ * Before 1.2.14: the caller's own reports, newest first, each with its status, so a person can see where each one stands. An admin may ask for every report in the organization with scope=organization; anybody else is refused that with 403. A missing cursor starts at the newest, and nextCursor null ends the list. With search, only the reports that match, newest first; a cursor is read only with the search it was given with.
+ * @deprecated
+ * @summary List bug reports (deprecated)
+ */
+export function useListBugReports<
+  TData = Awaited<ReturnType<typeof listBugReports>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BugReportsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListBugReportsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof listBugReports>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBugReports>>,
+    TError
+  >;
 } {
   const queryOptions = getListBugReportsQueryOptions(
     organizationId,
@@ -472,7 +534,13 @@ export function useListBugReports<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBugReports>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -506,9 +574,21 @@ export const getGetBugReportQueryKey = (
   organizationId: string,
   reportId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bug-reports/${reportId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBugReport>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BugReportNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BugReportsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBugReportQueryOptions = <
@@ -554,7 +634,13 @@ export const getGetBugReportQueryOptions = <
     Awaited<ReturnType<typeof getBugReport>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBugReport>>,
+      TError
+    >;
+  };
 };
 
 export type GetBugReportQueryResult = NonNullable<
@@ -570,6 +656,13 @@ export type GetBugReportQueryError =
   | BugReportsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Deprecated: a report goes to CopilotKit and OpenBot doesn't keep it, so there is nothing to read. Kept for apps from before 1.2.14. It answers 404 with BUG_REPORT_NOT_FOUND. The answer to createBugReport says where a report went and its issue.
+ *
+ * Before 1.2.14: one report, what the person wrote, its status and its files. Only the person who made it and the organization's admins can read it; to anybody else it is not found, the same answer as a report that does not exist.
+ * @deprecated
+ * @summary Read a bug report (deprecated)
+ */
 export function useGetBugReport<
   TData = Awaited<ReturnType<typeof getBugReport>>,
   TError =
@@ -600,8 +693,15 @@ export function useGetBugReport<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBugReport>>, TError>;
 };
+/**
+ * Deprecated: a report goes to CopilotKit and OpenBot doesn't keep it, so there is nothing to read. Kept for apps from before 1.2.14. It answers 404 with BUG_REPORT_NOT_FOUND. The answer to createBugReport says where a report went and its issue.
+ *
+ * Before 1.2.14: one report, what the person wrote, its status and its files. Only the person who made it and the organization's admins can read it; to anybody else it is not found, the same answer as a report that does not exist.
+ * @deprecated
+ * @summary Read a bug report (deprecated)
+ */
 export function useGetBugReport<
   TData = Awaited<ReturnType<typeof getBugReport>>,
   TError =
@@ -632,37 +732,15 @@ export function useGetBugReport<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBugReport<
-  TData = Awaited<ReturnType<typeof getBugReport>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | BugReportNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | BugReportsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  reportId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getBugReport>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBugReport>>, TError>;
 };
 /**
+ * Deprecated: a report goes to CopilotKit and OpenBot doesn't keep it, so there is nothing to read. Kept for apps from before 1.2.14. It answers 404 with BUG_REPORT_NOT_FOUND. The answer to createBugReport says where a report went and its issue.
+ *
+ * Before 1.2.14: one report, what the person wrote, its status and its files. Only the person who made it and the organization's admins can read it; to anybody else it is not found, the same answer as a report that does not exist.
  * @deprecated
  * @summary Read a bug report (deprecated)
  */
-
 export function useGetBugReport<
   TData = Awaited<ReturnType<typeof getBugReport>>,
   TError =
@@ -685,7 +763,38 @@ export function useGetBugReport<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBugReport>>, TError>;
+};
+/**
+ * Deprecated: a report goes to CopilotKit and OpenBot doesn't keep it, so there is nothing to read. Kept for apps from before 1.2.14. It answers 404 with BUG_REPORT_NOT_FOUND. The answer to createBugReport says where a report went and its issue.
+ *
+ * Before 1.2.14: one report, what the person wrote, its status and its files. Only the person who made it and the organization's admins can read it; to anybody else it is not found, the same answer as a report that does not exist.
+ * @deprecated
+ * @summary Read a bug report (deprecated)
+ */
+export function useGetBugReport<
+  TData = Awaited<ReturnType<typeof getBugReport>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BugReportNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BugReportsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  reportId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBugReport>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBugReport>>, TError>;
 } {
   const queryOptions = getGetBugReportQueryOptions(
     organizationId,
@@ -696,7 +805,13 @@ export function useGetBugReport<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBugReport>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -736,9 +851,21 @@ export const getDownloadBugReportAttachmentQueryKey = (
   reportId: string,
   attachmentId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bug-reports/${reportId}/attachments/${attachmentId}`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof downloadBugReportAttachment>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BugReportNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BugReportsUnavailableResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getDownloadBugReportAttachmentQueryOptions = <
@@ -800,7 +927,13 @@ export const getDownloadBugReportAttachmentQueryOptions = <
     Awaited<ReturnType<typeof downloadBugReportAttachment>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof downloadBugReportAttachment>>,
+      TError
+    >;
+  };
 };
 
 export type DownloadBugReportAttachmentQueryResult = NonNullable<
@@ -816,6 +949,13 @@ export type DownloadBugReportAttachmentQueryError =
   | BugReportsUnavailableResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Deprecated: a report and its files go to CopilotKit and OpenBot doesn't keep them, so there is nothing to download. Kept for apps from before 1.2.14. It answers 404 with BUG_REPORT_NOT_FOUND.
+ *
+ * Before 1.2.14: the bytes of a file added to a report, as it was stored (a picture without its metadata), always as a download: Content-Disposition attachment, X-Content-Type-Options nosniff and a sandboxing Content-Security-Policy, so a browser never shows it as a page. Only the person who made the report and the organization's admins can download it; to anybody else it is not found.
+ * @deprecated
+ * @summary Download a file of a bug report (deprecated)
+ */
 export function useDownloadBugReportAttachment<
   TData = Awaited<ReturnType<typeof downloadBugReportAttachment>>,
   TError =
@@ -851,8 +991,19 @@ export function useDownloadBugReportAttachment<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadBugReportAttachment>>,
+    TError
+  >;
 };
+/**
+ * Deprecated: a report and its files go to CopilotKit and OpenBot doesn't keep them, so there is nothing to download. Kept for apps from before 1.2.14. It answers 404 with BUG_REPORT_NOT_FOUND.
+ *
+ * Before 1.2.14: the bytes of a file added to a report, as it was stored (a picture without its metadata), always as a download: Content-Disposition attachment, X-Content-Type-Options nosniff and a sandboxing Content-Security-Policy, so a browser never shows it as a page. Only the person who made the report and the organization's admins can download it; to anybody else it is not found.
+ * @deprecated
+ * @summary Download a file of a bug report (deprecated)
+ */
 export function useDownloadBugReportAttachment<
   TData = Awaited<ReturnType<typeof downloadBugReportAttachment>>,
   TError =
@@ -888,42 +1039,19 @@ export function useDownloadBugReportAttachment<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useDownloadBugReportAttachment<
-  TData = Awaited<ReturnType<typeof downloadBugReportAttachment>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | BugReportNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | BugReportsUnavailableResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  reportId: string,
-  attachmentId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof downloadBugReportAttachment>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadBugReportAttachment>>,
+    TError
+  >;
 };
 /**
+ * Deprecated: a report and its files go to CopilotKit and OpenBot doesn't keep them, so there is nothing to download. Kept for apps from before 1.2.14. It answers 404 with BUG_REPORT_NOT_FOUND.
+ *
+ * Before 1.2.14: the bytes of a file added to a report, as it was stored (a picture without its metadata), always as a download: Content-Disposition attachment, X-Content-Type-Options nosniff and a sandboxing Content-Security-Policy, so a browser never shows it as a page. Only the person who made the report and the organization's admins can download it; to anybody else it is not found.
  * @deprecated
  * @summary Download a file of a bug report (deprecated)
  */
-
 export function useDownloadBugReportAttachment<
   TData = Awaited<ReturnType<typeof downloadBugReportAttachment>>,
   TError =
@@ -951,7 +1079,51 @@ export function useDownloadBugReportAttachment<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadBugReportAttachment>>,
+    TError
+  >;
+};
+/**
+ * Deprecated: a report and its files go to CopilotKit and OpenBot doesn't keep them, so there is nothing to download. Kept for apps from before 1.2.14. It answers 404 with BUG_REPORT_NOT_FOUND.
+ *
+ * Before 1.2.14: the bytes of a file added to a report, as it was stored (a picture without its metadata), always as a download: Content-Disposition attachment, X-Content-Type-Options nosniff and a sandboxing Content-Security-Policy, so a browser never shows it as a page. Only the person who made the report and the organization's admins can download it; to anybody else it is not found.
+ * @deprecated
+ * @summary Download a file of a bug report (deprecated)
+ */
+export function useDownloadBugReportAttachment<
+  TData = Awaited<ReturnType<typeof downloadBugReportAttachment>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | BugReportNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | BugReportsUnavailableResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  reportId: string,
+  attachmentId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof downloadBugReportAttachment>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof downloadBugReportAttachment>>,
+    TError
+  >;
 } {
   const queryOptions = getDownloadBugReportAttachmentQueryOptions(
     organizationId,
@@ -963,7 +1135,13 @@ export function useDownloadBugReportAttachment<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof downloadBugReportAttachment>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

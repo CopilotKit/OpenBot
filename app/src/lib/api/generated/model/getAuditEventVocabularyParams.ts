@@ -5,9 +5,7 @@ import type { AuditVocabularyOmitParameter } from "./auditVocabularyOmitParamete
 import type { AuditVocabularySinceParameter } from "./auditVocabularySinceParameter";
 
 export type GetAuditEventVocabularyParams = {
-  /**
-   * Count the tools' calls and the rules' refusals only from the events after this moment, and add only the rules that refused something since then. Leaving it out counts the whole trail, as before.
-   */
+  /** Count the tools' calls and the rules' refusals only from the events after this moment, and add only the rules that refused something since then. Leaving it out counts the whole trail, as before. */
   since?: AuditVocabularySinceParameter;
   /**
    * Lists to leave out, separated by commas: bots, people. Each comes back as an empty list and is not read. A value outside those is ignored. Leaving it out lists both, as before.

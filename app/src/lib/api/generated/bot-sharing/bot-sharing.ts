@@ -45,11 +45,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -92,9 +126,20 @@ export const getGetBotSharingQueryKey = (
   organizationId: string,
   botId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/sharing`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotSharing>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotSharingForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotSharingQueryOptions = <
@@ -139,7 +184,13 @@ export const getGetBotSharingQueryOptions = <
     Awaited<ReturnType<typeof getBotSharing>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotSharing>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotSharingQueryResult = NonNullable<
@@ -154,6 +205,10 @@ export type GetBotSharingQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return whether the Bot shares its conversations and what it learns with the people it is shared with, the level everyone with access gets and whether that applies to everyone or only to some, and the level of each person and team set on their own. A person or team with no level of their own takes the Bot-wide one. Only someone who may manage the Bot's access may read it (its owner, a Bot admin of it, or an admin of the organization). Answers 403 BOT_ADMIN_OFF where getDeployment doesn't say botAdmin.
+ * @summary Read a Bot's sharing
+ */
 export function useGetBotSharing<
   TData = Awaited<ReturnType<typeof getBotSharing>>,
   TError =
@@ -183,8 +238,16 @@ export function useGetBotSharing<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotSharing>>,
+    TError
+  >;
 };
+/**
+ * Return whether the Bot shares its conversations and what it learns with the people it is shared with, the level everyone with access gets and whether that applies to everyone or only to some, and the level of each person and team set on their own. A person or team with no level of their own takes the Bot-wide one. Only someone who may manage the Bot's access may read it (its owner, a Bot admin of it, or an admin of the organization). Answers 403 BOT_ADMIN_OFF where getDeployment doesn't say botAdmin.
+ * @summary Read a Bot's sharing
+ */
 export function useGetBotSharing<
   TData = Awaited<ReturnType<typeof getBotSharing>>,
   TError =
@@ -214,35 +277,16 @@ export function useGetBotSharing<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotSharing<
-  TData = Awaited<ReturnType<typeof getBotSharing>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotSharingForbiddenResponse
-    | BotNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getBotSharing>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotSharing>>,
+    TError
+  >;
 };
 /**
+ * Return whether the Bot shares its conversations and what it learns with the people it is shared with, the level everyone with access gets and whether that applies to everyone or only to some, and the level of each person and team set on their own. A person or team with no level of their own takes the Bot-wide one. Only someone who may manage the Bot's access may read it (its owner, a Bot admin of it, or an admin of the organization). Answers 403 BOT_ADMIN_OFF where getDeployment doesn't say botAdmin.
  * @summary Read a Bot's sharing
  */
-
 export function useGetBotSharing<
   TData = Awaited<ReturnType<typeof getBotSharing>>,
   TError =
@@ -264,7 +308,42 @@ export function useGetBotSharing<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotSharing>>,
+    TError
+  >;
+};
+/**
+ * Return whether the Bot shares its conversations and what it learns with the people it is shared with, the level everyone with access gets and whether that applies to everyone or only to some, and the level of each person and team set on their own. A person or team with no level of their own takes the Bot-wide one. Only someone who may manage the Bot's access may read it (its owner, a Bot admin of it, or an admin of the organization). Answers 403 BOT_ADMIN_OFF where getDeployment doesn't say botAdmin.
+ * @summary Read a Bot's sharing
+ */
+export function useGetBotSharing<
+  TData = Awaited<ReturnType<typeof getBotSharing>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotSharingForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getBotSharing>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotSharing>>,
+    TError
+  >;
 } {
   const queryOptions = getGetBotSharingQueryOptions(
     organizationId,
@@ -275,7 +354,13 @@ export function useGetBotSharing<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotSharing>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -298,35 +383,14 @@ export const updateBotSharing = async (
   headers: UpdateBotSharingHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotSharing> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotSharing>(getUpdateBotSharingUrl(organizationId, botId), {
     ...options,
     method: "PATCH",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(botSharingChange),
   });
 };
@@ -407,6 +471,7 @@ export type UpdateBotSharingMutationVariables = {
 };
 
 /**
+ * Turn Share conversations or Share learning on or off, choose whether the Bot-wide conversation level applies to everyone with access or only to some, and set that level. Fields left out stay as they are. Turning Share conversations on never shares a conversation started before: only shared conversations started with the Bot while it is on reach its audience, and a person's private chats never do. Turning it off takes everyone who came in through the Bot's audience out of those conversations at once. When the change lets the caller read conversations they couldn't read before, it is recorded as such on the audit trail and the people whose conversations it opens are told, with the caller named. Only someone who may manage the Bot's access may change it. Recorded on the audit trail.
  * @summary Change a Bot's sharing
  */
 export const useUpdateBotSharing = <
@@ -461,27 +526,6 @@ export const replaceBotSharingPrincipal = async (
   headers: ReplaceBotSharingPrincipalHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<BotSharing> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<BotSharing>(
     getReplaceBotSharingPrincipalUrl(
       organizationId,
@@ -492,11 +536,11 @@ export const replaceBotSharingPrincipal = async (
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(botSharingPrincipalChange),
     },
   );
@@ -583,6 +627,7 @@ export type ReplaceBotSharingPrincipalMutationVariables = {
 };
 
 /**
+ * Set the conversation level of one person or team on the Bot (No access, Read, or Read and reply), and whether they teach the Bot through their own use and benefit from what it learned. Fields left out stay as they are; null for conversationLevel takes the Bot-wide level again. A person's level is the highest of their own and their teams'. Lowering someone takes them out of, or down to read only in, the conversations they came into through the Bot's audience, at once. A person or team outside the organization is not found. When the change lets the caller read conversations they couldn't before, it is recorded as such on the audit trail and the people whose conversations it opens are told, with the caller named. Only someone who may manage the Bot's access may change it. Recorded on the audit trail.
  * @summary Set one person's or team's sharing on a Bot
  */
 export const useReplaceBotSharingPrincipal = <
@@ -662,10 +707,21 @@ export const getListBotSharedConversationsQueryKey = (
   botId: string,
   params?: ListBotSharedConversationsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bots/${botId}/shared-conversations`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listBotSharedConversations>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotSharingForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListBotSharedConversationsQueryOptions = <
@@ -720,7 +776,13 @@ export const getListBotSharedConversationsQueryOptions = <
     Awaited<ReturnType<typeof listBotSharedConversations>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotSharedConversations>>,
+      TError
+    >;
+  };
 };
 
 export type ListBotSharedConversationsQueryResult = NonNullable<
@@ -735,6 +797,10 @@ export type ListBotSharedConversationsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the shared conversations started with the Bot while it shared its conversations, newest first, that the caller may open as someone it is shared with: none when Share conversations is off, a conversation's starter marked it private, or the caller's level is No access. Each says whether the caller is in it already and what they may do there. A person's private chats with the Bot are never listed. Answers 403 BOT_ADMIN_OFF where getDeployment doesn't say botAdmin.
+ * @summary List the conversations a Bot shares with the caller
+ */
 export function useListBotSharedConversations<
   TData = Awaited<ReturnType<typeof listBotSharedConversations>>,
   TError =
@@ -769,8 +835,16 @@ export function useListBotSharedConversations<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotSharedConversations>>,
+    TError
+  >;
 };
+/**
+ * Return the shared conversations started with the Bot while it shared its conversations, newest first, that the caller may open as someone it is shared with: none when Share conversations is off, a conversation's starter marked it private, or the caller's level is No access. Each says whether the caller is in it already and what they may do there. A person's private chats with the Bot are never listed. Answers 403 BOT_ADMIN_OFF where getDeployment doesn't say botAdmin.
+ * @summary List the conversations a Bot shares with the caller
+ */
 export function useListBotSharedConversations<
   TData = Awaited<ReturnType<typeof listBotSharedConversations>>,
   TError =
@@ -805,40 +879,16 @@ export function useListBotSharedConversations<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListBotSharedConversations<
-  TData = Awaited<ReturnType<typeof listBotSharedConversations>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotSharingForbiddenResponse
-    | BotNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  botId: string,
-  params?: ListBotSharedConversationsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listBotSharedConversations>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotSharedConversations>>,
+    TError
+  >;
 };
 /**
+ * Return the shared conversations started with the Bot while it shared its conversations, newest first, that the caller may open as someone it is shared with: none when Share conversations is off, a conversation's starter marked it private, or the caller's level is No access. Each says whether the caller is in it already and what they may do there. A person's private chats with the Bot are never listed. Answers 403 BOT_ADMIN_OFF where getDeployment doesn't say botAdmin.
  * @summary List the conversations a Bot shares with the caller
  */
-
 export function useListBotSharedConversations<
   TData = Awaited<ReturnType<typeof listBotSharedConversations>>,
   TError =
@@ -865,7 +915,47 @@ export function useListBotSharedConversations<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotSharedConversations>>,
+    TError
+  >;
+};
+/**
+ * Return the shared conversations started with the Bot while it shared its conversations, newest first, that the caller may open as someone it is shared with: none when Share conversations is off, a conversation's starter marked it private, or the caller's level is No access. Each says whether the caller is in it already and what they may do there. A person's private chats with the Bot are never listed. Answers 403 BOT_ADMIN_OFF where getDeployment doesn't say botAdmin.
+ * @summary List the conversations a Bot shares with the caller
+ */
+export function useListBotSharedConversations<
+  TData = Awaited<ReturnType<typeof listBotSharedConversations>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotSharingForbiddenResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  botId: string,
+  params?: ListBotSharedConversationsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listBotSharedConversations>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listBotSharedConversations>>,
+    TError
+  >;
 } {
   const queryOptions = getListBotSharedConversationsQueryOptions(
     organizationId,
@@ -877,7 +967,13 @@ export function useListBotSharedConversations<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listBotSharedConversations>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -899,33 +995,12 @@ export const joinSharedConversation = async (
   headers: JoinSharedConversationHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<JoinedSharedConversation> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<JoinedSharedConversation>(
     getJoinSharedConversationUrl(organizationId, conversationId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1004,6 +1079,7 @@ export type JoinSharedConversationMutationVariables = {
 };
 
 /**
+ * Join a shared conversation that one of its Bots shares with the caller (listBotSharedConversations), at the caller's level: Read joins it read only, so they read every message live but can't post, reply, add anyone or answer a Bot; Read and reply joins it as any member. Everyone in it sees them join. Joining one already joined changes nothing. A conversation the caller may not open this way is not found. Answers 403 BOT_ADMIN_OFF where getDeployment doesn't say botAdmin.
  * @summary Join a conversation a Bot shares with the caller
  */
 export const useJoinSharedConversation = <
@@ -1057,37 +1133,16 @@ export const setConversationAudience = async (
   headers: SetConversationAudienceHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ConversationAudience> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ConversationAudience>(
     getSetConversationAudienceUrl(organizationId, conversationId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(conversationAudienceChange),
     },
   );
@@ -1169,6 +1224,7 @@ export type SetConversationAudienceMutationVariables = {
 };
 
 /**
+ * Mark a shared conversation private, so no Bot shares it with its audience and everyone who came in that way is taken out at once, or share it again with the audience of the Bots it was started with. People added to it by name stay either way. Only a conversation started while one of its Bots shared its conversations can be shared this way; a private chat never can. Only the person who started it may change it. Recorded on the audit trail. Answers 403 BOT_ADMIN_OFF where getDeployment doesn't say botAdmin.
  * @summary Keep a shared conversation private, or share it again
  */
 export const useSetConversationAudience = <

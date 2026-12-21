@@ -6,9 +6,7 @@ import type { LimitParameter } from "./limitParameter";
 import type { ListArtifactCommentThreadsStatus } from "./listArtifactCommentThreadsStatus";
 
 export type ListArtifactCommentThreadsParams = {
-  /**
-   * Which threads to list. open by default.
-   */
+  /** Which threads to list. open by default. */
   status?: ListArtifactCommentThreadsStatus;
   /**
    * Most items in one page.

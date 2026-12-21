@@ -12,6 +12,11 @@ namespace `openbot-system` (`management.enabled`, on by default). The OpenBot se
 connect the install by itself, with its CopilotKit licence, when it starts, and again every hour
 until it is connected. Either way there is nothing to install: the agent finishes by itself.
 
+If CopilotKit's service can't be reached, OpenBot asks again after a minute, then waits twice as
+long each time, up to an hour. If the service refuses the licence (it isn't valid, or it doesn't
+include managed updates), asking again wouldn't change the answer, so OpenBot stops asking. It asks
+again when it restarts, for example with a new licence, or when an admin presses Connect.
+
 Whether an admin approves the install first depends on the OpenBot server's version:
 
 - **A server that asks for approval.** A licence alone connects nothing: an admin of the
@@ -31,7 +36,8 @@ It never connects:
   release of its own (the chart refuses the agent inside the product release there, so set
   `management.agent.enabled=false`), and its admins are not offered Managed updates;
 - without a licence (`COPILOTKIT_LICENSE_TOKEN`, the chart's `secrets.licenseToken`), or with one
-  that isn't a team licence: the service refuses it and nothing connects;
+  that isn't a team licence: the service refuses it, nothing connects, and OpenBot stops asking
+  until it restarts;
 - once you opt out with `management.enabled=false`, or an admin presses Disconnect (see
   [Turning it off](#turning-it-off)).
 
@@ -129,7 +135,7 @@ these states:
 | **Connecting** | OpenBot is connecting. After a code was approved, it says so. The page updates itself. | Stop. OpenBot then doesn't try again by itself. |
 | **Connected** | Status (Connected, or Not reporting when the agent has gone quiet), last heartbeat, agent version, whether upgrades are on or not set up (with a link to this page), the maintenance window, and the install id. | Disconnect, under Turn off managed updates. |
 | **Turned off** | An admin disconnected or stopped, or, on a server that asks for approval, declined the code at CopilotKit's page. OpenBot doesn't connect by itself. | Connect, to turn managed updates back on. |
-| **Not in your licence** | The licence doesn't include managed updates. | Get in touch with CopilotKit. |
+| **Not in your licence** | The licence doesn't include managed updates. OpenBot doesn't ask again by itself until it restarts. | Get in touch with CopilotKit. |
 
 With `management.enabled=false`, Connect takes two steps instead: **Step 1 of 2: approve the code**,
 at CopilotKit's page, signed in as an admin of the organization your licence belongs to, then **Step
