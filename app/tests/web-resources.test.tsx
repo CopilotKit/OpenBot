@@ -143,6 +143,16 @@ describe("CSS loads nothing from another host", () => {
     expect(leaks).toEqual([]);
   });
 
+  test("a name after # or @ is not read as a function", () => {
+    const leaks = [
+      'fill:#url(a/*b) " */ );background-image:url(https://a.example/x);--y:" "',
+      'fill:#url(a/*b) url("*/ );background-image:url(https://a.example/x);--y:(")',
+      'fill:@url(a/*b) " */ );background-image:url(https://a.example/x);--y:" "',
+      'fill:\0url(a/*b) " */ );background-image:url(https://a.example/x);--y:" "',
+    ].filter((css) => cssWithoutOutsideLoads(css, own).includes("a.example"));
+    expect(leaks).toEqual([]);
+  });
+
   test("a url() the browser reads as broken is written as none", () => {
     for (const css of [
       "fill:url(/a'b)",

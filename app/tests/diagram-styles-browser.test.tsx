@@ -100,6 +100,11 @@ async function open(
       });
     return route.fulfill({ status: 404, body: "" });
   });
+  // The half-written interface's own picture, the last thing in its frame: its CSS has been read.
+  const framed =
+    fixture === "pictures"
+      ? page.waitForRequest(`${ORIGIN}/own-frame.png`)
+      : undefined;
   await page.goto(`${ORIGIN}/`);
   await page
     .getByRole("heading", { name: FIXTURES[fixture].heading })
@@ -110,6 +115,7 @@ async function open(
     FIXTURES[fixture].rects,
     { timeout: 20_000 },
   );
+  await framed;
   await still(page);
   return { page, outside, ours, errors };
 }
@@ -283,6 +289,7 @@ describe.skipIf(!asked)("a Bot's SVG names only pictures of ours", () => {
         expect(seen.data).toContain("data:image/gif");
         expect([...new Set(ours)].sort()).toEqual([
           `${ORIGIN}/own-fade.png`,
+          `${ORIGIN}/own-frame.png`,
           `${ORIGIN}/own-set.png`,
           `${ORIGIN}/own-url.png`,
         ]);

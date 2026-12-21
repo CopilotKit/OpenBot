@@ -2,13 +2,15 @@ import { createRoot } from "react-dom/client";
 import { ArtifactKindView } from "@/components/artifacts/kinds";
 import { sanitizeMermaidSvg } from "@/components/artifacts/kinds/sanitize";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { previewMarkup } from "@/lib/copilot/sandboxed-frame";
 
 /**
  * SVG diagrams that name a picture from another host in a way only the browser puts together, for
  * diagram-styles-browser.test.tsx: a custom property inside `image-set()` and the like, in a
  * stylesheet, a presentation attribute and a Mermaid `style` attribute, and an address in a `url()`
  * written so that it doesn't read as one. Each asks `outside.test` for its own name. "Ours" is a
- * diagram with this OpenBot's own pictures and custom properties, which draws as written.
+ * diagram with this OpenBot's own pictures and custom properties, which draws as written. Beside them,
+ * a half-written interface, whose CSS the same filter reads and no browser reads again.
  */
 
 const OUT = "https://outside.test";
@@ -115,12 +117,30 @@ const MERMAID_STYLE = sanitizeMermaidSvg(
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" width="40" height="40" style="--u:'${OUT}/mermaid-style.png';background-image:image-set(var(--u) 1x)">${RECT}</svg>`,
 );
 
+/** A word after `#` or `@` is part of that name, not a function, so what is in it is plain CSS. */
+const NAMES: Record<string, string> = {
+  "name-hash": `fill:#url(a/*b) " */ );background-image:url(${OUT}/name-hash.png);--y:" "`,
+  "name-string": `fill:#url(a/*b) url("*/ );background-image:url(${OUT}/name-string.png);--y:(")`,
+  "name-at": `fill:@url(a/*b) " */ );background-image:url(${OUT}/name-at.png);--y:" "`,
+};
+const HALF_WRITTEN = previewMarkup(
+  `<p>Half written</p>${Object.values(NAMES)
+    .map((style) => `<div style='${style}'>part</div>`)
+    .join("")}<div style="background-image:url(/own-frame.png)">ours</div>`,
+);
+
 const root = document.getElementById("root");
 if (root)
   createRoot(root).render(
     <TooltipProvider>
       <main>
         <h1>Diagram pictures</h1>
+        {/* Same origin, so Playwright sees what it asks for in Chromium too. No script runs. */}
+        <iframe
+          sandbox="allow-same-origin"
+          srcDoc={HALF_WRITTEN}
+          title="Half written"
+        />
         {Object.entries({ ...DIAGRAMS, Ours: OURS }).map(([name, source]) => (
           <section aria-label={name} key={name}>
             <ArtifactKindView
