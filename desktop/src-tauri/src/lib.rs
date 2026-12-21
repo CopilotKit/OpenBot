@@ -22,6 +22,8 @@ pub mod early_images;
 pub mod engine;
 pub mod engine_versions;
 pub mod env;
+#[cfg(unix)]
+pub mod folder_share;
 pub mod harness;
 pub mod host_access;
 pub mod image_mirror;
