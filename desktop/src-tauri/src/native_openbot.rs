@@ -789,11 +789,11 @@ mod model_parity_tests {
 
     /**
     What OpenBot's server does with the environment it starts with, as its own code decides it
-    (`server/src/ai-connection/connections.ts`: `importFromEnvironment`, `connectionInEnvironment`,
-    `readiness`; `this-computer-sign-in.ts`: `heldPlan`): the connection the environment names is
-    taken over the one the server keeps only when the setup window chose it later
-    (`OPENBOT_AI_CONNECTION_CHOSEN_AT`), and only when the environment holds all of it. Then it is
-    ready, and the app's onboarding (`steps.ts`, `aiStepFor`) does not ask to connect AI again.
+    (its import of the connection from the environment, and its readiness check): the connection
+    the environment names is taken over the one the server keeps only when the setup window chose
+    it later (`OPENBOT_AI_CONNECTION_CHOSEN_AT`), and only when the environment holds all of it.
+    Then it is ready, and the app's onboarding (`steps.ts`, `aiStepFor`) does not ask to connect AI
+    again.
     */
     fn server_takes(env: &BTreeMap<String, String>, named: &str) -> Result<(), String> {
         let value = |key: &str| env.get(key).map(String::as_str).unwrap_or_default();
