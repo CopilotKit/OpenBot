@@ -11,10 +11,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
+  Outlet,
   RouterProvider,
 } from "@tanstack/react-router";
 import { cleanup, render, waitFor } from "@testing-library/react";
+import { BotAdminFrame } from "@/components/bot-admin/layout";
+import { PageShell } from "@/components/layout/page-shell";
 import { SettingsPageRows } from "@/components/settings/settings-pages";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
@@ -139,6 +143,63 @@ describe("Settings' rows in the phone app's shell", () => {
       expect(view.container.querySelectorAll("a")).toHaveLength(0);
     } finally {
       restore();
+    }
+  });
+});
+
+/**
+ * Bot admin for an organization admin, who reaches it from Admin's first page (its Bots row). In a
+ * browser its pages sit in Admin's frame, sidebar and strip beside them (2026-12-21). In the shell
+ * that frame put "Show sidebar" beside the page's Back, and the web's own navigation behind it.
+ */
+describe("Bot admin in the phone app's shell, for an organization admin", () => {
+  test("the page alone: no sidebar to show, and Back leads to Admin", async () => {
+    inShell(true);
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    client.setQueryData(authKeys.currentUser(), {
+      id: "u1",
+      email: "ada@example.com",
+      name: "Ada",
+      role: "admin",
+    });
+    client.setQueryData(deploymentKeys.capabilities(), {
+      edition: "team",
+      hostedSignIn: false,
+    });
+    const calls = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response("{}", { status: 404 })) as unknown as typeof fetch;
+    const rootRoute = createRootRoute({ component: () => <Outlet /> });
+    const frame = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/bot-admin",
+      component: BotAdminFrame,
+    });
+    const home = createRoute({
+      getParentRoute: () => frame,
+      path: "/",
+      component: () => <PageShell title="Bot admin">Every Bot</PageShell>,
+    });
+    const router = createRouter({
+      routeTree: rootRoute.addChildren([frame.addChildren([home])]),
+      history: createMemoryHistory({ initialEntries: ["/bot-admin"] }),
+    });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router as never} />
+      </QueryClientProvider>,
+    );
+    try {
+      expect(await view.findByText("Every Bot")).toBeTruthy();
+      // Back is drawn as a button that is a link.
+      const back = (await view.findByText("Admin")).closest("a");
+      expect(back?.getAttribute("href")).toBe("/admin");
+      expect(view.queryByLabelText("Show sidebar")).toBeNull();
+      expect(view.container.querySelector('[data-slot="sidebar"]')).toBeNull();
+    } finally {
+      globalThis.fetch = calls;
     }
   });
 });
