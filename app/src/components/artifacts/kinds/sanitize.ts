@@ -255,13 +255,30 @@ export function sanitizeHtml(html: string, options?: SanitizeOptions): string {
 /** An SVG made safe, and how many addresses from another host it held back. */
 export type SanitizedSvg = { svg: string; held: number };
 
-/** The rules a diagram's own stylesheet may keep: style rules, and the conditions around them. */
+/**
+ * The rules a diagram's own stylesheet may keep, at any depth: style rules (and the declarations
+ * nested in them), and the conditions around them. Every other rule names something the whole page
+ * shares, or reaches past the diagram: a font (`@font-face`), an animation (`@keyframes`), a
+ * property, a layer, a counter style, a fallback position, a page, or a scope of its own.
+ */
 function keptRule(rule: CSSRule): boolean {
+  const nested = (globalThis as { CSSNestedDeclarations?: typeof CSSRule })
+    .CSSNestedDeclarations;
   return (
     rule instanceof CSSStyleRule ||
     rule instanceof CSSMediaRule ||
-    rule instanceof CSSSupportsRule
+    rule instanceof CSSSupportsRule ||
+    (nested !== undefined && rule instanceof nested)
   );
+}
+
+/** A list of rules with only the kept ones left, inside every condition and style rule too. */
+function keepOnly(owner: CSSStyleSheet | CSSGroupingRule): void {
+  for (let index = owner.cssRules.length - 1; index >= 0; index -= 1) {
+    const rule = owner.cssRules[index] as CSSRule;
+    if (!keptRule(rule)) owner.deleteRule(index);
+    else if ("cssRules" in rule) keepOnly(rule as CSSGroupingRule);
+  }
 }
 
 /**
@@ -292,7 +309,8 @@ function rootInclusive(rules: CSSRuleList): void {
  * style rules are written back out as the browser serialises them (so nothing in them can close the
  * block they are put in), and they go inside one `@scope` with no start, which the browser limits
  * to the `<style>`'s parent: the diagram's `<svg>`, where the `<style>` is moved. Anything else in
- * it (`@font-face`, `@keyframes`, `@property`, `@layer`) names things the whole page shares, and goes.
+ * it (`@font-face`, `@keyframes`, `@property`, `@layer`), at any depth, names things the whole page
+ * shares, and goes (`keptRule`).
  */
 function confined(css: string): string {
   const sheet = new CSSStyleSheet();
@@ -301,6 +319,7 @@ function confined(css: string): string {
   } catch {
     return "";
   }
+  keepOnly(sheet);
   rootInclusive(sheet.cssRules);
   // Checked again as the browser read it: a declaration the text filter could have misread is now
   // written out the browser's way, and one that still loads from another host is taken out.
@@ -309,9 +328,7 @@ function confined(css: string): string {
     const clean = cssWithoutOutsideLoads(read);
     if (clean !== read) block.cssText = clean;
   }
-  const rules = [...sheet.cssRules]
-    .filter(keptRule)
-    .map((rule) => rule.cssText);
+  const rules = [...sheet.cssRules].map((rule) => rule.cssText);
   return rules.length > 0 ? `@scope {\n${rules.join("\n")}\n}` : "";
 }
 
