@@ -1,3 +1,4 @@
+import { localStore } from "@openbot/shared/browser-storage";
 import { useCallback, useState } from "react";
 
 /** How many of a Bot's conversations the Bots panel lists at a time, and Show more adds. */
@@ -23,11 +24,7 @@ export function readExpanded(stored: string | null): Record<string, boolean> {
 }
 
 function stored(): Record<string, boolean> {
-  try {
-    return readExpanded(window.localStorage.getItem(EXPANDED_BOTS_STORAGE_KEY));
-  } catch {
-    return {};
-  }
+  return readExpanded(localStore().getItem(EXPANDED_BOTS_STORAGE_KEY));
 }
 
 /**
@@ -49,10 +46,7 @@ export function useExpandedBots(): {
     setChoices((current) => {
       const next = { ...current, [id]: !current[id] };
       try {
-        window.localStorage.setItem(
-          EXPANDED_BOTS_STORAGE_KEY,
-          JSON.stringify(next),
-        );
+        localStore().setItem(EXPANDED_BOTS_STORAGE_KEY, JSON.stringify(next));
       } catch {
         // Not remembered past this page, but changed for as long as it stays open.
       }
