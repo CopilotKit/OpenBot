@@ -3,14 +3,14 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { APPS_PATH } from "./apps-api";
 import { APP_ACCESS_REQUESTS_PATH } from "./bot-grants-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { myConnectionPath } from "./connections-api";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * OpenBot Cloud's Connections, in a real browser: find an app from Connections, add and connect it,
@@ -250,6 +250,37 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
     for (const theme of ["light", "dark"] as const) {
       const name = `${engine}-${theme}`;
 
+      test(`switching between app tabs keeps the toolbar in place without replaying its entrance, in ${engine}, ${theme}`, async () => {
+        const page = await open(engine, theme, "admin", "/connections");
+        try {
+          await page.emulateMedia({ reducedMotion: "no-preference" });
+          const navigation = page.getByRole("navigation", {
+            name: "App pages",
+          });
+          const tabs = navigation.getByRole("tablist");
+          const search = page.getByRole("searchbox", { name: "Search apps" });
+          await navigation
+            .getByRole("tab", { name: "Your apps", selected: true })
+            .waitFor();
+          await style(page);
+          const arrival = await page.locator(".page-arrival").elementHandle();
+          const initialSearch = await search.boundingBox();
+          for (const name of ["Browse apps", "Your apps"]) {
+            await tabs.getByRole("tab", { name, exact: true }).click();
+            await tabs.getByRole("tab", { name, selected: true }).waitFor();
+            expect(
+              await arrival.evaluate((element) => element.isConnected),
+            ).toBe(true);
+            expect(await tabs.getAttribute("data-variant")).toBe("default");
+            await style(page);
+            expect(await search.boundingBox()).toEqual(initialSearch);
+            await page.getByRole("button", { name: "Add app" }).waitFor();
+          }
+        } finally {
+          await page.close();
+        }
+      }, 90_000);
+
       test(`an admin finds an app nobody added and adds and connects it in one press, in ${engine}, ${theme}`, async () => {
         const page = await open(engine, theme, "admin", "/connections");
         try {
@@ -382,9 +413,8 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
         const page = await open(engine, theme, "member", "/connections");
         try {
           // Notion is connected, so it is on Your apps either way: the page has drawn.
-          await page
-            .getByTestId("account-composio-notion")
-            .waitFor({ timeout: 15_000 });
+          const notion = page.getByTestId("account-composio-notion");
+          await notion.waitFor({ timeout: 15_000 });
           await style(page);
           await shoot(page, "member-your-apps", name);
           const rootly = page.getByTestId("account-composio-rootly");
@@ -394,11 +424,23 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           ).toBe(1);
           await expectSettled(() => rootly.innerText()).toContain("Connect");
           await expectSettled(() =>
-            page
-              .getByTestId("account-composio-notion")
-              .getByTestId("tile-not-connected")
-              .count(),
+            notion.getByTestId("tile-not-connected").count(),
           ).toBe(0);
+
+          const desktop = await notion.boundingBox();
+          const desktopNext = await rootly.boundingBox();
+          if (!desktop || !desktopNext)
+            throw new Error("App cards did not render");
+          expect(desktopNext.y).toBe(desktop.y);
+          expect(desktopNext.x).toBeGreaterThan(desktop.x);
+
+          await page.setViewportSize({ width: 390, height: 844 });
+          const narrow = await notion.boundingBox();
+          const narrowNext = await rootly.boundingBox();
+          if (!narrow || !narrowNext)
+            throw new Error("App cards did not render");
+          expect(narrowNext.x).toBe(narrow.x);
+          expect(narrowNext.y).toBeGreaterThan(narrow.y);
           expect(await fits(page)).toEqual({ sideways: false, inside: true });
         } finally {
           await page.close();
@@ -573,7 +615,7 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
           const browse = page.getByTestId("account-browse");
           await browse.waitFor({ timeout: 15_000 });
           await page
-            .getByRole("button", { name: "Add custom MCP", exact: true })
+            .getByRole("button", { name: "Add app", exact: true })
             .waitFor({ timeout: 15_000 });
           await expectSettled(() => browse.innerText()).not.toContain("admin");
           await style(page);

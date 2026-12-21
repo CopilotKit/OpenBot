@@ -34,6 +34,7 @@ import {
   NAVIGATION,
   navigationFor,
   onTheStrip,
+  sidebarNavigation,
 } from "@/lib/navigation";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
 import { tasksListQueryOptions } from "@/lib/tasks-list/queries";
@@ -229,9 +230,9 @@ function links(root: HTMLElement) {
   }));
 }
 
-function expected(role: "admin" | "user", section: "primary" | "account") {
+function expected(role: "admin" | "user", section: "primary" | "utility") {
   return (
-    navigationFor(role)
+    sidebarNavigation(navigationFor(role))
       .filter(isNavigationLink)
       .filter((item) => item.section === section)
       // The Chief of Staff is listed for the command menu and the skins, but drawn as a row at the top
@@ -253,19 +254,20 @@ test.each(["user", "admin"] as const)(
     ].map(
       (item) => item.querySelector('[data-slot="strip-label"]')?.textContent,
     );
-    // The strip's one short name, Chats for Conversations; the rest as listed, Apps included.
+    // The strip groups Skills and Apps under Plugins.
     expect(names).toEqual([
       "Chats",
       ...expected(role, "primary").map((item) => item.label),
     ]);
-    expect(names).toContain("Apps");
+    expect(names).toContain("Plugins");
+    expect(names).not.toContain("Skills");
+    expect(names).not.toContain("Apps");
     expect(links(footer).map(({ to }) => to)).toEqual([
       "/bots",
       "/routines",
       "/memory",
       "/skills",
       "/artifacts",
-      "/connections",
     ]);
     // No count on the strip: the sidebar's one count is on Needs you, at the top of Conversations,
     // from the Tasks list's own count.
@@ -281,18 +283,19 @@ test.each(["user", "admin"] as const)(
     const items = within(menu)
       .getAllByRole("menuitem")
       .map((item) => item.textContent?.trim());
-    // The account's pages, then Help (which opens Get troubleshooting logs and the version), then
-    // Sign out. Admin is not one of them for an admin either: Settings' switch opens it.
-    const accountPages = expected(role, "account").filter(
-      (item) => item.to !== "/admin",
-    );
-    expect(items).toEqual([
-      ...accountPages.map((item) => item.label),
-      "Help",
-      "Sign out",
-    ]);
-    expect(items).toEqual(["Settings", "Help", "Sign out"]);
-    expect(links(menu)).toEqual(accountPages);
+    expect(items).toEqual(["Help", "Sign out"]);
+    expect(links(menu)).toEqual([]);
+    await user.keyboard("{Escape}");
+    const gear = view.getByRole("link", { name: /^Settings$/ });
+    expect(gear.getAttribute("href")).toBe("/settings");
+    expect(gear.textContent).toBe("");
+    const shield = view.queryByRole("link", { name: "Admin settings" });
+    if (role === "admin") {
+      expect(shield?.getAttribute("href")).toBe("/admin");
+      expect(shield?.nextElementSibling).toBe(gear);
+    } else {
+      expect(shield).toBeNull();
+    }
   },
 );
 
@@ -370,12 +373,7 @@ test.each([
 test("Admin is in the list for admins only", () => {
   const ids = (role: string | undefined) =>
     navigationFor(role).map((item) => item.id);
-  // Every entry, but Bot admin where it isn't offered (bot-admin-opens-tabs.test.ts).
-  expect(ids("admin")).toEqual(
-    NAVIGATION.filter(
-      (item) => item.kind === "dialog" || !item.botAdminOnly,
-    ).map((item) => item.id),
-  );
+  expect(ids("admin")).toEqual(NAVIGATION.map((item) => item.id));
   expect(ids("user")).not.toContain("admin");
   expect(ids(undefined)).not.toContain("admin");
   expect(ids("user")).toEqual([
@@ -504,15 +502,11 @@ test("the personal edition has Admin, and the feature list beside it", () => {
   expect(navigationFor("admin").map((item) => item.id)).toContain("admin");
 });
 
-test("in the personal edition the menu opens Settings, which holds Admin, and OpenBot for Business beside it", async () => {
+test("in the personal edition the rail opens Settings and Admin, and the account menu offers OpenBot for Business", async () => {
   const { view, user } = renderSidebar("admin", "personal");
   await user.click(await view.findByRole("button", { name: /Maya Chen/ }));
   const menu = await view.findByRole("menu");
-  expect(
-    within(menu)
-      .getByRole("menuitem", { name: /^Settings/ })
-      .getAttribute("href"),
-  ).toBe("/settings");
+  expect(within(menu).queryByRole("menuitem", { name: "Settings" })).toBeNull();
   expect(within(menu).queryByRole("menuitem", { name: "Admin" })).toBeNull();
   const entry = within(menu).getByRole("menuitem", {
     name: "OpenBot for Business",
@@ -537,7 +531,7 @@ test("in the personal edition the menu opens Settings, which holds Admin, and Op
  * so it never offers it.
  */
 test.each(["user", "admin"] as const)(
-  "on OpenBot Cloud the account menu offers OpenBot for Business before Settings, for a %s, and opens its dialog",
+  "on OpenBot Cloud the account menu offers OpenBot for Business for a %s, and opens its dialog",
   async (role) => {
     const ids: string[] = navigationFor(role, "team", true).map(
       (item) => item.id,
@@ -554,10 +548,9 @@ test.each(["user", "admin"] as const)(
     const entry = within(menu).getByRole("menuitem", {
       name: "OpenBot for Business",
     });
-    // Right before Settings, as in the personal edition.
-    expect(entry.nextElementSibling).toBe(
-      within(menu).getByRole("menuitem", { name: "Settings" }),
-    );
+    expect(
+      within(menu).queryByRole("menuitem", { name: "Settings" }),
+    ).toBeNull();
     expect(entry.querySelector("svg image")).toBeTruthy();
     await user.click(entry);
     const dialog = await view.findByRole("dialog");
@@ -586,8 +579,8 @@ test.each(["user", "admin"] as const)(
       within(menu).queryByRole("menuitem", { name: "OpenBot for Business" }),
     ).toBeNull();
     expect(
-      within(menu).getByRole("menuitem", { name: "Settings" }),
-    ).toBeTruthy();
+      within(menu).queryByRole("menuitem", { name: "Settings" }),
+    ).toBeNull();
   },
 );
 
@@ -618,7 +611,7 @@ test.each(["user", "admin"] as const)(
 test("an OpenBot a company runs itself doesn't offer the desktop app", async () => {
   const { view, user } = renderSidebar("admin", "team");
   const { menu, help } = await openHelp(view, user);
-  expect(within(menu).getByRole("menuitem", { name: "Settings" })).toBeTruthy();
+  expect(within(menu).queryByRole("menuitem", { name: "Settings" })).toBeNull();
   expect(
     within(help).queryByRole("menuitem", { name: "Get the desktop app" }),
   ).toBeNull();

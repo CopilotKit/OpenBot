@@ -3,27 +3,27 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
+import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * Back goes back to where the person came from, the way a desktop app and a browser do.
  *
  * Reported from OpenBot Desktop (Jordan, #openbot-dogfooding, 2026-12-08): from a conversation to
- * Settings, then Settings' "Back to app", landed on the list of conversations, not the conversation.
- * "Back to app" was a link to Home. And no shortcut went back at all: ⌘[ and ⌘] did nothing in
+ * Settings, then Settings' "Chats", landed on the list of conversations, not the conversation.
+ * "Chats" was a link to Home. And no shortcut went back at all: ⌘[ and ⌘] did nothing in
  * OpenBot Desktop, where Claude's and ChatGPT's desktop apps, Slack and Safari go back and forward.
  *
  * In a real browser, Chromium and WebKit (the engine OpenBot Desktop's Mac window draws with), with
  * a browser-history router followed as the app's is, Settings' real frame and sidebar, `PageShell`'s
  * Back, and the app-wide shortcuts as `_authed` mounts them (back-navigation.fixture.tsx):
  *
- * - "Back to app" goes back to the conversation Settings was opened from, past the Settings pages in
+ * - "Chats" goes back to the conversation Settings was opened from, past the Settings pages in
  *   between and across a reload; opened fresh from a link, it goes to Home.
  * - A Back that names its page goes back through the history when that page is the one before.
  * - In OpenBot Desktop, ⌘[ and ⌘] on a Mac, Alt+← and Alt+→ elsewhere, and a mouse's back and
@@ -229,7 +229,7 @@ async function shoot(page: Page, name: string, engine: string) {
 }
 
 const backToApp = (page: Page) =>
-  page.getByRole("link", { name: "Back to app" }).click();
+  page.getByRole("link", { name: "Chats" }).click();
 
 /** A mouse's back (3) or forward (4) button, pressed and let go over the page. */
 const mouseButton = (page: Page, button: 3 | 4) =>
@@ -252,7 +252,7 @@ describe.skipIf(!asked)("Back goes back to where the person came from", () => {
       return found;
     };
 
-    test(`a conversation, Settings and two of its pages, then Back to app: the conversation, in ${name}`, async () => {
+    test(`a conversation, Settings and two of its pages, then Chats: the conversation, in ${name}`, async () => {
       const page = await open(browser(), "/");
       try {
         await on(page, "Conversations");
@@ -295,7 +295,7 @@ describe.skipIf(!asked)("Back goes back to where the person came from", () => {
       }
     }, 60_000);
 
-    test(`Settings opened fresh from a link, then Back to app: Home, in ${name}`, async () => {
+    test(`Settings opened fresh from a link, then Chats: Home, in ${name}`, async () => {
       const page = await open(browser(), "/settings/notifications");
       try {
         await on(page, "Notifications");

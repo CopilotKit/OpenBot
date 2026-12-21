@@ -10,8 +10,8 @@ import {
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  type BotAdminTab,
   BotAdminBotPage,
+  type BotAdminTab,
 } from "@/components/bot-admin/bot-page";
 import { BotAdminHome } from "@/components/bot-admin/home";
 import { BotAdminOverview } from "@/components/bot-admin/overview";
@@ -330,6 +330,12 @@ const member = (id: string, name: string, role: string) => ({
 
 const answers: Record<string, unknown> = {
   [`${ORG}/bot-admin/summary`]: SUMMARY,
+  [`${ORG}/bot-folders`]: {
+    folders: [],
+    nextCursor: null,
+    canAddToLibrary: true,
+  },
+  [`${ORG}/bot-places`]: { places: [], nextCursor: null },
   [`${ORG}/bots/${BOT}`]: { bot: BOTS[0] },
   [`${ORG}/bots`]: { bots: BOTS, nextCursor: null },
   [`${ORG}/bots/read`]: { bots: BOTS },

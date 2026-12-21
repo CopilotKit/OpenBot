@@ -3,35 +3,15 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
+import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
-/**
- * Settings and Admin show a Personal / Admin switch, to an admin, and to nobody else.
- *
- * Reported from OpenBot Desktop (Tyler, #openbot-dogfooding, 2026-12-08): "It's effectively a
- * toggle without the toggle button." Getting between your Settings and Admin worked like a toggle,
- * but nothing at the top of the sidebar showed which of the two you were in.
- *
- * In a real browser, Chromium and WebKit (the engine OpenBot Desktop's Mac window draws with), with
- * Settings' and Admin's real frames and sidebars (settings-admin-switch.fixture.tsx):
- *
- * - An admin sees the switch at the top of both sidebars, with the side they are in chosen. It
- *   crosses to the other side and back, and "Back to app" still goes back to the conversation
- *   Settings was opened from, from either side.
- * - A member, who can't open Admin, sees no switch at all, and no way to Admin: their Settings
- *   sidebar starts with Back to app and General, as it always has.
- *
- *   OPENBOT_APP_BROWSER=1 OPENBOT_APP_ENGINES=chromium,webkit bun test app/tests/settings-admin-switch-browser.test.tsx
- *
- * With OPENBOT_APP_SHOTS=<dir> it also saves each sidebar, in light and in dark, wide and narrow,
- * as settings-admin-switch-<case>-<scheme>-<width>-<engine>.png.
- */
+/** Exercise the settings rail with the actual Settings and Admin frames in both browser engines. */
 const asked = process.env.OPENBOT_APP_BROWSER === "1";
 const shots = process.env.OPENBOT_APP_SHOTS;
 
@@ -42,7 +22,7 @@ const ORGANIZATION = "/api/v2/organizations/default";
 type Role = "admin" | "member";
 
 /** What the server answers the sidebars, for a person with `role` in a company's own OpenBot. */
-function answer(path: string, role: Role): unknown {
+function answer(path: string, role: Role, botAdmin: boolean): unknown {
   switch (path) {
     case `${ORGANIZATION}/people/me`:
       return {
@@ -64,6 +44,7 @@ function answer(path: string, role: Role): unknown {
         ssoConfigured: false,
         ssoRequired: false,
         hostedSignIn: false,
+        botAdmin,
       };
     case "/api/v2/people/me/organizations":
       return {
@@ -160,6 +141,7 @@ afterAll(async () => {
 
 type Window = {
   role: Role;
+  botAdmin?: boolean;
   scheme?: "light" | "dark";
   width?: number;
 };
@@ -168,7 +150,7 @@ type Window = {
 async function open(
   browser: Browser,
   path: string,
-  { role, scheme = "light", width = 1000 }: Window,
+  { role, botAdmin = false, scheme = "light", width = 1000 }: Window,
 ): Promise<Page> {
   const context = await browser.newContext({
     viewport: { width, height: 640 },
@@ -182,7 +164,7 @@ async function open(
     if (url.pathname === "/shell.js")
       return route.fulfill({ contentType: "text/javascript", body: script });
     if (url.pathname.startsWith("/api/")) {
-      const json = answer(url.pathname, role);
+      const json = answer(url.pathname, role, botAdmin);
       return json === undefined
         ? route.fulfill({ status: 404, json: { detail: "Not found." } })
         : route.fulfill({ json });
@@ -204,20 +186,29 @@ async function on(page: Page, title: string): Promise<string> {
 }
 
 const sidebar = (page: Page) => page.locator('[data-slot="sidebar"]').first();
-const tab = (page: Page, name: "Personal" | "Admin") =>
-  page.getByRole("tab", { name, exact: true });
+const settings = (page: Page) =>
+  page.getByRole("link", { name: "Settings", exact: true });
+const admin = (page: Page) =>
+  page.getByRole("link", { name: "Admin settings" });
+const chats = (page: Page) => page.getByRole("link", { name: "Chats" });
 
-/** Which side the switch says the person is in. */
-async function chosen(page: Page): Promise<string | null> {
-  const selected = page.locator('[role="tab"][aria-selected="true"]');
-  await selected.waitFor();
-  return selected.textContent();
+async function style(page: Page) {
+  const classes = await page.evaluate(() =>
+    [...document.querySelectorAll("[class]")].flatMap((el) => [
+      ...el.classList,
+    ]),
+  );
+  await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
+  await still(page);
 }
 
-const backToApp = (page: Page) =>
-  page.getByRole("link", { name: "Back to app" }).click();
+async function left(page: Page, slot: "strip" | "sidebar-inset") {
+  const box = await page.locator(`[data-slot="${slot}"]`).boundingBox();
+  if (!box) throw new Error(`Missing ${slot}`);
+  return box.x;
+}
 
-describe.skipIf(!asked)("Settings and Admin show which one you're in", () => {
+describe.skipIf(!asked)("Settings and Admin share the rail", () => {
   for (const name of selectedEngines(process.env.OPENBOT_APP_ENGINES)) {
     const browser = () => {
       const found = engines.find(([engine]) => engine === name)?.[1];
@@ -225,91 +216,137 @@ describe.skipIf(!asked)("Settings and Admin show which one you're in", () => {
       return found;
     };
 
-    test(`an admin switches from Settings to Admin and back, and Back to app still goes back, in ${name}`, async () => {
-      const page = await open(browser(), "/", { role: "admin" });
-      try {
-        await on(page, "Conversations");
-        await page.getByRole("link", { name: "Research", exact: true }).click();
-        await on(page, "Research");
-        await page.getByRole("link", { name: "Settings" }).click();
-        await on(page, "General");
-
-        // The switch is the first thing under Back to app, with Personal chosen.
-        await tab(page, "Personal").waitFor();
-        await tab(page, "Admin").waitFor();
-        expect(await chosen(page)).toBe("Personal");
-        const order = await sidebar(page)
-          .locator('a[href], [role="tab"]')
-          .allTextContents();
-        expect(order.slice(0, 4).map((text) => text.trim())).toEqual([
-          "Back to app",
-          "Personal",
-          "Admin",
-          "General",
-        ]);
-
-        await tab(page, "Admin").click();
-        expect(await on(page, "Admin overview")).toBe("/admin");
-        expect(await chosen(page)).toBe("Admin");
-
-        // Admin stays chosen on Admin's other pages.
-        await sidebar(page).getByRole("link", { name: "People" }).click();
-        expect(await on(page, "People")).toBe("/admin/people");
-        expect(await chosen(page)).toBe("Admin");
-
-        await tab(page, "Personal").click();
-        expect(await on(page, "General")).toBe("/settings");
-        expect(await chosen(page)).toBe("Personal");
-
-        // Back to app, past every Settings and Admin page between: the conversation.
-        await backToApp(page);
-        expect(await on(page, "Research")).toBe("/channel/c-1");
-      } finally {
-        await page.context().close();
-      }
-    }, 60_000);
-
-    test(`an admin's Back to app from Admin goes back to the conversation Settings was opened from, in ${name}`, async () => {
+    test(`the rail and content stay aligned across Settings and Admin, in ${name}`, async () => {
       const page = await open(browser(), "/channel/c-1", { role: "admin" });
       try {
         await on(page, "Research");
-        await page.getByRole("link", { name: "Settings" }).click();
+        await settings(page).click();
+        expect(await on(page, "General")).toBe("/settings");
+        expect(await settings(page).getAttribute("aria-current")).toBe("page");
+        expect((await settings(page).textContent())?.trim()).toBe("");
+        await style(page);
+        const pluginsLabel = page
+          .getByRole("link", { name: "Plugins" })
+          .locator('[data-slot="strip-label"]');
+        expect(
+          await pluginsLabel.evaluate((label) => {
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            return range.getClientRects().length;
+          }),
+        ).toBe(1);
+        const account = page.getByRole("button", { name: /Tyler Reed/ });
+        const [shield, gear, avatar] = await Promise.all([
+          admin(page).boundingBox(),
+          settings(page).boundingBox(),
+          account.boundingBox(),
+        ]);
+        if (!shield || !gear || !avatar)
+          throw new Error("Missing rail controls");
+        expect(Math.round(gear.y - shield.y - shield.height)).toBe(8);
+        expect(Math.round(avatar.y - gear.y - gear.height)).toBe(8);
+
+        const railX = await left(page, "strip");
+        const insetX = await left(page, "sidebar-inset");
+
+        await admin(page).click();
+        expect(await on(page, "Admin overview")).toBe("/admin");
+        expect(await admin(page).getAttribute("aria-current")).toBe("page");
+        await style(page);
+        expect(await left(page, "strip")).toBe(railX);
+        expect(await left(page, "sidebar-inset")).toBe(insetX);
+
+        const handle = await page
+          .locator('[data-slot="sidebar-rail"]')
+          .boundingBox();
+        if (!handle) throw new Error("Missing resize handle");
+        const x = handle.x + handle.width / 4;
+        const y = handle.y + handle.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x - 32, y, { steps: 4 });
+        await page.mouse.up();
+        const resizedX = await left(page, "sidebar-inset");
+        expect(resizedX).toBeLessThan(insetX);
+        await settings(page).click();
         await on(page, "General");
-        await tab(page, "Admin").click();
+        expect(await left(page, "sidebar-inset")).toBe(resizedX);
+        await admin(page).click();
         await on(page, "Admin overview");
-        expect(await chosen(page)).toBe("Admin");
-        await backToApp(page);
+        expect(await left(page, "sidebar-inset")).toBe(resizedX);
+
+        await sidebar(page).getByRole("link", { name: "People" }).click();
+        expect(await on(page, "People")).toBe("/admin/people");
+        expect(await admin(page).getAttribute("aria-current")).toBe("page");
+
+        await page.keyboard.press("Control+b");
+        await sidebar(page).getByRole("link", { name: "People" }).waitFor({
+          state: "hidden",
+        });
+        const collapsedX = await left(page, "sidebar-inset");
+        await settings(page).click();
+        await on(page, "General");
+        expect(await left(page, "sidebar-inset")).toBe(collapsedX);
+        await page.goBack();
+        await on(page, "People");
+        await admin(page).focus();
+        await page.keyboard.press("Enter");
+        await sidebar(page).getByRole("link", { name: "People" }).waitFor();
+        expect(await on(page, "People")).toBe("/admin/people");
+
+        await page.goBack();
+        expect(await on(page, "Admin overview")).toBe("/admin");
+        await page.goForward();
+        expect(await on(page, "People")).toBe("/admin/people");
+        await chats(page).click();
         expect(await on(page, "Research")).toBe("/channel/c-1");
       } finally {
         await page.context().close();
       }
     }, 60_000);
 
-    test(`a member sees no switch and no way to Admin, and Back to app still goes back, in ${name}`, async () => {
+    test(`a member can return to Chats from Settings and has no shield, in ${name}`, async () => {
       const page = await open(browser(), "/channel/c-1", { role: "member" });
       try {
         await on(page, "Research");
-        await page.getByRole("link", { name: "Settings" }).click();
+        await settings(page).click();
         await on(page, "General");
-        // Wait for the person's role to land: the sidebar's Teams entry shows once it has.
         await sidebar(page).getByRole("link", { name: "Teams" }).waitFor();
-
-        await expectSettled(() => page.getByRole("tablist").count()).toBe(0);
-        await expectSettled(() => page.getByRole("tab").count()).toBe(0);
-        await expectSettled(() =>
-          sidebar(page).locator('a[href="/admin"]').count(),
-        ).toBe(0);
-        await expectSettled(() =>
-          page.getByText("Admin", { exact: true }).count(),
-        ).toBe(0);
-        const order = await sidebar(page).locator("a[href]").allTextContents();
-        expect(order.slice(0, 2).map((text) => text.trim())).toEqual([
-          "Back to app",
-          "General",
-        ]);
-
-        await backToApp(page);
+        await expectSettled(() => admin(page).count()).toBe(0);
+        await chats(page).click();
         expect(await on(page, "Research")).toBe("/channel/c-1");
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
+    test(`Bot admin opens from Organization within the Admin frame, in ${name}`, async () => {
+      const page = await open(browser(), "/admin", {
+        role: "admin",
+        botAdmin: true,
+      });
+      try {
+        await on(page, "Admin overview");
+        const panel = page.locator('[data-slot="section-panel"]');
+        const bots = panel.getByRole("link", { name: "Bots", exact: true });
+        await style(page);
+        await bots.click();
+        expect(await on(page, "Bot administration")).toBe("/bot-admin");
+        expect(
+          await panel.getByRole("heading", { name: "Admin settings" }).count(),
+        ).toBe(1);
+        expect(await bots.getAttribute("aria-current")).toBe("page");
+        expect(
+          await panel
+            .getByRole("link", { name: "People", exact: true })
+            .count(),
+        ).toBe(1);
+        expect(await admin(page).getAttribute("aria-current")).toBe("page");
+        expect(await page.locator('[data-slot="strip"]').count()).toBe(1);
+        await panel
+          .getByRole("link", { name: "Overview", exact: true })
+          .click();
+        expect(await on(page, "Admin overview")).toBe("/admin");
       } finally {
         await page.context().close();
       }
@@ -331,19 +368,9 @@ describe.skipIf(!asked)("Settings and Admin show which one you're in", () => {
               });
               try {
                 await on(page, title);
-                const style = async () => {
-                  const classes = await page.evaluate(() =>
-                    [...document.querySelectorAll("[class]")].flatMap(
-                      (element) => [...element.classList],
-                    ),
-                  );
-                  await page.addStyleTag({
-                    content: await stylesheet([...new Set(classes)]),
-                  });
-                };
                 // In a narrow window the sidebar is a sheet over the page, closed: open it.
                 if (width < 768) {
-                  await style();
+                  await style(page);
                   await page
                     .getByRole("button", { name: "Show sidebar" })
                     .click();
@@ -353,7 +380,7 @@ describe.skipIf(!asked)("Settings and Admin show which one you're in", () => {
                     name: path === "/admin" ? "People" : "Teams",
                   })
                   .waitFor();
-                await style();
+                await style(page);
                 await still(page);
                 mkdirSync(shots, { recursive: true });
                 await page.screenshot({
