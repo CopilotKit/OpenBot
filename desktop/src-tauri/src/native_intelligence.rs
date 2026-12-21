@@ -64,6 +64,7 @@ use openbot_desktop_lib::{
     local_eval::{Licence, Outcome, Readiness, Report, Stack, Urls},
     native_operator_license::{Status, Verifier},
     native_owned_front::NativeOwnedFront,
+    native_part_progress::{self, Step},
     native_vnext_process::{Launch, OwnedChild},
     problem::Problem,
     quiet, vault,
@@ -154,6 +155,8 @@ impl Intelligence {
         recorder: bool,
     ) -> Result<Self, Problem> {
         let profile = &launched_from;
+        // The setup window's step (again, after a rollback): the database, then Intelligence's data.
+        native_part_progress::step(Step::Database);
         // The record keeps naming the runtime that last migrated this database until migrations
         // succeed on this one (below): a failed first Start on a new runtime leaves it unchanged.
         let id = installation_id(root, host, None)?.ok_or_else(|| {
@@ -237,6 +240,7 @@ impl Intelligence {
         // Migrations succeeded on this runtime: re-pin the record to it (spec §2.4).
         installation_id(root, host, Some(profile.manifest_sha256()))?;
 
+        native_part_progress::step(Step::Intelligence);
         let api_path = profile.verified_resource(API, true)?;
         let bun = profile.verified_resource(BUN, true)?;
         profile.verified_resource("intelligence/bin/worker-child-main.mjs", false)?;

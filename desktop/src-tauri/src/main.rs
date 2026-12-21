@@ -2152,6 +2152,10 @@ fn start_native(
     if !native_lifecycle::prepared_at(&root, host, None)? {
         return Err(native_lifecycle::enrollment_blocker(host, &root));
     }
+    // The setup window's first step: the runtime checked, then the database it starts.
+    openbot_desktop_lib::native_part_progress::step(
+        openbot_desktop_lib::native_part_progress::Step::Database,
+    );
     // Spec §5–6: a switch that stopped part way is put back first; then each part moves to its
     // newest ready version, and a runtime new to this database gets a snapshot before it migrates.
     native_lifecycle::put_back_interrupted_update(&root, host)?;
@@ -6430,6 +6434,7 @@ async fn start_stack<R: tauri::Runtime>(
                         ));
                     }
                     start_native(&shell, host, &root, model)
+                        .inspect(|()| openbot_desktop_lib::native_part_progress::finished())
                 })
             })
             .await;

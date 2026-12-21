@@ -2545,6 +2545,29 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
   color: var(--text-primary);
 }
 
+/*
+ * Native Start's steps (`NativeStartSteps`): the rows the other setup steps draw, with a part's
+ * download, check and install, and its bar, under its row's name (`Progress.more`).
+ */
+.native-start .steps {
+  margin-top: 12px;
+}
+
+.step-more {
+  grid-column: 2 / -1;
+  margin-top: 4px;
+}
+
+.step-more .native-part-label {
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+.step-more .native-part .downloads {
+  grid-column: auto;
+  margin-top: 0;
+}
+
 .native-part .downloads {
   display: grid;
   gap: 6px;

@@ -267,6 +267,16 @@ function nativeSentences(path: string): Said[] {
           text: unquote(match[0]),
         });
   }
+  // Native Start's steps, named once in the shell and listed by the window as they are sent
+  // (`native_part_progress::START_STEPS`).
+  for (const match of text.matchAll(
+    new RegExp(String.raw`listed\(\s*Step::\w+,\s*(${LITERAL})`, "g"),
+  ))
+    found.push({
+      file: relative(REPO, path),
+      line: at(match.index),
+      text: unquote(match[1]),
+    });
   // What a cause says, kept as constants beside it: the sentences the choosers above return.
   if (CAUSES.test(path))
     for (const match of text.matchAll(
@@ -346,6 +356,16 @@ test("every word kept for the person to act in is still needed", () => {
         (said) => said.file === allowed.file && allowed.word.test(said.text),
       ),
     }).toEqual({ file: allowed.file, used: true });
+});
+
+test("native Start's step names, which the shell sends the window, are among those read", () => {
+  const read = sentences()
+    .filter(
+      (said) => said.file === "desktop/src-tauri/src/native_part_progress.rs",
+    )
+    .map((said) => said.text);
+  expect(read).toContain("Starting the Agent Computer");
+  expect(read.length).toBe(8);
 });
 
 /**

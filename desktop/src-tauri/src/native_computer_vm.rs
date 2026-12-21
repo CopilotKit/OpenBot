@@ -24,7 +24,7 @@ use crate::{
 };
 use openbot_desktop_lib::{
     early_downloads::Progress,
-    native_part_progress::{self, Part, Phase},
+    native_part_progress::{self, Part, Phase, Step},
     native_parts::{Counted, DeliveryError, PartKind, PartStore, ReadyPart, VerifyContext},
     native_vnext_process::{Launch, OwnedChild},
     problem::Problem,
@@ -140,6 +140,8 @@ impl ManagedComputer {
         token: &str,
         recorder: Option<&RecorderEndpoint>,
     ) -> Result<Self, Problem> {
+        // The setup window's step: the image downloaded, checked and installed (`Part::Guest`).
+        native_part_progress::step(Step::ComputerParts);
         let qemu = profile.verified_resource(host::QEMU, true)?;
         let image_tool = profile.verified_resource(host::QEMU_IMG, true)?;
         let firmware = profile.verified_resource(host::FIRMWARE, false)?;
@@ -232,8 +234,9 @@ impl ManagedComputer {
                 )
             }
         };
-        // The image is checked and in place: the setup page says the Computer is starting.
-        native_part_progress::report(Part::Guest, Phase::Starting, 0, 0);
+        // The image is checked and in place: the setup page says the Computer is starting, with the
+        // time it has taken (the boot says nothing of how far it has got).
+        native_part_progress::step(Step::Computer);
         let vars = state.join("firmware-vars.fd");
         if !private_file_exists(&vars)? {
             let staged = Scratch::new_in(&state)?;

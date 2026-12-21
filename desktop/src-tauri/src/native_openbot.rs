@@ -14,6 +14,7 @@ use openbot_desktop_lib::{
     ai_connection,
     env::{model_settings, ModelCredential, CHATGPT_STORE_FILE},
     native_owned_front::NativeOwnedFront,
+    native_part_progress::{self, Step},
     native_vnext_process::{Launch, OwnedChild},
     problem::Problem,
     quiet,
@@ -134,6 +135,8 @@ impl OpenBot {
         profile.verified_resource("openbot/server/drizzle/meta/_journal.json", false)?;
 
         let computer = Computer::launch(profile, root, recorder.as_ref())?;
+        // The setup window's steps from here: OpenBot's data, its files, its server, the checks.
+        native_part_progress::step(Step::OpenbotData);
         let private_socket = postgres.seal_for_openbot(root, &psql)?;
         let database = DatabaseBridge::start(private_socket)?;
         for user in ["desktop_unknown", postgres.owner()] {
@@ -156,6 +159,7 @@ impl OpenBot {
         }
 
         let database_url = migrate(root, postgres, &psql, &program, database.port)?;
+        native_part_progress::step(Step::Files);
         let files_root = root.join("openbot-objects");
         create_private(&files_root, true)?;
         let info = fs::symlink_metadata(&files_root).map_err(openbot_problem)?;
@@ -202,6 +206,7 @@ impl OpenBot {
             "Initialize and verify the versioned native object bucket",
         )?;
 
+        native_part_progress::step(Step::Openbot);
         let install_token = credential(root, "NATIVE_OPENBOT_INSTALL_TOKEN", random_hex)?;
         if install_token.len() != 64 || !install_token.bytes().all(|byte| byte.is_ascii_hexdigit())
         {
@@ -276,6 +281,7 @@ impl OpenBot {
         if let Some(recorder) = recorder {
             recorder.attach(&openbot.server).map_err(openbot_problem)?;
         }
+        native_part_progress::step(Step::Checking);
         openbot.prove()?;
         Ok(openbot)
     }

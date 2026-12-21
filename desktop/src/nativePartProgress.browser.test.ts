@@ -16,17 +16,96 @@ withSetupWindow();
 
 type PartProgress = {
   part: "runtime" | "guest";
-  phase: "downloading" | "checking" | "installing" | "starting";
+  phase: "downloading" | "checking" | "installing";
   done: number;
   total: number;
 };
 
-/** What the shell sends while a native part is downloaded, checked and installed. */
-async function send(page: Page, progress: PartProgress) {
+/** Start's steps as the shell lists them (`native_part_progress::START_STEPS`). */
+const START_STEPS = [
+  { id: "database", label: "Starting the database", part: "runtime" },
+  { id: "intelligence", label: "Starting Intelligence" },
+  {
+    id: "computer-parts",
+    label: "Getting the Agent Computer ready",
+    part: "guest",
+  },
+  { id: "computer", label: "Starting the Agent Computer" },
+  { id: "openbot-data", label: "Getting OpenBot’s data ready" },
+  { id: "files", label: "Starting file storage" },
+  { id: "openbot", label: "Starting OpenBot" },
+  { id: "checking", label: "Checking everything works" },
+] as const;
+
+type StepId = (typeof START_STEPS)[number]["id"];
+
+/**
+ * What the shell sends while a native part is downloaded, checked and installed (`PartProgress`),
+ * and as Start reaches each of its steps (a step, its state, and every step in order), on the same
+ * event (`native_part_progress.rs`).
+ */
+async function send(
+  page: Page,
+  progress: PartProgress | { step: StepId; state: "active" | "done" },
+) {
+  const sent =
+    "step" in progress ? { ...progress, steps: START_STEPS } : progress;
   await page.evaluate((sent) => {
     globalThis.__workbench?.emit("setup:native-part", sent);
-  }, progress);
+  }, sent);
   await settled(page);
+}
+
+/** The rows as they should be with Start on row `at`: before it done, after it waiting. */
+function startAt(at: number) {
+  return START_STEPS.map(({ label }, index) => ({
+    name: label,
+    state: index < at ? "done" : index === at ? "active" : "waiting",
+  }));
+}
+
+/** Start's step list as a screen reader reads it: each row's name, and whether it is done (✓ mark),
+ * the current step, or waiting. */
+async function startRows(page: Page) {
+  return page.evaluate(() =>
+    [
+      ...document.querySelectorAll('ol[aria-label="Starting OpenBot"] > li'),
+    ].map((row) => ({
+      name: row.getAttribute("aria-label"),
+      state: row.classList.contains("pending")
+        ? "waiting"
+        : row.getAttribute("aria-current") === "step"
+          ? "active"
+          : row.querySelector(".mark.good")
+            ? "done"
+            : "other",
+    })),
+  );
+}
+
+/** The Agent Computer's download, check and install under its row. */
+async function computerStages(page: Page) {
+  return page.evaluate(() =>
+    [
+      ...document.querySelectorAll(
+        'ol[aria-label="Download, check and install"] > li',
+      ),
+    ].map((stage) => ({
+      said: stage.textContent,
+      state: stage.getAttribute("data-state"),
+    })),
+  );
+}
+
+/** What a row's status badge says, with the time it has taken while it runs. */
+async function statusOf(page: Page, name: string) {
+  return page.evaluate(
+    (name) =>
+      document.querySelector(
+        `ol[aria-label="Starting OpenBot"] > li[aria-label="${name}"] .step-status`,
+      )?.textContent ?? null,
+    name,
+  );
 }
 
 /** The bar as a screen reader reads it, the stage marked current, and the line under the bar. */
@@ -44,12 +123,13 @@ async function bar(page: Page) {
       max: read("aria-valuemax"),
       text: read("aria-valuetext"),
       current:
-        document.querySelector('[aria-current="step"]')?.textContent ?? null,
+        document.querySelector('.native-part-steps [aria-current="step"]')
+          ?.textContent ?? null,
     };
   });
 }
 
-/** Download, check and install, each with a bar that moves, then Starting with a spinner. */
+/** Download, check and install, each with a bar that moves. */
 async function walkTheStages(
   page: Page,
   part: PartProgress["part"],
@@ -75,53 +155,67 @@ async function walkTheStages(
   await page.getByText("Installing", { exact: true }).waitFor();
 }
 
+type Resizable = Page & {
+  setViewportSize(viewport: { width: number; height: number }): Promise<void>;
+};
+
+/**
+ * Finishing setup with its Start running: the model chosen at desktop size, as
+ * nativeStart.browser.test.ts does, then the screen at `width`x`height`.
+ */
+async function finishingSetup(width: number, height: number) {
+  const page = (await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })) as Resizable;
+  await open(page);
+  await page.evaluate(() => {
+    const control = globalThis.__workbench;
+    control?.setAnswer("native_operator_license_status", {
+      mode: "value",
+      value: { status: "valid" },
+    });
+    control?.setAnswer("start_stack", { mode: "never" });
+  });
+  await page.getByRole("button", { name: "Install", exact: true }).click();
+  await page.getByRole("heading", { name: "Connect your AI" }).waitFor();
+  await page.getByText("Anthropic", { exact: true }).click();
+  await page.getByRole("tab", { name: "Use an API key", exact: true }).click();
+  await page
+    .getByLabel("Anthropic API key", { exact: true })
+    .fill("isolated-model-fixture");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("heading", { name: "Finishing setup" }).waitFor();
+  await page.setViewportSize({ width, height });
+  return page;
+}
+
+/** Nothing heard yet: the line with its spinner, no steps, and no bar claiming a fraction. */
+async function nothingHeardYet(page: Page) {
+  await page
+    .getByText("Starting the local services…", { exact: true })
+    .waitFor();
+  expect(await startRows(page)).toEqual([]);
+  expect(await bar(page)).toBeNull();
+}
+
+/** No bare "Starting…" spinner line: what starts is said in its row. */
+async function noBareStarting(page: Page) {
+  expect(await page.getByText("Starting…", { exact: true }).count()).toBe(0);
+}
+
 describe.skipIf(!asked)("native part progress on the setup screens", () => {
   for (const [width, height] of [
     [375, 667],
     [1440, 900],
   ] as const) {
-    test(`Finishing setup shows the Agent Computer's download, check and install at ${width}x${height}`, async () => {
-      // Choose the model at desktop size, as nativeStart.browser.test.ts does, then look at the
-      // Start screen at each size.
-      const page = (await browser.newPage({
-        viewport: { width: 1440, height: 900 },
-      })) as Page & {
-        setViewportSize(viewport: {
-          width: number;
-          height: number;
-        }): Promise<void>;
-      };
+    test(`Finishing setup shows the Agent Computer's download, check and install among Start's steps at ${width}x${height}`, async () => {
+      const page = await finishingSetup(width, height);
       try {
-        await open(page);
-        await page.evaluate(() => {
-          const control = globalThis.__workbench;
-          control?.setAnswer("native_operator_license_status", {
-            mode: "value",
-            value: { status: "valid" },
-          });
-          control?.setAnswer("start_stack", { mode: "never" });
-        });
-        await page
-          .getByRole("button", { name: "Install", exact: true })
-          .click();
-        await page.getByRole("heading", { name: "Connect your AI" }).waitFor();
-        await page.getByText("Anthropic", { exact: true }).click();
-        await page
-          .getByRole("tab", { name: "Use an API key", exact: true })
-          .click();
-        await page
-          .getByLabel("Anthropic API key", { exact: true })
-          .fill("isolated-model-fixture");
-        await page
-          .getByRole("button", { name: "Continue", exact: true })
-          .click();
-        await page.getByRole("heading", { name: "Finishing setup" }).waitFor();
-        await page.setViewportSize({ width, height });
-        // Nothing heard yet: the spinner, with no bar claiming a fraction.
-        await page
-          .getByText("Starting the local services…", { exact: true })
-          .waitFor();
-        expect(await bar(page)).toBeNull();
+        await nothingHeardYet(page);
+        await send(page, { step: "database", state: "active" });
+        await send(page, { step: "intelligence", state: "active" });
+        await send(page, { step: "computer-parts", state: "active" });
+        expect(await startRows(page)).toEqual(startAt(2));
 
         await walkTheStages(
           page,
@@ -130,21 +224,105 @@ describe.skipIf(!asked)("native part progress on the setup screens", () => {
           "Downloading the Agent Computer",
         );
         expect((await bar(page))?.text).toContain("1.8 GB of 1.8 GB");
+        expect(await startRows(page)).toEqual(startAt(2));
         const shots = process.env.OPENBOT_APP_SHOTS;
         if (shots)
           await page.screenshot({
             path: `${shots}/native-part-progress-start-${width}x${height}.png`,
           });
 
-        // Starting has no total: a spinner, and no bar.
+        // The Computer boots: its row, with the time it has taken, and no bar.
+        await send(page, { step: "computer", state: "active" });
+        expect(await startRows(page)).toEqual(startAt(3));
+        expect(await computerStages(page)).toEqual([
+          { said: "Download", state: "done" },
+          { said: "Check", state: "done" },
+          { said: "Install", state: "done" },
+        ]);
+        expect(await bar(page)).toBeNull();
+        expect(await statusOf(page, "Getting the Agent Computer ready")).toBe(
+          "Complete",
+        );
+        await noBareStarting(page);
+      } finally {
+        await page.close();
+      }
+    });
+
+    test(`Finishing setup with the parts already installed shows each of Start's steps at ${width}x${height}`, async () => {
+      // Jordan's run: postgres and Intelligence started under a bare spinner, then the Agent
+      // Computer's check, then the Computer, file storage and OpenBot under "Starting…".
+      const page = await finishingSetup(width, height);
+      try {
+        await nothingHeardYet(page);
+        await send(page, { step: "database", state: "active" });
+        expect(await startRows(page)).toEqual(startAt(0));
+        await send(page, { step: "intelligence", state: "active" });
+        expect(await startRows(page)).toEqual(startAt(1));
+
+        // Already downloaded: only the check of the image runs, with its bar.
+        await send(page, { step: "computer-parts", state: "active" });
         await send(page, {
           part: "guest",
-          phase: "starting",
-          done: 0,
-          total: 0,
+          phase: "checking",
+          done: 455_000_000,
+          total: 1_820_000_000,
         });
-        await page.getByText("Starting…", { exact: true }).waitFor();
+        expect(await startRows(page)).toEqual(startAt(2));
+        expect(await computerStages(page)).toEqual([
+          { said: "Download: already installed", state: "done" },
+          { said: "Check", state: "active" },
+          { said: "Install", state: "waiting" },
+        ]);
+        expect(await bar(page)).toMatchObject({ now: "25", current: "Check" });
+        const shots = process.env.OPENBOT_APP_SHOTS;
+        if (shots)
+          await page.screenshot({
+            path: `${shots}/native-start-steps-check-${width}x${height}.png`,
+          });
+
+        await send(page, {
+          part: "guest",
+          phase: "checking",
+          done: 1_820_000_000,
+          total: 1_820_000_000,
+        });
+        // The Computer boots: the steps stay, Download, Check and Install shown done, and the
+        // boot's row counts its time.
+        await send(page, { step: "computer", state: "active" });
+        expect(await startRows(page)).toEqual(startAt(3));
+        expect(await computerStages(page)).toEqual([
+          { said: "Download: already installed", state: "done" },
+          { said: "Check", state: "done" },
+          { said: "Install: already installed", state: "done" },
+        ]);
         expect(await bar(page)).toBeNull();
+        await noBareStarting(page);
+        // Nothing was downloaded or installed: the row says so, rather than hiding the stages.
+        expect(await statusOf(page, "Getting the Agent Computer ready")).toBe(
+          "Already installed",
+        );
+        // The boot has no finer progress: its row counts the time it has taken, no percent.
+        expect(await statusOf(page, "Starting the Agent Computer")).toMatch(
+          /^In progress · \d+s elapsed$/,
+        );
+        if (shots)
+          await page.screenshot({
+            path: `${shots}/native-start-steps-computer-${width}x${height}.png`,
+          });
+
+        for (const [step, at] of [
+          ["openbot-data", 4],
+          ["files", 5],
+          ["openbot", 6],
+          ["checking", 7],
+        ] as const) {
+          await send(page, { step, state: "active" });
+          expect(await startRows(page)).toEqual(startAt(at));
+          await noBareStarting(page);
+        }
+        await send(page, { step: "checking", state: "done" });
+        expect(await startRows(page)).toEqual(startAt(START_STEPS.length));
       } finally {
         await page.close();
       }
