@@ -52,6 +52,7 @@ import {
   type ChiefOfStaffAnswer,
   chiefOfStaffCoverageQueryOptions,
 } from "@/lib/chief-of-staff/queries";
+import { useItemConversations } from "@/lib/deployment/queries";
 import { inBackground } from "@/lib/in-background";
 import { failureSaid, loadFailure } from "@/lib/load-failure";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
@@ -63,7 +64,6 @@ import {
   tryTaskAgainMutationOptions,
 } from "@/lib/tasks/mutations";
 import { groupTasksList } from "@/lib/tasks-list/groups";
-import { answeredOnItsRow, entryPlace } from "@/lib/tasks-list/place";
 import {
   answerPausedRunMutationOptions,
   keepTaskOpenMutationOptions,
@@ -73,6 +73,7 @@ import {
   type PausedEntry,
   pausedEntry,
 } from "@/lib/tasks-list/paused-run";
+import { answeredOnItsRow, entryPlace } from "@/lib/tasks-list/place";
 import { tasksListKeys, tasksListQueryOptions } from "@/lib/tasks-list/queries";
 import { queryClient } from "@/query-client";
 import { ProactivityOffNotice } from "./off-notice";
@@ -340,6 +341,8 @@ export function EntryRow({
   /** The row a link opened the list on: a paused run's, opened to its card and scrolled to. */
   focused?: boolean;
 }) {
+  // Where the server offers it, something a Bot found opens on its own page.
+  const itemPages = useItemConversations();
   const paused = entry.state === "needs_you" ? pausedEntry(entry) : null;
   if (paused)
     return (
@@ -368,7 +371,7 @@ export function EntryRow({
         quiet={compact}
         meta={compact ? compactMeta(entry) : entryMeta(entry)}
         // Its words open where it is answered or worked on, as everywhere it is listed.
-        place={entryPlace(entry)}
+        place={entryPlace(entry, { itemPages })}
         state={entry.state}
         title={entry.title}
         waiting={stopped}

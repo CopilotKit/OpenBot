@@ -79,6 +79,17 @@ export function PlaceLink({
           {children}
         </a>
       );
+    case "item":
+      return (
+        <Link
+          {...props}
+          onClick={onClick}
+          params={{ itemId: place.itemId }}
+          to="/items/$itemId"
+        >
+          {children}
+        </Link>
+      );
     case "answer":
       return (
         <Link

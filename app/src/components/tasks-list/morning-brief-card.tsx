@@ -9,6 +9,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { MorningBriefEntry } from "@/lib/api/generated/model";
+import { useItemConversations } from "@/lib/deployment/queries";
 import { failureSaid } from "@/lib/load-failure";
 import { groupBrief } from "@/lib/tasks-list/groups";
 import { type EntryPlace, entryPlace } from "@/lib/tasks-list/place";
@@ -309,8 +310,8 @@ function Outcome({ icon, children }: { icon: ReactNode; children: ReactNode }) {
  * Where an entry of a brief or a look's card opens: where it stands on the Tasks list now, by the one
  * rule every surface that lists it uses (lib/tasks-list/place.ts). Nowhere once it has left the list.
  */
-function placeOf(entry: MorningBriefEntry): EntryPlace {
-  return entry.current ? entryPlace(entry.current) : null;
+function placeOf(entry: MorningBriefEntry, itemPages: boolean): EntryPlace {
+  return entry.current ? entryPlace(entry.current, { itemPages }) : null;
 }
 
 /** An entry's words: a link to where it opens, or plain words when it opens nowhere. */
@@ -334,7 +335,7 @@ function EntryTitle({
 /** One that still needs the person: Now first, the step drafted for review, and Open. */
 export function NeedsYouEntry({ entry }: { entry: MorningBriefEntry }) {
   const now = entry.current;
-  const place = placeOf(entry);
+  const place = placeOf(entry, useItemConversations());
   return (
     <div
       className="flex flex-col gap-1.5 px-4 py-3"
@@ -388,7 +389,7 @@ export function HandledEntry({ entry }: { entry: MorningBriefEntry }) {
       data-state="being_handled"
     >
       <p className="text-sm [overflow-wrap:anywhere]">
-        <EntryTitle entry={entry} place={placeOf(entry)} />
+        <EntryTitle entry={entry} place={placeOf(entry, false)} />
       </p>
       <EntryBots bots={now?.bots ?? entry.bots} />
     </div>
@@ -406,7 +407,7 @@ export function DoneEntry({ entry }: { entry: MorningBriefEntry }) {
       data-state={now ? "done" : "cleared"}
     >
       <p className="text-muted-foreground text-sm [overflow-wrap:anywhere]">
-        <EntryTitle entry={entry} place={placeOf(entry)} />
+        <EntryTitle entry={entry} place={placeOf(entry, false)} />
       </p>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <EntryBots bots={now?.bots ?? entry.bots} />
