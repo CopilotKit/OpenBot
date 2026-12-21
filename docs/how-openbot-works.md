@@ -404,8 +404,8 @@ there:
 | Conversations | One Bot or several, messages, voice, files and results | The sidebar | The Bot's page | channel, group, chat |
 | Routines | One list. Each has what, starts, does and until | Routines, in the main menu | Routines | Goals, Check-ins, responsibilities, triggers |
 | Memory | Facts about you, facts a Bot learned, which apps it learns from | Memory, in the main menu | Memory | Capabilities |
-| Skills | Skills you wrote, skills you taught, skills OpenBot proposed and their review | Skills, in the main menu | Skills | Learning, What it can do, Skills and access |
-| Apps | Connected accounts and their tools | Apps, in the main menu | Apps | Plugins, Connections, connected accounts |
+| Skills | Skills you wrote, skills you taught, skills OpenBot proposed and their review | Plugins → Skills | Skills | Learning, What it can do, Skills and access |
+| Apps | Connected accounts and their tools | Plugins → Apps | Apps | Connections, connected accounts |
 | Computer | Browser, files, commands, and folders on your machine where OpenBot Desktop runs OpenBot on it (not on a server, or OpenBot Desktop connected to one) | Settings → Computer | Computer | Browsers, This computer |
 | Approvals | What always asks, your rules, auto-review | Settings → Approvals | Approvals | Approval rules, "Ask before making changes" |
 | Activity | Everything allowed, refused and failed | Settings → Activity, or Admin → Activity for a team | The Bot's page | Audit |
@@ -436,3 +436,27 @@ Credentials as separate places.
   open in their own editor today. They are one list; whether they become one editor is not decided.
 - **The vault in the team edition.** An admin's shared credentials are Admin → Vault, apart from
   your own. Whether they become the "everyone" scope of one vault is not decided.
+
+## Plugins
+
+Open **Plugins** in the sidebar. The **Skills** tab is where you write, teach,
+and review reusable instructions. Switch to **Apps** to browse services,
+connect an account, or manage the tools your Bots can use. **Search skills**
+filters skills, and **Search apps** filters apps. Use **Add skill** to write or
+upload a skill, or **Add app** to add a custom MCP server if you have permission.
+The command palette also opens Skills and Apps directly.
+
+## Open Settings and Admin settings
+
+The gear near the bottom of the sidebar rail opens **Settings**. Organization
+admins also have a shield above it that opens **Admin settings**. The rail
+stays beside both areas, so you can switch directly between them. Use **Chats**
+to return to your last conversation in this organization in the current tab,
+or use the OpenBot icon to go home. In a narrow window, open the sidebar drawer
+first.
+
+Where Bot admin is available, an organization admin can open **Admin settings**,
+then **Organization → Bots**, to manage the organization's Bots. The Admin
+settings sidebar stays in place. The Bot admin page has a **Folders** section
+for organizing Bots. If you manage an individual Bot, you can still open its
+settings from that Bot's page.

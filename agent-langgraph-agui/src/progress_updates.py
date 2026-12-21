@@ -27,12 +27,12 @@ from dataclasses import dataclass, field
 UPDATES_BETA = "thinking-display-updates-2026-08-18"
 UPDATES_THINKING = {"type": "adaptive", "display": "updates"}
 
-# The models that write progress updates, by id: `claude-opus-5-5`, `claude-sonnet-5-5`,
-# `claude-fable-5`, `-5-1`, `-5-2`, `claude-mythos-5`, `-5-1`, `-5-2`. A gateway's spellings too:
-# `anthropic/` ahead, a dot for the version's dash (`claude-opus-5.5`), a date after. Not Opus 5,
+# The models that write progress updates, by id: `claude-opus-5-5`, `-5-6`, `claude-sonnet-5-5`,
+# `-5-6`, `claude-fable-5`, `-5-1`, `-5-2`, `claude-mythos-5`, `-5-1`, `-5-2`. A gateway's spellings
+# too: `anthropic/` ahead, a dot for the version's dash (`claude-opus-5.5`), a date after. Not Opus 5,
 # Sonnet 5, Haiku, any 4.x, or a version not named here (`claude-fable-5-3`).
 _WRITES_UPDATES = re.compile(
-    r"^claude-(?:(?:fable|mythos)-5(?:[-.][12])?|(?:opus|sonnet)-5[-.]5)(?:-\d{8})?$",
+    r"^claude-(?:(?:fable|mythos)-5(?:[-.][12])?|(?:opus|sonnet)-5[-.][56])(?:-\d{8})?$",
     re.IGNORECASE,
 )
 

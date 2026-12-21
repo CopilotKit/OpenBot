@@ -195,6 +195,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     calls: 1,
     when: "once per consent hand-off",
   },
+  "app/src/lib/sections.tsx": {
+    calls: 1,
+    when: "a conversation opens and its path differs from the last one saved for this account and organization (sessionStorage)",
+  },
   "app/src/lib/settings/conversation-view.ts": {
     calls: 1,
     when: "a person picks a conversation view",
