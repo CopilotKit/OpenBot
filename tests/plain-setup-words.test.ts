@@ -41,6 +41,8 @@ const TECHNICAL: RegExp[] = [
   /\bcontainers?\b/i,
   /\brootful\b/,
   /\bcluster\b/i,
+  // The CopilotKit service OpenBot runs on is the Platform on screen, never Intelligence.
+  /\bIntelligence\b/,
 ];
 
 /**
@@ -366,6 +368,29 @@ test("native Start's step names, which the shell sends the window, are among tho
     .map((said) => said.text);
   expect(read).toContain("Starting the Agent Computer");
   expect(read.length).toBe(8);
+});
+
+/**
+ * The OpenBot Desktop docs a person reads call the CopilotKit service the Platform, as the window
+ * does. A file name, a command or a setting in backticks keeps its own spelling.
+ */
+const DESKTOP_DOCS = [
+  "docs/desktop-install.md",
+  "docs/desktop-updates.md",
+  "docs/using-openbot.md",
+  "docs/personal-edition.md",
+];
+
+test("the OpenBot Desktop docs say the Platform, never Intelligence", () => {
+  const found: string[] = [];
+  for (const doc of DESKTOP_DOCS)
+    readFileSync(join(REPO, doc), "utf8")
+      .split("\n")
+      .forEach((line, index) => {
+        if (/\bIntelligence\b/.test(line.replace(/`[^`]*`/g, "")))
+          found.push(`${doc}:${index + 1}  ${line.trim()}`);
+      });
+  expect(found).toEqual([]);
 });
 
 /**

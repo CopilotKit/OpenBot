@@ -6,10 +6,10 @@ behind the design. The code comments named here hold the details; this page is t
 
 ## What the desktop app is
 
-The desktop app installs and runs OpenBot for one person on one computer, with CopilotKit
-Intelligence running on the same computer. The person needs no terminal, no developer tools and no
+The desktop app installs and runs OpenBot for one person on one computer, with CopilotKit's
+Platform running on the same computer. The person needs no terminal, no developer tools and no
 container engine of their own. The app is standalone: there is no hosted or self-hosted
-Intelligence option, no organization sign-in and no Bot picker. It installs the default Bot. The
+Platform option, no organization sign-in and no Bot picker. It installs the default Bot. The
 one other thing it can do is show an OpenBot that already runs somewhere else, described next.
 
 Installers are published for Apple silicon and Intel Macs and for Windows x64. On an Intel Mac the
@@ -49,7 +49,7 @@ What is about OpenBot on this computer is not there while the app is connected:
 | Start, Stop and Restart, the Status window, and their tray and menu items | Not shown. The tray and menu have Show Window, Open Log Folder, Get Troubleshooting Logs…, Sign Out and Quit. |
 | Get Troubleshooting Logs…: the engine, the containers and the server's log on this computer | What the app saw of the OpenBot it is connected to: its address, whether it answers, its release and the account and organization ids; the app's own recent problems (requests that failed or got no answer, each with the request id the server's logs file it under, page errors and failed runs); the relay's recent lines and the end of the app's log. Keys, tokens, passwords, cookies and email addresses are taken out. |
 | Installing and updating OpenBot's services (downloads, the engine, the upgrade at Start) | Never run. The app still updates itself. |
-| The local Intelligence, the account sign-in and the 30-day license | Not asked for. The OpenBot it connects to has its own. |
+| The local Platform, the account sign-in and the 30-day license | Not asked for. The OpenBot it connects to has its own. |
 | Model keys and model sign-ins kept on this computer | Not shown. That OpenBot's admin sets its models. |
 | Settings, Computer: services, memory and the engine | One Connection section: the address, Sign out, and using OpenBot on this computer. The app's version, updates and log folder stay. |
 | Local folder access for Bots, and this computer as a Bot's computer | Not started. Bots use the computers that OpenBot gives them. |
@@ -70,7 +70,7 @@ sequenceDiagram
   participant P as Person
   participant W as Window (App.tsx)
   participant N as Native side (src-tauri)
-  participant C as Intelligence CLI (bundled)
+  participant C as Platform CLI (bundled)
   P->>W: Install (Welcome)
   W->>N: prepare_installation (Install starts at once)
   N->>N: engine, deployment download, image pulls
@@ -80,7 +80,7 @@ sequenceDiagram
   W->>N: local_eval_terms, once an engine answers
   N->>C: onboard local-terms
   P->>W: Accept the evaluation agreement
-  Note over W,N: Once the engine answers, Intelligence setup is queued
+  Note over W,N: Once the engine answers, Platform setup is queued
   W->>N: set_up_local_eval
   N->>C: local setup
   P->>W: Choose an AI provider and key (AI)
@@ -106,23 +106,23 @@ sequenceDiagram
    says what Install is doing. Nothing licensed is set up before this acceptance.
 3. **Install.** The app makes a container engine answer, lays out the deployment, and pulls the
    images. The screen shows each image, its size and the download speed
-   (`desktop/src/SetupProgress.tsx`, `src-tauri/src/pull_metrics.rs`). Intelligence setup starts
-   as soon as the engine answers, not after the whole install, because Intelligence runs on the
+   (`desktop/src/SetupProgress.tsx`, `src-tauri/src/pull_metrics.rs`). Platform setup starts
+   as soon as the engine answers, not after the whole install, because the Platform runs on the
    same engine.
 4. **AI.** The person chooses a provider and gives a key or signs in with that provider. OpenAI,
    Anthropic, Google Gemini, Grok, OpenRouter and Any OpenAI-compatible endpoint are listed first;
    LiteLLM, TrustedRouter, Privatemode AI, Cloudflare and Amazon Bedrock are under **Show more**
    (`shared/ai-providers.ts`). Amazon Bedrock asks for the AWS Region and a Bedrock API key. If Start is later refused because of the model, the person comes
    back here and changes it.
-5. **Start.** Continue starts everything in order: connect OpenBot to the local Intelligence, start
-   Intelligence, then start OpenBot. This screen, Finishing setup, holds the usage-data choice.
+5. **Start.** Continue starts everything in order: connect OpenBot to the local Platform, start
+   the Platform, then start OpenBot. This screen, Finishing setup, holds the usage-data choice.
    Once the stack answers, it says OpenBot is ready and stays until the person selects **Open
    OpenBot**, so there is time to read the choice and change it. The window then becomes OpenBot.
 
 A return visit with a recorded local stack goes straight to Start, and the window becomes OpenBot
 as soon as the stack answers. So does a Start that updates an existing installation. Only a first
 run waits for Open OpenBot. Any other saved state,
-including an installation that an earlier app connected to a hosted Intelligence, starts at the
+including an installation that an earlier app connected to a hosted Platform, starts at the
 first screen and keeps its finished install.
 
 ### Native Self-Contained on Apple silicon
@@ -152,8 +152,8 @@ license](using-openbot.md#set-up-openbot-desktop-with-a-deployment-license).
   fewer left (`native_intelligence::renew_evaluation_if_due`, no acceptance sent). A renewal that
   fails keeps a license that still works; an ended one stops Start. Start writes
   `.openbot-local-evaluation-identity.json` (installation id and organization, 0600) and passes it
-  to Intelligence as `APP_LOCAL_DEMO_IDENTITY_FILE` with `APP_LOCAL_DEMO_NATIVE_INSTALLATION`, which
-  Intelligence requires to run an evaluation license natively.
+  to the Platform as `APP_LOCAL_DEMO_IDENTITY_FILE` with `APP_LOCAL_DEMO_NATIVE_INSTALLATION`, which
+  the Platform requires to run an evaluation license natively.
 - **Deployment license, the alternative.** **I have an operator-issued license** on the Account
   step opens **Deployment license** (`desktop/src/NativeOperatorLicense.tsx`). While Install prepares, or after preparation fails,
   the screen is **Getting OpenBot ready on this computer** and says "Preparing the local
@@ -274,9 +274,9 @@ the local tests.
 |---|---|
 | Window (`desktop/src`) | Screens, order, what the person reads. Holds no credentials. |
 | Native side (`desktop/src-tauri`) | Engine install, deployment layout, images, Compose, host processes, secrets, Stop and Quit. |
-| Intelligence CLI (`copilotkit`, bundled) | Intelligence topology, sign-in, license, readiness and its endpoints. |
+| Platform CLI (`copilotkit`, bundled) | Platform topology, sign-in, license, readiness and its endpoints. |
 
-**The CLI owns Intelligence.** The app runs the CLI as a bounded child process
+**The CLI owns the Platform.** The app runs the CLI as a bounded child process
 (`src-tauri/src/local_eval.rs`) and never reads its credential files or probes its containers to
 fill a gap. Three rules hold that boundary:
 
@@ -340,16 +340,16 @@ fill a gap. Three rules hold that boundary:
   - **The download cache stays in `~/OpenBot/openbot-engine`.** It holds Compose, which
     `podman compose` runs. If the cache moves, every existing install loses `podman compose` until
     Install runs again.
-- **License work after acceptance.** Intelligence setup waits for the evaluation agreement, and
+- **License work after acceptance.** Platform setup waits for the evaluation agreement, and
   uses the version of the terms the person accepted.
-- **One engine for both.** OpenBot and Intelligence share one container engine. The app uses, in
+- **One engine for both.** OpenBot and the Platform share one container engine. The app uses, in
   order: a Docker that answers; on macOS and Windows a stopped Docker Desktop that has run before,
   which it opens; otherwise Podman, which it installs and runs as a rootful machine, because k3d
   needs a rootful engine. The choice is saved with the installation, and later runs use only that
   engine (`src-tauri/src/install.rs`, `acquire.rs`).
 - **The person's own Podman machine is left as it is.** A machine made with `podman machine init`
-  is rootless, which local Intelligence can't run on, and on Windows any machine but OpenBot's lacks
-  the networking OpenBot's containers need to reach Intelligence (user-mode networking and the
+  is rootless, which the local Platform can't run on, and on Windows any machine but OpenBot's lacks
+  the networking OpenBot's containers need to reach the Platform (user-mode networking and the
   host-gateway setting). So OpenBot passes such a machine over and makes and uses its own rootful
   machine, `openbot`, as on a computer with none (`engine::passed_over_machine`). On Windows it runs
   beside the person's, which keeps running untouched. While `openbot` starts, the app holds the name
@@ -436,9 +436,9 @@ fill a gap. Three rules hold that boundary:
 
 ## Stop, Quit and uninstall
 
-- **Stop** stops OpenBot first, then the local Intelligence stack that OpenBot created. A stack
+- **Stop** stops OpenBot first, then the local Platform stack that OpenBot created. A stack
   OpenBot did not create is left alone.
-- **Quit** runs the same order with time limits: host processes, Compose down, then Intelligence,
+- **Quit** runs the same order with time limits: host processes, Compose down, then the Platform,
   with up to 120 seconds for the CLI. The screen reports each part, and a part that did not stop
   always gets its row (`exit_cleanup_reporting` in `src-tauri/src/main.rs`).
 - **Windows install and uninstall** first stop every process running from the installation's own
@@ -473,14 +473,14 @@ removes as soon as it has read the key. The key goes to the protected store as
 `COMPOSIO_API_KEY`. The app never reads the CLI's session.
 
 It runs on the Account step once the person is signed in, where a failure shows Connect apps and
-Continue, and on every Start of an installation with local Intelligence that still has no key. An
+Continue, and on every Start of an installation with the local Platform that still has no key. An
 installation signed in under 0.3.0 gets its key on its next Start. Ops replays the same key for an
 installation, so a retry never makes a second project. A failure never stops Start: OpenBot starts
 with apps unavailable.
 
 ## Builds
 
-An installer bundles the Intelligence CLI chosen in `desktop/intelligence-cli.json` and a Node
+An installer bundles the Platform CLI chosen in `desktop/intelligence-cli.json` and a Node
 runtime pinned by version and SHA-256. Internal builds and release candidates also pin the
 deployment and its images to the exact commit they were built from, and Start moves an
 installation on another release to that pin, as it does for a stable app's own release
@@ -507,6 +507,6 @@ installation on another release to that pin, as it does for a stable app's own r
 - Rust: in `desktop/src-tauri`, run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`
   and `cargo test --locked --lib --bins`.
 - To test a real first run, remove what the previous run left: the containers and volumes of the
-  `openbot-desktop` project, the local Intelligence stack the app created (`copilotkit local
+  `openbot-desktop` project, the local Platform stack the app created (`copilotkit local
   delete`), `~/OpenBot`, and the CLI sign-in (`copilotkit logout`). Otherwise the app resumes
   instead of starting fresh.
