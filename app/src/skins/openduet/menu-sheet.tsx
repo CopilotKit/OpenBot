@@ -61,7 +61,11 @@ import { useBotAttention } from "@/lib/channels/unread";
 import { useChangesConversationBots } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { type Failure, failureSaid, loadFailure } from "@/lib/load-failure";
-import { isNavigationLink, useNavigationItems } from "@/lib/navigation";
+import {
+  isNavigationLink,
+  sidebarNavigation,
+  useNavigationItems,
+} from "@/lib/navigation";
 import { relativeTime } from "@/lib/relative-time";
 import { useMessageListEmphasis } from "@/lib/settings/message-list";
 import { cn } from "@/lib/utils";
@@ -131,7 +135,7 @@ export function MenuSheet({
   useBeforeCommandNavigate(close);
   const conversations = pinnedFirst(channels.data ?? []);
   // OpenBot's one navigation list, for this person: Settings on its own, the rest under Manage.
-  const navigation = useNavigationItems();
+  const navigation = sidebarNavigation(useNavigationItems());
   const settings = navigation
     .filter(isNavigationLink)
     .find((item) => item.id === "settings");

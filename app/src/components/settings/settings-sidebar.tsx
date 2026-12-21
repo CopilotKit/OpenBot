@@ -1,8 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkOptions } from "@tanstack/react-router";
-import type * as React from "react";
+import { SectionStrip } from "@/components/app-sidebar/section-strip";
 import {
-  IconArrowLeft,
   IconBell,
   IconBrain,
   IconBuilding,
@@ -15,32 +14,25 @@ import {
   IconSettings,
   IconUsersGroup,
 } from "@/components/icons";
-import { CARD_BESIDE_PAGE } from "@/components/layout/section-panel";
-import { SettingsAreaSwitch } from "@/components/settings/settings-area-switch";
+import { RailSidebar } from "@/components/layout/rail-sidebar";
+import { SectionPanel } from "@/components/layout/section-panel";
 import {
-  Sidebar,
   SidebarContent,
   SidebarGroup,
   SidebarGroupLabel,
-  SidebarHeader,
   SidebarMenu,
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarRail,
 } from "@/components/ui/sidebar";
 import { AI_PROVIDERS_TITLE } from "@/lib/ai-connection/paths";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
 import { deploymentCapabilitiesQueryOptions } from "@/lib/deployment/queries";
-import { useBackToApp } from "@/lib/history-trail";
 import { managePaths } from "@/lib/manage-paths";
 import { useOrganizationChoices } from "@/lib/organizations/queries";
 import { primitive, VAULT } from "@/lib/primitives";
 import { SESSIONS_PATH, SESSIONS_TITLE } from "@/lib/sessions/paths";
 import { mayOpenSetup, setupChecklistQueryOptions } from "@/lib/setup/queries";
-import { cn } from "@/lib/utils";
-
-const appLinkOptions = { to: "/" } satisfies LinkOptions;
 
 export type SettingsGroup = "you" | "every-bot" | "openbot";
 
@@ -269,43 +261,12 @@ export function useSettingsItems(): {
   return { items, toFix };
 }
 
-export function SettingsSidebar({
-  ...props
-}: React.ComponentProps<typeof Sidebar>) {
+export function SettingsSidebar() {
   const { items, toFix } = useSettingsItems();
-  // Back to the page Settings was opened from, the conversation included; Home without one.
-  const backToApp = useBackToApp();
   return (
-    <Sidebar variant="inset" {...props}>
-      {/*
-       * The list is the left half of the page's card, as a section's panel is in the app
-       * (`CARD_BESIDE_PAGE`): only the window's edge is on the sidebar's tint.
-       */}
-      <div className={cn("flex min-h-0 flex-1 flex-col", CARD_BESIDE_PAGE)}>
-        {/* Matched to the app sidebar's header, as Admin's is. See admin-sidebar.tsx. */}
-        <SidebarHeader className="h-12 p-2">
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                render={(props) => (
-                  <Link
-                    {...appLinkOptions}
-                    {...props}
-                    onClick={(event) => {
-                      backToApp(event);
-                      props.onClick?.(event);
-                    }}
-                  >
-                    <IconArrowLeft className="mr-2 h-4 w-4" />
-                    Back to app
-                  </Link>
-                )}
-              />
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarHeader>
+    <RailSidebar rail={<SectionStrip area="settings" />}>
+      <SectionPanel title="Settings">
         <SidebarContent>
-          <SettingsAreaSwitch area="personal" />
           {/*
            * Group outside menu, as Admin has it. The other way round nests a list item inside a div
            * inside the `ul`, which is not markup a list is allowed to be made of.
@@ -353,8 +314,7 @@ export function SettingsSidebar({
             );
           })}
         </SidebarContent>
-      </div>
-      <SidebarRail />
-    </Sidebar>
+      </SectionPanel>
+    </RailSidebar>
   );
 }

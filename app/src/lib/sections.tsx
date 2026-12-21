@@ -1,18 +1,26 @@
+import { sessionStore } from "@openbot/shared/browser-storage";
+import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import {
   createContext,
   type ReactNode,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { isConversationPath } from "@/lib/history-trail";
 import { underConnections } from "@/lib/moves/moved-apps";
 import {
+  type NavigationItem,
   type NavigationLink,
   onTheStrip,
+  sidebarNavigation,
   useNavigationItems,
 } from "@/lib/navigation";
+import { useCurrentOrganizationId } from "@/lib/organizations/current";
 
 /**
  * The sidebar's sections: one icon each on the strip. Conversations first, then the main menu's own
@@ -54,6 +62,7 @@ export function sectionForPath(
   ) {
     return CONVERSATIONS;
   }
+  if (isBotAdminPath(pathname)) return "bots";
   const page = underConnections(pathname) ? "/connections" : pathname;
   const route = routes.find(
     ({ to }) => page === to || page.startsWith(`${to}/`),
@@ -66,16 +75,67 @@ export function sectionHasPanel(id: SectionId): boolean {
   return id === CONVERSATIONS || id === "bots";
 }
 
-/** The addresses of the sections this person has, from the main menu. */
+/** Routes highlighted by each sidebar destination, including both pages in Plugins. */
+export function sectionRoutesFor(
+  items: readonly NavigationItem[],
+): SectionRoute[] {
+  return sidebarNavigation(items)
+    .filter(onTheStrip)
+    .flatMap((item) => {
+      const route = { id: item.id, to: item.to };
+      return item.id === "plugins"
+        ? [route, { ...route, to: "/connections" }]
+        : [route];
+    });
+}
+
 export function useSectionRoutes(): SectionRoute[] {
   const navigation = useNavigationItems();
-  return useMemo(
-    () =>
-      navigation
-        .filter(onTheStrip)
-        .map((item) => ({ id: item.id, to: item.to })),
-    [navigation],
+  return useMemo(() => sectionRoutesFor(navigation), [navigation]);
+}
+
+export function isBotAdminPath(pathname: string): boolean {
+  return pathname === "/bot-admin" || pathname.startsWith("/bot-admin/");
+}
+
+const LastConversationContext = createContext("/");
+
+/** Remember a committed conversation in this tab, scoped to the current account and organization. */
+export function LastConversationProvider({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  const organization = useCurrentOrganizationId();
+  const person = useQuery(currentUserQueryOptions()).data?.id;
+  const key =
+    person && organization
+      ? `openbot.last-conversation:${encodeURIComponent(person)}:${encodeURIComponent(organization)}`
+      : undefined;
+  const pathname = useRouterState({
+    select: (state) => state.resolvedLocation?.pathname,
+  });
+  const [last, setLast] = useState<{ key?: string; path: string }>();
+  useEffect(() => {
+    if (!pathname || !isConversationPath(pathname)) return;
+    setLast({ key, path: pathname });
+    if (!key) return;
+    const storage = sessionStore();
+    if (storage.getItem(key) !== pathname) storage.setItem(key, pathname);
+  }, [key, pathname]);
+  const saved = key ? sessionStore().getItem(key) : null;
+  const lastPath = last && last.key === key ? last.path : saved;
+  return (
+    <LastConversationContext.Provider
+      value={lastPath && isConversationPath(lastPath) ? lastPath : "/"}
+    >
+      {children}
+    </LastConversationContext.Provider>
   );
+}
+
+export function useLastConversation(): string {
+  return useContext(LastConversationContext);
 }
 
 type OpenSection = {

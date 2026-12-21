@@ -14,9 +14,11 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 import { BotAdminSidebar } from "@/components/bot-admin/bot-admin-sidebar";
+import { BotAdminHome } from "@/components/bot-admin/home";
 import { BotAdminFrame } from "@/components/bot-admin/layout";
 import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
+import { personBody } from "./accounts-api";
 import {
   type BotSeed,
   botFoldersServer,
@@ -220,7 +222,19 @@ test("a Bot made with New bot here opens on its Sharing tab, private until share
     folders: FOLDERS,
     bots: BOTS,
   });
-  server.use(...fake.handlers);
+  server.use(
+    ...fake.handlers,
+    http.get("*/api/v2/organizations/default/people/me", () =>
+      HttpResponse.json({
+        person: personBody({
+          id: "u-admin",
+          name: "Dana",
+          email: "dana@example.com",
+          role: "admin",
+        }),
+      }),
+    ),
+  );
   // Bot admin's own frame, in a router with the pages it can open.
   const root = createRootRoute({ component: Outlet });
   const frame = createRoute({
@@ -232,7 +246,7 @@ test("a Bot made with New bot here opens on its Sharing tab, private until share
     createRoute({
       getParentRoute: () => frame,
       path,
-      component: () => <p>page</p>,
+      component: path === "/" ? BotAdminHome : () => <p>page</p>,
     });
   const router = createRouter({
     history: createMemoryHistory({ initialEntries: ["/bot-admin"] }),
@@ -247,6 +261,7 @@ test("a Bot made with New bot here opens on its Sharing tab, private until share
   );
   const user = userEvent.setup({ document });
 
+  await view.findByRole("heading", { name: "Folders" });
   await user.click(
     await view.findByRole("button", { name: ADD("Org library") }),
   );

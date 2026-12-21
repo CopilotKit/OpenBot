@@ -48,6 +48,7 @@ export function PageColumn({
   children,
   className,
   page,
+  stableGutter,
 }: {
   bar: boolean;
   children: React.ReactNode;
@@ -60,6 +61,8 @@ export function PageColumn({
    * the person had never seen. A change of search alone (a sheet opening over the page) keeps it.
    */
   page?: string;
+  /** Keep the column centred when its content starts or stops overflowing. */
+  stableGutter?: boolean;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -81,7 +84,13 @@ export function PageColumn({
        * Separate from the centred column below so the scrollbar rides the pane's edge instead of
        * appearing inside the measure with content either side of it.
        */}
-      <div className="min-h-0 flex-1 overflow-y-auto" ref={scroller}>
+      <div
+        className={cn(
+          "min-h-0 flex-1 overflow-y-auto",
+          stableGutter && "[scrollbar-gutter:stable_both-edges]",
+        )}
+        ref={scroller}
+      >
         <div
           className={cn(
             /*

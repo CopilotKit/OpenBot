@@ -8,7 +8,7 @@ import { Link, type LinkOptions } from "@tanstack/react-router";
 import * as React from "react";
 import {
   AppsNavigation,
-  AppsToolbar,
+  useAppsSearch,
 } from "@/components/connections/apps-toolbar";
 import { IconKey, IconPlug, IconSearch } from "@/components/icons";
 import {
@@ -20,6 +20,10 @@ import {
 import type { ConnectInNewTab } from "@/components/plugins/connect-in-new-tab";
 import { KeyVersionLine } from "@/components/plugins/key-version";
 import { AppInitial, LOGO_TILE } from "@/components/plugins/plugin-logo";
+import {
+  AddCustomMcpItem,
+  PluginsPage,
+} from "@/components/plugins/plugins-page";
 import { RefusalSaid } from "@/components/plugins/refusal-said";
 import {
   type DirectoryPressMode,
@@ -163,7 +167,7 @@ export function BrokerDirectory({
 }) {
   const paths = useManagePaths();
   const { directoryLabel } = providerVocabulary(provider);
-  const [search, setSearch] = React.useState("");
+  const [search, setSearch] = useAppsSearch();
   /*
    * Debounced, as on People, and for a stronger reason: every distinct term is a cache key of its
    * own and a request to the vendor, so typing a name un-debounced is a round trip per keystroke
@@ -321,60 +325,40 @@ export function BrokerDirectory({
           : "connect",
   );
 
-  return (
-    <PageShell
-      backButton={
-        discover
-          ? undefined
-          : { label: paths.pluginsLabel, linkProps: paths.plugins() }
-      }
-      description={description.page}
-      title={directoryLabel}
-    >
+  const content = (
+    <>
       {discover && (
         <>
-          <AppsNavigation
-            browsing
-            mayAdd={mode === "connect"}
-            provider={provider}
-          />
-          <AppsToolbar
-            ref={toolbar}
-            search={search}
-            onSearch={setSearch}
-            mayAdd={false}
-            placeholder="Search the app directory"
+          <AppsNavigation browsing search={search} provider={provider} />
+          <fieldset
+            className="mt-2 flex flex-wrap gap-1.5"
+            aria-label="Categories"
           >
-            {/*
-             * The chosen category is `secondary`, pressed: the filled main variant stays the
-             * tabs' Add custom MCP, the page's one filled button.
-             */}
-            <fieldset
-              className="mt-2 flex flex-wrap gap-1.5"
-              aria-label="Categories"
-            >
-              {categories.map((name) => (
-                <Button
-                  key={name}
-                  size="xs"
-                  variant={category === name ? "secondary" : "outline"}
-                  aria-pressed={category === name}
-                  onClick={() => choose(category === name ? null : name)}
-                >
-                  {name}
-                </Button>
-              ))}
+            {categories.map((name) => (
               <Button
+                key={name}
                 size="xs"
-                variant="outline"
-                render={
-                  <Link to="/connections" search={{ view: "catalogue" }} />
-                }
+                variant={category === name ? "secondary" : "outline"}
+                aria-pressed={category === name}
+                onClick={() => choose(category === name ? null : name)}
               >
-                Available here
+                {name}
               </Button>
-            </fieldset>
-          </AppsToolbar>
+            ))}
+            <Button
+              size="xs"
+              variant="outline"
+              render={
+                <Link
+                  to="/connections"
+                  search={{ view: "catalogue" }}
+                  state={{ appsSearch: search }}
+                />
+              }
+            >
+              Available here
+            </Button>
+          </fieldset>
         </>
       )}
       <PageSection
@@ -684,6 +668,25 @@ export function BrokerDirectory({
       </PageSection>
       {/* OpenBot's step before a sign-in, in OpenBot Desktop's window. */}
       {tab.consentStep}
+    </>
+  );
+  return discover ? (
+    <PluginsPage
+      active="apps"
+      add={mode === "connect" ? <AddCustomMcpItem /> : undefined}
+      onSearch={setSearch}
+      search={search}
+      toolbarRef={toolbar}
+    >
+      {content}
+    </PluginsPage>
+  ) : (
+    <PageShell
+      backButton={{ label: paths.pluginsLabel, linkProps: paths.plugins() }}
+      description={description.page}
+      title={directoryLabel}
+    >
+      {content}
     </PageShell>
   );
 }

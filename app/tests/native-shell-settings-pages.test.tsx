@@ -24,11 +24,11 @@ import { settleReactWork } from "./settle-react-work";
 /**
  * Settings' General page in the phone app's shell lists the way to Admin, for an admin.
  *
- * In a browser an admin reaches Admin from Settings through the Personal and Admin switch at the
- * top of Settings' sidebar, and since 2026-12-09 the account menu lists Settings alone. The shell
- * has no sidebar, so no switch: on that day's main an admin in the phone app was left with no way
- * to Admin but typing its address. The shell's General page already listed Settings' other pages
- * in the sidebar's place, so Admin is its last row.
+ * In a browser an admin reaches Admin by its link on the sidebar's strip, under Settings (before
+ * 2026-12-21, by a Personal and Admin switch at the top of Settings' sidebar). The shell has no
+ * sidebar, so neither: on 2026-12-09's main an admin in the phone app was left with no way to
+ * Admin but typing its address. The shell's General page already listed Settings' other pages in
+ * the sidebar's place, so Admin is its last row.
  */
 
 type ShellWindow = { __OPENBOT_NATIVE_SHELL__?: unknown };
@@ -131,7 +131,7 @@ describe("Settings' rows in the phone app's shell", () => {
     }
   });
 
-  test("in a browser nothing is drawn: the sidebar lists these, and holds the switch", async () => {
+  test("in a browser nothing is drawn: the sidebar lists these, and its strip links to Admin", async () => {
     inShell(false);
     const { view, restore } = rowsFor("admin");
     try {

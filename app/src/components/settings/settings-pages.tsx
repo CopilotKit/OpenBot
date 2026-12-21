@@ -19,11 +19,10 @@ import { useSettingsItems } from "./settings-sidebar";
  * sidebar there to list them (`routes/_authed/settings/route.tsx`). The sidebar's entries, in its
  * order, General left out since this is it. Each page leads back here.
  *
- * Admin is the last row, for an admin. In a browser Admin is reached from Settings through the
- * Personal and Admin switch at the top of its sidebar (`SettingsAreaSwitch`), and the account menu
- * lists Settings alone. With no sidebar there is no switch, so without this row an admin in the
- * phone app had no way to Admin at all. A row, not the switch: the app pushes Admin onto the stack
- * and its Back comes back here.
+ * Admin is the last row, for an admin. In a browser Admin is a link on the sidebar's strip, under
+ * Settings (`SettingsRailLink`). With no sidebar there is no strip: the account menu lists Settings
+ * alone (`StripAccount`'s `withSettings`), so without this row an admin in the phone app had no way
+ * to Admin at all. A row: the app pushes Admin onto the stack and its Back comes back here.
  */
 export function SettingsPageRows() {
   if (!nativeShell()) return null;
