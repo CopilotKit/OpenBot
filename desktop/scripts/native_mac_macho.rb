@@ -140,10 +140,11 @@ def system_weak_imports(path)
 end
 
 # Every Mach-O under `tree` with a system weak import that is not proven present on the minimum:
-# [[relative path, ["symbol (from library)"]]].
-def weak_import_violations(tree)
+# [[relative path, ["symbol (from library)"]]]. `skip` matches paths the caller has its own proof for.
+def weak_import_violations(tree, skip: nil)
     Dir.glob("**/*", File::FNM_DOTMATCH, base: tree).sort.filter_map do |relative|
         path = File.join(tree, relative)
+        next if skip&.match?(relative)
         next unless File.lstat(path).file? && !mach_o_slices(path).empty?
 
         found = system_weak_imports(path).reject { |symbol, _| SYSTEM_WEAK_IMPORTS_ALLOWED.key?(symbol) }
@@ -151,8 +152,8 @@ def weak_import_violations(tree)
     end
 end
 
-def check_mac_weak_imports(tree, minimum, label)
-    violations = weak_import_violations(tree)
+def check_mac_weak_imports(tree, minimum, label, skip: nil)
+    violations = weak_import_violations(tree, skip: skip)
     return if violations.empty?
 
     lines = violations.map { |relative, symbols| "  #{relative}: #{symbols.join(', ')}" }

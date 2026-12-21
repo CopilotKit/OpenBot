@@ -317,6 +317,12 @@ jobs:
           ensure
               FileUtils.remove_entry_secure(root) if $!
           end
+      # The export's tools, from pinned, hashed downloads: Playwright's Chromium headless shell and
+      # playwright-core, and a relocatable CPython with Regular's Office packages.
+      - name: Stage the export tools
+        run: |
+          ruby desktop/scripts/stage-native-export-tools.rb --target aarch64-apple-darwin \
+            --cache "$RUNNER_TEMP/export-tools-cache" --out "$RUNNER_TEMP/export-tools"
       # Every Mach-O signed with Developer ID, the hardened runtime and a timestamp; the manifest is
       # written over the signed bytes; the archive is tar.zst (spec §7.1 steps 1-5).
       - name: Build the runtime
@@ -327,8 +333,8 @@ jobs:
         run: |
           command -v zstd >/dev/null || { echo "::error::zstd is not on the runner" >&2; exit 1; }
           ruby desktop/scripts/build-native-runtime.rb --input "$INPUT" --manifest-sha256 "$PIN" \
-            --target aarch64-apple-darwin --sign "developer-id:$APPLE_SIGNING_IDENTITY" \
-            --out "$RUNNER_TEMP/runtime-out"
+            --target aarch64-apple-darwin --export-tools "$RUNNER_TEMP/export-tools" \
+            --sign "developer-id:$APPLE_SIGNING_IDENTITY" --out "$RUNNER_TEMP/runtime-out"
       # Loose binaries cannot be stapled; Apple's ticket is checked online (spec §7.1 step 6).
       - name: Notarize the runtime's contents
         env:

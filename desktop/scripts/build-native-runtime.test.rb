@@ -60,9 +60,28 @@ def bundled_tree(source, target, executables, data, programs: {})
     [records, digest(path)]
 end
 
-def build(source, pin, target, sign, output, label: nil)
+# The export's tools as stage-native-export-tools.rb lays them out, for `target`, beside `output`:
+# the folder and the records each file gets in the runtime.
+EXPORT_PYTHON = { "aarch64-apple-darwin" => "python/bin/python3", "x86_64-pc-windows-msvc" => "python/python.exe" }.freeze
+
+def export_tools(output, target, record_target: target)
+    folder = File.join(File.dirname(output), "export-tools-#{File.basename(output)}")
+    python = EXPORT_PYTHON.fetch(target)
+    files = {
+        "export/#{python}" => ["#!/bin/sh\nexit 0\n", true],
+        "export/openbot-export-playwright.mjs" => ["export {};\n", false],
+        "export/export-tools.json" => [JSON.generate("target" => record_target, "executables" => [python]), false],
+    }
+    records = files.to_h do |name, (bytes, executable)|
+        path = fixture_file(folder, name, bytes, executable ? 0o755 : 0o644)
+        [name, { "sha256" => digest(path), "executable" => executable }]
+    end
+    [folder, records]
+end
+
+def build(source, pin, target, sign, output, label: nil, tools: export_tools(output, target).first)
     command = [RbConfig.ruby, SCRIPT, "--input", source, "--manifest-sha256", pin,
-        "--target", target, "--sign", sign, "--out", output]
+        "--target", target, "--export-tools", tools, "--sign", sign, "--out", output]
     command += ["--label", label] if label
     Open3.capture3(*command)
 end
@@ -126,7 +145,9 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
             "/opt/homebrew/Cellar/rust/1.92.0/lib/rustlib/src/rust/library/core/src/panicking.rs") }
         records, pin = bundled_tree(source, "aarch64-apple-darwin", MAC_EXECUTABLES, MAC_DATA, programs: programs)
         output = File.join(root, "mac-output")
-        stdout, stderr, status = build(source, pin, "aarch64-apple-darwin", "adhoc", output)
+        tools, export_records = export_tools(output, "aarch64-apple-darwin")
+        records = records.merge(export_records)
+        stdout, stderr, status = build(source, pin, "aarch64-apple-darwin", "adhoc", output, tools: tools)
         assert(status.success?, "Expected an Apple Silicon runtime: #{stderr}")
         tree = File.join(output, "runtime")
         assert(files_under(output) - files_under(tree).map { |name| "runtime/#{name}" } ==
@@ -159,7 +180,10 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
         assert(details.include?("flags=0x2(adhoc)"), "The program is not signed ad hoc without the hardened runtime: #{details}")
         _, _, status = Open3.capture3(program)
         assert(status.success?, "The signed program no longer runs")
+        assert(manifest.fetch("files").fetch("export/python/bin/python3").fetch("executable") &&
+            File.executable?(File.join(tree, "export/python/bin/python3")), "The export's Python is not a program")
         puts "PASS an Apple Silicon runtime is signed, re-manifested over the signed bytes and leaves its input alone"
+        puts "PASS the runtime carries the export tools, its programs declared as programs"
 
         archive = File.join(output, "runtime.tar.zst")
         unpacked = File.join(root, "mac-unpacked")
@@ -286,7 +310,9 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
     source = File.join(root, "windows-input")
     records, pin = bundled_tree(source, "x86_64-pc-windows-msvc", WINDOWS_EXECUTABLES, WINDOWS_DATA)
     output = File.join(root, "windows-output")
-    _, stderr, status = build(source, pin, "x86_64-pc-windows-msvc", "none", output)
+    tools, export_records = export_tools(output, "x86_64-pc-windows-msvc")
+    records = records.merge(export_records)
+    _, stderr, status = build(source, pin, "x86_64-pc-windows-msvc", "none", output, tools: tools)
     assert(status.success?, "Expected an unsigned Windows runtime: #{stderr}")
     tree = File.join(output, "runtime")
     manifest = JSON.parse(File.binread(File.join(tree, "manifest.json")))
@@ -355,4 +381,13 @@ Dir.mktmpdir("openbot-native-runtime-test-") do |root|
     refuse.call("missing required program", "Missing required executable openbot/bin/esbuild.exe") do |doc|
         doc["files"]["openbot/bin/esbuild.exe"]["executable"] = false
     end
+
+    # Export tools staged for another target are refused, leaving no output behind.
+    _, pin = bundled_tree(File.join(root, "export-target-input"), "x86_64-pc-windows-msvc", WINDOWS_EXECUTABLES, WINDOWS_DATA)
+    out = File.join(root, "export-target-output")
+    tools, = export_tools(out, "x86_64-pc-windows-msvc", record_target: "aarch64-apple-darwin")
+    _, stderr, status = build(File.join(root, "export-target-input"), pin, "x86_64-pc-windows-msvc", "none", out, tools: tools)
+    assert(!status.success? && stderr.include?("not --target") && (!File.exist?(out) || Dir.empty?(out)),
+        "Export tools for another target were accepted: #{stderr}")
+    puts "PASS export tools staged for another target are refused"
 end

@@ -3,13 +3,16 @@
 #
 #   ruby build-native-runtime.rb --input DIR --manifest-sha256 PIN \
 #       --target aarch64-apple-darwin|x86_64-pc-windows-msvc \
-#       --sign adhoc|developer-id:IDENTITY|none --out DIR [--label TEXT]
+#       --export-tools DIR --sign adhoc|developer-id:IDENTITY|none --out DIR [--label TEXT]
 #
 # Steps (spec section 7.1, steps 1-5):
 #   1. Verify the input: the pinned manifest, then every file's SHA-256 and mode. On Apple
 #      Silicon, every Mach-O must load on the native app's minimum macOS, and no file may come
 #      from Homebrew.
 #   2. Copy it with portable Ruby and drop the guest. The guest policy never enters the runtime.
+#      Add the export's tools under export/ (stage-native-export-tools.rb made them for --target):
+#      the browser and Python the server draws and checks PDF, PNG and Office files with, as
+#      Regular's image has them. They pass the same Mac checks as the input.
 #   3. Sign every Mach-O file (Apple Silicon), each with its own entitlements, and check it
 #      (hardened runtime for Developer ID; see sign_mac_tree for ad hoc).
 #      A Windows runtime is signed by the signing workflow, so this script builds it unsigned.
@@ -18,6 +21,7 @@
 # Writes OUT/runtime/, OUT/runtime.tar.zst and OUT/receipt.json, all or nothing.
 require "digest"
 require "fileutils"
+require "find"
 require "json"
 require "open3"
 require "optparse"
@@ -37,10 +41,18 @@ LABEL = /\A[A-Za-z0-9._-]{1,64}\z/
 # zstd's window for --long=27 (128 MiB) is the largest a default decoder accepts.
 ZSTD_LEVEL = "-19"
 ZSTD_WINDOW = "--long=27"
+# The export's tools, under this folder of the runtime, described by its export-tools.json.
+EXPORT = "export"
+EXPORT_RECORD = "#{EXPORT}/export-tools.json"
+# Playwright's headless shell is an upstream Chrome release built against the newest SDK: it
+# weak-imports system APIs newer than the native minimum and calls them only where the running
+# macOS has them. The weak-import check does not read it; the floor and Homebrew checks do.
+EXPORT_WEAK_IMPORTS_UNREAD = %r{\A#{EXPORT}/ms-playwright/chromium_headless_shell-[0-9]+/}
 
 def usage
     "Usage: ruby build-native-runtime.rb --input DIR --manifest-sha256 PIN " \
-        "--target #{PROFILES.keys.join('|')} --sign adhoc|developer-id:IDENTITY|none --out DIR [--label TEXT]"
+        "--target #{PROFILES.keys.join('|')} --export-tools DIR --sign adhoc|developer-id:IDENTITY|none " \
+        "--out DIR [--label TEXT]"
 end
 
 def run(*command, env: {})
@@ -72,6 +84,8 @@ end
 def entitlements_for(relative, path)
     name = if File.basename(relative).start_with?("qemu-system-")
         "qemu"
+    elsif EXPORT_WEAK_IMPORTS_UNREAD.match?(relative) && File.basename(relative) == "chrome-headless-shell"
+        "chromium"
     elsif bun_program?(path)
         "bun"
     else
@@ -122,14 +136,16 @@ parser = OptionParser.new do |opts|
     opts.on("--sign MODE") { |value| options[:sign] = value }
     opts.on("--out DIR") { |value| options[:out] = value }
     opts.on("--label TEXT") { |value| options[:label] = value }
+    opts.on("--export-tools DIR") { |value| options[:export_tools] = value }
 end
 begin
     parser.parse!(ARGV)
 rescue OptionParser::ParseError => error
     abort "#{error.message}\n#{usage}"
 end
-missing = %i[input pin target sign out].reject { |key| options[key] }
-abort "Missing #{missing.map { |key| "--#{key == :pin ? 'manifest-sha256' : key}" }.join(', ')}\n#{usage}" unless missing.empty?
+missing = %i[input pin target export_tools sign out].reject { |key| options[key] }
+flag = { pin: "manifest-sha256", export_tools: "export-tools" }
+abort "Missing #{missing.map { |key| "--#{flag.fetch(key, key)}" }.join(', ')}\n#{usage}" unless missing.empty?
 abort "Unexpected arguments: #{ARGV.join(' ')}\n#{usage}" unless ARGV.empty?
 abort "--manifest-sha256 must be a lowercase SHA-256" unless SHA256.match?(options[:pin])
 target = options[:target]
@@ -176,6 +192,33 @@ check_mac_weak_imports(source, native_mac_minimum, "The input") if target == MAC
 # Nothing in the runtime may be built by Homebrew or copied from it (the guest never ships here).
 check_no_homebrew(source, "The input", skip: [MANIFEST, GUEST]) if target == MAC_TARGET
 
+# The export's tools: one export/ folder of regular files, staged for this target.
+tools = File.realpath(options[:export_tools])
+abort "--export-tools must hold exactly an #{EXPORT}/ folder" unless
+    Dir.children(tools).sort == [EXPORT] && File.lstat(File.join(tools, EXPORT)).directory?
+export_files = []
+Find.find(File.join(tools, EXPORT)) do |path|
+    info = File.lstat(path)
+    next if info.directory?
+
+    relative = path.delete_prefix("#{tools}/")
+    abort "The export tools hold something that is not a regular file: #{relative}" unless info.file?
+    export_files << relative
+end
+abort "The export tools have no #{EXPORT_RECORD}" unless export_files.include?(EXPORT_RECORD)
+export_record = JSON.parse(File.read(File.join(tools, EXPORT_RECORD)))
+abort "The export tools are for #{export_record['target'].inspect}, not --target #{target}" unless
+    export_record["target"] == target
+export_programs = export_record.fetch("executables").map { |relative| File.join(EXPORT, relative) }
+abort "The export tools have no #{(export_programs - export_files).first}" unless (export_programs - export_files).empty?
+clash = export_files.find { |relative| input_records.key?(relative) }
+abort "The input already holds #{clash}" if clash
+if target == MAC_TARGET
+    check_mac_floor(tools, native_mac_minimum, "The export tools")
+    check_mac_weak_imports(tools, native_mac_minimum, "The export tools", skip: EXPORT_WEAK_IMPORTS_UNREAD)
+    check_no_homebrew(tools, "The export tools")
+end
+
 # Group and others may read the runtime, never write it: Desktop refuses a writable resource.
 File.umask(0o022)
 FileUtils.mkdir_p(output)
@@ -188,6 +231,16 @@ Dir.mktmpdir(".build-native-runtime-", output) do |work|
     records = input_records.reject { |path, _record| path == GUEST }
     records.each_key do |relative|
         File.chmod(File.stat(File.join(source, relative)).mode & 0o755, File.join(tree, relative))
+    end
+    export_files.each do |relative|
+        destination = File.join(tree, relative)
+        FileUtils.mkdir_p(File.dirname(destination))
+        FileUtils.cp(File.join(tools, relative), destination)
+        executable = export_programs.include?(relative)
+        File.chmod(executable ? 0o755 : 0o644, destination)
+        records = records.merge(relative => {
+            "sha256" => Digest::SHA256.file(destination).hexdigest, "executable" => executable,
+        })
     end
     Dir.glob("**/", base: tree).each { |relative| File.chmod(0o755, File.join(tree, relative)) }
     File.chmod(0o755, tree)

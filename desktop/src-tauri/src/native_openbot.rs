@@ -265,6 +265,7 @@ impl OpenBot {
             pair("CPK_INTELLIGENCE_API_KEY", project),
             pair("OTEL_SDK_DISABLED", "true"),
         ]);
+        export_tools(profile, &mut environment)?;
         if let Some(recorder) = &recorder {
             environment.extend(recorder.environment());
         }
@@ -400,6 +401,50 @@ impl Drop for OpenBot {
     fn drop(&mut self) {
         self.front.detach();
     }
+}
+
+/// The runtime part's export tools: Playwright, through the runtime's launcher for its headless
+/// shell (export-playwright.mjs), and the Python the server makes and checks Office files with.
+const EXPORT_PLAYWRIGHT: &str = "export/openbot-export-playwright.mjs";
+const EXPORT_PLAYWRIGHT_CORE: &str = "export/playwright-core/index.js";
+const EXPORT_BROWSERS: &str = "ms-playwright";
+#[cfg(unix)]
+const EXPORT_PYTHON: &str = "export/python/bin/python3";
+#[cfg(windows)]
+const EXPORT_PYTHON: &str = "export/python/python.exe";
+
+/**
+The tools the server's artifact export runs (PDF, PNG and page pictures, and Office files), from the
+runtime part, under the names Regular's image gives them: where Playwright loads from
+(`OPENBOT_EXPORT_PLAYWRIGHT`), where its browser is (`PLAYWRIGHT_BROWSERS_PATH`), and the Python
+the Office files are made and checked with, named (`OPENBOT_EXPORT_PYTHON`) and first on the
+server's PATH, where Regular's `python3` is.
+*/
+fn export_tools(
+    profile: &Runtime,
+    environment: &mut Vec<(OsString, OsString)>,
+) -> Result<(), Problem> {
+    let playwright = profile.verified_resource(EXPORT_PLAYWRIGHT, false)?;
+    profile.verified_resource(EXPORT_PLAYWRIGHT_CORE, false)?;
+    let python = profile.verified_resource(EXPORT_PYTHON, true)?;
+    let folder = playwright.parent().unwrap();
+    let python_folder = python.parent().unwrap();
+    for (name, value) in environment.iter_mut() {
+        if name == "PATH" {
+            let rest = std::env::split_paths(value).collect::<Vec<_>>();
+            *value = std::env::join_paths(std::iter::once(spelled(python_folder)).chain(rest))
+                .map_err(openbot_problem)?;
+        }
+    }
+    environment.extend([
+        pair("OPENBOT_EXPORT_PLAYWRIGHT", spelled(&playwright)),
+        pair(
+            "PLAYWRIGHT_BROWSERS_PATH",
+            spelled(&folder.join(EXPORT_BROWSERS)),
+        ),
+        pair("OPENBOT_EXPORT_PYTHON", spelled(&python)),
+    ]);
+    Ok(())
 }
 
 fn status(server: &mut OwnedChild, path: &str, token: Option<&str>) -> Result<u16, Problem> {
