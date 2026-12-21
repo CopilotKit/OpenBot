@@ -755,3 +755,288 @@ mod logs_and_health_tests {
         let _ = std::fs::remove_dir_all(crashed);
     }
 }
+
+// ---- Set up here, and what runs here (audit seams S3 `installed`, S4 `status`) ----
+
+/// OpenBot as this build keeps it on this computer, whether it runs or not: Regular, in containers
+/// from its installation folder, or native Self-Contained, as processes this app owns. What the
+/// Status window, Settings → Computer, the tray, About, the move offer and the security floor ask.
+/// Which of the two this build is, is decided here (`Shell::local_install`) and nowhere else.
+pub(crate) enum LocalInstall<'a> {
+    Regular(&'a Shell),
+    Native {
+        shell: &'a Shell,
+        host: &'a crate::native_vnext::NativeHost,
+    },
+    /// A native package that can't run here (`NativeHost::from_build` refused): nothing is set up
+    /// or runs, and the status says why.
+    Unusable(Problem),
+}
+
+impl Shell {
+    /// OpenBot as this build keeps it on this computer, running or not.
+    pub(crate) fn local_install(&self) -> LocalInstall<'_> {
+        match self
+            .native_host
+            .get_or_init(crate::native_vnext::NativeHost::from_build)
+        {
+            Ok(None) => LocalInstall::Regular(self),
+            Ok(Some(host)) => LocalInstall::Native { shell: self, host },
+            Err(problem) => LocalInstall::Unusable(problem.clone()),
+        }
+    }
+}
+
+impl LocalInstall<'_> {
+    /// The installation's folder: Regular's running, chosen or default one; native's own provider
+    /// folder. None when the native folder can't be used.
+    pub(crate) fn root(&self) -> Option<PathBuf> {
+        match self {
+            LocalInstall::Regular(shell) => Some(crate::cleanup_root(
+                shell,
+                &openbot_desktop_lib::stack::default_root(),
+            )),
+            LocalInstall::Native { shell, host } => {
+                let selected = shell.selected_root.lock().unwrap().clone();
+                host.root(selected.as_deref()).ok()
+            }
+            LocalInstall::Unusable(_) => None,
+        }
+    }
+
+    /// Whether OpenBot is set up on this computer: Regular's deployment record, or native's
+    /// prepared installation.
+    pub(crate) fn installed(&self) -> bool {
+        let Some(root) = self.root() else {
+            return false;
+        };
+        match self {
+            LocalInstall::Regular(_) => openbot_desktop_lib::deployment::installed(&root).is_some(),
+            // A record that is there but fails its checks is still an installation here.
+            LocalInstall::Native { host, .. } => {
+                crate::native_lifecycle::prepared_at(&root, host, None).unwrap_or(true)
+            }
+            LocalInstall::Unusable(_) => false,
+        }
+    }
+
+    /// Whether this session of the app started the OpenBot that runs here and holds it, so it can
+    /// restart it: the tray's "Running" and the status's `openbotHeld`. Native reads the front the
+    /// window shows, never the backend's lock, which a Start holds for minutes.
+    pub(crate) fn held(&self) -> bool {
+        match self {
+            LocalInstall::Regular(shell) => {
+                shell.root.lock().unwrap().is_some() && shell.containers.lock().unwrap().is_some()
+            }
+            #[cfg(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(target_os = "windows", target_arch = "x86_64")
+            ))]
+            LocalInstall::Native { shell, .. } => shell
+                .native_front
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|front| front.owned_server_running()),
+            #[cfg(not(any(
+                all(target_os = "macos", target_arch = "aarch64"),
+                all(target_os = "windows", target_arch = "x86_64")
+            )))]
+            LocalInstall::Native { .. } => false,
+            LocalInstall::Unusable(_) => false,
+        }
+    }
+
+    /// What the Status window and Settings → Computer show. `memory` and `quiet`: see
+    /// `read_desktop_status_as`; native has no containers to measure or ask an engine about.
+    pub(crate) fn status<R: tauri::Runtime>(
+        &self,
+        app: &tauri::AppHandle<R>,
+        memory: bool,
+        quiet: bool,
+    ) -> crate::DesktopStatus {
+        let native = match self {
+            LocalInstall::Regular(_) => return crate::read_desktop_status_as(app, memory, quiet),
+            LocalInstall::Native { host, .. } => crate::read_native_desktop_status(app, host),
+            LocalInstall::Unusable(problem) => Err(problem.clone()),
+        };
+        native.unwrap_or_else(|problem| crate::DesktopStatus::unavailable_native(app, problem))
+    }
+
+    /// Before the security floor's Stop: take as this session's a Regular back end an earlier run
+    /// left up, so Stop can take it down (`hold_running_for_security_floor`). A native one never
+    /// outlives the app that started it, so there is nothing to take.
+    pub(crate) fn hold_left_running<R: tauri::Runtime>(
+        &self,
+        app: &tauri::AppHandle<R>,
+        root: &Path,
+    ) {
+        if let LocalInstall::Regular(_) = self {
+            crate::hold_running_for_security_floor(app, root);
+        }
+    }
+}
+
+/// A native Self-Contained OpenBot this app runs, as the Status window, Settings → Computer, the
+/// tray and About read it: running, this session's own (so Restart is offered), and set up here.
+#[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+mod installed_and_status_tests {
+    use std::{
+        ffi::OsString,
+        fs,
+        io::{Read as _, Write as _},
+        os::unix::fs::{DirBuilderExt as _, PermissionsExt as _},
+        path::Path,
+        sync::{Arc, Mutex},
+        time::Duration,
+    };
+
+    use openbot_desktop_lib::{
+        native_owned_front::NativeOwnedFront,
+        native_vnext_process::{Launch, OwnedChild},
+    };
+
+    use crate::Shell;
+
+    const FIXTURE_PORT: &str = "OPENBOT_TEST_NATIVE_SERVER_PORT";
+    const TEST: &str =
+        "local_openbot::installed_and_status_tests::a_native_openbot_this_app_runs_reads_as_running_held_and_set_up";
+
+    /// The stand-in for the native OpenBot server: answers its health check until it is stopped.
+    /// Does nothing in an ordinary test run.
+    #[test]
+    fn native_server_fixture() {
+        let Ok(port) = std::env::var(FIXTURE_PORT) else {
+            return;
+        };
+        let listener =
+            std::net::TcpListener::bind(("127.0.0.1", port.parse::<u16>().unwrap())).unwrap();
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut request = [0; 1024];
+            if stream.read(&mut request).unwrap_or(0) > 0 {
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+            }
+        }
+    }
+
+    fn private_dir(path: &Path) {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(path)
+            .unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    /// The installation Prepare leaves: its record and its private database folder.
+    fn prepared(root: &Path, provider: &str) {
+        private_dir(&root.join("postgres"));
+        let record = root.join(".openbot-native-vnext.json");
+        fs::write(
+            &record,
+            serde_json::to_vec(&serde_json::json!({
+                "version": 1,
+                "provider": provider,
+                "manifest_sha256": "a".repeat(64),
+                "installation_id": "6f1c2a6e-2f1b-4d3c-9a57-1d1f2e3c4b5a",
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        fs::set_permissions(&record, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    /// The OpenBot server this app started, behind the front the native window shows.
+    fn running_front(home: &Path) -> (Arc<NativeOwnedFront>, Arc<Mutex<OwnedChild>>) {
+        let directory = home.join("server");
+        private_dir(&directory);
+        let directory = directory.canonicalize().unwrap();
+        let port = crate::native_intelligence::free_port().unwrap();
+        let child = OwnedChild::launch(Launch {
+            executable: &std::env::current_exe().unwrap().canonicalize().unwrap(),
+            directory: &directory,
+            args: &[
+                OsString::from("--exact"),
+                OsString::from("local_openbot::installed_and_status_tests::native_server_fixture"),
+                OsString::from("--nocapture"),
+            ],
+            env: &[(
+                OsString::from(FIXTURE_PORT),
+                OsString::from(port.to_string()),
+            )],
+            port,
+            health_path: "/health",
+            timeout: Duration::from_secs(30),
+        })
+        .unwrap();
+        let child = Arc::new(Mutex::new(child));
+        let front = Arc::new(NativeOwnedFront::reserve().unwrap());
+        front.attach(child.clone(), "install-token").unwrap();
+        assert!(front.owned_server_running());
+        (front, child)
+    }
+
+    #[test]
+    fn a_native_openbot_this_app_runs_reads_as_running_held_and_set_up() {
+        if crate::test_support::isolated_process(TEST) {
+            return;
+        }
+        let home = crate::test_support::temp_root("native-status");
+        private_dir(&home);
+        let home = home.canonicalize().unwrap();
+        std::env::set_var("HOME", &home);
+        let host = crate::native_vnext::testing::host("embedded-postgres");
+        let root = home.join("OpenBot-native/embedded-postgres");
+        private_dir(&root);
+        prepared(&root, host.provider_name());
+
+        let shell = Shell::default();
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+        let (front, _child) = running_front(&home);
+        *shell.native_front.lock().unwrap() = Some(front.clone());
+        let app = tauri::test::mock_builder()
+            .manage(shell)
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+
+        // What the Status window and Settings → Computer read (`status`).
+        let status = serde_json::to_value(
+            tauri::async_runtime::block_on(crate::desktop_status_for(
+                app.handle().clone(),
+                Some(false),
+                true,
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        // About OpenBot's lines.
+        let (about, _) = crate::desktop_about::lines_now(app.handle(), "1.0.0");
+        // The tray's first line reads the same answer as the status's "held".
+        let main = include_str!("main.rs");
+        let menus = &main[main.find("fn install_menus").unwrap()..];
+        let tray = menus.contains("let running = app.state::<Shell>().local_install().held();");
+        let read = serde_json::json!({
+            "native": status["native"],
+            "openbotRunning": status["openbotRunning"],
+            "openbotHeld": status["openbotHeld"],
+            "root": status["root"],
+            "about": about,
+            "trayReadsHeld": tray,
+        });
+        println!("native OpenBot read as {read}");
+        front.detach();
+        drop(app);
+        assert_eq!(
+            read,
+            serde_json::json!({
+                "native": true,
+                "openbotRunning": true,
+                "openbotHeld": true,
+                "root": root.display().to_string(),
+                "about": ["OpenBot (Self-Contained)"],
+                "trayReadsHeld": true,
+            })
+        );
+    }
+}

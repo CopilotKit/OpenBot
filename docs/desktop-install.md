@@ -194,6 +194,13 @@ license](using-openbot.md#set-up-openbot-desktop-with-a-deployment-license).
   then "OpenBot's local services are running." with **Open OpenBot** (`show_openbot`) and the
   usage-data choice. A failed Start shows its problem with **Retry** and **Back** to AI. Start in
   the Status window starts the services again once they have stopped, also from a ready screen.
+- **Status, Settings → Computer, the tray and About.** The shell asks `LocalInstall`
+  (`desktop/src-tauri/src/local_openbot.rs`) whether OpenBot is set up here and whether this
+  session runs it, for Regular and native alike. A native OpenBot this session started shows as
+  **Running** in the tray and in Settings → Computer, with **Restart** and **Stop**. Neither
+  Settings → Computer nor the Status window shows **Software OpenBot runs on**, because native runs
+  on no container engine, and Copy diagnostics leaves out the engine. About says
+  **OpenBot (Self-Contained)** once the installation is prepared.
 - **First-Start Computer download.** The installer does not carry the Computer image. The first
   Start downloads and verifies the signed image (`GuestCache::select` → `acquire_candidate`)
   under the startup lock. Stop and Quit end the download (`stop_guest_download`). The next Start

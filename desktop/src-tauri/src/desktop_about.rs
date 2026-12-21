@@ -104,11 +104,7 @@ pub fn lines_now<R: tauri::Runtime>(
     let chosen = crate::desktop_connected::chosen(app);
     let installed_here = chosen.connected_to().is_none() && {
         use tauri::Manager;
-        let root = crate::cleanup_root(
-            &app.state::<crate::Shell>(),
-            &openbot_desktop_lib::stack::default_root(),
-        );
-        openbot_desktop_lib::deployment::installed(&root).is_some()
+        app.state::<crate::Shell>().local_install().installed()
     };
     let runs = runs(&chosen, installed_here);
     (

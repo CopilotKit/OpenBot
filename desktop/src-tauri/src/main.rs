@@ -3432,17 +3432,12 @@ fn hold_below_security_floor<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         // The notice first: nothing of OpenBot's page stays in use while the stop runs.
         show_security_floor_notice(&app);
         if !desktop_connected::is_connected(&app) {
-            // A native installation has no container deployment stamp; it stops all the same.
-            let native = !legacy_engine_profile(&app.state::<Shell>());
-            // Its stop is said in its own folder, not the legacy default one.
-            let root = native
-                .then(|| native_host(&app).ok().flatten()?.root(None).ok())
-                .flatten()
-                .unwrap_or_else(|| selected_root_or_default(&app));
-            if native || deployment::installed(&root).is_some() {
-                if !native {
-                    hold_running_for_security_floor(&app, &root);
-                }
+            let shell = app.state::<Shell>();
+            let local = shell.local_install();
+            // Its stop is said in its own folder: Regular's, or native's own.
+            let root = local.root().filter(|_| local.installed());
+            if let Some(root) = root {
+                local.hold_left_running(&app, &root);
                 let asked = std::time::Instant::now();
                 log_stop_asked(&app.state::<Shell>(), &root, AskedFrom::SecurityFloor);
                 let stopped = stop_everything(&app, &root).into_result();
@@ -11997,6 +11992,15 @@ impl DesktopStatus {
             stopping: false,
         }
     }
+
+    /// A native package that can't say what runs here, and why.
+    fn unavailable_native<R: tauri::Runtime>(app: &tauri::AppHandle<R>, problem: Problem) -> Self {
+        DesktopStatus {
+            native: Some(true),
+            unavailable: Some(problem.said),
+            ..DesktopStatus::of_the_app_alone(app)
+        }
+    }
 }
 
 /// The Status window's page and the setup page ask this. A Status window that is not on screen is
@@ -12023,24 +12027,15 @@ async fn desktop_status_for<R: tauri::Runtime>(
         return Ok(desktop_connected::status(&app));
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let native = native_host(&app).and_then(|host| {
-            host.map(|host| read_native_desktop_status(&app, host))
-                .transpose()
-        });
-        match native {
-            Ok(Some(status)) => status,
-            Ok(None) => read_desktop_status_as(&app, memory, quiet),
-            Err(problem) => DesktopStatus {
-                native: Some(true),
-                unavailable: Some(problem.said),
-                ..DesktopStatus::of_the_app_alone(&app)
-            },
-        }
+        app.state::<Shell>()
+            .local_install()
+            .status(&app, memory, quiet)
     })
     .await
     .map_err(|error| format!("the status could not be read: {error}"))
 }
 
+/// Native's half of `LocalInstall::status`.
 fn read_native_desktop_status<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     host: &native_vnext::NativeHost,
@@ -12066,6 +12061,8 @@ fn read_native_desktop_status<R: tauri::Runtime>(
                 .and_then(|url| url.port());
         }
     }
+    // This session started it, so Restart is offered and nothing says it started before.
+    status.openbot_held = shell.local_install().held();
     Ok(status)
 }
 
@@ -12091,7 +12088,7 @@ fn read_desktop_status_as<R: tauri::Runtime>(
 ) -> DesktopStatus {
     let shell = app.state::<Shell>();
     let root = cleanup_root(&shell, &stack::default_root());
-    let held = shell.root.lock().unwrap().is_some() && shell.containers.lock().unwrap().is_some();
+    let held = shell.local_install().held();
     let stack_id =
         local_eval_state::read(&root, None).map(|state| state.stack_id().as_str().to_owned());
     let ports = ports_for_shell(app).ok();
@@ -17165,7 +17162,7 @@ fn install_menus<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<
 
     // The menu bar menu follows the system's appearance; its icons are drawn for each.
     let dark = system_is_dark(app);
-    let running = app.state::<Shell>().root.lock().unwrap().is_some();
+    let running = app.state::<Shell>().local_install().held();
     let stopping = stop_under_way(&app.state::<Shell>());
     // Connected to an OpenBot that runs elsewhere: Show Window, the app's log folder, the
     // troubleshooting logs, Sign Out and Quit. Nothing here starts, stops or reports on an OpenBot

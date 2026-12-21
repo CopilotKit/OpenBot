@@ -139,11 +139,6 @@ fn root<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> PathBuf {
     crate::cleanup_root(&app.state::<Shell>(), &stack::default_root())
 }
 
-/// Whether OpenBot is set up on this computer: an installation recorded in its folder.
-fn installed_here<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    openbot_desktop_lib::deployment::installed(&root(app)).is_some()
-}
-
 /// What the setup window is told when it is about to show OpenBot.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -190,7 +185,7 @@ pub async fn move_offer<R: tauri::Runtime>(
         let due = moving::due(
             cloud,
             crate::desktop_connected::is_connected(&app),
-            installed_here(&app),
+            app.state::<Shell>().local_install().installed(),
             &recorded,
             &release(&app),
         );

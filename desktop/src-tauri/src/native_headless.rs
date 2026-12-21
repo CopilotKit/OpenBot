@@ -170,6 +170,24 @@ fn stop(shell: &Shell) -> Result<(), Problem> {
     }
 }
 
+/// One `local` line: what the tray, the Status window, Settings → Computer and About ask of the
+/// OpenBot this process runs (`LocalInstall`): held (the tray's Running, the status's
+/// `openbotHeld`), set up here (About, the move offer), and its folder.
+fn local_install(shell: &Shell) {
+    let local = shell.local_install();
+    let line = serde_json::json!({
+        "phase": "local",
+        "time_local": local_now(),
+        "native": matches!(local, crate::local_openbot::LocalInstall::Native { .. }),
+        "held": local.held(),
+        "installed": local.installed(),
+        "root": local.root(),
+    });
+    let mut stdout = std::io::stdout().lock();
+    let _ = writeln!(stdout, "{line}");
+    let _ = stdout.flush();
+}
+
 /// One `state` line: each part's active record and the last update's sentence.
 fn state(host: &native_vnext::NativeHost) {
     use openbot_desktop_lib::native_parts::PartKind;
@@ -249,6 +267,9 @@ fn run(license: &Path) -> Result<(), ()> {
     }
     state(&host);
     let ready = started.and_then(|()| phase("ready", || ready(&shell)));
+    if ready.is_ok() {
+        local_install(&shell);
+    }
     let connected = ready.and_then(|()| match connect_asked() {
         Some(change) => phase("connect", || connect(&shell, change))
             .and_then(|()| phase("ready", || self::ready(&shell))),
