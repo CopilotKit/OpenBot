@@ -136,16 +136,23 @@ const CSS_ESCAPE = /\\(?:([0-9a-f]{1,6})[ \t\n\r\f]?|([^\n\r\f0-9a-f]))/gi;
 
 /**
  * CSS with its escapes written out, so `\75 rl(` is read as the `url(` the browser reads.
+ *
+ * An escaped backslash stays escaped: written out alone it would start a new escape with the
+ * characters after it, and the browser would read something this filter never saw.
  */
 function unescapeCss(css: string): string {
   if (!css.includes("\\")) return css;
   return css.replace(CSS_ESCAPE, (_, hex: string | undefined, other) => {
-    if (hex === undefined) return other as string;
-    const code = Number.parseInt(hex, 16);
-    return code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)
-      ? "�"
-      : String.fromCodePoint(code);
+    const char = hex === undefined ? (other as string) : fromCodePoint(hex);
+    return char === "\\" ? "\\\\" : char;
   });
+}
+
+function fromCodePoint(hex: string): string {
+  const code = Number.parseInt(hex, 16);
+  return code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)
+    ? "�"
+    : String.fromCodePoint(code);
 }
 
 /** Functions that name a picture to load by a string inside them. */
