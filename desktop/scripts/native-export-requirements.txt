@@ -1,8 +1,8 @@
-# The libraries the OpenBot server's export runs with python3 -I (server/src/artifacts/export:
-# XlsxWriter writes workbooks; python-docx, python-pptx and openpyxl open every Office file again),
-# and what they need. Each line, version and hash is copied unchanged from Regular's image,
-# openbot-backend docker/computer-python/requirements.txt at cbd933fd4, so native runs the
-# same versions. stage-native-export-tools.rb installs them with pip --require-hashes.
+# The libraries the OpenBot server's artifact export runs with python3 -I (XlsxWriter writes
+# workbooks; python-docx, python-pptx and openpyxl open every Office file again), and what they need.
+# Each line, version and hash is copied unchanged from the requirements the published server image
+# installs, so native runs the same versions as Regular.
+# stage-native-export-tools.rb installs them with pip --require-hashes.
 et-xmlfile==2.0.0 \
     --hash=sha256:7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa \
     --hash=sha256:dab3f4764309081ce75662649be815c4c9081e88f0837825f90fd28317d4da54
