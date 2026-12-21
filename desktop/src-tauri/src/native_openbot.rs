@@ -285,6 +285,13 @@ impl OpenBot {
         // PostgreSQL forks a process per
         // connection, and the defaults (5 + 2 pooled, 2 held) kept 9 of them.
         environment.extend(DATABASE_POOL.map(|(name, value)| pair(name, value)));
+        // THE ARTIFACTS HOST, as Regular names it (`docker-compose.yml`: `ARTIFACTS_PUBLIC_HOST`,
+        // `127.0.0.1:<ARTIFACTS_PORT>`): the front's second loopback port, which passes requests to
+        // this server under that host. Without it the server mounts no artifacts host, a page's
+        // `contentUrl` is null, and the app reads "This page can't be shown here". A single-user
+        // OpenBot takes only 127.0.0.1 with a port of its own (`artifacts/sharing/config.ts`), and
+        // the page lets only the app's origin (`OPENBOT_APP_URL`) frame it.
+        environment.push(pair("ARTIFACTS_PUBLIC_HOST", front.artifacts_host()));
         if let Some(recorder) = &recorder {
             environment.extend(recorder.environment());
         }

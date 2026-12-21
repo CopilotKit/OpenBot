@@ -2,6 +2,11 @@
 //!
 //! The shell holds this listener for as long as a webview can trust its origin. Stop removes
 //! the attached child and revokes its browser session while the same listener keeps the port.
+//!
+//! Beside it, the artifacts host: a second loopback port of its own, where the server serves an
+//! artifact's page for the app to frame (`ARTIFACTS_PUBLIC_HOST`). It is Regular's
+//! `127.0.0.1:<ARTIFACTS_PORT>`, which `docker-compose.yml` publishes to the same server: another
+//! origin than the app's, so an untrusted page never runs on the app's address.
 
 use crate::native_vnext_process::OwnedChild;
 use base64::{
@@ -37,6 +42,8 @@ enum Upstream {
     Public,
     Protected,
     ComputerSocket(HeaderValue),
+    /// A request to the artifacts host: named to the server by that host, with no credential.
+    Artifacts,
 }
 
 pub struct NativeOwnedFront {
@@ -44,10 +51,14 @@ pub struct NativeOwnedFront {
     runtime: Option<tokio::runtime::Runtime>,
     // Keep the origin reserved even if the accept task ends before the shell drops this front.
     _reservation: TcpListener,
+    // The artifacts host's port, held the same way.
+    _artifacts_reservation: TcpListener,
 }
 
 struct Front {
     host: HeaderValue,
+    /// The artifacts host, `127.0.0.1:<port>`: what a request to it names as its `Host`.
+    artifacts: HeaderValue,
     origin: reqwest::Url,
     cookie_name: String,
     run: Mutex<Option<Arc<Run>>>,
@@ -69,28 +80,25 @@ struct Entry {
 
 impl NativeOwnedFront {
     pub fn reserve() -> io::Result<Self> {
-        // std's SO_REUSEADDR would allow a duplicate loopback bind on macOS.
-        let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
-        socket.bind(&SocketAddr::from((Ipv4Addr::LOCALHOST, 0)).into())?;
-        socket.listen(64)?;
-        socket.set_nonblocking(true)?;
-        let accepting = TcpListener::from(socket);
-        let address = accepting.local_addr()?;
-        // The runtime accepts on the original socket: Windows never signals a duplicate's accepts.
-        let reservation = accepting.try_clone()?;
-        let host = HeaderValue::from_str(&address.to_string()).map_err(io::Error::other)?;
-        let origin = reqwest::Url::parse(&format!("http://{address}")).map_err(io::Error::other)?;
+        let (accepting, reservation, host) = loopback_port()?;
+        let (artifacts_accepting, artifacts_reservation, artifacts) = loopback_port()?;
+        let origin = reqwest::Url::parse(&format!("http://{}", host.to_str().unwrap()))
+            .map_err(io::Error::other)?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_name("openbot-native-front")
             .enable_all()
             .build()?;
-        let listener = {
+        let (listener, artifacts_listener) = {
             let _runtime = runtime.enter();
-            AsyncListener::from_std(accepting)?
+            (
+                AsyncListener::from_std(accepting)?,
+                AsyncListener::from_std(artifacts_accepting)?,
+            )
         };
         let shared = Arc::new(Front {
             host,
+            artifacts,
             origin,
             cookie_name: format!(
                 "openbot_native_{}",
@@ -98,16 +106,23 @@ impl NativeOwnedFront {
             ),
             run: Mutex::new(None),
         });
-        runtime.spawn(serve(listener, shared.clone()));
+        runtime.spawn(serve(listener, shared.clone(), false));
+        runtime.spawn(serve(artifacts_listener, shared.clone(), true));
         Ok(Self {
             shared,
             runtime: Some(runtime),
             _reservation: reservation,
+            _artifacts_reservation: artifacts_reservation,
         })
     }
 
     pub fn origin(&self) -> &str {
         self.shared.origin.as_str().trim_end_matches('/')
+    }
+
+    /// The artifacts host, `127.0.0.1:<port>`, as the server is told it (`ARTIFACTS_PUBLIC_HOST`).
+    pub fn artifacts_host(&self) -> &str {
+        self.shared.artifacts.to_str().unwrap()
     }
 
     pub fn attach(&self, child: Arc<Mutex<OwnedChild>>, install_token: &str) -> io::Result<()> {
@@ -252,7 +267,23 @@ impl Run {
     }
 }
 
-async fn serve(listener: AsyncListener, front: Arc<Front>) {
+/// A loopback port of this process's own, listening: the socket the runtime accepts on, a
+/// duplicate that keeps the port reserved, and the port as a `Host` names it (`127.0.0.1:<port>`).
+fn loopback_port() -> io::Result<(TcpListener, TcpListener, HeaderValue)> {
+    // std's SO_REUSEADDR would allow a duplicate loopback bind on macOS.
+    let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
+    socket.bind(&SocketAddr::from((Ipv4Addr::LOCALHOST, 0)).into())?;
+    socket.listen(64)?;
+    socket.set_nonblocking(true)?;
+    let accepting = TcpListener::from(socket);
+    let address = accepting.local_addr()?;
+    // The runtime accepts on the original socket: Windows never signals a duplicate's accepts.
+    let reservation = accepting.try_clone()?;
+    let host = HeaderValue::from_str(&address.to_string()).map_err(io::Error::other)?;
+    Ok((accepting, reservation, host))
+}
+
+async fn serve(listener: AsyncListener, front: Arc<Front>, artifacts: bool) {
     let limit = Arc::new(Semaphore::new(64));
     while let Ok((stream, _)) = listener.accept().await {
         let Ok(permit) = limit.clone().try_acquire_owned() else {
@@ -270,7 +301,11 @@ async fn serve(listener: AsyncListener, front: Arc<Front>) {
                         let front = front.clone();
                         let permit = permit.clone();
                         async move {
-                            Ok::<_, std::convert::Infallible>(handle(&front, request, permit).await)
+                            Ok::<_, std::convert::Infallible>(if artifacts {
+                                handle_artifacts(&front, request).await
+                            } else {
+                                handle(&front, request, permit).await
+                            })
                         }
                     }),
                 )
@@ -338,6 +373,49 @@ async fn handle(
         }
     }
     no_store(&mut parts.headers);
+    Response::from_parts(parts, stream_body(body))
+}
+
+/**
+A request to the artifacts host, passed to the server as Regular's published port passes it: named
+by the artifacts host, so the server answers it with the artifacts host's own routes and their
+sandbox (`artifacts/host/split.ts`), and carrying no credential of the app's. Whom a page is for is
+the server's to decide, from the content ticket in its address. Reads only: everything else the host
+answers needs the installation's token, which this listener never adds, so a write would be refused
+there anyway. No socket upgrades, no session, and no cookie either way.
+*/
+async fn handle_artifacts(front: &Front, request: Request<Incoming>) -> Response<Body> {
+    if request.headers().get_all(header::HOST).iter().count() != 1
+        || request.headers().get(header::HOST) != Some(&front.artifacts)
+    {
+        return refuse(StatusCode::MISDIRECTED_REQUEST);
+    }
+    if request.uri().scheme().is_some()
+        || request.uri().authority().is_some()
+        || !local_destination(request.uri().path())
+    {
+        return refuse(StatusCode::FORBIDDEN);
+    }
+    if !matches!(*request.method(), Method::GET | Method::HEAD) {
+        return refuse(StatusCode::METHOD_NOT_ALLOWED);
+    }
+    if request.headers().contains_key(header::UPGRADE) {
+        return refuse(StatusCode::NOT_IMPLEMENTED);
+    }
+    let Some(run) = front.run.lock().unwrap().clone() else {
+        return refuse(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let Ok(response) = send(front, &run, request.map(stream_body), Upstream::Artifacts).await
+    else {
+        return refuse(StatusCode::BAD_GATEWAY);
+    };
+    let (mut parts, body) = response.into_parts();
+    strip_headers(&mut parts.headers, false);
+    if let Some(location) = parts.headers.get(header::LOCATION) {
+        if !location.to_str().is_ok_and(local_destination) {
+            return refuse(StatusCode::BAD_GATEWAY);
+        }
+    }
     Response::from_parts(parts, stream_body(body))
 }
 
@@ -575,9 +653,14 @@ async fn send(
             });
             let headers = request.headers_mut();
             strip_headers(headers, true);
-            headers.insert(header::HOST, front.host.clone());
+            let host = if matches!(upstream, Upstream::Artifacts) {
+                &front.artifacts
+            } else {
+                &front.host
+            };
+            headers.insert(header::HOST, host.clone());
             headers.insert(header::CONNECTION, HeaderValue::from_static("close"));
-            if !matches!(upstream, Upstream::Public) {
+            if matches!(upstream, Upstream::Protected | Upstream::ComputerSocket(_)) {
                 let mut token = HeaderValue::from_str(&run.install_token).map_err(io::Error::other)?;
                 token.set_sensitive(true);
                 headers.insert(INSTALL_HEADER, token);
@@ -907,6 +990,43 @@ mod tests {
             "the page's requests queued: {} ms for {}",
             took.as_millis(),
             statuses.len()
+        );
+    }
+
+    /// The artifacts host is a port of its own on 127.0.0.1, never the app's origin, and answers
+    /// only reads addressed to it: 503 before a run attaches, 421 for the app's host, 405 a write.
+    #[test]
+    fn the_artifacts_host_is_another_loopback_origin_that_answers_only_its_own_reads() {
+        let front = NativeOwnedFront::reserve().unwrap();
+        let artifacts = format!("http://{}", front.artifacts_host());
+        assert!(front.artifacts_host().starts_with("127.0.0.1:"));
+        assert_ne!(artifacts, front.origin());
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(10))
+            .build()
+            .unwrap();
+        let status =
+            |request: reqwest::blocking::RequestBuilder| request.send().unwrap().status().as_u16();
+        assert_eq!(status(client.get(format!("{artifacts}/abc/content"))), 503);
+        let app_host = front.origin().trim_start_matches("http://").to_owned();
+        assert_eq!(
+            status(
+                client
+                    .get(format!("{artifacts}/abc/content"))
+                    .header(header::HOST, app_host)
+            ),
+            421
+        );
+        assert_eq!(status(client.post(format!("{artifacts}/api/me"))), 405);
+        // And the app's origin refuses a request named for the artifacts host.
+        assert_eq!(
+            status(
+                client
+                    .get(front.origin())
+                    .header(header::HOST, front.artifacts_host())
+            ),
+            421
         );
     }
 }
