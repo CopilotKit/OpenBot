@@ -97,7 +97,7 @@ describe.skipIf(!asked)("a Bot's SVG styles only itself", () => {
           ) as HTMLElement;
           const deny = document.querySelector('[data-choice="deny"]');
           const rect = document.querySelector(
-            'section[aria-label] svg rect',
+            "section[aria-label] svg rect",
           ) as SVGRectElement;
           return {
             headingColor: getComputedStyle(heading).color,
