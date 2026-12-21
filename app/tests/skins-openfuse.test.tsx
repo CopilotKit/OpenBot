@@ -32,7 +32,11 @@ import type { BotActivity, BotAttention } from "@/lib/bot-lifecycle/queries";
 import type { ChannelSummary } from "@/lib/channels/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import type { MemoryRecord } from "@/lib/memory";
-import { isNavigationLink, navigationFor } from "@/lib/navigation";
+import {
+  isNavigationLink,
+  navigationFor,
+  sidebarNavigation,
+} from "@/lib/navigation";
 import type { ProactiveSetting, ProactiveSuggestion } from "@/lib/proactive";
 import type { ResponsibilityRecord } from "@/lib/responsibilities";
 import type { RoutineRecord } from "@/lib/routines/queries";
@@ -971,12 +975,12 @@ describe("every OpenBot surface stays reachable", () => {
     [/^Home$/, "/"],
     // OpenBot's own destinations, from the shared navigation list its sidebar draws.
     [/^Bots$/, "/bots"],
-    [/^Apps$/, "/connections"],
+    [/^Plugins$/, "/skills"],
     [/^Admin$/, "/admin"],
     [/^Settings$/, "/settings"],
   ];
 
-  test("the menu reaches every surface, every conversation and every group", async () => {
+  test("the menu reaches the shared sidebar destinations, conversations and groups", async () => {
     serve({ role: "admin" });
     renderAt("/s/activity");
     const menu = within(await openMenu());
@@ -1001,13 +1005,15 @@ describe("every OpenBot surface stays reachable", () => {
   });
 
   test.each(["admin", "user"] as const)(
-    "the menu draws OpenBot's whole navigation list for a %s",
+    "the menu draws the shared sidebar destinations for a %s",
     async (role) => {
       serve({ role });
       renderAt("/s/goals");
       const menu = within(await openMenu());
       await menu.findByRole("link", { name: /^Settings$/ });
-      for (const item of navigationFor(role).filter(isNavigationLink)) {
+      for (const item of sidebarNavigation(navigationFor(role)).filter(
+        isNavigationLink,
+      )) {
         expect(
           menu
             .getByRole("link", { name: new RegExp(`^${item.label}$`) })

@@ -7,7 +7,7 @@ import type { Bot } from "@/lib/api/generated/model";
 import * as computersContract from "../src/lib/api/generated/computers/computers.zod";
 import * as hostAccessContract from "../src/lib/api/generated/host-access/host-access.zod";
 import * as savedLoginsContract from "../src/lib/api/generated/saved-logins/saved-logins.zod";
-import { ME_PATH, meResponse } from "./accounts-api";
+import { answerAccountMenu, ME_PATH, meResponse } from "./accounts-api";
 import {
   DEPLOYMENT_PATH,
   deploymentResponse,
@@ -289,7 +289,10 @@ async function answer(
         pending: [],
       });
     }
-    return answerBotsList(url.href, { method }, { visible: state.bots });
+    return (
+      answerBotsList(url.href, { method }, { visible: state.bots }) ??
+      answerAccountMenu(method, path)
+    );
   }
   state.writes.push(`${method} ${path}`);
   await state.write();

@@ -61,9 +61,11 @@ export function SidebarShell({
   children,
   className,
   panel,
+  besideStrip = panel !== undefined,
 }: {
   children: ReactNode;
   className?: string;
+  besideStrip?: boolean;
   panel?: { available: boolean; reveal: () => void };
 }) {
   // Read before the first paint, so a shell somebody left collapsed never flashes open.
@@ -116,7 +118,7 @@ export function SidebarShell({
       style={
         {
           "--sidebar-width": sidebarWidthStyle(width, {
-            besideStrip: panel !== undefined,
+            besideStrip,
           }),
           "--sidebar-width-mobile": "20rem",
         } as CSSProperties

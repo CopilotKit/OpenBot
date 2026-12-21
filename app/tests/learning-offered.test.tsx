@@ -307,7 +307,7 @@ test("Skills lists the skills the person wrote, and nothing of Learning, where t
   serve({ acme: false });
   signedIn("acme");
   const view = await skillsPage();
-  await view.findByRole("heading", { level: 1, name: "Skills" });
+  await view.findByRole("heading", { level: 1, name: "Plugins" });
   await waitFor(() =>
     expect(view.queryByRole("heading", { name: "Learning" })).toBeNull(),
   );

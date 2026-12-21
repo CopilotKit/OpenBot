@@ -11,8 +11,7 @@ export type Section =
   | "routines"
   | "memories"
   | "bots"
-  | "skills"
-  | "connections"
+  | "plugins"
   | "other";
 
 /**
@@ -117,10 +116,14 @@ export function parsePlace(
     return { section: "memories", label: "Memories", ownsWatch: false };
   }
   if (path === "/skills" || path.startsWith("/skills/")) {
-    return { section: "skills", label: "Skills", ownsWatch: false };
+    return { section: "plugins", label: "Skills", ownsWatch: false };
   }
-  if (path.startsWith("/connections") || underConnections(path)) {
-    return { section: "connections", label: "Apps", ownsWatch: false };
+  if (
+    path === "/connections" ||
+    path.startsWith("/connections/") ||
+    underConnections(path)
+  ) {
+    return { section: "plugins", label: "Apps", ownsWatch: false };
   }
   return {
     section: "other",

@@ -367,11 +367,11 @@ goes in the Vault: you add it with its app. A Bot never sees any of them, and no
 into a conversation.
 
 - **An API key or token for an app listed under Browse apps** goes on that app's own tile: open
-  **Apps**, press **Browse apps**, find the app, press its tile, which says **Connect**, and enter
-  its key when it asks for one.
+  **Plugins → Apps**, press **Browse apps**, find the app, press its tile, which says **Connect**,
+  and enter its key when it asks for one.
 - **An API key or token for any other service**, such as Luma's, goes in **Add custom MCP**. Open
-  **Apps**, press **Add custom MCP**, type a **Name** and the **Server address** the service gives
-  for its MCP server, and paste the key into **Key**. If the service reads its key from a header of
+  **Plugins → Apps**, open **Add app**, choose **Add custom MCP**, type a **Name** and the **Server
+  address** the service gives for its MCP server, and paste the key into **Key**. If the service reads its key from a header of
   its own, such as `x-api-key`, type that header in **Key header**. In the team edition only an admin
   can give a server a key, because every Bot in the organization would use it, so ask an admin. A
   service with no MCP server has no place for its key in OpenBot yet.

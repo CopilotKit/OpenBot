@@ -51,7 +51,7 @@ import {
 import { useChangesConversationBots } from "@/lib/deployment/queries";
 import { appConfig } from "@/lib/generated/application-config";
 import { loadFailureText, unavailableSaid } from "@/lib/load-failure";
-import { useNavigationItems } from "@/lib/navigation";
+import { sidebarNavigation, useNavigationItems } from "@/lib/navigation";
 import { relativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
@@ -79,7 +79,7 @@ export function MenuSheet({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const signOut = useMutation(signOutMutationOptions(queryClient));
   const signOutOffered = useSignOutOffered();
-  const navigation = useNavigationItems();
+  const navigation = sidebarNavigation(useNavigationItems());
   // Opened over this sheet with Cmd/Ctrl+K, the menu closes it before it navigates.
   useBeforeCommandNavigate(onClose);
   const [search, setSearch] = useState("");
@@ -192,7 +192,7 @@ export function MenuSheet({ onClose }: { onClose: () => void }) {
               icon={item.icon}
               key={item.id}
               render={navigationRender(item, { onClick: onClose })}
-              tint={item.section === "account" ? "plain" : "sky"}
+              tint={item.section !== "primary" ? "plain" : "sky"}
               title={<BrandName>{item.label}</BrandName>}
             />
           ))}
