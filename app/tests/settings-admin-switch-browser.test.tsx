@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import { personBody } from "./accounts-api";
 import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
@@ -203,7 +204,7 @@ async function style(page: Page) {
 }
 
 async function left(page: Page, slot: "strip" | "sidebar-inset") {
-  const box = await page.locator(`[data-slot="${slot}"]`).boundingBox();
+  const box = await steadyBox(page.locator(`[data-slot="${slot}"]`));
   if (!box) throw new Error(`Missing ${slot}`);
   return box.x;
 }
@@ -222,8 +223,12 @@ describe.skipIf(!asked)("Settings and Admin share the rail", () => {
         await on(page, "Research");
         await settings(page).click();
         expect(await on(page, "General")).toBe("/settings");
-        expect(await settings(page).getAttribute("aria-current")).toBe("page");
-        expect((await settings(page).textContent())?.trim()).toBe("");
+        await expectSettled(() =>
+          settings(page).getAttribute("aria-current"),
+        ).toBe("page");
+        await expectSettled(async () =>
+          (await settings(page).textContent())?.trim(),
+        ).toBe("");
         await style(page);
         const pluginsLabel = page
           .getByRole("link", { name: "Plugins" })
@@ -237,9 +242,9 @@ describe.skipIf(!asked)("Settings and Admin share the rail", () => {
         ).toBe(1);
         const account = page.getByRole("button", { name: /Tyler Reed/ });
         const [shield, gear, avatar] = await Promise.all([
-          admin(page).boundingBox(),
-          settings(page).boundingBox(),
-          account.boundingBox(),
+          steadyBox(admin(page)),
+          steadyBox(settings(page)),
+          steadyBox(account),
         ]);
         if (!shield || !gear || !avatar)
           throw new Error("Missing rail controls");
@@ -251,14 +256,16 @@ describe.skipIf(!asked)("Settings and Admin share the rail", () => {
 
         await admin(page).click();
         expect(await on(page, "Admin overview")).toBe("/admin");
-        expect(await admin(page).getAttribute("aria-current")).toBe("page");
+        await expectSettled(() =>
+          admin(page).getAttribute("aria-current"),
+        ).toBe("page");
         await style(page);
         expect(await left(page, "strip")).toBe(railX);
         expect(await left(page, "sidebar-inset")).toBe(insetX);
 
-        const handle = await page
-          .locator('[data-slot="sidebar-rail"]')
-          .boundingBox();
+        const handle = await steadyBox(
+          page.locator('[data-slot="sidebar-rail"]'),
+        );
         if (!handle) throw new Error("Missing resize handle");
         const x = handle.x + handle.width / 4;
         const y = handle.y + handle.height / 2;
@@ -277,7 +284,9 @@ describe.skipIf(!asked)("Settings and Admin share the rail", () => {
 
         await sidebar(page).getByRole("link", { name: "People" }).click();
         expect(await on(page, "People")).toBe("/admin/people");
-        expect(await admin(page).getAttribute("aria-current")).toBe("page");
+        await expectSettled(() =>
+          admin(page).getAttribute("aria-current"),
+        ).toBe("page");
 
         await page.keyboard.press("Control+b");
         await sidebar(page).getByRole("link", { name: "People" }).waitFor({
@@ -332,17 +341,21 @@ describe.skipIf(!asked)("Settings and Admin share the rail", () => {
         await style(page);
         await bots.click();
         expect(await on(page, "Bot administration")).toBe("/bot-admin");
-        expect(
-          await panel.getByRole("heading", { name: "Admin settings" }).count(),
+        await expectSettled(() =>
+          panel.getByRole("heading", { name: "Admin settings" }).count(),
         ).toBe(1);
-        expect(await bots.getAttribute("aria-current")).toBe("page");
-        expect(
-          await panel
-            .getByRole("link", { name: "People", exact: true })
-            .count(),
+        await expectSettled(() => bots.getAttribute("aria-current")).toBe(
+          "page",
+        );
+        await expectSettled(() =>
+          panel.getByRole("link", { name: "People", exact: true }).count(),
         ).toBe(1);
-        expect(await admin(page).getAttribute("aria-current")).toBe("page");
-        expect(await page.locator('[data-slot="strip"]').count()).toBe(1);
+        await expectSettled(() =>
+          admin(page).getAttribute("aria-current"),
+        ).toBe("page");
+        await expectSettled(() =>
+          page.locator('[data-slot="strip"]').count(),
+        ).toBe(1);
         await panel
           .getByRole("link", { name: "Overview", exact: true })
           .click();

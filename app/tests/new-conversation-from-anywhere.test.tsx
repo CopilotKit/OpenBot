@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
@@ -320,9 +321,9 @@ test.skipIf(!asked)(
         await heading.waitFor();
         await style(page);
         return {
-          heading: await heading.boundingBox(),
-          search: await search.boundingBox(),
-          tabs: await tabs.boundingBox(),
+          heading: await steadyBox(heading),
+          search: await steadyBox(search),
+          tabs: await steadyBox(tabs),
           gutter: await heading.evaluate((element) => {
             for (
               let ancestor = element.parentElement;
@@ -345,7 +346,7 @@ test.skipIf(!asked)(
       expect(await arrival.evaluate((element) => element.isConnected)).toBe(
         true,
       );
-      expect(await appsSearch.inputValue()).toBe("");
+      await expectSettled(() => appsSearch.inputValue()).toBe("");
       await appsSearch.fill("notion");
       expect(skills.heading).not.toBeNull();
       expect(skills.search).not.toBeNull();

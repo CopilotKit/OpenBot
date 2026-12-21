@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
 import { APPS_PATH } from "./apps-api";
 import { APP_ACCESS_REQUESTS_PATH } from "./bot-grants-api";
 import { browserBuild } from "./browser-bundle";
@@ -264,16 +265,19 @@ describe.skipIf(!asked)("Connections on OpenBot Cloud", () => {
             .waitFor();
           await style(page);
           const arrival = await page.locator(".page-arrival").elementHandle();
-          const initialSearch = await search.boundingBox();
+          const initialSearch = await steadyBox(search);
+          expect(initialSearch).not.toBeNull();
           for (const name of ["Browse apps", "Your apps"]) {
             await tabs.getByRole("tab", { name, exact: true }).click();
             await tabs.getByRole("tab", { name, selected: true }).waitFor();
             expect(
               await arrival.evaluate((element) => element.isConnected),
             ).toBe(true);
-            expect(await tabs.getAttribute("data-variant")).toBe("default");
+            await expectSettled(() => tabs.getAttribute("data-variant")).toBe(
+              "default",
+            );
             await style(page);
-            expect(await search.boundingBox()).toEqual(initialSearch);
+            expect(await steadyBox(search)).toEqual(initialSearch);
             await page.getByRole("button", { name: "Add app" }).waitFor();
           }
         } finally {
