@@ -1823,13 +1823,18 @@ describe("what makes no sense in the shell", () => {
           </QueryClientProvider>,
         );
         if (shell) {
+          // Once the read of this browser's subscription is over: the offer waits on it.
           await settleReactWork();
-          expect(view.queryByText("Enable notifications")).toBeNull();
+          await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+          await settleReactWork();
+          expect(view.queryByLabelText("Enable notifications")).toBeNull();
           expect(
             view.container.querySelector("[data-notify-prompt]"),
           ).toBeNull();
         } else {
-          expect(await view.findByText("Enable notifications")).toBeTruthy();
+          expect(
+            await view.findByLabelText("Enable notifications"),
+          ).toBeTruthy();
         }
         cleanup();
         queryClient.clear();
