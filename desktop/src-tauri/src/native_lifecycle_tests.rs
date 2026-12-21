@@ -950,6 +950,16 @@ fn prove_native_artifacts(
     );
     assert_eq!(restored["version"]["number"], 3);
     assert_eq!(restored["version"]["restoredFrom"], 1);
+    let shown = prove_native_artifact_shown(
+        client,
+        origin,
+        cookie,
+        &json(
+            send(reqwest::Method::GET, &path("/content"), None, None),
+            200,
+        )
+        .0,
+    );
 
     let (mut export, _) = json(
         send(
@@ -1003,7 +1013,85 @@ fn prove_native_artifacts(
         !stored.exists() || pages() == 0,
         "delete left the compiled pages in the bucket"
     );
-    println!("owned native front made a page artifact in RustFS ({} bytes exported), versioned, restored and deleted it", html.len());
+    println!("owned native front made a page artifact in RustFS ({} bytes exported), versioned, restored and deleted it; {shown}", html.len());
+}
+
+/**
+The page shown in the app, as the viewer shows it: the deployment names an artifacts host of its
+own on this computer's loopback, the page's content names its `contentUrl` there, and that address
+answers the compiled page as sandboxed HTML that only the app's own origin may frame. Without the
+host, `contentUrl` is null and the viewer reads "This page can't be shown here" (`page-frame.tsx`),
+which Regular never does (its Compose file names `ARTIFACTS_PUBLIC_HOST`).
+*/
+fn prove_native_artifact_shown(
+    client: &reqwest::blocking::Client,
+    origin: &tauri::Url,
+    cookie: &str,
+    content: &serde_json::Value,
+) -> String {
+    let app = origin.origin().ascii_serialization();
+    let deployment: serde_json::Value = client
+        .get(
+            origin
+                .join("/api/v2/organizations/default/deployment")
+                .unwrap(),
+        )
+        .header(reqwest::header::COOKIE, cookie)
+        .send()
+        .and_then(|answer| answer.error_for_status())
+        .and_then(|answer| answer.json())
+        .unwrap_or_default();
+    let address = content["contentUrl"].as_str().unwrap_or_else(|| {
+        panic!(
+            "no contentUrl, so the app cannot show the page (deployment artifactsUrl {}): {content}",
+            deployment["artifactsUrl"]
+        )
+    });
+    let page: tauri::Url = address.parse().unwrap();
+    let host = page.origin().ascii_serialization();
+    assert_eq!(page.scheme(), "http");
+    assert_eq!(page.host_str(), Some("127.0.0.1"));
+    assert_ne!(
+        host, app,
+        "an artifact's page must never run on the app's origin"
+    );
+    let answer = client
+        .get(page.clone())
+        .header("Sec-Fetch-Dest", "iframe")
+        .header("Sec-Fetch-Site", "same-site")
+        .send()
+        .unwrap();
+    assert_eq!(answer.status(), 200, "the artifacts host refused {address}");
+    let header = |name: &str| {
+        answer
+            .headers()
+            .get(name)
+            .map(|value| value.to_str().unwrap().to_owned())
+            .unwrap_or_default()
+    };
+    assert!(header("content-type").starts_with("text/html"));
+    let policy = header("content-security-policy");
+    assert!(policy.contains("sandbox allow-scripts"), "{policy}");
+    let ancestors: Vec<&str> = policy
+        .split(';')
+        .map(str::trim)
+        .find_map(|part| part.strip_prefix("frame-ancestors "))
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect();
+    assert!(
+        ancestors.contains(&app.as_str()),
+        "the app's origin {app} may not frame the page: {policy}"
+    );
+    let html = answer.text().unwrap();
+    assert!(
+        html.contains("<script") && html.contains("Native artifact one"),
+        "the artifacts host did not serve the restored compiled page"
+    );
+    format!(
+        "shown at {host} ({} bytes, framed by {app} only under the sandbox)",
+        html.len()
+    )
 }
 
 const TERMINAL: &str = "/api/v2/organizations/default/computers/general-assistant/terminal";
