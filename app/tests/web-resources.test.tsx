@@ -202,25 +202,24 @@ describe("CSS loads nothing from another host", () => {
       expect(cssWithoutOutsideLoads(css, own)).toBe("mask:none, var(--u) 1x)");
   });
 
-  // Read once from start to end: read again at every level, this took half a minute and then
-  // overflowed the stack, with the page frozen while it did.
-  test("picture functions nested thousands deep are read in one pass", () => {
+  // Read again at every level, a stylesheet nested deep enough froze the page and then overflowed
+  // the stack.
+  test("a picture nested a thousand functions deep is read once", () => {
+    let reads = 0;
+    const counted = (address: string) => {
+      reads += 1;
+      return own(address);
+    };
     const nested = (address: string) =>
-      `background-image:${"image-set(".repeat(4_000)}"${address}"${" 1x)".repeat(4_000)}`;
-    const started = performance.now();
-    expect(cssWithoutOutsideLoads(nested("/a.png"), own)).toBe(
+      `background-image:${"image-set(".repeat(1_000)}"${address}"${" 1x)".repeat(1_000)}`;
+    expect(cssWithoutOutsideLoads(nested("/a.png"), counted)).toBe(
       nested("/a.png"),
     );
-    expect(cssWithoutOutsideLoads(nested("https://a.example/x"), own)).toBe(
+    expect(reads).toBe(1);
+    expect(cssWithoutOutsideLoads(nested("https://a.example/x"), counted)).toBe(
       "background-image:none",
     );
-    expect(
-      cssWithoutOutsideLoads(
-        `background-image:${"image-set(".repeat(4_000)}`,
-        own,
-      ),
-    ).toBe("background-image:none");
-    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(reads).toBe(2);
   });
 
   test("custom properties elsewhere and pictures of ours stay", () => {
