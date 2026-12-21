@@ -156,6 +156,17 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "computer.windows_removed": "Remove a Windows computer",
   "computer.windows_slept": "Put a Windows computer to sleep",
   "computer.windows_woken": "Wake a Windows computer",
+  // Both are the removal of a Windows VM the cloud would not delete the first time: the first is
+  // written when that removal first fails (the VM is still in the cloud), the second for every
+  // successful removal, even one that worked on the first try, and for a VM found gone only after
+  // an earlier removal had failed. The sweep and organization deletion both write it. Said as the
+  // action asked for, as every phrase here is, so they share words and the Decision beside a row
+  // says how it ended. The type filter shows one entry per type, so the two get their own filter
+  // words in TYPE_WORDS below.
+  "computer.windows_left_behind":
+    "Remove a Windows VM left behind in the cloud",
+  "computer.windows_left_behind_removed":
+    "Remove a Windows VM left behind in the cloud",
   "computer.secret_requested": "Ask a person to fill in a field",
   "computer.secret_supplied": "Fill in a field for a Bot",
   "computer.sign_in_requested": "Ask a person to sign in",
@@ -637,6 +648,9 @@ const TYPE_WORDS: Record<string, string> = {
   "mcp.call_succeeded": "App calls, done",
   "mcp.call_rejected": "App calls, blocked",
   "mcp.call_failed": "App calls, failed",
+  "computer.windows_left_behind": "Left-behind Windows VM removals, failed",
+  "computer.windows_left_behind_removed":
+    "Left-behind Windows VM removals, done",
 };
 
 /** One event type as a filter names it: a kind of row, then how it ended where that matters. */
