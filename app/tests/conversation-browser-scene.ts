@@ -466,9 +466,8 @@ async function stylesheet(classes: string[]): Promise<string> {
   return compiler.build(classes);
 }
 
-/** The page as it looks, styled as the app's build styles it, saved as `<dir>/<name>.png`. */
-export async function shoot(page: Page, dir: string | undefined, name: string) {
-  if (!dir) return;
+/** Apply the app's styles for the elements currently drawn in the page. */
+export async function styleConversation(page: Page) {
   const classes = await page.evaluate(() =>
     [...document.querySelectorAll("[class]")].flatMap((element) => [
       ...element.classList,
@@ -476,6 +475,12 @@ export async function shoot(page: Page, dir: string | undefined, name: string) {
   );
   await page.addStyleTag({ content: await stylesheet([...new Set(classes)]) });
   await still(page);
+}
+
+/** The page as it looks, styled as the app's build styles it, saved as `<dir>/<name>.png`. */
+export async function shoot(page: Page, dir: string | undefined, name: string) {
+  if (!dir) return;
+  await styleConversation(page);
   mkdirSync(dir, { recursive: true });
   await page.screenshot({ path: join(dir, `${name}.png`) });
 }

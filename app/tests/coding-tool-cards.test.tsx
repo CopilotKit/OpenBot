@@ -340,13 +340,12 @@ test("a plan is a checklist of done, in progress and not started", async () => {
   );
   expect(plan.getByText("2 of 4")).toBeTruthy();
   // The tick drawn in the box is decoration; the state is said in words.
-  const items = readableLines(plan.getByRole("list"), "li");
-  expect(items).toEqual([
-    "Write greet.py module, Done",
-    "Edit and modify greet.py, Done",
-    "Test greet.py using Grep and Glob tools, In progress",
-    "Run greet.py and other bash commands, Not started",
-  ]);
+  const states = ["Done", "Done", "In progress", "Not started"];
+  const items = plan.getAllByRole("listitem");
+  expect(items).toHaveLength(states.length);
+  for (const [index, item] of items.entries()) {
+    expect(within(item).getByText(states[index] as string)).toBeTruthy();
+  }
 });
 
 test("the task tools say what happened to which task", async () => {

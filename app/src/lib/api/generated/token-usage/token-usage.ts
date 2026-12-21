@@ -29,10 +29,6 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 const withQueryKey = <T extends object, K>(
@@ -104,10 +100,21 @@ export const getGetTokenUsageQueryKey = (
   organizationId: string,
   params?: GetTokenUsageParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/token-usage`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getTokenUsage>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetTokenUsageQueryOptions = <
@@ -148,7 +155,13 @@ export const getGetTokenUsageQueryOptions = <
     Awaited<ReturnType<typeof getTokenUsage>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getTokenUsage>>,
+      TError
+    >;
+  };
 };
 
 export type GetTokenUsageQueryResult = NonNullable<
@@ -163,6 +176,20 @@ export type GetTokenUsageQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return how many tokens the organization's model calls used between two days, both included: the totals, the totals for each day, week or month (interval), and one page of groups (groupBy), largest first. Every model call OpenBot made for a Bot is counted, and every run a Bot reported its own usage for on AG-UI's RUN_FINISHED, the organization's own Bots and the Bots people connected alike. A run is never counted twice.
+ *
+ * Days, weeks and months are UTC. A week starts on Monday. A period that begins before from or ends after to holds only the days the range includes.
+ *
+ * Tokens are counted apart: inputTokens is the input that was neither read from nor written to a prompt cache, cacheReadTokens and cacheWriteTokens are the cached part, and outputTokens includes reasoningTokens. totalTokens is input, cache read, cache write and output added together. A count a provider did not report counts as 0, and unreportedRequests says how many requests reported nothing.
+ *
+ * groupBy team counts a request in each team the person was in when it was made, so a person in two teams counts in both, and the teams' totals can add up to more than the organization's. A request whose person was in no team is in the group whose key is null, and so is a request with no person (OpenBot's own work), no Bot, or no model named, under its grouping.
+ *
+ * Each period holds the totals of the five largest groups over the whole range (the first five of the first page) and otherTokens, the rest of the period's groups added together. A missing cursor starts at the largest group, and nextCursor null ends the list. A cursor belongs to the filters that made it.
+ *
+ * An administrator may read everybody's. Anybody else may read only their own, by sending person=me; without it, they are refused.
+ * @summary Read how many tokens were used
+ */
 export function useGetTokenUsage<
   TData = Awaited<ReturnType<typeof getTokenUsage>>,
   TError =
@@ -192,8 +219,26 @@ export function useGetTokenUsage<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getTokenUsage>>,
+    TError
+  >;
 };
+/**
+ * Return how many tokens the organization's model calls used between two days, both included: the totals, the totals for each day, week or month (interval), and one page of groups (groupBy), largest first. Every model call OpenBot made for a Bot is counted, and every run a Bot reported its own usage for on AG-UI's RUN_FINISHED, the organization's own Bots and the Bots people connected alike. A run is never counted twice.
+ *
+ * Days, weeks and months are UTC. A week starts on Monday. A period that begins before from or ends after to holds only the days the range includes.
+ *
+ * Tokens are counted apart: inputTokens is the input that was neither read from nor written to a prompt cache, cacheReadTokens and cacheWriteTokens are the cached part, and outputTokens includes reasoningTokens. totalTokens is input, cache read, cache write and output added together. A count a provider did not report counts as 0, and unreportedRequests says how many requests reported nothing.
+ *
+ * groupBy team counts a request in each team the person was in when it was made, so a person in two teams counts in both, and the teams' totals can add up to more than the organization's. A request whose person was in no team is in the group whose key is null, and so is a request with no person (OpenBot's own work), no Bot, or no model named, under its grouping.
+ *
+ * Each period holds the totals of the five largest groups over the whole range (the first five of the first page) and otherTokens, the rest of the period's groups added together. A missing cursor starts at the largest group, and nextCursor null ends the list. A cursor belongs to the filters that made it.
+ *
+ * An administrator may read everybody's. Anybody else may read only their own, by sending person=me; without it, they are refused.
+ * @summary Read how many tokens were used
+ */
 export function useGetTokenUsage<
   TData = Awaited<ReturnType<typeof getTokenUsage>>,
   TError =
@@ -223,35 +268,26 @@ export function useGetTokenUsage<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetTokenUsage<
-  TData = Awaited<ReturnType<typeof getTokenUsage>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: GetTokenUsageParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof getTokenUsage>>, TError, TData>
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getTokenUsage>>,
+    TError
+  >;
 };
 /**
+ * Return how many tokens the organization's model calls used between two days, both included: the totals, the totals for each day, week or month (interval), and one page of groups (groupBy), largest first. Every model call OpenBot made for a Bot is counted, and every run a Bot reported its own usage for on AG-UI's RUN_FINISHED, the organization's own Bots and the Bots people connected alike. A run is never counted twice.
+ *
+ * Days, weeks and months are UTC. A week starts on Monday. A period that begins before from or ends after to holds only the days the range includes.
+ *
+ * Tokens are counted apart: inputTokens is the input that was neither read from nor written to a prompt cache, cacheReadTokens and cacheWriteTokens are the cached part, and outputTokens includes reasoningTokens. totalTokens is input, cache read, cache write and output added together. A count a provider did not report counts as 0, and unreportedRequests says how many requests reported nothing.
+ *
+ * groupBy team counts a request in each team the person was in when it was made, so a person in two teams counts in both, and the teams' totals can add up to more than the organization's. A request whose person was in no team is in the group whose key is null, and so is a request with no person (OpenBot's own work), no Bot, or no model named, under its grouping.
+ *
+ * Each period holds the totals of the five largest groups over the whole range (the first five of the first page) and otherTokens, the rest of the period's groups added together. A missing cursor starts at the largest group, and nextCursor null ends the list. A cursor belongs to the filters that made it.
+ *
+ * An administrator may read everybody's. Anybody else may read only their own, by sending person=me; without it, they are refused.
  * @summary Read how many tokens were used
  */
-
 export function useGetTokenUsage<
   TData = Awaited<ReturnType<typeof getTokenUsage>>,
   TError =
@@ -273,7 +309,52 @@ export function useGetTokenUsage<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getTokenUsage>>,
+    TError
+  >;
+};
+/**
+ * Return how many tokens the organization's model calls used between two days, both included: the totals, the totals for each day, week or month (interval), and one page of groups (groupBy), largest first. Every model call OpenBot made for a Bot is counted, and every run a Bot reported its own usage for on AG-UI's RUN_FINISHED, the organization's own Bots and the Bots people connected alike. A run is never counted twice.
+ *
+ * Days, weeks and months are UTC. A week starts on Monday. A period that begins before from or ends after to holds only the days the range includes.
+ *
+ * Tokens are counted apart: inputTokens is the input that was neither read from nor written to a prompt cache, cacheReadTokens and cacheWriteTokens are the cached part, and outputTokens includes reasoningTokens. totalTokens is input, cache read, cache write and output added together. A count a provider did not report counts as 0, and unreportedRequests says how many requests reported nothing.
+ *
+ * groupBy team counts a request in each team the person was in when it was made, so a person in two teams counts in both, and the teams' totals can add up to more than the organization's. A request whose person was in no team is in the group whose key is null, and so is a request with no person (OpenBot's own work), no Bot, or no model named, under its grouping.
+ *
+ * Each period holds the totals of the five largest groups over the whole range (the first five of the first page) and otherTokens, the rest of the period's groups added together. A missing cursor starts at the largest group, and nextCursor null ends the list. A cursor belongs to the filters that made it.
+ *
+ * An administrator may read everybody's. Anybody else may read only their own, by sending person=me; without it, they are refused.
+ * @summary Read how many tokens were used
+ */
+export function useGetTokenUsage<
+  TData = Awaited<ReturnType<typeof getTokenUsage>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: GetTokenUsageParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getTokenUsage>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getTokenUsage>>,
+    TError
+  >;
 } {
   const queryOptions = getGetTokenUsageQueryOptions(
     organizationId,
@@ -284,7 +365,13 @@ export function useGetTokenUsage<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getTokenUsage>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -327,10 +414,21 @@ export const getExportTokenUsageQueryKey = (
   organizationId: string,
   params?: ExportTokenUsageParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/token-usage/export`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof exportTokenUsage>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getExportTokenUsageQueryOptions = <
@@ -377,7 +475,13 @@ export const getExportTokenUsageQueryOptions = <
     Awaited<ReturnType<typeof exportTokenUsage>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof exportTokenUsage>>,
+      TError
+    >;
+  };
 };
 
 export type ExportTokenUsageQueryResult = NonNullable<
@@ -392,6 +496,10 @@ export type ExportTokenUsageQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the same usage as getTokenUsage, for the same days, interval and person, as one CSV file (RFC 4180): one row for each period, person, Bot, provider, model and the teams the person was in, oldest period first and the largest row first within a period. The file holds at most 50,000 rows; when more match, OpenBot-Export-Truncated says how many it holds, and narrowing the days exports the rest. A cell a spreadsheet would run as a formula starts with an apostrophe. An administrator may export everybody's. Anybody else may export only their own, with person=me.
+ * @summary Export token usage as CSV
+ */
 export function useExportTokenUsage<
   TData = Awaited<ReturnType<typeof exportTokenUsage>>,
   TError =
@@ -425,8 +533,16 @@ export function useExportTokenUsage<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof exportTokenUsage>>,
+    TError
+  >;
 };
+/**
+ * Return the same usage as getTokenUsage, for the same days, interval and person, as one CSV file (RFC 4180): one row for each period, person, Bot, provider, model and the teams the person was in, oldest period first and the largest row first within a period. The file holds at most 50,000 rows; when more match, OpenBot-Export-Truncated says how many it holds, and narrowing the days exports the rest. A cell a spreadsheet would run as a formula starts with an apostrophe. An administrator may export everybody's. Anybody else may export only their own, with person=me.
+ * @summary Export token usage as CSV
+ */
 export function useExportTokenUsage<
   TData = Awaited<ReturnType<typeof exportTokenUsage>>,
   TError =
@@ -460,39 +576,16 @@ export function useExportTokenUsage<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useExportTokenUsage<
-  TData = Awaited<ReturnType<typeof exportTokenUsage>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ExportTokenUsageParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof exportTokenUsage>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof exportTokenUsage>>,
+    TError
+  >;
 };
 /**
+ * Return the same usage as getTokenUsage, for the same days, interval and person, as one CSV file (RFC 4180): one row for each period, person, Bot, provider, model and the teams the person was in, oldest period first and the largest row first within a period. The file holds at most 50,000 rows; when more match, OpenBot-Export-Truncated says how many it holds, and narrowing the days exports the rest. A cell a spreadsheet would run as a formula starts with an apostrophe. An administrator may export everybody's. Anybody else may export only their own, with person=me.
  * @summary Export token usage as CSV
  */
-
 export function useExportTokenUsage<
   TData = Awaited<ReturnType<typeof exportTokenUsage>>,
   TError =
@@ -518,7 +611,46 @@ export function useExportTokenUsage<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof exportTokenUsage>>,
+    TError
+  >;
+};
+/**
+ * Return the same usage as getTokenUsage, for the same days, interval and person, as one CSV file (RFC 4180): one row for each period, person, Bot, provider, model and the teams the person was in, oldest period first and the largest row first within a period. The file holds at most 50,000 rows; when more match, OpenBot-Export-Truncated says how many it holds, and narrowing the days exports the rest. A cell a spreadsheet would run as a formula starts with an apostrophe. An administrator may export everybody's. Anybody else may export only their own, with person=me.
+ * @summary Export token usage as CSV
+ */
+export function useExportTokenUsage<
+  TData = Awaited<ReturnType<typeof exportTokenUsage>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ExportTokenUsageParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof exportTokenUsage>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof exportTokenUsage>>,
+    TError
+  >;
 } {
   const queryOptions = getExportTokenUsageQueryOptions(
     organizationId,
@@ -529,7 +661,13 @@ export function useExportTokenUsage<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof exportTokenUsage>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

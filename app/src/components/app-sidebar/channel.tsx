@@ -152,7 +152,7 @@ export const Channel = memo(function Channel({
             type="button"
             className={cn(
               // `group/row`: with a mouse, the row's age shows while the pointer or the keyboard is on it.
-              "group/row flex flex-row gap-2 items-center w-full hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [content-visibility:auto]",
+              "group/row flex flex-row gap-2 items-center w-full transition-colors not-data-[status=active]:hover:bg-foreground/5 [content-visibility:auto]",
               layout === "page"
                 ? // In `PageRows`, which reaches 8px past the column: 8px back in puts the row on
                   // the column's edge, under the title, with a rounded hover like its other rows.

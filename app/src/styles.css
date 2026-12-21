@@ -173,6 +173,12 @@
   --sidebar-width-icon: calc(var(--spacing) * 20) !important;
 }
 
+/* The flush app rail spans the native traffic lights, including the old inset's side padding. */
+:root[data-desktop-titlebar="overlay"] [data-slot="sidebar-wrapper"].app-frame {
+  /* biome-ignore lint/complexity/noImportantStyles: the provider sets an inline width */
+  --sidebar-width-icon: calc(var(--spacing) * 24) !important;
+}
+
 /*
  * The sheet a narrow window opens the sidebar in runs to the window's edge, where the sidebar beside
  * the page is 8px in from it. Under the buttons it takes the same 8px, so its strip is where the
@@ -506,6 +512,17 @@
 
 [data-shown-in-chat="leaving"]::after {
   animation: shown-in-chat-out 300ms ease-in both;
+}
+
+/*
+ * A waiting approval's card clips what it holds, and folds away inside a box that clips too
+ * (`InlineApproval`), so its mark is drawn inside the card's own edge, on its own corners, rather
+ * than outside it, where the clip would hide it.
+ */
+[data-approval-id] [data-shown-in-chat]::after {
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--ring);
 }
 
 @keyframes shown-in-chat-in {

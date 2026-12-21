@@ -1,34 +1,41 @@
 #!/usr/bin/env bash
 # Cuts a stable release from the start to the merge, as the person who runs it (docs/releasing.md,
-# "Cutting one"). One command in place of four hand-offs, each of which waited for a person:
+# "Cutting one"). Every release comes from its own release/X.Y branch, never from main, and main is
+# never frozen: it keeps taking pull requests the whole time.
 #
-# 1. Runs Create release PR (release.yml) on main, and waits for it.
-# 2. Starts the release PR's checks as you, by closing and reopening it. A pull request a workflow
-#    opens with its own token starts no checks of its own (GitHub: "events triggered by the
-#    GITHUB_TOKEN will not create a new workflow run").
-# 3. Turns on auto-merge (squash) as you. The release PR's `release freeze` check passes only once
-#    the OpenBot server images and release files it publishes are there
-#    (.github/workflows/release-freeze-check.yml), so it merges the moment they are, with nobody
-#    watching. It has to be you, not a workflow: a merge made with a workflow's token starts no
-#    workflow, and Publish release runs on that push.
-# 4. Stays until it has merged. If every required check has passed and it is still open after a
-#    few more looks (auto-merge waiting on a review the release does not get), it merges it as you,
-#    which is what was done by hand before.
+# 1. Runs Create release PR (release.yml) on main, and waits for it. It cuts release/X.Y from the
+#    commit of main you name (default main's tip; its CI must not be red), or brings that commit
+#    into release/X.Y when the branch exists (a patch), and opens the release PR into the branch.
+# 2. Starts the release PR's checks as you, by closing and reopening it. (Create release PR opens it
+#    with the CI App's token, whose pull request starts them too; this makes sure.)
+# 3. Waits until every check on the release PR has passed, its `release freeze` check among them,
+#    which passes only once the OpenBot server images and release files it publishes are there
+#    (.github/workflows/release-freeze-check.yml). A release branch has no required checks of its
+#    own, so this waits for all of them and merges nothing while one is pending or has failed.
+# 4. Merges it as you (squash, at the head it checked). It has to be you, not a workflow: a merge
+#    made with a workflow's token starts no workflow, and Publish release runs on that push.
 #
-# Needs gh, signed in as a person who may merge to main (`gh auth status`). Prints the pull request
-# and Publish release's run as it goes. Safe to stop with Ctrl-C after step 3: auto-merge stays on.
+# Needs gh, signed in as a person who may push to the release branch (`gh auth status`). Prints the
+# pull request and Publish release's run as it goes. Stopped before step 4, run step 4 by hand.
 #
-# Usage: bash scripts/release-cut.sh <patch|minor|major>
+# Usage: bash scripts/release-cut.sh <patch|minor|major> [<commit on main>]
 set -euo pipefail
 
+usage="Usage: bash scripts/release-cut.sh <patch|minor|major> [<commit on main>]"
 bump="${1:-}"
+from="${2:-}"
 case "$bump" in
   patch | minor | major) ;;
   *)
-    echo "Usage: bash scripts/release-cut.sh <patch|minor|major>" >&2
+    echo "$usage" >&2
     exit 2
     ;;
 esac
+# A full commit SHA, as Create release PR's `from` takes it; empty is main's tip.
+if [ -n "$from" ] && ! [[ "$from" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "The commit must be a full 40-character SHA on main. $usage" >&2
+  exit 2
+fi
 repo="${RELEASE_CUT_REPOSITORY:-CopilotKit/OpenBot}"
 poll="${RELEASE_CUT_POLL:-30}"
 gh=(bash "$(dirname "$0")/gh.sh")
@@ -38,41 +45,49 @@ fail() {
   exit 1
 }
 
+nap() {
+  # A poll of GitHub's API, and up to half a poll more at random, so no two polls keep one beat.
+  sleep "$poll"
+  sleep "$((RANDOM % (poll / 2 + 1)))"
+}
+
 # 1. Create release PR, told apart from any run before it by its id.
 before="$("${gh[@]}" run list -R "$repo" --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId // 0')"
-"${gh[@]}" workflow run release.yml -R "$repo" --ref main -f bump="$bump" -f kind=stable
+dispatch=(workflow run release.yml -R "$repo" --ref main -f bump="$bump" -f kind=stable)
+if [ -n "$from" ]; then
+  dispatch+=(-f from="$from")
+fi
+"${gh[@]}" "${dispatch[@]}"
 run=""
 for _ in $(seq 1 20); do
   run="$("${gh[@]}" run list -R "$repo" --workflow release.yml --event workflow_dispatch --limit 5 --json databaseId --jq "[.[] | select(.databaseId > $before)] | last | .databaseId // empty")"
   [ -n "$run" ] && break
-  # A poll of GitHub's API, and up to half a poll more at random, so no two polls keep one beat.
-  sleep "$poll"
-  sleep "$((RANDOM % (poll / 2 + 1)))"
+  nap
 done
 [ -n "$run" ] || fail "Create release PR did not start. See https://github.com/$repo/actions/workflows/release.yml"
 echo "Create release PR: https://github.com/$repo/actions/runs/$run"
 while :; do
   state="$("${gh[@]}" run view "$run" -R "$repo" --json status,conclusion --jq '.status + " " + .conclusion')"
   [ "${state%% *}" = completed ] && break
-  sleep "$poll"
-  sleep "$((RANDOM % (poll / 2 + 1)))"
+  nap
 done
 [ "${state#* }" = success ] || fail "Create release PR ended ${state#* }: https://github.com/$repo/actions/runs/$run"
 
-pr="$("${gh[@]}" pr list -R "$repo" --state open --base main --json number,headRefName --jq '[.[] | select(.headRefName | startswith("release/publish/"))] | first | .number // empty')"
-[ -n "$pr" ] || fail "Create release PR passed but no release PR is open: https://github.com/$repo/actions/runs/$run"
-echo "The release PR: https://github.com/$repo/pull/$pr"
+# The release PR goes into its release branch. One into main is not a release and is never merged.
+found="$("${gh[@]}" pr list -R "$repo" --state open --json number,headRefName,baseRefName --jq '[.[] | select(.headRefName | startswith("release/publish/"))] | first | if . then "\(.number) \(.baseRefName)" else empty end')"
+[ -n "$found" ] || fail "Create release PR passed but no release PR is open: https://github.com/$repo/actions/runs/$run"
+pr="${found%% *}"
+base="${found#* }"
+[[ "$base" =~ ^release/[0-9]+\.[0-9]+$ ]] || fail "The release PR #$pr goes into $base, not its release branch: nothing is released from main. https://github.com/$repo/pull/$pr"
+echo "The release PR, into $base: https://github.com/$repo/pull/$pr"
 
 # 2. Its checks, started as you.
 "${gh[@]}" pr close "$pr" -R "$repo" >/dev/null
 "${gh[@]}" pr reopen "$pr" -R "$repo" >/dev/null
-echo "Its checks are running."
+echo "Its checks are running. It merges once every one has passed, which includes the OpenBot server images being published."
 
-# 3. Auto-merge, as you.
-"${gh[@]}" pr merge "$pr" -R "$repo" --auto --squash
-echo "It merges itself once its checks pass, which includes the OpenBot server images being published."
-
-# 4. Until it has merged.
+# 3. Every check passed, `release freeze` among them, a few looks in a row (a check that starts late
+# shows up meanwhile). A failure stops here: a person reads it.
 green=0
 while :; do
   merged="$("${gh[@]}" pr view "$pr" -R "$repo" --json state --jq .state)"
@@ -81,17 +96,23 @@ while :; do
     CLOSED) fail "The release PR was closed without merging: https://github.com/$repo/pull/$pr" ;;
   esac
   # Exit status 8 is "checks still pending", which is an answer here, not a failure.
-  buckets="$("${gh[@]}" pr checks "$pr" -R "$repo" --required --json bucket --jq '[.[].bucket] | unique | join(" ")' || true)"
-  if [ "$buckets" = pass ]; then
+  checks="$("${gh[@]}" pr checks "$pr" -R "$repo" --json name,bucket --jq '([.[] | select(.name == "release freeze" and .bucket == "pass")] | length | tostring) + " " + ([.[].bucket] | unique | join(","))' || true)"
+  freeze="${checks%% *}"
+  buckets="${checks#* }"
+  case ",$buckets," in
+    *,fail,* | *,cancel,*) fail "A check on the release PR failed: https://github.com/$repo/pull/$pr/checks" ;;
+  esac
+  if [ "$freeze" != 0 ] && [[ ",$buckets," != *,pending,* ]]; then
     green=$((green + 1))
   else
     green=0
   fi
   if ((green >= 3)); then
-    echo "Every required check passed and auto-merge has not merged it, so merging it as you."
-    "${gh[@]}" pr merge "$pr" -R "$repo" --squash --admin
+    # 4. Merged as you, at exactly the head whose checks passed.
+    head="$("${gh[@]}" pr view "$pr" -R "$repo" --json headRefOid --jq .headRefOid)"
+    echo "Every check on the release PR passed; merging it into $base as you."
+    "${gh[@]}" pr merge "$pr" -R "$repo" --squash --match-head-commit "$head"
   fi
-  sleep "$poll"
-  sleep "$((RANDOM % (poll / 2 + 1)))"
+  nap
 done
-echo "Merged: https://github.com/$repo/pull/$pr. Publish release: https://github.com/$repo/actions/workflows/publish-release.yml"
+echo "Merged into $base: https://github.com/$repo/pull/$pr. Publish release: https://github.com/$repo/actions/workflows/publish-release.yml"

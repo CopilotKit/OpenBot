@@ -35,11 +35,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 export const getRecordDesktopInstallationUrl = () => {
   return `/api/v2/people/me/desktop-installations`;
@@ -54,35 +88,14 @@ export const recordDesktopInstallation = async (
   headers: RecordDesktopInstallationHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getRecordDesktopInstallationUrl(), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(desktopInstallation),
   });
 };
@@ -155,6 +168,7 @@ export type RecordDesktopInstallationMutationVariables = {
 };
 
 /**
+ * Tell OpenBot that the caller signed in from this OpenBot Desktop installation, by the random id its usage data is sent under at the sign-in, so usage data can join what the installation did before the sign-in with what the caller does after it. OpenBot Cloud only: Desktop's usage-data switch is consent to CopilotKit, not to a company's own server, so Desktop hands the id over, or sends it itself, only when the address it signed in to is OpenBot Cloud. A self-hosted OpenBot never receives it from Desktop. One operation serves every way Desktop signs in to OpenBot Cloud. Where Desktop's window holds the sign-in, Desktop hands the window's page the id with the sign-in's code, and the page sends it with its own session once it has traded the code, with keepalive, so it still leaves when the page goes on. Where Desktop signs in itself, as Move to Cloud's sign-in does, Desktop sends it with that sign-in. Desktop hands the id over only while the person shares usage data, and nothing is sent without that. An installation is the person's, not an organization's, and the page has just signed in and names none, so the address names none either. The id is a random (version 4) UUID, made by the installation, and names nothing about the person or the computer; any other version, which could carry a time or a hardware address, is refused. It is best effort: a client sends it once per sign-in with a new Idempotency-Key, waits on nothing, and treats any answer but 204 alike, never retrying, so a server without the operation, which answers 404, changes nothing. Each accepted report goes out with the rest of OpenBot's product telemetry, beside the caller's pseudonym, never their email or account id. Its event id is made from the deployment, the caller's pseudonym and the installation id in lower case, so it repeats for the same caller and installation: when the window and Move to Cloud both send it for one person, distinct ids still count the link once. It joins the two; it merges no one. Where this OpenBot has product telemetry switched off, a valid report is accepted and dropped, whoever sends it.
  * @summary Record the OpenBot Desktop installation the caller signed in from
  */
 export const useRecordDesktopInstallation = <
@@ -202,31 +216,10 @@ export const recordAppOpen = async (
   headers: RecordAppOpenHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getRecordAppOpenUrl(), {
     ...options,
     method: "POST",
-    headers: { ...headers, ...getHeaders(options?.headers) },
+    headers: getHeaders(headers, options?.headers),
   });
 };
 
@@ -292,6 +285,7 @@ export type RecordAppOpenMutationError =
 export type RecordAppOpenMutationVariables = { headers: RecordAppOpenHeaders };
 
 /**
+ * Tell OpenBot that the caller opened the signed-in app: the web app or the OpenBot Desktop window, each time it loads signed in, whether they signed in just now or already had a session. OpenBot reads which app it was from the `OpenBot-Client` header, as it does for a run, so the request has no body. An app open is the person's, not an organization's, so the address names none. It is best effort: a client sends one per load with a new Idempotency-Key and keepalive, waits on nothing, and treats any answer but 204 alike, never retrying, so a server without the operation, which answers 404, changes nothing. Each accepted report goes out with the rest of OpenBot's product telemetry, beside the caller's pseudonym, never their email or account id. Inside OpenBot Desktop, the window sends it only while Desktop's Share usage data is on. Where this OpenBot has product telemetry switched off, it is accepted and dropped.
  * @summary Record that the caller opened the signed-in app
  */
 export const useRecordAppOpen = <
@@ -337,35 +331,14 @@ export const recordProductEvent = async (
   headers: RecordProductEventHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getRecordProductEventUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(productEvent),
   });
 };
@@ -441,6 +414,7 @@ export type RecordProductEventMutationVariables = {
 };
 
 /**
+ * Tell OpenBot that the caller saw a Bot's answer on screen, or copied it, so OpenBot can count which answers people use. It is best effort: a client sends one for each answer it shows or copies, waits on nothing, and sends it with keepalive so it still leaves when the page closes. The event counts for the caller, and names only the answer. Where this OpenBot has product telemetry switched off, it is accepted and dropped.
  * @summary Record that the caller saw or copied a Bot's answer
  */
 export const useRecordProductEvent = <
@@ -491,35 +465,14 @@ export const recordAppError = async (
   headers: RecordAppErrorHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getRecordAppErrorUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(appError),
   });
 };
@@ -594,6 +547,7 @@ export type RecordAppErrorMutationVariables = {
 };
 
 /**
+ * Tell OpenBot about an error the app hit and did not handle: one its error screen caught, or one the page threw or left unhandled. OpenBot forwards it with the rest of its product telemetry, so the app never holds a telemetry key, and takes out of its message and stack anything that could name a person, quote what they wrote, or carry a secret before it leaves. It is best effort: a client sends one per error, waits on nothing, and sends it with keepalive. Where this OpenBot has product telemetry switched off, it is accepted and dropped.
  * @summary Report an error the app did not handle
  */
 export const useRecordAppError = <
@@ -640,35 +594,14 @@ export const recordSignedOutAppError = async (
   headers: RecordSignedOutAppErrorHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getRecordSignedOutAppErrorUrl(), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(appError),
   });
 };
@@ -735,6 +668,7 @@ export type RecordSignedOutAppErrorMutationVariables = {
 };
 
 /**
+ * Tell OpenBot about an error the app hit and did not handle before anyone is signed in to an organization: while signing in, or on the sign-in page. A signed-in app keeps using recordAppError. Nobody is signed in here, so the report names nobody: OpenBot attaches no person and no organization to it. As with recordAppError, OpenBot forwards it with the rest of its product telemetry and takes out of its message and stack anything that could name a person, quote what they wrote, or carry a secret before it leaves. It is best effort: a client sends one per error, waits on nothing, and sends it with keepalive. Where this OpenBot has product telemetry switched off, it is accepted and dropped. OpenBot limits how many it takes from one address and in all, and answers 429 past either. The Idempotency-Key is required as on every write, and the answer is never kept.
  * @summary Report an error the app hit before anyone signed in
  */
 export const useRecordSignedOutAppError = <
@@ -781,35 +715,14 @@ export const recordNudgeEvent = async (
   headers: RecordNudgeEventHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getRecordNudgeEventUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(nudgeEvent),
   });
 };
@@ -885,6 +798,7 @@ export type RecordNudgeEventMutationVariables = {
 };
 
 /**
+ * Tell OpenBot that a nudge (a notice OpenBot shows a person once, such as the ask to star OpenBot on GitHub) was shown to the caller, that they followed it, or that they dismissed it, and where. OpenBot adds the moment that made it due, from what it already knows about the caller, so the counts say which moment works. It is best effort: a client sends one per show or answer and waits on nothing. Saving the answer is a separate change to the caller's preferences (`dismissedNotices`). The event counts for the caller and names nothing else. Where this OpenBot has product telemetry switched off, it is accepted and dropped.
  * @summary Record what the caller did with a nudge
  */
 export const useRecordNudgeEvent = <
@@ -932,35 +846,14 @@ export const recordOnboardingEvent = async (
   headers: RecordOnboardingEventHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(getRecordOnboardingEventUrl(organizationId), {
     ...options,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { "Content-Type": "application/json" },
+      headers,
+      options?.headers,
+    ),
     body: JSON.stringify(onboardingEvent),
   });
 };
@@ -1036,6 +929,7 @@ export type RecordOnboardingEventMutationVariables = {
 };
 
 /**
+ * Tell OpenBot what the caller did on a step of onboarding, in the organization they are onboarding in, so the steps where people stop, go back or run into trouble can be counted. Every step is shown when it comes on screen and left when the person leaves it; each step also reports its own moments and failures, with the facts `properties` names. On Your AI (`ai`), viewed is sent once each time its list of providers is shown, and provider_clicked each time they choose a provider there, with the way they connect when it is known. Whether the AI then connected is not sent from here: OpenBot counts that itself, only when its own check with the provider passed. OpenBot reads which app it was from the `OpenBot-Client` header, as it does for a run. It is best effort: a client sends one per event with a new Idempotency-Key and keepalive, waits on nothing, and treats any answer but 204 alike, never retrying, so a server without the operation, which answers 404, changes nothing. Each accepted report goes out with the rest of OpenBot's product telemetry, beside the caller's pseudonym, never their email or account id. Inside OpenBot Desktop, the window sends it only while Desktop's Share usage data is on. Where this OpenBot has product telemetry switched off, a valid report is accepted and dropped.
  * @summary Record what the caller did on a step of onboarding
  */
 export const useRecordOnboardingEvent = <

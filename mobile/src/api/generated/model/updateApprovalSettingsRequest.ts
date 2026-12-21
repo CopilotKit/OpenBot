@@ -5,7 +5,7 @@ import type { ApprovalActionKinds } from "./approvalActionKinds";
 import type { ApprovalModeChoice } from "./approvalModeChoice";
 import type { HostCommandPolicy } from "./hostCommandPolicy";
 
-export interface UpdateApprovalSettingsRequest {
+export type UpdateApprovalSettingsRequest = {
   enforceAutoReview?: boolean;
   customRulesEnabled?: boolean;
   hostCommandsCap?: HostCommandPolicy;
@@ -14,4 +14,11 @@ export interface UpdateApprovalSettingsRequest {
   /** The mode for members who haven't chosen one, or null to go back to OpenBot's own default. */
   defaultMode?: ApprovalModeChoice | null;
   autoModeAvailable?: boolean;
-}
+} & (
+  | { enforceAutoReview: boolean }
+  | { customRulesEnabled: boolean }
+  | { hostCommandsCap: HostCommandPolicy }
+  | { actionKinds: ApprovalActionKinds }
+  | { defaultMode: ApprovalModeChoice | null }
+  | { autoModeAvailable: boolean }
+);

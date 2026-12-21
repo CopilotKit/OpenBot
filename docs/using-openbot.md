@@ -50,16 +50,37 @@ too, or File → New Conversation in the Mac's menu bar). In a browser, ⌘K or 
 Write what you want and send it: your default Bot answers, and the line above the box names it.
 Your default Bot is your own General Assistant (when OpenBot runs on your own computer, the Bot you
 picked at setup), whichever Bot you talked to last. If you don't have one, it's the Bot you last
-talked to. Type @ to choose another Bot. A skill picked with / that your default Bot doesn't have
-goes to the first of your Bots that has it.
+talked to.
 
 You don't have to click the message box first. On Home and in a conversation, start typing anywhere
 outside a box, and your words go into the message box, from the first letter. Keys held with ⌘, Ctrl
 or Alt still do their own thing, and so do Tab, Enter, Space and the arrows, and anything typed in a
 dialog or a menu stays there.
 
+Once you send a message, the composer may offer notifications for when a Bot finishes or needs
+your approval. Press **Enable** to turn them on, or **Dismiss notifications** to close the offer.
+
 In the team edition, **Explore Bots** under the box shows up to four Bots shared with you. Press one
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
+
+### Choose which Bot answers
+
+Type @ to choose another Bot, or start your message with a Bot's name ("Chief of Staff,
+plan my week"), say hi to it by name ("hi Research, …"), or ask it by name ("ask Research to …"): the
+line above the box names the Bot your message goes to. A Bot only mentioned along the way ("don't
+tell Research") isn't chosen. If your message names two Bots, OpenBot asks you to pick one with @. A
+skill picked with / that your default Bot doesn't have goes to the first of your Bots that has it.
+
+### Links that open a Bot with a message ready
+
+A link can open OpenBot with a message already typed in the box. Nothing is sent until you send it.
+
+- `/?ask=<words>` opens Home with the words in the box. Words that start with a Bot's name go to that
+  Bot when you send them.
+- `/?bot=chief-of-staff&ask=<words>` opens Home's box for your own Chief of Staff, whoever opens the
+  link. `?bot=` also takes a Bot's id, or `general-assistant` for your own General Assistant.
+- `/chief-of-staff?ask=<words>` opens your Chief of Staff's conversation with the words in its box.
+- `/channel/<conversation id>?ask=<words>` does the same for any conversation of yours.
 
 ## Find a Bot or a conversation
 
@@ -394,7 +415,8 @@ files icon, beside the canvas and the Computer). It lists, newest first:
 - **Links**: each web address said in the conversation, by you or a Bot, once, with its site and
   how many times it was said.
 - **Sites read**: the websites a Bot read with a web search or by opening a page, each with how many
-  of its pages it read. Open a site to see those pages.
+  of its pages it read. Open a site to see those pages. A page that didn't load (the site refused
+  it, or it wasn't there) isn't listed as read: a Bot never has a page it couldn't open to cite.
 
 On a computer the list opens in the panel beside the conversation. When an artifact or the canvas
 is already there, it drops down from the button instead. On a phone it opens as a sheet.
@@ -454,7 +476,9 @@ An interface a Bot builds as a page of its own (a custom component, or one publi
 Playground) loads no picture or video from another website at all, and has no **Show image**
 button: a button inside that page would be the Bot's, not yours. It shows the picture's
 description in its place. Pictures from OpenBot itself, and pictures written into the page, show
-as usual. See [What a page a Bot builds can load](#what-a-page-a-bot-builds-can-load).
+as usual. See [What a page a Bot builds can load](#what-a-page-a-bot-builds-can-load). Every Bot is
+told this before it draws, so for a photo from the web it draws the picture box with **Show image**
+in the conversation instead, or a drawing of its own in the page.
 
 Asking for a picture tells the site it's on that you're looking, and a picture's address can carry
 words from your conversation. A Bot that read something written to trick it could put your

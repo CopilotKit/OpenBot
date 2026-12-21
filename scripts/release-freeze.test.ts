@@ -1,16 +1,18 @@
 /**
- * THE RELEASE FREEZE IS GITHUB'S TO ENFORCE. From a stable release's cut until it is Latest, main
- * here and in the repositories released with it takes only that release's own pull requests.
+ * MAIN IS NEVER FROZEN. Every release is published from its own release/X.Y branch, and main keeps
+ * taking pull requests from the cut to Latest and after (docs/releasing.md).
  *
- * WHY (11 Dec 2026). The freeze was a rule agents were told to remember, and CI-only pull
- * requests merged past it with admin merges during 1.2.16, the biggest cause of breakage that day.
- * Nothing in GitHub said main was frozen, so nothing stopped them.
+ * WHY (18 Dec 2026). From 11 Dec a stable release froze main, here and in the repositories released
+ * with it, from its cut until it was Latest: hours in which nothing but the release merged. David:
+ * "I never agreed for a main freeze." Releases now come from a release branch, so there is nothing
+ * to hold main for. scripts/release-never-main.test.ts holds every release path to that.
  *
- * The first part runs scripts/release-freeze.ts's decisions on real pull requests, refs and runs
- * as GitHub's API returns them (release-freeze.fixtures/, read from this repository). The second
- * runs the script against a stand-in for `gh api` that keeps refs, pull requests and runs as GitHub
- * does. The third holds the release workflows to switching the freeze on at the cut and off at
- * Latest.
+ * What is left of scripts/release-freeze.ts: the release PR's check, which waits for the images it
+ * publishes; the sweep that runs that check again once they are there, on the release PR into its
+ * release branch; and clearing a marker branch left from before. The first part runs its decisions
+ * on real pull requests, refs and runs as GitHub's API returns them (release-freeze.fixtures/). The
+ * second runs the script against a stand-in for `gh api` and `git ls-remote` that keeps refs, pull
+ * requests and runs as GitHub does. The third holds the workflows to it.
  */
 import {
   afterAll,
@@ -262,7 +264,8 @@ if (method === "DELETE" && (x = /^git\\/(refs\\/.+)$/.exec(rest))) {
 }
 if (method === "GET" && rest.startsWith("pulls?")) {
   const page = Number(/[?&]page=(\\d+)/.exec(rest)?.[1] ?? 1);
-  out(repo.pulls.filter((p) => p.state === "open" && p.base.ref === "main").slice((page - 1) * 100, page * 100));
+  const base = /[?&]base=([^&]+)/.exec(rest)?.[1];
+  out(repo.pulls.filter((p) => p.state === "open" && (!base || p.base.ref === decodeURIComponent(base))).slice((page - 1) * 100, page * 100));
 }
 if (method === "GET" && (x = /^pulls\\/(\\d+)$/.exec(rest))) {
   const pull = repo.pulls.find((p) => p.number === Number(x[1]));
@@ -452,94 +455,68 @@ function github() {
   };
 }
 
-describe("release-freeze.ts on GitHub", () => {
-  test("the cut freezes both repositories through one marker, and the checks that passed before run again", () => {
-    const gh = github();
-    // No release in progress: every check passes, a fork's included.
-    for (const pull of [releasePr, ciOnly, policy, fork])
-      expect(gh.here("check", String(pull.number)).status).toBe(0);
-    expect(gh.there("check", "8").status).toBe(0);
-
-    expect(gh.here("on", "v1.2.17").status).toBe(0);
-    const state = gh.state();
-    expect(state.repos[REPO]?.refs["refs/heads/release-freeze/v1.2.17"]).toBe(
-      MAIN,
-    );
-    // The CI-only change's and the unlabelled policy's passed checks, and the fork's, run again.
-    expect(state.repos[REPO]?.reruns.sort()).toEqual([2, 3, 4]);
-
-    expect(gh.here("check", String(releasePr.number)).status).toBe(0);
-    const held = gh.here("check", String(ciOnly.number));
-    expect(held.status).toBe(1);
-    expect(held.out).toContain("v1.2.17 is being released");
-    // The other repository reads this one's marker, with no token of its own here.
-    expect(gh.there("check", "7").status).toBe(0);
-    expect(gh.there("check", "8").status).toBe(1);
-    expect(gh.there("sweep").status).toBe(0);
-    expect(gh.state().repos[OTHER]?.reruns).toEqual([12]);
-    // And it cannot switch the marker.
-    expect(gh.there("off").status).toBe(1);
-    gh.done();
-  });
-
-  test("labelled `release`, a held pull request passes on its next check", () => {
-    const gh = github();
-    gh.here("on", "v1.2.17");
-    expect(gh.here("check", String(policy.number)).status).toBe(1);
+describe("release-freeze.ts on GitHub: main is never frozen", () => {
+  const marker = "refs/heads/release-freeze/v1.2.17";
+  const leaveMarker = (gh: ReturnType<typeof github>) =>
     gh.edit((state) => {
-      const repo = state.repos[REPO] as FakeRepo;
-      repo.pulls = repo.pulls.map((p) =>
-        p.number === policy.number ? labelled(p) : p,
-      );
+      (state.repos[REPO] as FakeRepo).refs[marker] = MAIN;
     });
-    expect(gh.here("check", String(policy.number)).status).toBe(0);
-    gh.done();
-  });
 
-  test("Latest: sync lifts the freeze once the version is Latest, not before, and the held checks run again", () => {
+  test("there is no `on`: asking for it is refused and writes nothing", () => {
     const gh = github();
-    gh.here("on", "v1.2.17");
-    gh.edit((state) => {
-      const repo = state.repos[REPO] as FakeRepo;
-      repo.runs = repo.runs.map((r) =>
-        r.id === 2 ? { ...r, conclusion: "failure" } : r,
-      );
-      repo.reruns = [];
-    });
-    expect(gh.here("sync").status).toBe(0);
-    expect(
-      gh.state().repos[REPO]?.refs["refs/heads/release-freeze/v1.2.17"],
-    ).toBe(MAIN);
-
-    gh.edit((state) => {
-      (state.repos[REPO] as FakeRepo).latest = "v1.2.17";
-    });
-    expect(gh.here("sync").status).toBe(0);
-    const after = gh.state().repos[REPO] as FakeRepo;
-    expect(
-      Object.keys(after.refs).filter((ref) => ref.includes("release-freeze")),
-    ).toEqual([]);
-    expect(after.reruns).toContain(2);
-    expect(gh.here("check", String(ciOnly.number)).status).toBe(0);
-    gh.done();
-  });
-
-  test("break-glass off, and a dry run and status write nothing", () => {
-    const gh = github();
-    expect(gh.here("on", "v1.2.17", "--dry-run").status).toBe(0);
-    expect(gh.here("status").status).toBe(0);
+    for (const args of [
+      ["on", "v1.2.17"],
+      ["on", "v1.2.17", "--dry-run"],
+    ]) {
+      const result = gh.here(...args);
+      expect(result.status).toBe(1);
+      expect(result.out).toContain("Usage:");
+    }
     expect(gh.writes()).toEqual([]);
-    gh.here("on", "v1.2.17");
-    expect(gh.here("off").status).toBe(0);
     expect(
       Object.keys(gh.state().repos[REPO]?.refs ?? {}).filter((ref) =>
         ref.includes("release-freeze"),
       ),
     ).toEqual([]);
-    const bad = github();
-    expect(bad.here("on", "v1.2.17-rc.1").status).toBe(1);
-    expect(bad.writes()).toEqual([]);
-    bad.done();
+    gh.done();
+  });
+
+  test("a marker branch left behind, or made by hand, holds no pull request in either repository", () => {
+    const gh = github();
+    leaveMarker(gh);
+    for (const pull of [releasePr, ciOnly, policy, fork])
+      expect(gh.here("check", String(pull.number)).status).toBe(0);
+    expect(gh.there("check", "7").status).toBe(0);
+    expect(gh.there("check", "8").status).toBe(0);
+    // On a pull request's own event too, and with no REST call.
+    gh.edit((state) => {
+      state.limited = "primary";
+    });
+    gh.onEvent(open(ciOnly));
+    const result = gh.here("check", String(ciOnly.number));
+    expect(result.status).toBe(0);
+    expect(result.out).toContain("main is open");
+    expect(gh.rest()).toEqual([]);
+    gh.done();
+  });
+
+  test("sync clears a leftover marker once its version is Latest, not before; off clears it at once; status writes nothing", () => {
+    const gh = github();
+    leaveMarker(gh);
+    expect(gh.here("status").status).toBe(0);
+    expect(gh.writes()).toEqual([]);
+    expect(gh.here("sync").status).toBe(0);
+    expect(gh.state().repos[REPO]?.refs[marker]).toBe(MAIN);
+    gh.edit((state) => {
+      (state.repos[REPO] as FakeRepo).latest = "v1.2.17";
+    });
+    expect(gh.here("sync").status).toBe(0);
+    expect(gh.state().repos[REPO]?.refs[marker]).toBeUndefined();
+    leaveMarker(gh);
+    // The other repository cannot clear this one's marker.
+    expect(gh.there("off").status).toBe(1);
+    expect(gh.here("off").status).toBe(0);
+    expect(gh.state().repos[REPO]?.refs[marker]).toBeUndefined();
     gh.done();
   });
 });
@@ -566,19 +543,24 @@ describe("the release PR merges the moment what it publishes is there", () => {
       const repo = state.repos[REPO] as FakeRepo;
       repo.runs = repo.runs.map((run) => (run.id === 1 ? failed(1) : run));
       repo.upgradeRuns = [failed(901)];
+      // The release PR goes into its release branch, never main (docs/releasing.md).
+      repo.pulls = repo.pulls.map((pull) =>
+        pull.number === releasePr.number
+          ? { ...pull, base: { ref: "release/1.2" } }
+          : pull,
+      );
     });
     // The release PR's check run is id 1; other pull requests' checks are the freeze's business.
     const checkReruns = () =>
       (gh.state().repos[REPO]?.reruns ?? []).filter((id) => id === 1).length;
     const upgradeReruns = () => gh.state().repos[REPO]?.failedReruns ?? [];
 
-    // Not published yet: its check fails at the cut and is not run again; the sweep says why.
-    const cut = gh.here("on", "v1.2.16");
+    // Not published yet: its check failed and is not run again; the sweep says why.
+    const cut = gh.here("sweep");
     expect(cut.status).toBe(0);
     expect(cut.out).toContain(
       "v1.2.16 is not published yet: ghcr.io/copilotkit/openbot:v1.2.16: not found",
     );
-    expect(gh.here("sweep").status).toBe(0);
     expect(checkReruns()).toBe(0);
     expect(upgradeReruns()).toEqual([]);
 
@@ -709,28 +691,6 @@ describe("GitHub's rate limit is never a held pull request", () => {
     gh.done();
   });
 
-  test("on a pull request's event, the check makes no REST call, frozen or not: the release's own passes, any other is held, a label counts", () => {
-    const gh = github();
-    gh.edit((state) => {
-      state.limited = "primary";
-    });
-    gh.onEvent(open(ciOnly));
-    expect(gh.here("check", String(ciOnly.number)).status).toBe(0);
-    freeze(gh);
-    const held = gh.here("check", String(ciOnly.number));
-    expect(held.status).toBe(1);
-    expect(held.out).toContain("v1.2.17 is being released");
-    expect(held.out).toContain("not part of the release");
-    gh.onEvent(open(releasePr));
-    expect(gh.here("check", String(releasePr.number)).status).toBe(0);
-    gh.onEvent(labelled(open(policy)));
-    expect(gh.here("check", String(policy.number)).status).toBe(0);
-    gh.onEvent(fork);
-    expect(gh.here("check", String(fork.number)).status).toBe(1);
-    expect(gh.rest()).toEqual([]);
-    gh.done();
-  });
-
   // The schedule runs the sweep all day, so what it costs with nothing to change is held to
   // .github/api-budgets.json, as every sweep's is.
   test("a sweep with nothing to change stays within its request budget", () => {
@@ -750,10 +710,12 @@ describe("GitHub's rate limit is never a held pull request", () => {
     gh.edit((state) => {
       state.secondary = 1;
     });
-    const result = gh.here("check", String(releasePr.number));
+    const result = gh.here("off");
     expect(result.status).toBe(0);
     expect(result.out).toContain("calling again in 1 seconds");
-    expect(gh.rest()).toHaveLength(2);
+    expect(
+      gh.state().repos[REPO]?.refs["refs/heads/release-freeze/v1.2.17"],
+    ).toBeUndefined();
     gh.done();
   });
 
@@ -763,13 +725,13 @@ describe("GitHub's rate limit is never a held pull request", () => {
     gh.edit((state) => {
       state.blips = 2;
     });
-    expect(gh.here("check", String(releasePr.number)).status).toBe(0);
-    expect(gh.rest()).toHaveLength(3);
+    expect(gh.here("off").status).toBe(0);
+    freeze(gh);
     gh.clearLog();
     gh.edit((state) => {
       state.blips = 99;
     });
-    const result = gh.here("on", "v1.2.17");
+    const result = gh.here("off");
     expect(result.status).toBe(1);
     expect(result.out).toContain("HTTP 502");
     // The first call and its three tries.
@@ -777,7 +739,7 @@ describe("GitHub's rate limit is never a held pull request", () => {
     gh.done();
   });
 
-  test("with the quota spent, the sweep and sync warn and end cleanly; switching the freeze fails loudly", () => {
+  test("with the quota spent, the sweep and sync warn and end cleanly; clearing a marker fails loudly", () => {
     const gh = github();
     gh.edit((state) => {
       state.limited = "primary";
@@ -786,7 +748,8 @@ describe("GitHub's rate limit is never a held pull request", () => {
     expect(sweep.status).toBe(0);
     expect(sweep.out).toContain("::warning::");
     expect(gh.here("sync").status).toBe(0);
-    expect(gh.here("on", "v1.2.17").status).toBe(1);
+    freeze(gh);
+    expect(gh.here("off").status).toBe(1);
     gh.done();
   });
 
@@ -836,7 +799,7 @@ describe("GitHub's rate limit is never a held pull request", () => {
   });
 });
 
-// ---- the release workflows switch it ----
+// ---- the workflows ----
 
 type Step = {
   name?: string;
@@ -868,50 +831,8 @@ const workflow = (file: string) =>
     readFileSync(join(root, ".github/workflows", file), "utf8"),
   ) as Workflow;
 
-function evaluate(
-  expression: string,
-  inputs: Record<string, unknown>,
-): boolean {
-  const tree = new Parser(
-    new Lexer(expression).lex().tokens,
-    ["inputs"],
-    [],
-  ).parse();
-  const value = new Evaluator(
-    tree,
-    JSON.parse(JSON.stringify({ inputs }), data.reviver) as data.Dictionary,
-    new Map(),
-  ).evaluate();
-  return (value as data.BooleanData).value;
-}
-
-describe("the release turns the freeze on at its cut and off at Latest", () => {
-  test("Create release PR starts it for a stable release or a final, after the PR is open", () => {
-    const create = workflow("release.yml").jobs.create as Job;
-    const steps = create.steps ?? [];
-    const opened = steps.findIndex(
-      (step) => step.name === "Open the release PR",
-    );
-    const freeze = steps.findIndex((step) =>
-      /gh\.sh workflow run release-freeze\.yml -R "\$GITHUB_REPOSITORY" --ref main \\\n\s*-f action=on -f version="\$VERSION"/.test(
-        step.run ?? "",
-      ),
-    );
-    expect(opened).toBeGreaterThanOrEqual(0);
-    expect(freeze).toBeGreaterThan(opened);
-    const step = steps[freeze] as Step;
-    expect(step.env?.VERSION).toBe(`v$\{{ steps.prepare.outputs.version }}`);
-    const runs = (kind: string, dry_run = false) =>
-      evaluate(String(step.if), { kind, dry_run });
-    expect(runs("stable")).toBe(true);
-    expect(runs("final")).toBe(true);
-    expect(runs("rc")).toBe(false);
-    expect(runs("beta")).toBe(false);
-    expect(runs("stable", true)).toBe(false);
-    expect(create.permissions?.actions).toBe("write");
-  });
-
-  test("making a release Latest starts the sync that lifts it, from both signing runs", () => {
+describe("the workflows never freeze main", () => {
+  test("making a release Latest starts the sync that clears a leftover marker, from both signing runs", () => {
     const script = readFileSync(
       join(root, "scripts/release-make-latest.sh"),
       "utf8",
@@ -934,16 +855,20 @@ describe("the release turns the freeze on at its cut and off at Latest", () => {
     }
   });
 
-  test("Release freeze can be forced on or off by hand, and keeps itself in step on a schedule", () => {
+  test("Release freeze can only clear, sweep and read by hand, and sweeps on a schedule: it has no `on`", () => {
     const freeze = workflow("release-freeze.yml");
     // As GitHub reads the options when it takes a dispatch, not as YAML 1.2 does: an unquoted on
     // and off are true and false to GitHub, which refused `action=on` for 1.2.17.
     const triggers = triggersAsGitHub(
       readFileSync(join(root, ".github/workflows/release-freeze.yml"), "utf8"),
     ) as Workflow["on"];
-    expect(triggers.workflow_dispatch?.inputs?.action?.options).toEqual(
-      expect.arrayContaining(["on", "off", "sync"]),
-    );
+    expect(triggers.workflow_dispatch?.inputs?.action?.options).toEqual([
+      "off",
+      "sync",
+      "sweep",
+      "status",
+    ]);
+    expect(triggers.workflow_dispatch?.inputs).not.toHaveProperty("version");
     expect(freeze.on).toHaveProperty("schedule");
     const job = freeze.jobs.freeze as Job;
     expect(job.permissions).toEqual({
@@ -952,13 +877,18 @@ describe("the release turns the freeze on at its cut and off at Latest", () => {
       "pull-requests": "read",
     });
     const run = (job.steps ?? []).map((step) => step.run ?? "").join("\n");
-    expect(run).toContain('bun scripts/release-freeze.ts on "$VERSION"');
+    expect(run).not.toMatch(/release-freeze\.ts on\b/);
     expect(run).toContain("bun scripts/release-freeze.ts sync");
   });
 
-  test("the check is the job `release freeze`, on every pull request into main, with a read-only token", () => {
+  test("the check is the job `release freeze`, on every pull request into main or a release branch, with a read-only token", () => {
     const check = workflow("release-freeze-check.yml");
-    expect(check.on.pull_request?.branches).toEqual(["main"]);
+    // The release PR goes into its release branch, where the check waits for what it publishes.
+    expect(check.on.pull_request?.branches).toEqual([
+      "main",
+      "release/**",
+      "!release/publish/**",
+    ]);
     expect(check.on.pull_request?.types).toEqual(
       expect.arrayContaining([
         "opened",

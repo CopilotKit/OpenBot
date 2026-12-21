@@ -532,7 +532,7 @@ function NewConversation({ composition }: { composition: string }) {
   return (
     <div className="flex h-full flex-col">
       <div
-        className="h-12 border-b border-border sticky top-0 flex flex-row px-2 items-center"
+        className="sticky top-0 flex flex-row min-h-12 items-center px-3 py-2 md:min-h-14 md:px-5"
         data-slot="conversation-header"
       >
         <SidebarToggle className="mr-1" />

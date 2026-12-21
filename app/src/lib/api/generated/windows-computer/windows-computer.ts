@@ -68,11 +68,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -111,7 +145,20 @@ export const getWindowsComputer = async (
 };
 
 export const getGetWindowsComputerQueryKey = (organizationId: string) => {
-  return [`/api/v2/organizations/${organizationId}/windows-computer`] as const;
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/windows-computer`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getWindowsComputer>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | WindowsComputerNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetWindowsComputerQueryOptions = <
@@ -156,7 +203,13 @@ export const getGetWindowsComputerQueryOptions = <
     Awaited<ReturnType<typeof getWindowsComputer>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getWindowsComputer>>,
+      TError
+    >;
+  };
 };
 
 export type GetWindowsComputerQueryResult = NonNullable<
@@ -171,6 +224,10 @@ export type GetWindowsComputerQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Say whether the caller's Windows computer is ready, who is using it, the caller or their Bot, and what is being recorded on it. Each person reads only their own: a person has one in each organization.
+ * @summary Read the caller's Windows computer
+ */
 export function useGetWindowsComputer<
   TData = Awaited<ReturnType<typeof getWindowsComputer>>,
   TError =
@@ -203,8 +260,16 @@ export function useGetWindowsComputer<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getWindowsComputer>>,
+    TError
+  >;
 };
+/**
+ * Say whether the caller's Windows computer is ready, who is using it, the caller or their Bot, and what is being recorded on it. Each person reads only their own: a person has one in each organization.
+ * @summary Read the caller's Windows computer
+ */
 export function useGetWindowsComputer<
   TData = Awaited<ReturnType<typeof getWindowsComputer>>,
   TError =
@@ -237,38 +302,16 @@ export function useGetWindowsComputer<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetWindowsComputer<
-  TData = Awaited<ReturnType<typeof getWindowsComputer>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | ForbiddenResponse
-    | WindowsComputerNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getWindowsComputer>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getWindowsComputer>>,
+    TError
+  >;
 };
 /**
+ * Say whether the caller's Windows computer is ready, who is using it, the caller or their Bot, and what is being recorded on it. Each person reads only their own: a person has one in each organization.
  * @summary Read the caller's Windows computer
  */
-
 export function useGetWindowsComputer<
   TData = Awaited<ReturnType<typeof getWindowsComputer>>,
   TError =
@@ -293,7 +336,45 @@ export function useGetWindowsComputer<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getWindowsComputer>>,
+    TError
+  >;
+};
+/**
+ * Say whether the caller's Windows computer is ready, who is using it, the caller or their Bot, and what is being recorded on it. Each person reads only their own: a person has one in each organization.
+ * @summary Read the caller's Windows computer
+ */
+export function useGetWindowsComputer<
+  TData = Awaited<ReturnType<typeof getWindowsComputer>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ForbiddenResponse
+    | WindowsComputerNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getWindowsComputer>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getWindowsComputer>>,
+    TError
+  >;
 } {
   const queryOptions = getGetWindowsComputerQueryOptions(
     organizationId,
@@ -303,7 +384,13 @@ export function useGetWindowsComputer<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getWindowsComputer>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -329,33 +416,12 @@ export const wakeWindowsComputer = async (
   headers: WakeWindowsComputerHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<WindowsComputer> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<WindowsComputer>(
     getWakeWindowsComputerUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -430,6 +496,15 @@ export type WakeWindowsComputerMutationVariables = {
 };
 
 /**
+ * Start the Windows computer OpenBot manages for the caller when it is asleep (machine.state sleeping), then wait up to 45 seconds for its link to OpenBot to open. One already waking or still being created is not started again, only waited for. The status alone doesn't say it is awake: read available and machine.
+ *
+ * 202: it is still starting when the wait ends, whether it was asleep, waking or being created. unavailableReason is starting. Read it again with getWindowsComputer to see when it is ready.
+ *
+ * 200: there was nothing more to wait for. When its link opened, already or within the wait, available and unavailableReason are what the computer itself answers. Otherwise it is the computer as it is, not available: ready but not connected, failed, being removed, or asleep again because the start was refused or failed in the wait. In that last case machine.state is sleeping and machine.error says so, and the caller can wake it again.
+ *
+ * 503: it is asleep and this OpenBot isn't set up to start Windows computers. Nothing was started. A computer in any other state is answered as above, without that setup.
+ *
+ * 409: the Idempotency-Key was used for a different request, or the first request with it is still waiting (IDEMPOTENCY_IN_PROGRESS): try it again with the same key after Retry-After. The same key after the first answer gets that answer back, so a later wake needs a new key.
  * @summary Wake the Windows computer
  */
 export const useWakeWindowsComputer = <
@@ -479,33 +554,12 @@ export const createMyWindowsComputer = async (
   headers: CreateMyWindowsComputerHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<WindowsComputerMachine> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<WindowsComputerMachine>(
     getCreateMyWindowsComputerUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -580,6 +634,7 @@ export type CreateMyWindowsComputerMutationVariables = {
 };
 
 /**
+ * Have OpenBot make the caller's own Windows computer, where the organization lets people make their own (getWindowsComputerSettings, selfService). It is made in the background, as an administrator's createPersonWindowsComputer makes it: the answer, 202, says it is being created (state creating), and getWindowsComputer shows it start and become ready or fail, a few minutes later. One that failed is made again in place. getWindowsComputer's canCreate says whether the caller may do this now. WINDOWS_COMPUTER_SELF_SERVICE_OFF when the organization keeps creating them to administrators; otherwise the refusals are createPersonWindowsComputer's: PERSON_ACCOUNT_BEING_DELETED, WINDOWS_COMPUTER_EXISTS, WINDOWS_COMPUTER_CONNECTED_BY_HAND, WINDOWS_COMPUTER_LIMIT and WINDOWS_COMPUTER_CREATION_UNAVAILABLE. Only where getDeployment says windowsComputerSelfService; elsewhere WindowsComputerNotFound.
  * @summary Create the caller's own Windows computer
  */
 export const useCreateMyWindowsComputer = <
@@ -629,33 +684,12 @@ export const takeWindowsComputerControl = async (
   headers: TakeWindowsComputerControlHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<WindowsComputerControl> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<WindowsComputerControl>(
     getTakeWindowsComputerControlUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -730,6 +764,7 @@ export type TakeWindowsComputerControlMutationVariables = {
 };
 
 /**
+ * Give the caller the Windows computer's mouse and keyboard. The Bot's actions are refused until it is handed back. The audit trail records the takeover.
  * @summary Take over the Windows computer
  */
 export const useTakeWindowsComputerControl = <
@@ -779,33 +814,12 @@ export const releaseWindowsComputerControl = async (
   headers: ReleaseWindowsComputerControlHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<WindowsComputerControl> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<WindowsComputerControl>(
     getReleaseWindowsComputerControlUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -884,6 +898,7 @@ export type ReleaseWindowsComputerControlMutationVariables = {
 };
 
 /**
+ * Hand the Windows computer's mouse and keyboard back to the Bot. The Bot looks at the screen again before its next action. The audit trail records the hand-back.
  * @summary Hand the Windows computer back
  */
 export const useReleaseWindowsComputerControl = <
@@ -934,37 +949,16 @@ export const startWindowsComputerRecording = async (
   headers: StartWindowsComputerRecordingHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<WindowsComputerRecording> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<WindowsComputerRecording>(
     getStartWindowsComputerRecordingUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(windowsComputerRecordingStart),
     },
   );
@@ -1047,6 +1041,7 @@ export type StartWindowsComputerRecordingMutationVariables = {
 };
 
 /**
+ * Start recording what the caller does in the named apps on their Windows computer, so OpenBot can learn how they do the task. What they type into a password field, or a field whose kind can't be told, is never recorded. The recording goes to the caller's own Learning space. Saying what you are showing, in narration, is what OpenBot learns most from.
  * @summary Start recording on the Windows computer
  */
 export const useStartWindowsComputerRecording = <
@@ -1097,37 +1092,16 @@ export const stopWindowsComputerRecording = async (
   headers: StopWindowsComputerRecordingHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<WindowsComputerRecording> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<WindowsComputerRecording>(
     getStopWindowsComputerRecordingUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(windowsComputerRecordingStop),
     },
   );
@@ -1210,6 +1184,7 @@ export type StopWindowsComputerRecordingMutationVariables = {
 };
 
 /**
+ * Stop the recording, send what is left of it to Learning, and say whether the task worked. Answers once everything recorded has been sent, or once it has waited long enough; what could not be sent is counted in gaps.
  * @summary Stop recording on the Windows computer
  */
 export const useStopWindowsComputerRecording = <
@@ -1261,33 +1236,12 @@ export const createWindowsComputerEnrollmentCode = async (
   headers: CreateWindowsComputerEnrollmentCodeHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<WindowsComputerEnrollmentCode> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<WindowsComputerEnrollmentCode>(
     getCreateWindowsComputerEnrollmentCodeUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1364,6 +1318,7 @@ export type CreateWindowsComputerEnrollmentCodeMutationVariables = {
 };
 
 /**
+ * Make a one-time code that connects a Windows computer to the caller: OpenBot's program on that computer exchanges it (exchangeWindowsComputerEnrollmentCode) and from then on connects to OpenBot by itself, so OpenBot never has to reach into the computer's network. The code is in this answer and never again, works once and expires in fifteen minutes. Because it is a credential the answer is not kept: a retry with the same Idempotency-Key is refused as a conflict rather than answered with the code again, so make a new code with a new key. A person makes codes only for their own Windows computer, and only so many at once. While OpenBot has made a Windows computer for the caller, whatever its state, it is refused with WINDOWS_COMPUTER_MANAGED: a person has one Windows computer in an organization. One that failed is made again or removed by an admin; once it is removed (or forgotten), the caller may connect their own.
  * @summary Make a code that connects a Windows computer
  */
 export const useCreateWindowsComputerEnrollmentCode = <
@@ -1415,37 +1370,16 @@ export const exchangeWindowsComputerEnrollmentCode = async (
   headers: ExchangeWindowsComputerEnrollmentCodeHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<WindowsComputerConnectionGrant> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<WindowsComputerConnectionGrant>(
     getExchangeWindowsComputerEnrollmentCodeUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(windowsComputerEnrollmentExchange),
     },
   );
@@ -1520,6 +1454,7 @@ export type ExchangeWindowsComputerEnrollmentCodeMutationVariables = {
 };
 
 /**
+ * Exchange an enrollment code (createWindowsComputerEnrollmentCode) for the Windows computer's own credential, shown this once, which it opens its link to OpenBot with from now on (the windowsComputerLink socket). Nobody is signed in here: the code in the body is the credential and works once. organizationId is `default` or the code's own organization, and either way the Windows computer is connected in the organization the code was made in. A Windows computer connected before, for the same person, is disconnected: a person has one. Every refusal is written to the audit trail. The answer is never kept, because it holds the credential.
  * @summary Connect a Windows computer with a code
  */
 export const useExchangeWindowsComputerEnrollmentCode = <
@@ -1593,10 +1528,21 @@ export const getListWindowsComputersQueryKey = (
   organizationId: string,
   params?: ListWindowsComputersParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/windows-computers`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listWindowsComputers>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputersNotManagedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListWindowsComputersQueryOptions = <
@@ -1643,7 +1589,13 @@ export const getListWindowsComputersQueryOptions = <
     Awaited<ReturnType<typeof listWindowsComputers>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listWindowsComputers>>,
+      TError
+    >;
+  };
 };
 
 export type ListWindowsComputersQueryResult = NonNullable<
@@ -1658,6 +1610,10 @@ export type ListWindowsComputersQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the Windows computers OpenBot manages for the organization's people, each with its state, and say whether more can be created now (creation). Only an administrator of the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the Windows computers OpenBot manages
+ */
 export function useListWindowsComputers<
   TData = Awaited<ReturnType<typeof listWindowsComputers>>,
   TError =
@@ -1691,8 +1647,16 @@ export function useListWindowsComputers<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listWindowsComputers>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the Windows computers OpenBot manages for the organization's people, each with its state, and say whether more can be created now (creation). Only an administrator of the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the Windows computers OpenBot manages
+ */
 export function useListWindowsComputers<
   TData = Awaited<ReturnType<typeof listWindowsComputers>>,
   TError =
@@ -1726,39 +1690,16 @@ export function useListWindowsComputers<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListWindowsComputers<
-  TData = Awaited<ReturnType<typeof listWindowsComputers>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | AdminOnlyResponse
-    | WindowsComputersNotManagedResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListWindowsComputersParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listWindowsComputers>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listWindowsComputers>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the Windows computers OpenBot manages for the organization's people, each with its state, and say whether more can be created now (creation). Only an administrator of the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the Windows computers OpenBot manages
  */
-
 export function useListWindowsComputers<
   TData = Awaited<ReturnType<typeof listWindowsComputers>>,
   TError =
@@ -1784,7 +1725,46 @@ export function useListWindowsComputers<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listWindowsComputers>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the Windows computers OpenBot manages for the organization's people, each with its state, and say whether more can be created now (creation). Only an administrator of the organization may read them. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the Windows computers OpenBot manages
+ */
+export function useListWindowsComputers<
+  TData = Awaited<ReturnType<typeof listWindowsComputers>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | AdminOnlyResponse
+    | WindowsComputersNotManagedResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListWindowsComputersParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listWindowsComputers>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listWindowsComputers>>,
+    TError
+  >;
 } {
   const queryOptions = getListWindowsComputersQueryOptions(
     organizationId,
@@ -1795,7 +1775,13 @@ export function useListWindowsComputers<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listWindowsComputers>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1817,33 +1803,12 @@ export const createPersonWindowsComputer = async (
   headers: CreatePersonWindowsComputerHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<WindowsComputerMachine> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<WindowsComputerMachine>(
     getCreatePersonWindowsComputerUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -1924,6 +1889,7 @@ export type CreatePersonWindowsComputerMutationVariables = {
 };
 
 /**
+ * Have OpenBot make the Windows computer of one person, so it connects by itself. It is made in the background: the answer, 202, says it is being created (state creating), and listWindowsComputers shows it become ready or fail. One that failed is made again in place, under the same names. A person has one: PERSON_NOT_FOUND when nobody with that id is in the organization, PERSON_ACCOUNT_BEING_DELETED while a deletion of their account that stopped partway is still finishing (a machine would stop it), WINDOWS_COMPUTER_EXISTS when they have one that has not failed, WINDOWS_COMPUTER_CONNECTED_BY_HAND when they connected their own with an enrollment code, and WINDOWS_COMPUTER_LIMIT when OpenBot is at its limit. Where OpenBot can't make Windows computers now, it is WINDOWS_COMPUTER_CREATION_UNAVAILABLE. Only an administrator of the organization may do this.
  * @summary Create a person's Windows computer
  */
 export const useCreatePersonWindowsComputer = <
@@ -1977,33 +1943,12 @@ export const removePersonWindowsComputer = async (
   headers: RemovePersonWindowsComputerHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<WindowsComputerMachine> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<WindowsComputerMachine>(
     getRemovePersonWindowsComputerUrl(organizationId, personId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -2084,6 +2029,7 @@ export type RemovePersonWindowsComputerMutationVariables = {
 };
 
 /**
+ * Have OpenBot remove the Windows computer it made for one person. It is removed in the background: the answer, 202, says it is being removed (state removing): its VM, disk and NIC are deleted, its credentials revoked and the person's unused enrollment codes cancelled. Where OpenBot can no longer make Windows computers (creation unavailable: its cloud settings were taken away), nothing can delete the VM, and this is refused with WINDOWS_COMPUTER_REMOVAL_UNAVAILABLE: forget it instead (forgetPersonWindowsComputer). WINDOWS_COMPUTER_NOT_FOUND when OpenBot made none for them. Only an administrator of the organization may do this.
  * @summary Remove a person's Windows computer
  */
 export const useRemovePersonWindowsComputer = <
@@ -2137,33 +2083,12 @@ export const forgetPersonWindowsComputer = async (
   headers: ForgetPersonWindowsComputerHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getForgetPersonWindowsComputerUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -2242,6 +2167,7 @@ export type ForgetPersonWindowsComputerMutationVariables = {
 };
 
 /**
+ * Where OpenBot can no longer make Windows computers (creation unavailable: its cloud settings were taken away), nothing can delete a Windows computer's VM, so OpenBot forgets it instead: its credentials are revoked, the codes the person has not used are cancelled, and it is gone from the list at once. The VM stays in the cloud and is still billed there, named on the audit trail (computer.windows_removed, outcome forgotten) so it can be deleted there. Apps ask the admin to confirm that first. Where OpenBot can delete the VM, this is refused with WINDOWS_COMPUTER_REMOVABLE: remove it instead (removePersonWindowsComputer). WINDOWS_COMPUTER_NOT_FOUND when OpenBot made none for them. Only an administrator of the organization may do this.
  * @summary Forget a person's Windows computer
  */
 export const useForgetPersonWindowsComputer = <

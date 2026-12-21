@@ -4,8 +4,6 @@
 import type { GetBotAdminSummaryDays } from "./getBotAdminSummaryDays";
 
 export type GetBotAdminSummaryParams = {
-  /**
-   * How many days each window covers, ending now: 7, 30 or 90. The previous window is the same number of days just before it.
-   */
+  /** How many days each window covers, ending now: 7, 30 or 90. The previous window is the same number of days just before it. */
   days?: GetBotAdminSummaryDays;
 };

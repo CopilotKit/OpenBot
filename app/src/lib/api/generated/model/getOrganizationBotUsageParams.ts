@@ -4,8 +4,6 @@
 import type { BotUsageDaysParameter } from "./botUsageDaysParameter";
 
 export type GetOrganizationBotUsageParams = {
-  /**
-   * How many days to count, ending today (UTC), and compared with the same number of days before them.
-   */
+  /** How many days to count, ending today (UTC), and compared with the same number of days before them. */
   days?: BotUsageDaysParameter;
 };

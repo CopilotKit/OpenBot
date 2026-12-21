@@ -6,6 +6,6 @@
  * How to work on an item. Every field is optional; an empty body or none works on it as before.
  */
 export interface WorkOnCheckInItemRequest {
-  /** Where the item goes to the caller's own conversation with its Bot, start the Bot on it there now, with the item as the Bot's instruction and nothing sent in the caller's name, and answer with `conversation.started` true. Absent or false, the caller is answered with the message to send, as before. Ignored where the item becomes a task. */
+  /** Where the item goes to a conversation of the caller's own with its Bot, start the Bot on it there now, with the item as the Bot's instruction and nothing sent in the caller's name, and answer with `conversation.started` true. Absent or false, the caller is answered with the message to send, as before. Ignored where the item becomes a task. */
   startInConversation?: boolean;
 }

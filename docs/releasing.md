@@ -3,6 +3,10 @@
 A release is one person choosing a version, and a reviewed pull request doing everything else. No
 step involves a terminal, a tag pushed by hand, or an image built on somebody's laptop.
 
+Every release comes from its own release branch, `release/X.Y`, never from `main`, and `main` is
+never frozen: it keeps taking pull requests from the cut to Latest and after. See
+[Release branches](#release-branches).
+
 ## Cutting one
 
 1. Before cutting, [check the notes against the code](#check-the-notes-against-the-code).
@@ -23,13 +27,19 @@ step involves a terminal, a tag pushed by hand, or an image built on somebody's 
    for the person deciding whether to upgrade. Anything the API deprecated since the last release
    must be in the notes, under "Before upgrading", with its sunset; the release refuses to write a
    changelog that doesn't list one ([api/README.md](../api/README.md#deprecating)).
-4. Cut it with one command, as yourself: `bash scripts/release-cut.sh patch` (or `minor`, `major`).
-   It runs Create release PR without `dry_run` (`kind` stays `stable`), starts the release PR's
-   checks as you by closing and reopening it (a pull request a workflow opens starts none), turns
-   on auto-merge as you, and stays until the release PR has merged. It has to be you, not a
-   workflow: a merge made with a workflow's token starts no workflow, and the publish runs on that
-   merge. By hand it is the same four steps: run Create release PR, close and reopen the pull
-   request it opens, `gh pr merge <number> --auto --squash`, and wait.
+4. Cut it with one command, as yourself, once `main` is green and the release has its go:
+   `bash scripts/release-cut.sh patch` (or `minor`, `major`), adding the full SHA of a commit on
+   `main` to cut from a commit other than its tip: `bash scripts/release-cut.sh minor <sha>`. It
+   runs Create release PR without `dry_run` (`kind` stays `stable`), which refuses a commit whose
+   CI on `main` is already red, cuts `release/X.Y` from that commit (or, for a patch on a branch
+   that exists, brings that commit's tree into it), and opens the release PR into `release/X.Y`.
+   The script then starts the release PR's checks as you by closing and reopening it, waits until
+   every check on it has passed, `release freeze` among them, and merges it into `release/X.Y` as
+   you, at the head it checked. It has to be you, not a workflow: a merge made with a workflow's
+   token starts no workflow, and the publish runs on that merge. By hand it is the same steps: run
+   Create release PR, close and reopen the pull request it opens, wait for its checks, and
+   `gh pr merge <number> --squash --match-head-commit <head>`. A release branch has no required
+   checks of its own, so do not turn on auto-merge: it would merge at once.
 5. Review the pull request it opens. It updates `package.json`, writes the notes into
    [CHANGELOG.md](../CHANGELOG.md) under `## X.Y.Z`, below an empty `## Unreleased`, moves the
    desktop Cargo package/lockfile to the same version, and pins `backend-images.env` to `vX.Y.Z`, so a checkout of the release runs the
@@ -39,17 +49,16 @@ step involves a terminal, a tag pushed by hand, or an image built on somebody's 
    Its `release freeze` check waits for them, read the way the publish reads them
    (`scripts/release-images.ts`, and the signature through `scripts/release-files.sh --check`), and
    passes the moment they are there; if they take longer than it waits, Release freeze runs it again
-   once they are, and the release PR's Desktop upgrade too. Nobody can merge it before them, admins
-   included.
-6. It merges itself once every required check passes. That is the publish. Auto-merge does not
-   wait for the smoke journey on the pull request's checklist: run it while the images are being
-   published. After a stable release, the publish workflow opens a PR that puts
-   `main` back in `backend-images.env`, so main runs the images built from main again. A PR opened
-   by a workflow starts no CI, so push an empty commit to its `main-images/vX.Y.Z` branch, or close
-   and reopen it, and merge it once its checks pass.
+   once they are, and the release PR's Desktop upgrade too. The cut merges nothing before it passes.
+6. Merging it into `release/X.Y` is the publish. The cut does not wait for the smoke journey on the
+   pull request's checklist: run it while the images are being published. Once it is published, the
+   publish workflow opens the merge back, "Merge release/X.Y back into main", which brings the
+   version and the changelog section to `main` with `main`'s own `backend-images.env` and
+   `desktop/intelligence-cli.json` (see [Finishing a candidate](#finishing-a-candidate)). Merge it
+   before the next cut, which reads its version from `main`.
 
-Merging is the trigger, so a release is always a reviewed commit: on `main` for a stable release,
-and on `release/X.Y` for a candidate, beta or final.
+Merging is the trigger, so a release is always a reviewed commit on its `release/X.Y` branch: a
+stable release, a candidate, a beta or a final. A release PR merged into `main` is refused.
 
 Kept for one release, so that the 1.0.2 and 1.0.3 apps can read and start a newer installation,
 and all dropped together in the release after:
@@ -74,7 +83,42 @@ which then fails to attach anything because the tag has no release.
 `patch`, `minor` or `major` from `main` is a `stable` release and works as described above. The
 other three are for a release candidate or beta, and are described under
 [Release candidates and betas](#release-candidates-and-betas) and
-[Finishing a candidate](#finishing-a-candidate).
+[Finishing a candidate](#finishing-a-candidate). A stable release needs no candidate.
+
+### Release branches
+
+Every release is published from `release/X.Y`, the branch its version names (1.3.0 and 1.3.1 from
+`release/1.3`), the same name in OpenBot and in the repositories released with it. This is how
+trunk-based development's "branch for release", Microsoft's Release Flow and Chromium's release
+branches work: the branch is cut from trunk at a commit that passed, fixes land on trunk first and
+are cherry-picked onto the branch, the release is published from the branch, and trunk never stops.
+
+- **The cut.** At the go, Create release PR cuts `release/X.Y` from a commit on `main` (`from`,
+  default the tip), refusing one whose CI on `main` went red. The release PR goes into the branch.
+  Publish release ships it only on green CI on its tree, reusing `main`'s run of that commit (see
+  [What has to be green](#what-has-to-be-green)).
+- **A patch.** For X.Y.1 and later, the branch exists. Create release PR, run from `main` as
+  before, adds one commit on top of `release/X.Y` whose tree is exactly `main`'s at the chosen
+  commit, so everything on `main` ships, as it did for X.Y.0. It is not a merge: the merge back was
+  squashed, so a merge would conflict wherever `main` changed a file again after a fix was
+  cherry-picked.
+- **A fix during a release.** It lands on `main` first, through its own pull request, then is
+  cherry-picked onto `release/X.Y` through a pull request into the branch. If the release PR is
+  already open, bring it up to date with the branch and start Release signing on it again
+  (`gh workflow run release-signing.yml --ref release/publish/vX.Y.Z -f version=vX.Y.Z`), so the
+  installers are signed from the tree that ships.
+- **Main is never frozen.** Nothing holds `main` while a release is cut, published or made Latest,
+  in this repository or in those released with it. The `release freeze` check passes every pull
+  request into `main`; on the release PR it only waits for the images the release publishes.
+  Release freeze has no `on` (`scripts/release-never-main.test.ts`). A marker branch
+  `release-freeze/vX.Y.Z` left from before is cleared once its version is Latest, holds nothing
+  meanwhile, and can be deleted at once with Release freeze's `off`.
+- **The tag.** `release refs` tags the release commit the moment its PR merges. `main` keeps
+  moving meanwhile, and once its `.github/workflows` differ from the release branch's, the
+  workflow's token is refused the tag; the CI App's token, which holds the workflows permission,
+  makes it instead (`scripts/release-refs.ts`). A tag the App makes starts
+  [Desktop macOS signing](#signed-mac-builds-and-the-updater)'s run on the tag, which waits for a
+  reviewer: reject it when the release was signed at its cut.
 
 ### Where the notes come from
 
@@ -438,7 +482,7 @@ gh api -X DELETE repos/CopilotKit/OpenBot/git/refs/heads/release-hold-latest/v1.
 RELEASE_TAG=v1.1.0 MAKE_LATEST=true GITHUB_REPOSITORY=CopilotKit/OpenBot scripts/release-make-latest.sh
 ```
 
-That publishes it and makes it Latest in one edit, starts Downloads sync, lifts the release freeze,
+That publishes it and makes it Latest in one edit, starts Downloads sync, clears any leftover freeze marker,
 removes the older installers and checks the feed; or re-run the last signing run's attach job,
 which runs the same step. The branch is read when the release would become Latest, unlike the
 variable, which a run sees as it was when it was dispatched: on 11 December 2026 v1.2.17 was added
@@ -516,11 +560,11 @@ The desktop installer bundles the Intelligence CLI and the Node runtime that run
 {
   "cli": "latest",
   "node": {
-    "version": "26.13.0",
+    "version": "26.15.1",
     "sha256": {
-      "darwin-arm64": "d38bd5e5a2ddce6bbb5ce45e46e208337da4d51fffe611e567fd32073d6439f6",
-      "darwin-x64": "525c9b29bb0263d687de60a4cec0e2a6db876a8eb032369e5795eca71e7c358e",
-      "win32-x64": "14319838b3f355e0398c13569a90270bce4fc68f25189f58c59b03dadae0e6d5"
+      "darwin-arm64": "61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515",
+      "darwin-x64": "e03baed9ebdf74d98987bff133984d3546458ace517fe6669c6e995ff0c61a32",
+      "win32-x64": "b1ace379282a421fdd144e7b4b6870bec23daba268f8919e3405b307d7c5500e"
     }
   }
 }
@@ -648,10 +692,11 @@ Every later candidate runs from `release/X.Y`, by choosing that branch in **Use 
 second run from `main` is refused, because the branch already exists. A `from` on a later run is
 refused too.
 
-A fix goes onto `release/X.Y` through its own pull request, and then becomes the next candidate.
-Merging the release PR is the publish, the same as for a release from `main`. The publish workflow
-also runs on pushes to `release/**`, and decides from the merged pull request that a push is a
-candidate, as it does for `main`. A stable release is never cut from a release branch.
+A fix lands on `main` first, then goes onto `release/X.Y` through its own pull request, and then
+becomes the next candidate. Merging the release PR is the publish, the same as for a stable release.
+The publish workflow runs on pushes to `release/**`, and decides from the merged pull request that
+a push is a candidate. A stable release is cut from `main` onto its release branch, never run from
+a release branch.
 
 A later release on a line that already shipped, such as `1.0.1` after `1.0.0`, uses the same
 branch: run **Create release PR** from `release/X.Y` with `kind` `rc` and `bump` `patch`, which
@@ -725,15 +770,16 @@ pinned.
 
 The final is a normal release: its installers are attached, and it becomes Latest, with its Bot
 images tagged `latest`, only when no newer release already is, and only once its signed Mac and Windows
-installers are attached (see [Which release is Latest](#which-release-is-latest)). A patch from `main` can be
-released while a newer final is out, and that does not move Latest back.
+installers are attached (see [Which release is Latest](#which-release-is-latest)). A patch to an
+older line can be released while a newer release is out, and that does not move Latest back.
 
 The smoke journey is still required before a final. See
 [The one thing CI cannot do](#the-one-thing-ci-cannot-do). The PR body asks for the result, as it
 does for any stable release.
 
-Afterwards the publish workflow opens a PR titled "Merge release/X.Y back into main". The version,
-the changelog section and every fix made on the release branch exist only there until it merges.
+Afterwards the publish workflow opens a PR titled "Merge release/X.Y back into main", after every
+release published from `release/X.Y`, a final or a stable release. The version and the changelog
+section exist only there until it merges.
 
 The PR comes from `merge-back/vX.Y.Z`, not from `release/X.Y`. The workflow makes that branch at the
 tip of `release/X.Y`, and puts main's `desktop/intelligence-cli.json` and `backend-images.env`
@@ -1191,21 +1237,19 @@ commit, and requires that the head branch matches `release/publish/vX.Y.Z`, with
 `-beta.N` suffix for a candidate or beta, that the branch is in this repository, and that the pull
 request carries the `release` label. A fork can name a branch anything; it cannot add a label.
 
-A version without a suffix merges into `main`, as a `stable` release, or into `release/X.Y`, as a
-final. A candidate or beta merges only into the `release/X.Y` its version names. A labelled release
-PR merged anywhere else fails the run. Cutting a plain `patch`, `minor` or `major` from `main` is
-unchanged. What it publishes now also includes the installers and the `sha-<commit>` image tag, as
-listed below.
+Every release merges only into the `release/X.Y` its version names: a version without a suffix as
+a stable release (compared with its last candidate when one was cut), a candidate or beta as a
+prerelease. A labelled release PR merged anywhere else, `main` included, fails the run: nothing is
+released from `main`.
 
 Then, in order:
 
-- the commit is tagged with its version, and for a stable release from `main` the
-  `main-images/vX.Y.Z` branch is made at it, before anything else (`release refs`). The workflow's
-  token cannot create a ref whose commit's `.github/workflows` differ from `main`'s, and they match
-  only until the next workflow change merges, so the refs are made the moment the release PR
-  merges, and a pull request's `verify` holds a change to a workflow until the release is tagged
-  (`scripts/release-refs.ts`). A publish that fails after this leaves the tag without a
-  release: re-run its failed jobs, or delete the tag to cut that version again from a new commit
+- the commit is tagged with its version before anything else (`release refs`). The workflow's
+  token cannot create a ref whose commit's `.github/workflows` differ from `main`'s, and `main`
+  keeps moving while a release is out, so when it is refused the CI App's token, which holds the
+  workflows permission, makes the tag (`scripts/release-refs.ts`). A publish that fails after this
+  leaves the tag without a release: re-run its failed jobs, or delete the tag to cut that version
+  again from a new commit
 - the version in the tree is checked against the branch that is publishing it, and the changelog is
   checked for a section with that number
 - the commit is checked, as described under [What has to be green](#what-has-to-be-green): the full
@@ -1260,9 +1304,9 @@ Then, in order:
   `desktop/src-tauri/tauri.bundled-cli.conf.json` and pinned to the images above. They are attached
   under both names wherever the release does not already have a signed one (see
   [Download links](#download-links)). A stable release builds none here: the signing runs' builds
-  are the only installers it carries, and the Desktop workflow builds and tests the app on the
-  release commit's push to `main` anyway
-- for a final cut from `release/X.Y`, the merge-back PR opens as described under
+  are the only installers it carries, and the Desktop workflow builds and tests the app on every
+  change to `package.json` on `main` anyway
+- for a stable release or a final, the merge-back PR opens as described under
   [Finishing a candidate](#finishing-a-candidate)
 
 Until signing is approved, a stable release is a draft with no installers and is not Latest, so

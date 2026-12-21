@@ -117,7 +117,9 @@ it in the last 30 days.
 Two rows sit at the top of Conversations. **Needs you**, with the number of things that need you,
 opens a sheet over the right side of the page: everything any of your Bots needs from you, each
 saying which Bot and taking its answer there (**Review**, **Answer**, **Work on it**, dismiss).
-**Esc**, **✕**, a click outside it or going to another page closes it. A conversation waiting on you also says so in
+**Esc**, **✕**, a click outside it, or anything in it that takes you somewhere closes it, even when
+that is the conversation you already have open. **Review** takes you to the approval's card in its
+conversation and outlines it, wherever it is in the conversation. A conversation waiting on you also says so in
 the list, under its title ("Answer: …"), with an amber dot. **Chief of Staff** opens its
 conversation: talk to it like any other Bot. Beside its name are links to two lists and its settings:
 
@@ -125,7 +127,9 @@ conversation: talk to it like any other Bot. Beside its name are links to two li
   count as its row in Conversations: questions to answer, actions to allow, tasks to read and what your Bots
   found. What can't wait is marked **Now** and is the only thing pushed to you; the rest waits for
   your morning brief. Anything a Bot found has **Work on it**, **Useful**, **Not useful** and dismiss.
-  Press **Useful** and its thumb fills in, and stays filled whenever you come back; if it couldn't be
+  **Work on it** opens a new conversation with the Bot, for that one thing alone, and the Bot starts
+  on it there. Each thing gets its own, so two never share a conversation. Once started, its card
+  says so, and **Open** takes you back to that same conversation. Press **Useful** and its thumb fills in, and stays filled whenever you come back; if it couldn't be
   saved, the row says so and the thumb stays empty. **Not useful** takes the item off the list. A
   task its Bot says looks finished has **Mark done** and **Not yet**. Then what your Bots are
   working on, with what each is waiting on, then what on the list was done today, folded under
@@ -285,7 +289,22 @@ email opens in Gmail, in a new tab). A run paused at its limit with no conversat
 here, with **Keep going** and **Stop here**. An approval your Chief of Staff asked during one of its
 looks waits in your Chief of Staff's conversation, above the message box, with **Allow once** and
 **Deny**.
-An item with nowhere to open is plain text.
+
+**Something waiting on you always has an answer on its row**, even when a Bot asked it in a run
+with no conversation of yours to open: work another Bot handed it, its own part of a group
+conversation, or a look nobody watched. Here and in the **Needs you** panel:
+
+- an approval's **Review** opens, under the row, what it would do and where, with **Allow**,
+  **Deny** and the rest of its answers;
+- a question's **Answer** opens a box to answer in, and **✕** puts it down;
+- a hand-off that ran out of tries has **Open**, to its Bot's **Activity**, where you pick it up.
+
+In your morning brief, each of these links to its row here. An item with nowhere to open, that
+waits on nothing from you, is plain text.
+
+**Deleting a conversation clears what it was waiting on you for.** Its questions, approvals and the
+work its Bot handed to another Bot stop waiting on you, and leave **Needs you** and this list. Every
+way a conversation is deleted does this: by you, by a Bot you ask, or when a Bot is reset.
 
 **Needs you** at the top of Conversations is the only count in the sidebar. Its panel lists what
 needs you from every Bot, with **All tasks** for what is being handled and done. On the Bots page,
