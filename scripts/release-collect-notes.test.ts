@@ -68,6 +68,8 @@ function deps(overrides: Partial<CollectDeps> = {}): CollectDeps & {
       expect(head).toBe(fixture.head);
       return fixture.commits;
     },
+    // 1.2.5 was cut from main, with nothing brought into a release branch.
+    subjects: () => [],
     pullsOf: (sha) => {
       asked.push(sha);
       return structuredClone(fixture.pulls[sha] ?? []);
@@ -223,6 +225,69 @@ describe("where the notes start", () => {
       "v1.3.0-beta.2",
     );
     expect(firstPrerelease(tags, "1.4.0")).toBeUndefined();
+  });
+
+  /**
+   * The real release/1.3 branch at v1.3.1, newest first: 1.3.0 was cut from main at 4b74fddda, and
+   * 1.3.1 brought main's tree at 246305893 into the branch as one commit, which is not a merge.
+   */
+  const RELEASE_1_3 = [
+    { sha: "78ce2d022", subject: "Release v1.3.1 (#4378)" },
+    {
+      sha: "57daf1899",
+      subject:
+        "Bring main at 2463058933e265657db6262f4d6984cec7c3067e into release/1.3 for v1.3.1",
+    },
+    { sha: "7165e4020", subject: "Release v1.3.0 (#4354)" },
+  ];
+  const BROUGHT = "2463058933e265657db6262f4d6984cec7c3067e";
+
+  test("the second patch on a release branch starts at the main commit the first one shipped, not at the cut", () => {
+    let from: string | undefined;
+    const collected = collectNotes(
+      "1.3.2",
+      "main-tip",
+      REPOSITORY,
+      deps({
+        tags: () => ["v1.3.0", "v1.3.1"],
+        // The tag and main part where release/1.3 was cut for 1.3.0.
+        mergeBase: (a, b) => {
+          expect(b).toBe("main-tip");
+          return a === "v1.3.1" ? "4b74fddda" : a;
+        },
+        subjects: (base, head) => {
+          expect([base, head]).toEqual(["4b74fddda", "v1.3.1"]);
+          return RELEASE_1_3;
+        },
+        commits: (base) => {
+          from = base;
+          return [];
+        },
+      }),
+    );
+    expect(collected.previousTag).toBe("v1.3.1");
+    // Before, it started at 4b74fddda and wrote 1.3.1's notes into 1.3.2 again.
+    expect(from).toBe(BROUGHT);
+  });
+
+  test("a brought-from commit that is not in this release's history is not trusted", () => {
+    let from: string | undefined;
+    collectNotes(
+      "1.3.2",
+      "elsewhere",
+      REPOSITORY,
+      deps({
+        tags: () => ["v1.3.0", "v1.3.1"],
+        // The named commit and `head` part somewhere else: it is not an ancestor of head.
+        mergeBase: (a) => (a === "v1.3.1" ? "4b74fddda" : "somewhere-else"),
+        subjects: () => RELEASE_1_3,
+        commits: (base) => {
+          from = base;
+          return [];
+        },
+      }),
+    );
+    expect(from).toBe("4b74fddda");
   });
 
   test("a later candidate or the final reads the changelog the first candidate was cut from", () => {
