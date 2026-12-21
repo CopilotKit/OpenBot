@@ -45,6 +45,7 @@ pub mod native_operator_license;
     all(target_os = "windows", target_arch = "x86_64")
 ))]
 pub mod native_owned_front;
+pub mod native_part_progress;
 pub mod native_parts;
 #[cfg(target_os = "macos")]
 pub mod native_vnext_process;

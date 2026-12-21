@@ -18273,6 +18273,13 @@ fn main() {
             // Built by `generate_context!`, so the permissions OpenBot's page is granted are
             // compiled in. First, before anything that could trust an app and open it.
             know_app_page_grants(app.handle());
+            // A native part's download, check and install, for the setup page's progress bar.
+            {
+                let handle = app.handle().clone();
+                openbot_desktop_lib::native_part_progress::set_sink(move |progress| {
+                    let _ = handle.emit(openbot_desktop_lib::native_part_progress::EVENT, progress);
+                });
+            }
             {
                 use tauri_plugin_notification::NotificationExt;
                 let handle = app.handle().clone();

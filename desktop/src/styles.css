@@ -2510,6 +2510,50 @@ main > .sheet:has(.journey.handing-off) .self-contained-why {
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * A native part coming in (`NativePartProgress`): its steps, the current one in words, and the
+ * download bar's track and type under it.
+ */
+.native-part {
+  display: grid;
+  gap: 8px;
+}
+
+.native-part-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 20px;
+}
+
+.native-part-steps li[aria-current="step"] {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.native-part-steps li.done::before {
+  content: "✓ ";
+}
+
+.native-part-label {
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.native-part .downloads {
+  display: grid;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
 /* The Status window: one card per part, each with its memory and its actions. */
 .status-part {
   border: 1px solid var(--border);

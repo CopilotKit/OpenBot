@@ -43,6 +43,7 @@ import {
 } from "./MoveToCloud";
 import { NativeEvaluationAccount } from "./NativeEvaluationAccount";
 import { NativeOperatorLicense } from "./NativeOperatorLicense";
+import { NativePartProgress } from "./NativePartProgress";
 import { PausePodman, PodmanGoAhead } from "./PodmanGoAhead";
 import {
   asProblem,
@@ -2096,7 +2097,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         }
       >
         {nativeLaunch.at === "starting" && (
-          <StatusLine>Starting the local services…</StatusLine>
+          <NativePartProgress waiting="Starting the local services…" />
         )}
         {nativeLaunch.at === "ready" && (
           <>

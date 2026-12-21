@@ -8,6 +8,7 @@ import {
 } from "react";
 import { localStore } from "../../shared/browser-storage";
 import { CopilotKitAccount } from "./CopilotKitAccount";
+import { NativePartProgress } from "./NativePartProgress";
 import { asProblem, InlineFailure, type Problem } from "./Problem";
 import { SetupPage } from "./SetupPage";
 import { StatusLine } from "./SetupProgress";
@@ -216,9 +217,7 @@ export function NativeEvaluationAccount({
     <SetupPage heading="Your OpenBot license">
       {seen.at === "issuing" &&
         (preparation === "preparing" ? (
-          <StatusLine>
-            You’re signed in. Getting OpenBot ready on this computer…
-          </StatusLine>
+          <NativePartProgress waiting="You’re signed in. Getting OpenBot ready on this computer…" />
         ) : (
           <StatusLine>Getting your free license key…</StatusLine>
         ))}

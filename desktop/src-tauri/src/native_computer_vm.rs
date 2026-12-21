@@ -24,7 +24,8 @@ use crate::{
 };
 use openbot_desktop_lib::{
     early_downloads::Progress,
-    native_parts::{DeliveryError, PartKind, PartStore, ReadyPart, VerifyContext},
+    native_part_progress::{self, Part, Phase},
+    native_parts::{Counted, DeliveryError, PartKind, PartStore, ReadyPart, VerifyContext},
     native_vnext_process::{Launch, OwnedChild},
     problem::Problem,
 };
@@ -231,6 +232,8 @@ impl ManagedComputer {
                 )
             }
         };
+        // The image is checked and in place: the setup page says the Computer is starting.
+        native_part_progress::report(Part::Guest, Phase::Starting, 0, 0);
         let vars = state.join("firmware-vars.fd");
         if !private_file_exists(&vars)? {
             let staged = Scratch::new_in(&state)?;
@@ -695,7 +698,11 @@ fn prepare_base(state: &Path, source: &Path, digest: &str) -> Result<PathBuf, Pr
     if !private_file_exists(&base)? {
         let scratch = Scratch::new_in(state)?;
         let staged = scratch.0.join("base.qcow2");
-        let mut input = fs::File::open(source).map_err(problem)?;
+        let input = fs::File::open(source).map_err(problem)?;
+        let size = input.metadata().map_err(problem)?.len();
+        // The setup page's Installing stage: the image copied into the installation.
+        let progress = GuestProgress::stoppable();
+        let mut input = Counted::new(input, Phase::Installing, size, &progress);
         let mut output = private_record(&staged)?;
         io::copy(&mut input, &mut output).map_err(problem)?;
         seal_read_only(&output).map_err(problem)?;
@@ -712,10 +719,14 @@ fn verify_base(base: &Path, digest: &str) -> Result<(), Problem> {
     if !private_file_exists(base)? {
         return Err(problem("The managed Computer base image is missing."));
     }
-    let mut file = fs::File::open(base).map_err(problem)?;
-    if writable(&file.metadata().map_err(problem)?) {
+    let file = fs::File::open(base).map_err(problem)?;
+    let metadata = file.metadata().map_err(problem)?;
+    if writable(&metadata) {
         return Err(problem("The managed Computer base image is writable."));
     }
+    // The setup page's Checking stage: every Start hashes the image it boots.
+    let progress = GuestProgress::stoppable();
+    let mut file = Counted::new(file, Phase::Checking, metadata.len(), &progress);
     let mut hash = Sha256::new();
     io::copy(&mut file, &mut hash).map_err(problem)?;
     if format!("{:x}", hash.finalize()) != digest {
@@ -995,11 +1006,23 @@ impl Progress for GuestProgress {
         GUEST_SIZE.store(size, Ordering::SeqCst);
         GUEST_BYTES.store(0, Ordering::SeqCst);
         log::info!("[native parts] {GUEST_LABEL}: {size} bytes");
+        if self.stoppable {
+            native_part_progress::report(Part::Guest, Phase::Downloading, 0, size);
+        }
+    }
+
+    fn stage(&self, phase: Phase, done: u64, total: u64) {
+        if self.stoppable {
+            native_part_progress::report(Part::Guest, phase, done, total);
+        }
     }
 
     fn bytes(&self, bytes: u64) {
         GUEST_BYTES.store(bytes, Ordering::SeqCst);
         let size = GUEST_SIZE.load(Ordering::SeqCst);
+        if self.stoppable {
+            native_part_progress::report(Part::Guest, Phase::Downloading, bytes, size);
+        }
         let logged = self.logged.load(Ordering::SeqCst);
         if bytes >= logged.saturating_add(256 << 20) || (bytes == size && logged != size) {
             self.logged.store(bytes, Ordering::SeqCst);

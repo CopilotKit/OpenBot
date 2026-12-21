@@ -3,6 +3,7 @@
 use crate::native_vnext::{NativeHost, Runtime};
 use openbot_desktop_lib::{
     early_downloads::Progress,
+    native_part_progress::{self, Part, Phase},
     native_parts::{
         self, ActiveRecord, DeliveryError, PartKind, PartStore, ReadyPart, TreeError,
         VerifiedDescriptor, VerifyContext,
@@ -445,7 +446,7 @@ static RUNTIME_SIZE: AtomicU64 = AtomicU64::new(0);
 static RUNTIME_BYTES: AtomicU64 = AtomicU64::new(0);
 
 /// Bytes of the current backend runtime download, and its signed size. The headless proof setup
-/// reports it; the window shows the logged label until the setup page has a progress display.
+/// reports it; the window gets each stage as `native_part_progress` events.
 #[cfg_attr(not(openbot_native_proof), allow(dead_code))]
 pub(super) fn runtime_download_progress() -> (u64, u64) {
     (
@@ -467,11 +468,17 @@ impl Progress for RuntimeProgress {
         RUNTIME_SIZE.store(size, Ordering::SeqCst);
         RUNTIME_BYTES.store(0, Ordering::SeqCst);
         log::info!("[native parts] {RUNTIME_LABEL}: {size} bytes");
+        native_part_progress::report(Part::Runtime, Phase::Downloading, 0, size);
+    }
+
+    fn stage(&self, phase: Phase, done: u64, total: u64) {
+        native_part_progress::report(Part::Runtime, phase, done, total);
     }
 
     fn bytes(&self, bytes: u64) {
         RUNTIME_BYTES.store(bytes, Ordering::SeqCst);
         let size = RUNTIME_SIZE.load(Ordering::SeqCst);
+        native_part_progress::report(Part::Runtime, Phase::Downloading, bytes, size);
         let logged = self.logged.load(Ordering::SeqCst);
         if bytes >= logged.saturating_add(32 << 20) || (bytes == size && logged != size) {
             self.logged.store(bytes, Ordering::SeqCst);

@@ -680,11 +680,11 @@ impl Fixture {
         let mut file = open_private(&partial, true).unwrap();
         file.write_all(archive).unwrap();
         drop(file);
-        self.store.check_download(&partial, &descriptor)?;
+        self.store.check_download(&partial, &descriptor, &())?;
         let path = self.store.ready_path(descriptor.part_identity());
         let _state = self
             .store
-            .install_runtime(&descriptor, &partial, &path, &hash_tree)?;
+            .install_runtime(&descriptor, &partial, &path, &hash_tree, &())?;
         self.store.commit(&descriptor)?;
         Ok(ReadyPart {
             kind: PartKind::Runtime,
@@ -810,7 +810,7 @@ fn an_install_stopped_before_the_root_seal_is_sealed_when_found() {
     drop(
         fixture
             .store
-            .install_runtime(&descriptor, &partial, &path, &hash_tree)
+            .install_runtime(&descriptor, &partial, &path, &hash_tree, &())
             .unwrap(),
     );
     // The stop: the root is still writable and nothing records the part.
@@ -1512,6 +1512,84 @@ fn a_stopped_download_is_not_replaced_by_an_older_part() {
         "a Stop must end the Start, not fall back to an older part: {:?}",
         selected.map(|part| part.sequence)
     );
+    let _ = remove_tree(&tls);
+}
+
+/// Every stage the store reports, in order: `(phase, done, total)`. Downloads come as
+/// `Downloading` from `size` and `bytes`.
+#[cfg(unix)]
+#[derive(Default)]
+struct Stages(std::sync::Mutex<Vec<(crate::native_part_progress::Phase, u64, u64)>>);
+
+#[cfg(unix)]
+impl Progress for Stages {
+    fn bytes(&self, bytes: u64) {
+        self.0.lock().unwrap().push((
+            crate::native_part_progress::Phase::Downloading,
+            bytes,
+            u64::MAX,
+        ));
+    }
+    fn stage(&self, phase: crate::native_part_progress::Phase, done: u64, total: u64) {
+        self.0.lock().unwrap().push((phase, done, total));
+    }
+}
+
+/// The setup page's bar: a part fetched from its source reports its download, then its check,
+/// then its install, each up to its whole size, so the window can show each one moving.
+#[test]
+#[cfg(unix)]
+fn a_download_reports_its_download_check_and_install_to_the_end() {
+    use crate::native_part_progress::Phase;
+    let (fixture, tls, origin, served) = served_store_with_a_damaged_active("stage-progress");
+    let (three, three_manifest) = fixture.version("three");
+    let asset = sha(&three);
+    let size = three.len() as u64;
+    let mut payload = runtime_payload(3, &three_manifest, &asset, size);
+    payload["asset"]["uri"] = format!("{origin}/objects/{asset}.tar.zst").into();
+    {
+        let mut served = served.lock().unwrap();
+        served.insert(
+            "/runtime/descriptor.json".into(),
+            http_ok(&signed(&fixture.key, &payload)),
+        );
+        served.insert(format!("/objects/{asset}.tar.zst"), http_ok(&three));
+    }
+    let progress = Stages::default();
+    let selected = fixture.store.select(&VERIFY, &progress).unwrap();
+    assert_eq!(selected.sequence, 3);
+    let seen = progress.0.into_inner().unwrap();
+    println!("stages reported: {seen:?}");
+    let order: Vec<Phase> = seen.iter().fold(Vec::new(), |mut order, (phase, ..)| {
+        if order.last() != Some(phase) {
+            order.push(*phase);
+        }
+        order
+    });
+    assert_eq!(
+        order,
+        [Phase::Downloading, Phase::Checking, Phase::Installing],
+        "the stages, in order"
+    );
+    let last = |phase: Phase| {
+        seen.iter()
+            .rev()
+            .find(|(seen, ..)| *seen == phase)
+            .map(|(_, done, _)| *done)
+    };
+    assert_eq!(
+        last(Phase::Downloading),
+        Some(size),
+        "download reaches the size"
+    );
+    for phase in [Phase::Checking, Phase::Installing] {
+        assert!(
+            seen.iter()
+                .any(|(seen, done, total)| *seen == phase && *done == 0 && *total == size),
+            "{phase:?} starts at 0 of {size}"
+        );
+        assert_eq!(last(phase), Some(size), "{phase:?} reaches the size");
+    }
     let _ = remove_tree(&tls);
 }
 

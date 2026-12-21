@@ -7,6 +7,7 @@ import {
   useReducer,
   useRef,
 } from "react";
+import { NativePartProgress } from "./NativePartProgress";
 import { asProblem, InlineFailure, type Problem } from "./Problem";
 import { SetupPage } from "./SetupPage";
 
@@ -298,7 +299,7 @@ export function NativeOperatorLicense({
           </div>
         </form>
       ) : check.at === "current" && preparation !== "failed" ? (
-        <p role="status">Preparing the local installation…</p>
+        <NativePartProgress waiting="Preparing the local installation…" />
       ) : null}
       {status === "valid" && <p role="status">Deployment license verified.</p>}
       {status === "expired" && (

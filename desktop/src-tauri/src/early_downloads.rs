@@ -177,6 +177,9 @@ pub struct Pinned {
 pub trait Progress: Sync {
     fn size(&self, _size: u64) {}
     fn bytes(&self, _bytes: u64) {}
+    /// A native part's later stage moved on: `done` of `total` bytes checked or installed
+    /// (`native_part_progress`). Downloads report through `size` and `bytes`.
+    fn stage(&self, _phase: crate::native_part_progress::Phase, _done: u64, _total: u64) {}
     /// Whoever asked for the download no longer wants it (Stop or Quit during a Start). A guest
     /// download then ends between pieces and keeps what arrived. The next Start resumes it when
     /// the source gave one strong ETag, and otherwise downloads it again.

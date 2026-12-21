@@ -29,6 +29,7 @@
 //! - `active.json`: which part runs (`read_active` / `write_active`).
 
 use crate::early_downloads::{self, ImmutableAsset, ImmutableTransferError, Progress};
+use crate::native_part_progress::Phase;
 use base64::Engine as _;
 use reqwest::blocking::Client;
 use reqwest::Url;
@@ -1711,10 +1712,10 @@ impl PartStore {
         } else {
             let partial = self.directory.join(format!("{asset}.partial"));
             self.download(&descriptor, &partial, progress, waits)?;
-            self.check_download(&partial, &descriptor)?;
+            self.check_download(&partial, &descriptor, progress)?;
             match ctx {
                 VerifyContext::Runtime { verify_tree } => {
-                    self.install_runtime(&descriptor, &partial, &path, verify_tree)?
+                    self.install_runtime(&descriptor, &partial, &path, verify_tree, progress)?
                 }
                 VerifyContext::Guest { qemu_img, .. } => {
                     verify_qcow(qemu_img, &partial)?;
@@ -1739,10 +1740,13 @@ impl PartStore {
         })
     }
 
+    /// The completed download against its signed length and SHA-256, its bytes hashed reported
+    /// to `progress` as the Checking stage.
     fn check_download(
         &self,
         partial: &Path,
         descriptor: &VerifiedDescriptor,
+        progress: &dyn Progress,
     ) -> Result<(), DeliveryError> {
         let Some(file) = open_existing(partial)? else {
             return Err(DeliveryError::Unsafe(format!(
@@ -1750,8 +1754,10 @@ impl PartStore {
                 self.kind.as_str()
             )));
         };
-        if file.metadata()?.len() != descriptor.asset.byte_length
-            || early_downloads::sha256_reader(&file)? != descriptor.asset.sha256
+        let size = descriptor.asset.byte_length;
+        if file.metadata()?.len() != size
+            || early_downloads::sha256_reader(Counted::new(&file, Phase::Checking, size, progress))?
+                != descriptor.asset.sha256
         {
             return Err(DeliveryError::Unsafe(format!(
                 "the {} download does not match the signed length or SHA-256",
@@ -1771,6 +1777,7 @@ impl PartStore {
         archive: &Path,
         target: &Path,
         verify_tree: &dyn Fn(&Path, &str, &str) -> Result<(), TreeError>,
+        progress: &dyn Progress,
     ) -> Result<File, DeliveryError> {
         let identity = descriptor.part_identity();
         let staging = self.directory.join(format!(
@@ -1782,7 +1789,14 @@ impl PartStore {
         let staged = (|| {
             let file = open_existing(archive)?
                 .ok_or_else(|| DeliveryError::Unsafe("the runtime archive went missing".into()))?;
-            unpack_tar_zst(file, &staging)?;
+            // Installing moves with the archive's bytes read: what it unpacks to is not signed.
+            let size = descriptor.asset.byte_length;
+            unpack_tar_zst(
+                Counted::new(file, Phase::Installing, size, progress),
+                &staging,
+            )?;
+            // The unpacker stops at the tar's end, which may leave the compressed tail unread.
+            progress.stage(Phase::Installing, size, size);
             check_runtime_tree(&staging, identity, self.policy.provider(), verify_tree)
                 .map_err(|error| DeliveryError::Unsafe(error.to_string()))?;
             seal_tree(&staging)
@@ -2307,11 +2321,51 @@ fn make_writable(path: &Path, metadata: &fs::Metadata) -> io::Result<()> {
     }
 }
 
+/// A reader that tells `progress` how many of `total` bytes it has read, as `phase`: from 0 on
+/// its first read to all of them at the end.
+pub struct Counted<'a, R> {
+    inner: R,
+    phase: Phase,
+    read: u64,
+    total: u64,
+    progress: &'a dyn Progress,
+    started: bool,
+}
+
+impl<'a, R: Read> Counted<'a, R> {
+    pub fn new(inner: R, phase: Phase, total: u64, progress: &'a dyn Progress) -> Self {
+        Self {
+            inner,
+            phase,
+            read: 0,
+            total,
+            progress,
+            started: false,
+        }
+    }
+}
+
+impl<R: Read> Read for Counted<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if !self.started {
+            self.started = true;
+            self.progress.stage(self.phase, 0, self.total);
+        }
+        let read = self.inner.read(buffer)?;
+        if read > 0 {
+            self.read = self.read.saturating_add(read as u64);
+            self.progress
+                .stage(self.phase, self.read.min(self.total), self.total);
+        }
+        Ok(read)
+    }
+}
+
 /// Unpack a runtime `tar.zst` into the empty private `staging` directory. Only plain files and
 /// directories at relative paths are accepted: links, absolute paths, `..`, device files and
 /// duplicate entries are refused. Files are written owner-only (0600, or 0700 when the archive
 /// marks them executable).
-fn unpack_tar_zst(archive: File, staging: &Path) -> Result<(), DeliveryError> {
+fn unpack_tar_zst(archive: impl Read, staging: &Path) -> Result<(), DeliveryError> {
     let refuse = |detail: String| DeliveryError::Unsafe(format!("the runtime archive {detail}"));
     let decoder = zstd::stream::read::Decoder::new(archive)
         .map_err(|error| refuse(format!("cannot be read: {error}")))?;
