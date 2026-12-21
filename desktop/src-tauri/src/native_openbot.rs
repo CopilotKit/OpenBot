@@ -561,7 +561,12 @@ fn migrate(
             .admin_query(
                 psql,
                 "postgres",
-                &format!("GRANT openbot_app, openbot_system TO {LOGIN};"),
+                // The server answers as openbot_app or openbot_system, and CONNECT is revoked
+                // from PUBLIC above: without their own, a request reading the database's size
+                // (the move's estimate) is refused with "permission denied for database".
+                &format!(
+                    "GRANT openbot_app, openbot_system TO {LOGIN}; GRANT CONNECT ON DATABASE {DB} TO openbot_app, openbot_system;"
+                ),
             )
             .map(|_| ())
     } else {
