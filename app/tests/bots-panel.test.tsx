@@ -979,11 +979,18 @@ test("what waits on you stays through opening and closing the Bot; every row end
     expect(each.lastElementChild?.getAttribute("data-slot")).toBe("bot-caret");
 });
 
-test("an open Bot with no conversations says so, and offers nothing more in the sentence: the + is on its row", async () => {
-  const { view, user } = renderPanel();
+test("an open Bot with no conversations says so, and Start one opens home's box with that Bot, as the + does", async () => {
+  const { view, user, router } = renderPanel();
   await openBot(view, user, "Finance Ops");
-  const none = await view.findByText("No conversations with this Bot yet.");
-  expect(none.querySelector("a")).toBeNull();
+  const start = await view.findByRole("link", {
+    name: "Start one with Finance Ops",
+  });
+  expect(start.closest("p")?.textContent).toBe(
+    "No conversations with this Bot yet. Start one.",
+  );
+  await user.click(start);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  expect(router.state.location.search).toEqual({ bot: "finance" });
 });
 
 test("a Bot's row is filled only on hover, not for being where the page is", async () => {

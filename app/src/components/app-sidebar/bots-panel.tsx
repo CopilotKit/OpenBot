@@ -79,10 +79,16 @@ const BOT_LIST_ACTION_ROW =
 /**
  * One Bot's latest conversations, under its row: {@link BOT_CONVERSATIONS_PAGE} at a time, read from
  * the server by Bot, drawn as the compact conversation row. Show more reads the next page in place.
- * A read that failed says so with Retry, never as no conversations. A new one starts from the +
- * on the Bot's row.
+ * A read that failed says so with Retry, never as no conversations. A Bot with none says so, with
+ * "Start one", as the + on its row does.
  */
-function BotConversations({ botId }: { botId: string }) {
+function BotConversations({
+  botId,
+  botName,
+}: {
+  botId: string;
+  botName: string;
+}) {
   const emphasis = useMessageListEmphasis();
   const conversations = useInfiniteQuery(
     botConversationsInfiniteQueryOptions(botId, BOT_CONVERSATIONS_PAGE),
@@ -139,8 +145,19 @@ function BotConversations({ botId }: { botId: string }) {
     );
   if (conversations.data.length === 0)
     return (
-      <p className="py-1.5 pl-3 text-muted-foreground text-xs">
-        No conversations with this Bot yet.
+      // The app's inline link, as in an item's description or an empty state.
+      <p className="py-1.5 pl-3 text-muted-foreground text-xs [&>a:hover]:text-primary [&>a]:underline [&>a]:underline-offset-4">
+        No conversations with this Bot yet.{" "}
+        <Link
+          aria-label={`Start one with ${botName}`}
+          // Whole on one line: a link split across two reads as two.
+          className="whitespace-nowrap"
+          search={{ bot: botId }}
+          to="/"
+        >
+          Start one
+        </Link>
+        .
       </p>
     );
   return (
@@ -191,7 +208,7 @@ function BotConversations({ botId }: { botId: string }) {
 const BOT_ROW_SQUARE =
   "relative flex size-9 shrink-0 items-center justify-center rounded-lg bg-transparent text-muted-foreground outline-hidden ring-sidebar-ring transition-colors hover:bg-foreground/5 hover:text-sidebar-foreground focus-visible:ring-2";
 
-/** How the gear and a Bot's conversations come and go: the app's entrance (lib/motion.ts). */
+/** How a Bot's conversations come and go: the app's entrance (lib/motion.ts). */
 const BOT_MOTION = { duration: ENTRANCE_SECONDS, ease: EASE_OUT } as const;
 
 /**
@@ -366,7 +383,7 @@ function BotRow({
               className="mb-2 ml-5 border-sidebar-border border-l pl-1.5 [&_[data-slot=bot-conversation-row]]:[content-visibility:visible]"
               data-slot="bot-conversations"
             >
-              <BotConversations botId={bot.id} />
+              <BotConversations botId={bot.id} botName={bot.name} />
             </div>
           </motion.div>
         ) : null}
