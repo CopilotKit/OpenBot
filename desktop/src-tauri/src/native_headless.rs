@@ -287,7 +287,9 @@ fn run(license: &Path) -> Result<(), ()> {
         true => phase("local-api", || local_api(&shell)),
         false => Ok(()),
     });
-    let checked = connected.and_then(|()| check_health(&shell, "health"));
+    let checked = connected
+        .and_then(|()| check_health(&shell, "health"))
+        .and_then(|()| restart_server(&shell));
     hold();
     let connected = checked
         .and_then(|()| check_health(&shell, "health-after-hold"))
@@ -455,6 +457,74 @@ fn local_api(shell: &Shell) -> Result<(), Problem> {
             .map_or_else(|| "no count of".to_owned(), |count| count.to_string())
     );
     Ok(())
+}
+
+/// `OPENBOT_NATIVE_SETUP_RESTART=1`: restart the OpenBot server as the Status window's Restart does
+/// (`LocalOpenBot::restart`, whose native arm needs no window), and log where the server answers
+/// and what the window is placed on (`LocalOpenBot::front`, as Show Window asks) before and after.
+/// The front must stay the same and still let the window in: a one-time entry it issues after the
+/// restart is answered with a redirect into OpenBot.
+fn restart_server(shell: &Shell) -> Result<(), ()> {
+    if !std::env::var("OPENBOT_NATIVE_SETUP_RESTART").is_ok_and(|value| value == "1") {
+        return Ok(());
+    }
+    phase("restart", || {
+        let front = || shell.local().front(shell);
+        let server = || {
+            shell
+                .native_intelligence
+                .lock()
+                .unwrap()
+                .as_ref()
+                .and_then(|intelligence| intelligence.openbot_api())
+                .map(|(url, _)| url)
+        };
+        let front_before = front().map(|front| front.origin().to_string());
+        let server_before = server();
+        shell
+            .native_intelligence
+            .lock()
+            .unwrap()
+            .as_mut()
+            .ok_or_else(|| Problem::plain(crate::local_openbot::NOT_RUNNING))?
+            .restart_openbot()?;
+        let after = front().ok_or_else(|| Problem::refusal("The restart left no front."))?;
+        let front_after = after.origin().to_string();
+        log::info!(
+            "[headless] restart: server {} -> {}; the window's front {} -> {front_after}",
+            server_before.as_deref().unwrap_or("none"),
+            server().as_deref().unwrap_or("none"),
+            front_before.as_deref().unwrap_or("none"),
+        );
+        if front_before.as_deref() != Some(front_after.as_str()) {
+            return Err(Problem::refusal("The restart moved the window's front."));
+        }
+        let entry = tauri::async_runtime::block_on(after.issue_entry("/"))
+            .map_err(|error| Problem::with("The front issued no entry.", error.to_string()))?;
+        let answer = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .and_then(|client| client.get(entry.as_str()).send())
+            .map_err(|error| Problem::with("The front didn't answer.", error.to_string()))?;
+        let landed = answer
+            .headers()
+            .get("location")
+            .and_then(|location| location.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        log::info!(
+            "[headless] restart: the window's entry after it -> {} to {landed}",
+            answer.status().as_u16()
+        );
+        if answer.status().as_u16() != 303 {
+            return Err(Problem::refusal(
+                "The front refused the window after the restart.",
+            ));
+        }
+        Ok(())
+    })
 }
 
 /// `OPENBOT_NATIVE_SETUP_HOLD_SECS`: keep what runs for that long before Stop, for a probe to read.
