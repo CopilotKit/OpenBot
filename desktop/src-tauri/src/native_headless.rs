@@ -231,9 +231,18 @@ fn run(license: &Path) -> Result<(), ()> {
             .map_err(|error| Problem::with("Could not record the AI choice.", error.to_string()))
     })?;
 
+    let checking = update_check_at_start(&root);
     let started = phase("start", || {
         native_start_locked(&shell, || start_native(&shell, &host, &root, model))
     });
+    if let Some(checking) = checking {
+        let _ = phase("update-check", || {
+            checking
+                .join()
+                .map_err(|_| Problem::refusal("The update check panicked."))?
+        });
+    }
+    state(&host);
     let ready = started.and_then(|()| phase("ready", || ready(&shell)));
     let connected = ready.and_then(|()| match connect_asked() {
         Some(change) => phase("connect", || connect(&shell, change))
@@ -244,6 +253,43 @@ fn run(license: &Path) -> Result<(), ()> {
     // Whatever Start did, stop what it started before this process exits.
     let stopped = phase("stop", || stop(&shell));
     connected.and(stopped)
+}
+
+/// `OPENBOT_NATIVE_SETUP_UPDATE_CHECK_AT_START`: the update check the window starts at launch
+/// (`watch_part_updates`), on a thread of its own, already downloading a newer runtime when Start
+/// picks the one it runs. Waits (up to two minutes) for that download to begin; `None` when not
+/// asked.
+fn update_check_at_start(root: &Path) -> Option<std::thread::JoinHandle<Result<(), Problem>>> {
+    std::env::var_os("OPENBOT_NATIVE_SETUP_UPDATE_CHECK_AT_START")?;
+    let root = root.to_path_buf();
+    let checking = std::thread::spawn(move || {
+        // The window's check opens the build's own host, as this does.
+        let host = native_vnext::NativeHost::from_build()?
+            .ok_or_else(|| Problem::refusal("This build has no native parts policy."))?;
+        let (runtime, guest) = native_lifecycle::refresh_parts(&host, &root);
+        log::info!(
+            "[headless] update check at launch: runtime {:?}, Computer image {:?}",
+            runtime.as_ref().map_err(|problem| &problem.said),
+            guest.as_ref().map_err(|problem| &problem.said)
+        );
+        runtime.and(guest).map(|_| ())
+    });
+    let began = Instant::now();
+    while native_lifecycle::runtime_download_progress().1 == 0
+        && !checking.is_finished()
+        && began.elapsed() < std::time::Duration::from_secs(120)
+    {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    log::info!(
+        "[headless] Start begins while the update check {}",
+        if checking.is_finished() {
+            "has finished"
+        } else {
+            "is downloading"
+        }
+    );
+    Some(checking)
 }
 
 /// `OPENBOT_NATIVE_SETUP_CONNECT`: a change of AI connection to make once OpenBot is ready, as
