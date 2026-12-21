@@ -29,6 +29,11 @@ export type DesktopStatus = {
   intelligenceContainers: DesktopPart[];
   /** "docker" or "podman", answering now; null when no container engine answers. */
   engine: "docker" | "podman" | null;
+  /**
+   * True in the Self-Contained build: OpenBot runs as processes the desktop app owns, on no
+   * container engine. Absent from a desktop app that runs it in containers, or one from before.
+   */
+  native?: boolean;
   root: string;
   appPort: number | null;
   version: string;
@@ -419,15 +424,20 @@ export function diagnostics(
   return [
     `OpenBot Desktop ${status.version} (${status.build})`,
     `Installed in ${status.root}${status.appPort ? `, app on port ${status.appPort}` : ""}`,
-    `Container engine: ${status.engine ?? "not answering"}`,
+    // Self-Contained runs on no container engine and keeps its backend in its own processes.
+    ...(status.native
+      ? []
+      : [`Container engine: ${status.engine ?? "not answering"}`]),
     `OpenBot: ${status.openbotRunning ? "running" : "stopped"}`,
     `  processes: ${parts(status.processes)}`,
     `  containers: ${parts(status.containers)}`,
-    status.intelligenceStack
-      ? `Backend: ${status.intelligenceStack}, ${readiness ?? "not checked"}`
-      : "Backend: not on this computer",
     ...(status.intelligenceStack
-      ? [`  containers: ${parts(status.intelligenceContainers)}`]
-      : []),
+      ? [
+          `Backend: ${status.intelligenceStack}, ${readiness ?? "not checked"}`,
+          `  containers: ${parts(status.intelligenceContainers)}`,
+        ]
+      : status.native
+        ? []
+        : ["Backend: not on this computer"]),
   ].join("\n");
 }
