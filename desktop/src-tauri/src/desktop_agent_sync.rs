@@ -345,14 +345,17 @@ fn run_due<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 }
 
 /// Native Self-Contained, with its OpenBot server running: agent sync sends there.
-#[cfg(all(
-    test,
-    any(
+#[allow(
+    clippy::mixed_attributes_style,
+    reason = "the guards pass over a test module only when `#[cfg(test)]` comes right before `mod`"
+)]
+#[cfg(test)]
+mod native_server_tests {
+    #![cfg(any(
         all(target_os = "macos", target_arch = "aarch64"),
         all(target_os = "windows", target_arch = "x86_64")
-    )
-))]
-mod native_server_tests {
+    ))]
+
     use super::*;
 
     /// Not connected elsewhere, a sync goes to the native server running here, with the install's

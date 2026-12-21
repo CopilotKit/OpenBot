@@ -424,342 +424,6 @@ impl LocalOpenBot {
     }
 }
 
-#[cfg(all(
-    test,
-    any(
-        all(target_os = "macos", target_arch = "aarch64"),
-        all(target_os = "windows", target_arch = "x86_64")
-    )
-))]
-mod window_tests {
-    use super::*;
-    use openbot_desktop_lib::native_owned_front::NativeOwnedFront;
-    use std::sync::Arc;
-    use tauri::Manager;
-
-    /**
-    Show Window in the tray and the menus, the Dock's reopen and a second launch all ask
-    `show_whichever_applies` where the window goes. With the native OpenBot running and on screen,
-    it stays there. They read Regular's ports file under the installation, which native has none
-    of, and took the person off the running OpenBot and back to setup with a ports problem.
-    */
-    #[test]
-    fn show_window_keeps_the_window_on_the_running_native_openbot() {
-        let root = std::env::temp_dir().join(format!(
-            "openbot-native-window-{}-{}",
-            std::process::id(),
-            rand::random::<u32>()
-        ));
-        std::fs::create_dir_all(&root).unwrap();
-        let shell = Shell::default();
-        let host = crate::native_vnext::testing::host("embedded-postgres");
-        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
-        crate::remember_selected_root(&shell, &root);
-        // Only the installation matters here: the window is placed from the front, never the
-        // server's API.
-        *shell.native_serving_for_test.lock().unwrap() = Some(super::testing::NativeServing {
-            root: root.clone(),
-            url: String::new(),
-            install_token: String::new(),
-        });
-        let front = Arc::new(NativeOwnedFront::reserve().unwrap());
-        *shell.native_front.lock().unwrap() = Some(front.clone());
-        let setup = "tauri://localhost/";
-        *shell.setup_url.lock().unwrap() = Some(setup.into());
-        let app = tauri::test::mock_builder()
-            .manage(shell)
-            .build(tauri::test::mock_context(tauri::test::noop_assets()))
-            .unwrap();
-        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .build()
-            .unwrap();
-        let on_openbot: tauri::Url = format!("{}/chat", front.origin()).parse().unwrap();
-        window.navigate(on_openbot.clone()).unwrap();
-        assert!(app.state::<Shell>().local().running());
-
-        crate::show_whichever_applies(app.handle());
-
-        // The page it belongs on is decided on a thread of its own (`reopen_on`): it has had
-        // time to move the window, had it been going to.
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while std::time::Instant::now() < until && window.url().unwrap() == on_openbot {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        let shown = window.url().unwrap();
-        let failure = app.state::<Shell>().last_failure.lock().unwrap().clone();
-        let _ = std::fs::remove_dir_all(&root);
-        assert_ne!(
-            shown.as_str(),
-            setup,
-            "the window went back to setup off the running native OpenBot ({failure:?})"
-        );
-        assert_eq!(
-            shown, on_openbot,
-            "the window left the running native OpenBot"
-        );
-        assert!(failure.is_none(), "setup was handed a problem: {failure:?}");
-    }
-
-    /// Whether the one-time address `entry` enters the OpenBot at its origin, and where to.
-    fn entered_at(entry: &tauri::Url) -> String {
-        let answer = reqwest::blocking::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(std::time::Duration::from_secs(10))
-            .build()
-            .unwrap()
-            .get(entry.as_str())
-            .send()
-            .unwrap();
-        assert_eq!(answer.status(), 303, "the entry address was refused");
-        answer.headers()["location"].to_str().unwrap().to_owned()
-    }
-
-    /**
-    The same, on a real native Start: the runtime from `OPENBOT_TEST_PARTS_POLICY`'s feed, the
-    license in `OPENBOT_TEST_NATIVE_LICENSE`, in a throwaway `$HOME`, with the OpenBot server and
-    the front it really runs. Only the window is Tauri's mock. Show Window (the Dock's reopen and a
-    second launch call the same) keeps the window on it; from setup it goes to it, by an entry
-    address its server accepts; Status… opens its Settings → This computer.
-    */
-    #[test]
-    #[ignore = "needs OPENBOT_TEST_PARTS_POLICY's feed up and OPENBOT_TEST_NATIVE_LICENSE"]
-    fn a_real_native_start_keeps_the_window_on_its_openbot() {
-        let home =
-            std::env::temp_dir().join(format!("openbot-native-window-run-{}", std::process::id()));
-        std::fs::create_dir_all(&home).unwrap();
-        std::env::set_var("HOME", &home);
-        let license = std::fs::read_to_string(
-            std::env::var_os("OPENBOT_TEST_NATIVE_LICENSE").expect("OPENBOT_TEST_NATIVE_LICENSE"),
-        )
-        .unwrap();
-        let shell = Shell::default();
-        let host = crate::native_vnext::testing::feed_host();
-        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
-        let app = tauri::test::mock_builder()
-            .manage(shell)
-            .build(tauri::test::mock_context(tauri::test::noop_assets()))
-            .unwrap();
-        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .build()
-            .unwrap();
-        let setup = window.url().unwrap();
-        let shell = app.state::<Shell>();
-        *shell.setup_url.lock().unwrap() = Some(setup.to_string());
-        let host = crate::native_host(app.handle()).unwrap().unwrap();
-        let root = host.root(None).unwrap();
-        crate::prepare_native(&shell, host, &root).unwrap();
-        let (root, verifier) =
-            crate::native_operator_license_commands::license_verifier(host, Some(&root))
-                .unwrap()
-                .unwrap();
-        verifier
-            .import(
-                &root,
-                zeroize::Zeroizing::new(license.trim().to_owned()),
-                None,
-            )
-            .unwrap();
-        openbot_desktop_lib::ai_connection::record_chosen_at(&root).unwrap();
-        let model: crate::ChosenModel = serde_json::from_str(
-            r#"{"provider":"openai","login":"api-key","apiKey":"sk-STUB-not-a-real-openai-key"}"#,
-        )
-        .unwrap();
-        let started =
-            crate::native_start_locked(&shell, || crate::start_native(&shell, host, &root, model));
-        println!("native Start: {started:?}");
-        let proven = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            started.unwrap();
-            let front = shell.native_front.lock().unwrap().clone().unwrap();
-            println!("native front at {}", front.origin());
-            // What Start's hand-over does: the window on OpenBot.
-            crate::show_native_openbot(app.handle()).unwrap();
-            let on_openbot = window.url().unwrap();
-            println!(
-                "Start showed {}{}",
-                on_openbot.origin().ascii_serialization(),
-                on_openbot.path()
-            );
-
-            // Show Window, with the window on it: it stays.
-            crate::show_whichever_applies(app.handle());
-            std::thread::sleep(std::time::Duration::from_secs(3));
-            let stayed = window.url().unwrap();
-            println!(
-                "after Show Window on OpenBot: {}{}",
-                stayed.origin().ascii_serialization(),
-                stayed.path()
-            );
-            assert_eq!(
-                stayed, on_openbot,
-                "Show Window took the window off OpenBot"
-            );
-            assert!(shell.last_failure.lock().unwrap().is_none());
-
-            // Show Window, with the window on setup: it goes to OpenBot, entered for real.
-            window.navigate(setup.clone()).unwrap();
-            crate::show_whichever_applies(app.handle());
-            let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
-            while std::time::Instant::now() < until && window.url().unwrap() == setup {
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            let entry = window.url().unwrap();
-            println!(
-                "after Show Window on setup: {}{}",
-                entry.origin().ascii_serialization(),
-                entry.path()
-            );
-            assert_eq!(entry.origin().ascii_serialization(), front.origin());
-            let landed = entered_at(&entry);
-            println!("its entry address took the window to {landed}");
-            assert_eq!(landed, "/");
-
-            // Status…: this computer's settings in the OpenBot it runs.
-            assert!(
-                crate::show_status_in_app(app.handle()),
-                "Status… opened the Status window"
-            );
-            let status = window.url().unwrap();
-            assert_eq!(status.origin().ascii_serialization(), front.origin());
-            let landed = entered_at(&status);
-            println!("Status… took the window to {landed}");
-            assert_eq!(landed, crate::COMPUTER_SETTINGS_PATH);
-        }));
-        let stopped = crate::stop_native_intelligence(&shell);
-        println!(
-            "native Stop: intelligence problem {:?}",
-            stopped.intelligence
-        );
-        if let Err(panic) = proven {
-            std::panic::resume_unwind(panic);
-        }
-        crate::native_vnext::testing::remove_home(&home);
-    }
-}
-
-#[cfg(test)]
-mod logs_and_health_tests {
-    use super::*;
-    use openbot_desktop_lib::native_log::{self, Log, Part};
-
-    /// A native installation whose processes each printed something, as they print it through
-    /// their logs (`native_log`).
-    fn printed(label: &str, lines: &[(Part, &str)]) -> PathBuf {
-        let root = crate::test_support::temp_root(label);
-        std::fs::create_dir_all(&root).unwrap();
-        for (part, line) in lines {
-            Log::open(&root, *part)
-                .unwrap()
-                .write_line(line.as_bytes())
-                .unwrap();
-        }
-        root
-    }
-
-    /**
-    FOUND ON A NATIVE START. Get Troubleshooting Logs (the menu, the setup Problem screen, Settings'
-    Save logs) asked only for the server container's log, so native Self-Contained's bundle had none
-    of its own: not the OpenBot server's, the backend's, the database's or the Agent Computer's. The
-    bundle now has each, and the server's model provider errors as Regular's has them.
-    */
-    #[test]
-    fn native_troubleshooting_logs_have_every_process_s_log() {
-        let refused = r#"{"type":"model-provider-refused","provider":"Claude","kind":"usage_limit","error":"You've hit your limit"}"#;
-        let root = printed(
-            "native-troubleshooting",
-            &[
-                (Part::OpenBot, "OpenBot server listening on 127.0.0.1:54401"),
-                (Part::OpenBot, refused),
-                (Part::Intelligence, "intelligence api ready on /api/health"),
-                (
-                    Part::Postgres,
-                    "LOG:  database system is ready to accept connections",
-                ),
-                (
-                    Part::Computer,
-                    "openbot-vnext guest console: computer ready",
-                ),
-            ],
-        );
-        let local = native_logs(&root);
-        let text = troubleshooting::gather(troubleshooting::Sources {
-            desktop: "OpenBot Desktop 1.3.0".into(),
-            failure: None,
-            log_folder: None,
-            home: None,
-            engine: troubleshooting::given(None),
-            local: troubleshooting::given(Some(local)),
-            limit: std::time::Duration::from_secs(1),
-        });
-        let own = text
-            .split("## OpenBot's own processes (end of each log)\n")
-            .nth(1)
-            .unwrap_or_else(|| panic!("no native logs in\n{text}"));
-        for (part, said) in [
-            (Part::OpenBot, "OpenBot server listening on 127.0.0.1:54401"),
-            (Part::Intelligence, "intelligence api ready on /api/health"),
-            (
-                Part::Postgres,
-                "database system is ready to accept connections",
-            ),
-            (Part::Computer, "guest console: computer ready"),
-        ] {
-            let path = native_log::path(&root, part).display().to_string();
-            assert!(own.contains(&path), "no {path} in\n{own}");
-            assert!(own.contains(said), "no {said:?} in\n{own}");
-        }
-        let provider = text
-            .split("## Model provider errors (server log)\n\n")
-            .nth(1)
-            .unwrap();
-        assert!(provider.contains("You've hit your limit"), "{provider}");
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    /**
-    FOUND ON A NATIVE START. The database's health after Start read only a Postgres container, so
-    native Self-Contained's database, a process of this app, was never checked. Its health now comes
-    from its own log: a backend Postgres killed with SIGKILL, as Postgres 17 logs it, is seen.
-    */
-    #[test]
-    fn native_database_health_sees_a_crash_in_its_own_log() {
-        let healthy = printed(
-            "native-health-healthy",
-            &[(
-                Part::Postgres,
-                "LOG:  database system is ready to accept connections",
-            )],
-        );
-        let now = std::time::SystemTime::now();
-        assert_eq!(
-            native_database_health(&healthy, now),
-            database_health::Health::healthy()
-        );
-        let crashed = printed(
-            "native-health-crashed",
-            &[
-                (
-                    Part::Postgres,
-                    "2026-12-21 11:00:03.010 PST [81] LOG:  server process (PID 94) was terminated by signal 9: Killed",
-                ),
-                (
-                    Part::Postgres,
-                    "2026-12-21 11:00:03.010 PST [81] LOG:  terminating any other active server processes",
-                ),
-                (
-                    Part::Postgres,
-                    "2026-12-21 11:00:03.011 PST [81] LOG:  all server processes terminated; reinitializing",
-                ),
-            ],
-        );
-        let health = native_database_health(&crashed, now);
-        assert_eq!(health.cause, database_health::Cause::Killed, "{health:?}");
-        assert_eq!((health.crashes, health.signal), (1, Some(9)));
-        let _ = std::fs::remove_dir_all(healthy);
-        let _ = std::fs::remove_dir_all(crashed);
-    }
-}
-
 // ---- Set up here, and what runs here (audit seams S3 `installed`, S4 `status`) ----
 
 /// OpenBot as this build keeps it on this computer, whether it runs or not: Regular, in containers
@@ -878,171 +542,6 @@ impl LocalInstall<'_> {
         if let LocalInstall::Regular(_) = self {
             crate::hold_running_for_security_floor(app, root);
         }
-    }
-}
-
-/// A native Self-Contained OpenBot this app runs, as the Status window, Settings → Computer, the
-/// tray and About read it: running, this session's own (so Restart is offered), and set up here.
-#[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
-mod installed_and_status_tests {
-    use std::{
-        ffi::OsString,
-        fs,
-        io::{Read as _, Write as _},
-        os::unix::fs::{DirBuilderExt as _, PermissionsExt as _},
-        path::Path,
-        sync::{Arc, Mutex},
-        time::Duration,
-    };
-
-    use openbot_desktop_lib::{
-        native_owned_front::NativeOwnedFront,
-        native_vnext_process::{Launch, OwnedChild},
-    };
-
-    use crate::Shell;
-
-    const FIXTURE_PORT: &str = "OPENBOT_TEST_NATIVE_SERVER_PORT";
-    const TEST: &str =
-        "local_openbot::installed_and_status_tests::a_native_openbot_this_app_runs_reads_as_running_held_and_set_up";
-
-    /// The stand-in for the native OpenBot server: answers its health check until it is stopped.
-    /// Does nothing in an ordinary test run.
-    #[test]
-    fn native_server_fixture() {
-        let Ok(port) = std::env::var(FIXTURE_PORT) else {
-            return;
-        };
-        let listener =
-            std::net::TcpListener::bind(("127.0.0.1", port.parse::<u16>().unwrap())).unwrap();
-        for stream in listener.incoming() {
-            let mut stream = stream.unwrap();
-            let mut request = [0; 1024];
-            if stream.read(&mut request).unwrap_or(0) > 0 {
-                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
-            }
-        }
-    }
-
-    fn private_dir(path: &Path) {
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(path)
-            .unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
-    }
-
-    /// The installation Prepare leaves: its record and its private database folder.
-    fn prepared(root: &Path, provider: &str) {
-        private_dir(&root.join("postgres"));
-        let record = root.join(".openbot-native-vnext.json");
-        fs::write(
-            &record,
-            serde_json::to_vec(&serde_json::json!({
-                "version": 1,
-                "provider": provider,
-                "manifest_sha256": "a".repeat(64),
-                "installation_id": "6f1c2a6e-2f1b-4d3c-9a57-1d1f2e3c4b5a",
-            }))
-            .unwrap(),
-        )
-        .unwrap();
-        fs::set_permissions(&record, fs::Permissions::from_mode(0o600)).unwrap();
-    }
-
-    /// The OpenBot server this app started, behind the front the native window shows.
-    fn running_front(home: &Path) -> (Arc<NativeOwnedFront>, Arc<Mutex<OwnedChild>>) {
-        let directory = home.join("server");
-        private_dir(&directory);
-        let directory = directory.canonicalize().unwrap();
-        let port = crate::native_intelligence::free_port().unwrap();
-        let child = OwnedChild::launch(Launch {
-            executable: &std::env::current_exe().unwrap().canonicalize().unwrap(),
-            directory: &directory,
-            args: &[
-                OsString::from("--exact"),
-                OsString::from("local_openbot::installed_and_status_tests::native_server_fixture"),
-                OsString::from("--nocapture"),
-            ],
-            env: &[(
-                OsString::from(FIXTURE_PORT),
-                OsString::from(port.to_string()),
-            )],
-            port,
-            health_path: "/health",
-            timeout: Duration::from_secs(30),
-            log: None,
-        })
-        .unwrap();
-        let child = Arc::new(Mutex::new(child));
-        let front = Arc::new(NativeOwnedFront::reserve().unwrap());
-        front.attach(child.clone(), "install-token").unwrap();
-        assert!(front.owned_server_running());
-        (front, child)
-    }
-
-    #[test]
-    fn a_native_openbot_this_app_runs_reads_as_running_held_and_set_up() {
-        if crate::test_support::isolated_process(TEST) {
-            return;
-        }
-        let home = crate::test_support::temp_root("native-status");
-        private_dir(&home);
-        let home = home.canonicalize().unwrap();
-        std::env::set_var("HOME", &home);
-        let host = crate::native_vnext::testing::host("embedded-postgres");
-        let root = home.join("OpenBot-native/embedded-postgres");
-        private_dir(&root);
-        prepared(&root, host.provider_name());
-
-        let shell = Shell::default();
-        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
-        let (front, _child) = running_front(&home);
-        *shell.native_front.lock().unwrap() = Some(front.clone());
-        let app = tauri::test::mock_builder()
-            .manage(shell)
-            .build(tauri::test::mock_context(tauri::test::noop_assets()))
-            .unwrap();
-
-        // What the Status window and Settings → Computer read (`status`).
-        let status = serde_json::to_value(
-            tauri::async_runtime::block_on(crate::desktop_status_for(
-                app.handle().clone(),
-                Some(false),
-                true,
-            ))
-            .unwrap(),
-        )
-        .unwrap();
-        // About OpenBot's lines.
-        let (about, _) = crate::desktop_about::lines_now(app.handle(), "1.0.0");
-        // The tray's first line reads the same answer as the status's "held".
-        let main = include_str!("main.rs");
-        let menus = &main[main.find("fn install_menus").unwrap()..];
-        let tray = menus.contains("let running = app.state::<Shell>().local_install().held();");
-        let read = serde_json::json!({
-            "native": status["native"],
-            "openbotRunning": status["openbotRunning"],
-            "openbotHeld": status["openbotHeld"],
-            "root": status["root"],
-            "about": about,
-            "trayReadsHeld": tray,
-        });
-        println!("native OpenBot read as {read}");
-        front.detach();
-        drop(app);
-        assert_eq!(
-            read,
-            serde_json::json!({
-                "native": true,
-                "openbotRunning": true,
-                "openbotHeld": true,
-                "root": root.display().to_string(),
-                "about": ["OpenBot (Self-Contained)"],
-                "trayReadsHeld": true,
-            })
-        );
     }
 }
 
@@ -1250,5 +749,514 @@ pub(crate) mod testing {
                 .map(|(path, _)| path.clone())
                 .collect()
         }
+    }
+}
+
+#[cfg(all(
+    test,
+    any(
+        all(target_os = "macos", target_arch = "aarch64"),
+        all(target_os = "windows", target_arch = "x86_64")
+    )
+))]
+mod window_tests {
+    use super::*;
+    use openbot_desktop_lib::native_owned_front::NativeOwnedFront;
+    use std::sync::Arc;
+    use tauri::Manager;
+
+    /**
+    Show Window in the tray and the menus, the Dock's reopen and a second launch all ask
+    `show_whichever_applies` where the window goes. With the native OpenBot running and on screen,
+    it stays there. They read Regular's ports file under the installation, which native has none
+    of, and took the person off the running OpenBot and back to setup with a ports problem.
+    */
+    #[test]
+    fn show_window_keeps_the_window_on_the_running_native_openbot() {
+        let root = std::env::temp_dir().join(format!(
+            "openbot-native-window-{}-{}",
+            std::process::id(),
+            rand::random::<u32>()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let shell = Shell::default();
+        let host = crate::native_vnext::testing::host("embedded-postgres");
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+        crate::remember_selected_root(&shell, &root);
+        // Only the installation matters here: the window is placed from the front, never the
+        // server's API.
+        *shell.native_serving_for_test.lock().unwrap() = Some(super::testing::NativeServing {
+            root: root.clone(),
+            url: String::new(),
+            install_token: String::new(),
+        });
+        let front = Arc::new(NativeOwnedFront::reserve().unwrap());
+        *shell.native_front.lock().unwrap() = Some(front.clone());
+        let setup = "tauri://localhost/";
+        *shell.setup_url.lock().unwrap() = Some(setup.into());
+        let app = tauri::test::mock_builder()
+            .manage(shell)
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let on_openbot: tauri::Url = format!("{}/chat", front.origin()).parse().unwrap();
+        window.navigate(on_openbot.clone()).unwrap();
+        assert!(app.state::<Shell>().local().running());
+
+        crate::show_whichever_applies(app.handle());
+
+        // The page it belongs on is decided on a thread of its own (`reopen_on`): it has had
+        // time to move the window, had it been going to.
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while std::time::Instant::now() < until && window.url().unwrap() == on_openbot {
+            // exact-wait: a test polls its own mock window's address.
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let shown = window.url().unwrap();
+        let failure = app.state::<Shell>().last_failure.lock().unwrap().clone();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_ne!(
+            shown.as_str(),
+            setup,
+            "the window went back to setup off the running native OpenBot ({failure:?})"
+        );
+        assert_eq!(
+            shown, on_openbot,
+            "the window left the running native OpenBot"
+        );
+        assert!(failure.is_none(), "setup was handed a problem: {failure:?}");
+    }
+
+    /// Whether the one-time address `entry` enters the OpenBot at its origin, and where to.
+    fn entered_at(entry: &tauri::Url) -> String {
+        let answer = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .unwrap()
+            .get(entry.as_str())
+            .send()
+            .unwrap();
+        assert_eq!(answer.status(), 303, "the entry address was refused");
+        answer.headers()["location"].to_str().unwrap().to_owned()
+    }
+
+    /**
+    The same, on a real native Start: the runtime from `OPENBOT_TEST_PARTS_POLICY`'s feed, the
+    license in `OPENBOT_TEST_NATIVE_LICENSE`, in a throwaway `$HOME`, with the OpenBot server and
+    the front it really runs. Only the window is Tauri's mock. Show Window (the Dock's reopen and a
+    second launch call the same) keeps the window on it; from setup it goes to it, by an entry
+    address its server accepts; Status… opens its Settings → This computer.
+    */
+    #[test]
+    #[ignore = "needs OPENBOT_TEST_PARTS_POLICY's feed up and OPENBOT_TEST_NATIVE_LICENSE"]
+    fn a_real_native_start_keeps_the_window_on_its_openbot() {
+        let home =
+            std::env::temp_dir().join(format!("openbot-native-window-run-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        std::env::set_var("HOME", &home);
+        let license = std::fs::read_to_string(
+            std::env::var_os("OPENBOT_TEST_NATIVE_LICENSE").expect("OPENBOT_TEST_NATIVE_LICENSE"),
+        )
+        .unwrap();
+        let shell = Shell::default();
+        let host = crate::native_vnext::testing::feed_host();
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+        let app = tauri::test::mock_builder()
+            .manage(shell)
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let setup = window.url().unwrap();
+        let shell = app.state::<Shell>();
+        *shell.setup_url.lock().unwrap() = Some(setup.to_string());
+        let host = crate::native_host(app.handle()).unwrap().unwrap();
+        let root = host.root(None).unwrap();
+        crate::prepare_native(&shell, host, &root).unwrap();
+        let (root, verifier) =
+            crate::native_operator_license_commands::license_verifier(host, Some(&root))
+                .unwrap()
+                .unwrap();
+        verifier
+            .import(
+                &root,
+                zeroize::Zeroizing::new(license.trim().to_owned()),
+                None,
+            )
+            .unwrap();
+        openbot_desktop_lib::ai_connection::record_chosen_at(&root).unwrap();
+        let model: crate::ChosenModel = serde_json::from_str(
+            r#"{"provider":"openai","login":"api-key","apiKey":"sk-STUB-not-a-real-openai-key"}"#,
+        )
+        .unwrap();
+        let started =
+            crate::native_start_locked(&shell, || crate::start_native(&shell, host, &root, model));
+        println!("native Start: {started:?}");
+        let proven = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            started.unwrap();
+            let front = shell.native_front.lock().unwrap().clone().unwrap();
+            println!("native front at {}", front.origin());
+            // What Start's hand-over does: the window on OpenBot.
+            crate::show_native_openbot(app.handle()).unwrap();
+            let on_openbot = window.url().unwrap();
+            println!(
+                "Start showed {}{}",
+                on_openbot.origin().ascii_serialization(),
+                on_openbot.path()
+            );
+
+            // Show Window, with the window on it: it stays.
+            crate::show_whichever_applies(app.handle());
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            let stayed = window.url().unwrap();
+            println!(
+                "after Show Window on OpenBot: {}{}",
+                stayed.origin().ascii_serialization(),
+                stayed.path()
+            );
+            assert_eq!(
+                stayed, on_openbot,
+                "Show Window took the window off OpenBot"
+            );
+            assert!(shell.last_failure.lock().unwrap().is_none());
+
+            // Show Window, with the window on setup: it goes to OpenBot, entered for real.
+            window.navigate(setup.clone()).unwrap();
+            crate::show_whichever_applies(app.handle());
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while std::time::Instant::now() < until && window.url().unwrap() == setup {
+                // exact-wait: a test polls its own mock window's address.
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            let entry = window.url().unwrap();
+            println!(
+                "after Show Window on setup: {}{}",
+                entry.origin().ascii_serialization(),
+                entry.path()
+            );
+            assert_eq!(entry.origin().ascii_serialization(), front.origin());
+            let landed = entered_at(&entry);
+            println!("its entry address took the window to {landed}");
+            assert_eq!(landed, "/");
+
+            // Status…: this computer's settings in the OpenBot it runs.
+            assert!(
+                crate::show_status_in_app(app.handle()),
+                "Status… opened the Status window"
+            );
+            let status = window.url().unwrap();
+            assert_eq!(status.origin().ascii_serialization(), front.origin());
+            let landed = entered_at(&status);
+            println!("Status… took the window to {landed}");
+            assert_eq!(landed, crate::COMPUTER_SETTINGS_PATH);
+        }));
+        let stopped = crate::stop_native_intelligence(&shell);
+        println!(
+            "native Stop: intelligence problem {:?}",
+            stopped.intelligence
+        );
+        if let Err(panic) = proven {
+            std::panic::resume_unwind(panic);
+        }
+        crate::native_vnext::testing::remove_home(&home);
+    }
+}
+
+#[cfg(test)]
+mod logs_and_health_tests {
+    use super::*;
+    use openbot_desktop_lib::native_log::{self, Log, Part};
+
+    /// A native installation whose processes each printed something, as they print it through
+    /// their logs (`native_log`).
+    fn printed(label: &str, lines: &[(Part, &str)]) -> PathBuf {
+        let root = crate::test_support::temp_root(label);
+        std::fs::create_dir_all(&root).unwrap();
+        for (part, line) in lines {
+            Log::open(&root, *part)
+                .unwrap()
+                .write_line(line.as_bytes())
+                .unwrap();
+        }
+        root
+    }
+
+    /**
+    FOUND ON A NATIVE START. Get Troubleshooting Logs (the menu, the setup Problem screen, Settings'
+    Save logs) asked only for the server container's log, so native Self-Contained's bundle had none
+    of its own: not the OpenBot server's, the backend's, the database's or the Agent Computer's. The
+    bundle now has each, and the server's model provider errors as Regular's has them.
+    */
+    #[test]
+    fn native_troubleshooting_logs_have_every_process_s_log() {
+        let refused = r#"{"type":"model-provider-refused","provider":"Claude","kind":"usage_limit","error":"You've hit your limit"}"#;
+        let root = printed(
+            "native-troubleshooting",
+            &[
+                (Part::OpenBot, "OpenBot server listening on 127.0.0.1:54401"),
+                (Part::OpenBot, refused),
+                (Part::Intelligence, "intelligence api ready on /api/health"),
+                (
+                    Part::Postgres,
+                    "LOG:  database system is ready to accept connections",
+                ),
+                (
+                    Part::Computer,
+                    "openbot-vnext guest console: computer ready",
+                ),
+            ],
+        );
+        let local = native_logs(&root);
+        let text = troubleshooting::gather(troubleshooting::Sources {
+            desktop: "OpenBot Desktop 1.3.0".into(),
+            failure: None,
+            log_folder: None,
+            home: None,
+            engine: troubleshooting::given(None),
+            local: troubleshooting::given(Some(local)),
+            limit: std::time::Duration::from_secs(1),
+        });
+        let own = text
+            .split("## OpenBot's own processes (end of each log)\n")
+            .nth(1)
+            .unwrap_or_else(|| panic!("no native logs in\n{text}"));
+        for (part, said) in [
+            (Part::OpenBot, "OpenBot server listening on 127.0.0.1:54401"),
+            (Part::Intelligence, "intelligence api ready on /api/health"),
+            (
+                Part::Postgres,
+                "database system is ready to accept connections",
+            ),
+            (Part::Computer, "guest console: computer ready"),
+        ] {
+            let path = native_log::path(&root, part).display().to_string();
+            assert!(own.contains(&path), "no {path} in\n{own}");
+            assert!(own.contains(said), "no {said:?} in\n{own}");
+        }
+        let provider = text
+            .split("## Model provider errors (server log)\n\n")
+            .nth(1)
+            .unwrap();
+        assert!(provider.contains("You've hit your limit"), "{provider}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /**
+    FOUND ON A NATIVE START. The database's health after Start read only a Postgres container, so
+    native Self-Contained's database, a process of this app, was never checked. Its health now comes
+    from its own log: a backend Postgres killed with SIGKILL, as Postgres 17 logs it, is seen.
+    */
+    #[test]
+    fn native_database_health_sees_a_crash_in_its_own_log() {
+        let healthy = printed(
+            "native-health-healthy",
+            &[(
+                Part::Postgres,
+                "LOG:  database system is ready to accept connections",
+            )],
+        );
+        let now = std::time::SystemTime::now();
+        assert_eq!(
+            native_database_health(&healthy, now),
+            database_health::Health::healthy()
+        );
+        let crashed = printed(
+            "native-health-crashed",
+            &[
+                (
+                    Part::Postgres,
+                    "2026-12-21 11:00:03.010 PST [81] LOG:  server process (PID 94) was terminated by signal 9: Killed",
+                ),
+                (
+                    Part::Postgres,
+                    "2026-12-21 11:00:03.010 PST [81] LOG:  terminating any other active server processes",
+                ),
+                (
+                    Part::Postgres,
+                    "2026-12-21 11:00:03.011 PST [81] LOG:  all server processes terminated; reinitializing",
+                ),
+            ],
+        );
+        let health = native_database_health(&crashed, now);
+        assert_eq!(health.cause, database_health::Cause::Killed, "{health:?}");
+        assert_eq!((health.crashes, health.signal), (1, Some(9)));
+        let _ = std::fs::remove_dir_all(healthy);
+        let _ = std::fs::remove_dir_all(crashed);
+    }
+}
+
+/// A native Self-Contained OpenBot this app runs, as the Status window, Settings → Computer, the
+/// tray and About read it: running, this session's own (so Restart is offered), and set up here.
+#[allow(
+    clippy::mixed_attributes_style,
+    reason = "the guards pass over a test module only when `#[cfg(test)]` comes right before `mod`"
+)]
+#[cfg(test)]
+mod installed_and_status_tests {
+    #![cfg(all(target_os = "macos", target_arch = "aarch64"))]
+
+    use std::{
+        ffi::OsString,
+        fs,
+        io::{Read as _, Write as _},
+        os::unix::fs::{DirBuilderExt as _, PermissionsExt as _},
+        path::Path,
+        sync::{Arc, Mutex},
+        time::Duration,
+    };
+
+    use openbot_desktop_lib::{
+        native_owned_front::NativeOwnedFront,
+        native_vnext_process::{Launch, OwnedChild},
+    };
+
+    use crate::Shell;
+
+    const FIXTURE_PORT: &str = "OPENBOT_TEST_NATIVE_SERVER_PORT";
+    const TEST: &str =
+        "local_openbot::installed_and_status_tests::a_native_openbot_this_app_runs_reads_as_running_held_and_set_up";
+
+    /// The stand-in for the native OpenBot server: answers its health check until it is stopped.
+    /// Does nothing in an ordinary test run.
+    #[test]
+    fn native_server_fixture() {
+        let Ok(port) = std::env::var(FIXTURE_PORT) else {
+            return;
+        };
+        let listener =
+            std::net::TcpListener::bind(("127.0.0.1", port.parse::<u16>().unwrap())).unwrap();
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut request = [0; 1024];
+            if stream.read(&mut request).unwrap_or(0) > 0 {
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+            }
+        }
+    }
+
+    fn private_dir(path: &Path) {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(path)
+            .unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    /// The installation Prepare leaves: its record and its private database folder.
+    fn prepared(root: &Path, provider: &str) {
+        private_dir(&root.join("postgres"));
+        let record = root.join(".openbot-native-vnext.json");
+        fs::write(
+            &record,
+            serde_json::to_vec(&serde_json::json!({
+                "version": 1,
+                "provider": provider,
+                "manifest_sha256": "a".repeat(64),
+                "installation_id": "6f1c2a6e-2f1b-4d3c-9a57-1d1f2e3c4b5a",
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        fs::set_permissions(&record, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    /// The OpenBot server this app started, behind the front the native window shows.
+    fn running_front(home: &Path) -> (Arc<NativeOwnedFront>, Arc<Mutex<OwnedChild>>) {
+        let directory = home.join("server");
+        private_dir(&directory);
+        let directory = directory.canonicalize().unwrap();
+        let port = crate::native_intelligence::free_port().unwrap();
+        let child = OwnedChild::launch(Launch {
+            executable: &std::env::current_exe().unwrap().canonicalize().unwrap(),
+            directory: &directory,
+            args: &[
+                OsString::from("--exact"),
+                OsString::from("local_openbot::installed_and_status_tests::native_server_fixture"),
+                OsString::from("--nocapture"),
+            ],
+            env: &[(
+                OsString::from(FIXTURE_PORT),
+                OsString::from(port.to_string()),
+            )],
+            port,
+            health_path: "/health",
+            timeout: Duration::from_secs(30),
+            log: None,
+        })
+        .unwrap();
+        let child = Arc::new(Mutex::new(child));
+        let front = Arc::new(NativeOwnedFront::reserve().unwrap());
+        front.attach(child.clone(), "install-token").unwrap();
+        assert!(front.owned_server_running());
+        (front, child)
+    }
+
+    #[test]
+    fn a_native_openbot_this_app_runs_reads_as_running_held_and_set_up() {
+        if crate::test_support::isolated_process(TEST) {
+            return;
+        }
+        let home = crate::test_support::temp_root("native-status");
+        private_dir(&home);
+        let home = home.canonicalize().unwrap();
+        std::env::set_var("HOME", &home);
+        let host = crate::native_vnext::testing::host("embedded-postgres");
+        let root = home.join("OpenBot-native/embedded-postgres");
+        private_dir(&root);
+        prepared(&root, host.provider_name());
+
+        let shell = Shell::default();
+        assert!(shell.native_host.set(Ok(Some(host))).is_ok());
+        let (front, _child) = running_front(&home);
+        *shell.native_front.lock().unwrap() = Some(front.clone());
+        let app = tauri::test::mock_builder()
+            .manage(shell)
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+
+        // What the Status window and Settings → Computer read (`status`).
+        let status = serde_json::to_value(
+            tauri::async_runtime::block_on(crate::desktop_status_for(
+                app.handle().clone(),
+                Some(false),
+                true,
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        // About OpenBot's lines.
+        let (about, _) = crate::desktop_about::lines_now(app.handle(), "1.0.0");
+        // The tray's first line reads the same answer as the status's "held".
+        let main = include_str!("main.rs");
+        let menus = &main[main.find("fn install_menus").unwrap()..];
+        let tray = menus.contains("let running = app.state::<Shell>().local_install().held();");
+        let read = serde_json::json!({
+            "native": status["native"],
+            "openbotRunning": status["openbotRunning"],
+            "openbotHeld": status["openbotHeld"],
+            "root": status["root"],
+            "about": about,
+            "trayReadsHeld": tray,
+        });
+        println!("native OpenBot read as {read}");
+        front.detach();
+        drop(app);
+        assert_eq!(
+            read,
+            serde_json::json!({
+                "native": true,
+                "openbotRunning": true,
+                "openbotHeld": true,
+                "root": root.display().to_string(),
+                "about": ["OpenBot (Self-Contained)"],
+                "trayReadsHeld": true,
+            })
+        );
     }
 }

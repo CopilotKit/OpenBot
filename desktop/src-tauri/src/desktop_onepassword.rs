@@ -1569,14 +1569,17 @@ pub(crate) async fn onepassword_forget<R: tauri::Runtime>(
 }
 
 /// Native Self-Contained, with its OpenBot server running: a fill signs in through it.
-#[cfg(all(
-    test,
-    any(
+#[allow(
+    clippy::mixed_attributes_style,
+    reason = "the guards pass over a test module only when `#[cfg(test)]` comes right before `mod`"
+)]
+#[cfg(test)]
+mod native_server_tests {
+    #![cfg(any(
         all(target_os = "macos", target_arch = "aarch64"),
         all(target_os = "windows", target_arch = "x86_64")
-    )
-))]
-mod native_server_tests {
+    ))]
+
     use super::*;
 
     /// A fill on this computer asks the native server, with the install's token.

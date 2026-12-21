@@ -323,6 +323,7 @@ fn update_check_at_start(root: &Path) -> Option<std::thread::JoinHandle<Result<(
         && !checking.is_finished()
         && began.elapsed() < std::time::Duration::from_secs(120)
     {
+        // exact-wait: polls this process's own update check thread.
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     log::info!(
