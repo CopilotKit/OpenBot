@@ -6,12 +6,14 @@
  * What started a turn nobody typed, on the line the app draws above it (role system): Work on it on an item a Bot raised, a routine that ran, a task a Bot handed off, another Bot's ask, a follow-up, a goal, what a Bot passed on to its task, or a task carrying on once the person acted. It is the app's own line, never something the person or a Bot said. Absent on every other message, and from a server older than this field.
  */
 export interface TurnOrigin {
-  /** item, the person pressed Work on it on an item; routine, one of their routines ran; task, their Bot handed a piece of work out of their conversation into a task; handoff, another Bot asked this one for something on their behalf; follow-up, a follow-up the Bot scheduled for itself came due; goal, one of their goals ran; passed-on, their Bot passed something more on to a task it started; carried-on, a task that stopped for the person carries on now they have acted. A client draws nothing for a kind it does not know. */
+  /** item, the person pressed Work on it on an item, or replied on its own page; routine, one of their routines ran; task, their Bot handed a piece of work out of their conversation into a task; handoff, another Bot asked this one for something on their behalf; follow-up, a follow-up the Bot scheduled for itself came due; goal, one of their goals ran; passed-on, their Bot passed something more on to a task it started; carried-on, a task that stopped for the person carries on now they have acted. A client draws nothing for a kind it does not know. */
   kind: string;
   /** For an item, the item's id. */
   itemId?: string;
   /** For an item, the item's title. For a task, the task's title. */
   title?: string;
+  /** For an item, what the person replied on the item's own page, which an app draws as their own words. Absent when the turn began from Work on it, and from a server older than it. */
+  reply?: string;
   /** For a task, or what a Bot passed on to one, the task's id, so the line can name the Bot that sent it and lead back to the conversation that asked for it. Absent from a server older than this field. */
   taskId?: string;
   /** For passed-on, what the Bot passed on to the task. */
