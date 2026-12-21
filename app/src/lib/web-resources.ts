@@ -204,7 +204,11 @@ const PICTURE_ARGUMENTS = new Set([
 
 const NEWLINE = /[\n\r\f]/;
 const WHITESPACE = /[\t\n\r\f ]/;
-const NAME_CHAR = /[a-z0-9_\-\u0080-\u{10ffff}\\]/iu;
+/**
+ * What a word goes on from, so a name after it is not a function's: a letter or a digit, the `#` or
+ * `@` that starts a name of its own, or a null, which the browser reads as a letter.
+ */
+const NAME_BEFORE = /[a-z0-9_\-#@\0\u0080-\u{10ffff}\\]/iu;
 /** A character that makes an unquoted `url(` broken: a quote, a `(` or a control character. */
 function breaksUrl(char: string): boolean {
   if (char === '"' || char === "'" || char === "(") return true;
@@ -420,7 +424,7 @@ export function cssWithoutOutsideLoads(
     }
     name.lastIndex = index;
     const match =
-      index > 0 && NAME_CHAR.test(css[index - 1] as string)
+      index > 0 && NAME_BEFORE.test(css[index - 1] as string)
         ? null
         : name.exec(css);
     if (!match) {
