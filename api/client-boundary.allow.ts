@@ -430,13 +430,7 @@ export const ALLOWED: Allowed[] = [
     file: "desktop/src-tauri/src/env.rs",
     what: /^\/api\/(model-provider\/v1|agent-tools\/call)$/,
     rule: "machine-credential",
-    why: "the addresses Desktop gives a Bot's harness: the model proxy and the tool callback",
-  },
-  {
-    file: "desktop/src-tauri/src/native_openbot.rs",
-    what: "/api/model-provider/v1",
-    rule: "machine-credential",
-    why: "the model proxy native Desktop gives its server for an xAI or Cloudflare sign-in, as env.rs does for Regular",
+    why: "the addresses Desktop gives a Bot's harness, Regular's and native's server alike (env::model_settings): the model proxy and the tool callback",
   },
   {
     file: "desktop/src-tauri/src/ai_connection.rs",
