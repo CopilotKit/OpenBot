@@ -262,6 +262,7 @@ function BotRow({
                   "min-w-0 flex-1 truncate",
                   unread && "font-semibold",
                 )}
+                data-slot="bot-name"
               >
                 {bot.name}
               </span>

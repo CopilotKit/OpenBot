@@ -165,6 +165,12 @@ export function ItemDialog({
   const mine = opened !== null && opened.besideSheet === besideSheet;
   return (
     <Dialog
+      /*
+       * BESIDE THE SHEET, NOT OVER IT. Modal, it made the sheet inert and hid it from a screen reader,
+       * while the person goes down the sheet's list beside it. Not modal there, and a press in the
+       * sheet doesn't close it: the sheet's own rows change what it shows. Esc and its ✕ still do.
+       */
+      {...(besideSheet ? { modal: false, disablePointerDismissal: true } : {})}
       onOpenChange={(open) => {
         if (!open) openItemDialog(null);
       }}
