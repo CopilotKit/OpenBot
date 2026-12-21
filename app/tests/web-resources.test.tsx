@@ -127,6 +127,21 @@ describe("CSS loads nothing from another host", () => {
     ])
       expect(cssWithoutOutsideLoads(css, own)).toBe(css);
   });
+
+  // The browser reads each of these as a broken token (a quote in an unquoted url(), a line break
+  // in a string) or text in a string or comment, and then reads the next declaration: one that loads.
+  test("a declaration hidden behind a malformed url, a string or a comment is still read", () => {
+    const leaks = [
+      "svg{fill:url(#a'b);background-image:url(https://a.example/x);--x:'c)'}",
+      'svg{fill:url(#a"b);background-image:url(https://a.example/x);--x:"c)"}',
+      "svg{fill:url(#a(b);background-image:url(https://a.example/x)}",
+      "svg{fill:url(#a b);background-image:url(https://a.example/x);--x:')'}",
+      'svg{fill:url("#a\n);background-image:url(https://a.example/x);--y:"}',
+      'svg{content:"url(";background-image:url(https://a.example/x);--z:")"}',
+      'svg{background-image:image-set(/*"*/ "https://a.example/x" /*"*/ 1x)}',
+    ].filter((css) => cssWithoutOutsideLoads(css, own).includes("a.example"));
+    expect(leaks).toEqual([]);
+  });
 });
 
 describe("a Mermaid diagram's source", () => {
