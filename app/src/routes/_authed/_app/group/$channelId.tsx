@@ -188,12 +188,12 @@ function GroupBody({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div
-        className="@container/conversation-header sticky top-0 flex min-h-12 flex-row items-center gap-1.5 border-b border-border px-3 py-2"
+        className="@container/conversation-header sticky top-0 flex flex-row gap-1.5 min-h-12 items-center px-3 py-2 md:min-h-14 md:px-5"
         data-slot="conversation-header"
       >
         <SidebarToggle />
-        <ChannelAvatar participantIds={agentIds} size={22} />
-        <span className="min-w-0 truncate text-sm tracking-tight">
+        <ChannelAvatar participantIds={agentIds} size={24} />
+        <span className="min-w-0 truncate font-medium text-sm">
           {name ?? "Group"}
         </span>
         {audience ? (

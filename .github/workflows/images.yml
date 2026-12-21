@@ -236,14 +236,14 @@ jobs:
     outputs:
       build: ${{ steps.plan.outputs.build }}
     steps:
-      # The whole first-parent history, without file contents: the plan compares trees, not files.
+      # The whole first-parent history: the plan compares trees. Whole, never a partial clone
+      # (scripts/no-partial-clones.test.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout-2
         continue-on-error: true
         with: &reuse-checkout-2
           ref: ${{ inputs.ref }}
           fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
       # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
       # and actions/checkout would reuse it: without its .git, the folder is emptied and the second

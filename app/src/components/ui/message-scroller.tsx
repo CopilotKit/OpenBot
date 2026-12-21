@@ -142,6 +142,18 @@ function MessageScrollerViewport({
  * goes only as far as the reply reaches: once the reply outgrows the view, the question rises as the
  * reply needs the space, until it is where the lift would have put it, and from there the reply is
  * followed as after any lift. A conversation already taller than the view gets its room as before.
+ *
+ * THE ROOM IS THE TURN'S, AND MOVES WITH IT. Held as a fixed height, it outlived what it was made
+ * for: when the rows above the turn got shorter or went (a join that drew the thread again from its
+ * replay while the Bot was thinking, older rows drawn again in another shape), the conversation ended
+ * far above where the held height did, and a view at the end stood in empty room. The whole message
+ * area went blank while the Bot worked, for as long as the rows took to come back (found in
+ * dogfooding, 20 Dec 2026, on a turn that thought for minutes). So the room is held as how far it
+ * reaches below its turn, and follows the turn whenever a row changes size: wherever the turn is,
+ * the view at the end shows it at the top, as the lift put it. A turn that leaves the screen takes
+ * its room with it, and the view at the end shows the end of the conversation. This is what the
+ * browser's own scroll anchoring does for a view (www.w3.org/TR/css-scroll-anchoring-1): what the
+ * reader sees stays on screen when content above it changes, never the empty space it left.
  */
 function holdTheRoom(content: HTMLDivElement): () => void {
   const spacer = content.querySelector<HTMLElement>(
@@ -150,6 +162,24 @@ function holdTheRoom(content: HTMLDivElement): () => void {
   if (!spacer) return () => {};
   /** The turn the room was last decided for, and whether it gets any. */
   let decided: { turn: Element | null; room: boolean } | null = null;
+  /** The room held: the turn it is for, and how far it reaches below the turn's top. */
+  let room: { turn: Element; below: number } | null = null;
+  const topOf = (row: Element) =>
+    row.getBoundingClientRect().top - content.getBoundingClientRect().top;
+  const holdTo = (end: number) => {
+    const least = `max(100%, ${end}px)`;
+    if (content.style.minHeight !== least) content.style.minHeight = least;
+  };
+  /** The room put where its turn is now, or let go with a turn that has left. */
+  const follow = () => {
+    if (room === null) return;
+    if (room.turn.parentElement !== content) {
+      room = null;
+      content.style.minHeight = "";
+      return;
+    }
+    holdTo(topOf(room.turn) + room.below);
+  };
   const hold = () => {
     if (spacer.hidden) {
       decided = null;
@@ -167,14 +197,73 @@ function holdTheRoom(content: HTMLDivElement): () => void {
       spacer.getBoundingClientRect().bottom -
       content.getBoundingClientRect().top +
       (Number.parseFloat(getComputedStyle(content).paddingBottom) || 0);
-    content.style.minHeight = `max(100%, ${end}px)`;
+    room = turn ? { turn, below: end - topOf(turn) } : null;
+    holdTo(end);
   };
   const observer = new MutationObserver(hold);
   observer.observe(spacer, {
     attributes: true,
     attributeFilter: ["hidden", "style"],
   });
-  return () => observer.disconnect();
+  const stopFollowing = followRows(content, spacer, follow);
+  return () => {
+    observer.disconnect();
+    stopFollowing();
+  };
+}
+
+/**
+ * Calls `changed` after layout whenever a row of the conversation changes size, comes or goes: the
+ * content's own children and the rows of a `display: contents` block among them. Not the spacer,
+ * which the room is made of. Read in a ResizeObserver, after layout and before paint, so a view never
+ * shows a frame of empty room first.
+ */
+function followRows(
+  content: HTMLElement,
+  spacer: HTMLElement,
+  changed: () => void,
+): () => void {
+  if (typeof ResizeObserver === "undefined") return () => {};
+  const sizes = new ResizeObserver(changed);
+  const watched = new Set<Element>();
+  /** The rows: the content's children, and the children of a `display: contents` block. */
+  const rows = () => {
+    const now = new Set<Element>();
+    for (const child of content.children) {
+      if (child === spacer) continue;
+      now.add(child);
+      if (getComputedStyle(child).display === "contents")
+        for (const row of child.children) now.add(row);
+    }
+    return now;
+  };
+  const lists = new MutationObserver(() => watch());
+  const watch = () => {
+    const now = rows();
+    for (const row of watched)
+      if (!now.has(row)) {
+        sizes.unobserve(row);
+        watched.delete(row);
+      }
+    for (const row of now)
+      if (!watched.has(row)) {
+        sizes.observe(row);
+        watched.add(row);
+      }
+    // Rows come and go in the content and in its `display: contents` blocks.
+    lists.disconnect();
+    lists.observe(content, { childList: true });
+    for (const child of content.children)
+      if (child !== spacer && getComputedStyle(child).display === "contents")
+        lists.observe(child, { childList: true });
+    // A row that went changes no size of the rows still there: the room is followed for it here.
+    changed();
+  };
+  watch();
+  return () => {
+    sizes.disconnect();
+    lists.disconnect();
+  };
 }
 
 /** The newest row a turn can be lifted to: the scroller lifts the newest one it finds. */

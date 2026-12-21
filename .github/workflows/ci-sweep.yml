@@ -65,14 +65,14 @@ jobs:
       # To find a run's pull request, and to say so on a contributor's.
       pull-requests: write
     steps:
-      # The default branch's scripts, workflows and budgets, which every run is held to. Without the
-      # files of older commits, so a pull request's .github can be fetched alone.
+      # The default branch's scripts, workflows and budgets, which every run is held to: its tip
+      # alone, whole. A pull request's commit is fetched the same way when its .github is read
+      # (treeAt, scripts/ci-budget.ts). Never a partial clone (scripts/no-partial-clones.test.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
         with: &sweep-checkout
           persist-credentials: false
-          filter: blob:none
       # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
       # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
       # try starts clean, as Buildkite wipes a failed checkout before its retry

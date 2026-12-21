@@ -7,7 +7,6 @@ import { LicenceBanner } from "@/components/layout/licence-banner";
 import { PageArrival } from "@/components/layout/page-arrival";
 import { PlanBanner } from "@/components/layout/plan-banner";
 import { SupportSessionBanner } from "@/components/layout/support-session-banner";
-import { INSET_BESIDE_PANEL } from "@/components/layout/section-panel";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { UpdateBanner } from "@/components/layout/update-banner";
@@ -24,7 +23,6 @@ import {
   sectionHasPanel,
   useOpenSection,
 } from "@/lib/sections";
-import { cn } from "@/lib/utils";
 import { useActiveSkin } from "@/skins/registry";
 
 export const Route = createFileRoute("/_authed/_app")({
@@ -68,26 +66,15 @@ function RouteComponent() {
 function AppFrame() {
   const { section, show } = useOpenSection();
   return (
-    /*
-     * The content sits in a panel inset from the window, on the sidebar's tint, so the sidebar and
-     * the window's edge read as one frame and the page as the thing inside it. Before, the sidebar,
-     * the page and the cards on it were three near-identical whites told apart only by hairlines.
-     *
-     * One viewport, never scrolls: panes scroll inside the panel, which is also what keeps its
-     * rounded corners on screen. A growable shell lets the transcript's scroller size against the
-     * page, grow it, and grow again. Admin and settings use the same panel.
-     */
     <SidebarShell
-      className="h-svh overflow-hidden"
+      className="app-frame h-svh overflow-hidden"
       panel={{
         available: sectionHasPanel(section),
         reveal: () => show(CONVERSATIONS),
       }}
     >
       <AppSidebar />
-      <SidebarInset
-        className={cn("min-h-0 overflow-hidden", INSET_BESIDE_PANEL)}
-      >
+      <SidebarInset className="min-h-0 overflow-hidden">
         <SupportSessionBanner />
         <ConnectionBanner />
         <LeftOrganizationBanner />

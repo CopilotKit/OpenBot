@@ -68,8 +68,9 @@ jobs:
       # liveDraft): the jobs a draft leaves out read it.
       draft: ${{ steps.decide.outputs.draft }}
     steps:
-      # A pull request's history, without file contents; a push's commit and its parent, to tell a
-      # release commit (only the release files' versions) from any other.
+      # A pull request's history, whole; a push's commit and its parent, to tell a release commit
+      # (only the release files' versions) from any other. Never a partial clone
+      # (scripts/no-partial-clones.test.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         continue-on-error: true
@@ -77,7 +78,6 @@ jobs:
           persist-credentials: false
           # Strings, since 0 is falsy and `&& 0 || 1` would always give 1.
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || github.event_name == 'push' && '2' || '1' }}
-          filter: ${{ github.event_name == 'pull_request' && 'blob:none' || '' }}
       # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
       # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
       # try starts clean, as Buildkite wipes a failed checkout before its retry

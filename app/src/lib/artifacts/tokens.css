@@ -30,7 +30,7 @@
   --chart-4: oklch(0.5 0.2 18);
   --chart-5: oklch(0.6 0.2 286);
   --empty-pattern-color: oklch(0.746 0.1268 275.2);
-  --sidebar: oklch(0.911 0.006 272);
+  --sidebar: oklch(0.96 0.004 272);
   --sidebar-foreground: oklch(0.179 0.0108 272);
   --sidebar-primary: oklch(0.179 0.0108 272);
   --sidebar-primary-foreground: oklch(1 0 0);
