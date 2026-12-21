@@ -83,7 +83,7 @@ const fn listed(id: Step, label: &'static str, part: Option<Part>) -> StepInfo {
 /// what each update carries, so it never keeps a list of its own to drift from this one.
 pub const START_STEPS: [StepInfo; 8] = [
     listed(Step::Database, "Starting the database", Some(Part::Runtime)),
-    listed(Step::Intelligence, "Starting Intelligence", None),
+    listed(Step::Intelligence, "Starting the local services", None),
     listed(
         Step::ComputerParts,
         "Getting the Agent Computer ready",

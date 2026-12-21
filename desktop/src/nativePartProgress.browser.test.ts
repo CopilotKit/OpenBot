@@ -24,7 +24,7 @@ type PartProgress = {
 /** Start's steps as the shell lists them (`native_part_progress::START_STEPS`). */
 const START_STEPS = [
   { id: "database", label: "Starting the database", part: "runtime" },
-  { id: "intelligence", label: "Starting Intelligence" },
+  { id: "intelligence", label: "Starting the local services" },
   {
     id: "computer-parts",
     label: "Getting the Agent Computer ready",
