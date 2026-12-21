@@ -1741,6 +1741,7 @@ fn fill_blocking<R: tauri::Runtime>(
     request_id: &str,
 ) -> Result<Filled, Refusal> {
     let Some(vault) = vault(app) else {
+        log_no_helper();
         return Err(Refusal::Unavailable);
     };
     let gate = gate(app);
@@ -1787,6 +1788,7 @@ pub(crate) async fn fill_now<R: tauri::Runtime>(
     request_id: String,
 ) -> Result<Filled, String> {
     if !enabled(&app) {
+        log::info!("[1password] fills from 1Password are turned off, so nothing was filled");
         return Err(Refusal::Unavailable.for_page());
     }
     tauri::async_runtime::spawn_blocking(move || {
@@ -1807,7 +1809,38 @@ pub(crate) async fn fill_now<R: tauri::Runtime>(
         log::error!("[1password] the fill stopped unexpectedly: {error}");
         Err(Refusal::WindowFailed)
     })
-    .map_err(|refusal| refusal.for_page())
+    .map_err(|refusal| told_page(&refusal))
+}
+
+/// The page's sentence for `refusal`. Where it hides a more specific reason, the reason is logged
+/// once: its own sentence, never a value, a title, a website or an account.
+fn told_page(refusal: &Refusal) -> String {
+    let page = refusal.for_page();
+    let reason = match refusal {
+        Refusal::NotChecked(why) => why.said(),
+        _ => refusal.said(),
+    };
+    if reason != page {
+        log::info!("[1password] the page was told only that nothing was filled: {reason}");
+    }
+    page
+}
+
+/// Why this build has no 1Password helper to start (`vault` is None), said in the log, since
+/// neither the page nor a window says it.
+fn log_no_helper() {
+    if option_env!("OPENBOT_ONEPASSWORD_HELPER_SHA256").is_none() {
+        log::warn!("[1password] this build carries no 1Password helper, so nothing was filled");
+        return;
+    }
+    match std::env::current_exe() {
+        Err(error) => log::warn!(
+            "[1password] couldn't find where this app runs from, so its 1Password helper wasn't started: {error}"
+        ),
+        Ok(_) => log::warn!(
+            "[1password] couldn't find the folder of this app's 1Password helper, so it wasn't started"
+        ),
+    }
 }
 
 /// Every picker command answers only the picker window, from the app's own local page: a remote
@@ -2311,6 +2344,82 @@ mod tests {
         assert!(onepassword.helper.get().is_none(), "the helper was created");
         assert!(onepassword.gate.get().is_none(), "the gate was loaded");
         assert_eq!(resume_menu_entry(app.handle()), None);
+    }
+
+    /// Where the page is told only that nothing was filled and no window opens to say why, the log
+    /// keeps the reason: fills turned off, and a build without its 1Password helper (which test
+    /// builds are).
+    #[test]
+    fn the_log_keeps_the_reason_the_page_is_not_told() {
+        if crate::test_support::isolated_process(
+            "desktop_onepassword::tests::the_log_keeps_the_reason_the_page_is_not_told",
+        ) {
+            return;
+        }
+        static LOGGED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+        struct KeepLog;
+        impl log::Log for KeepLog {
+            fn enabled(&self, _: &log::Metadata) -> bool {
+                true
+            }
+            fn log(&self, record: &log::Record) {
+                LOGGED
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(record.args().to_string());
+            }
+            fn flush(&self) {}
+        }
+        log::set_boxed_logger(Box::new(KeepLog)).expect("nothing else logs in this process");
+        log::set_max_level(log::LevelFilter::Info);
+        let app = app();
+        let gate = Arc::new(FillGate::in_memory(SystemTime::now));
+        assert!(app.state::<Shell>().onepassword.gate.set(gate).is_ok());
+        let fill = || {
+            tauri::async_runtime::block_on(fill_now(app.handle().clone(), "r1".into())).map(|_| ())
+        };
+        let logged = || {
+            LOGGED
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+        };
+
+        use_fakes_for_test(
+            app.handle(),
+            Fakes {
+                enabled: Some(false),
+                ..Default::default()
+            },
+        );
+        assert_eq!(fill(), Err(Refusal::NotFilled.said()));
+        let off = logged();
+        assert!(
+            off.iter().any(|line| line.contains("turned off")),
+            "{off:?}"
+        );
+
+        use_fakes_for_test(
+            app.handle(),
+            Fakes {
+                enabled: Some(true),
+                ..Default::default()
+            },
+        );
+        assert_eq!(fill(), Err(Refusal::NotFilled.said()));
+        let no_helper = logged()[off.len()..].to_vec();
+        assert!(
+            no_helper
+                .iter()
+                .any(|line| line.contains("carries no 1Password helper")),
+            "{no_helper:?}"
+        );
+        assert!(
+            no_helper
+                .iter()
+                .any(|line| line.contains(&Refusal::Unavailable.said())),
+            "{no_helper:?}"
+        );
     }
 
     /// The fill that pauses every fill asks for the menus now, and again when the pause ends by
