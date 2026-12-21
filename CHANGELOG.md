@@ -8,6 +8,55 @@ Newest first. `Unreleased` is what is on `main` and not yet tagged.
 
 ## Unreleased
 
+## 1.3.2
+
+**Self-hosting.**
+
+- Shared conversations are offered to the members of the organizations `OPENBOT_TEST_ORGANIZATIONS` names, the same organizations that get Bot admin, unless an organization's admin turns them off. `OPENBOT_SHARED_CONVERSATIONS_PEOPLE` is no longer read: a server that still sets it starts and says once that it is ignored.
+
+**Conversations.**
+
+- While a Bot thinks for a long time, the conversation stays on screen with the line saying what it's doing. It no longer goes blank and flashes back when the app reconnects mid-run.
+- **Refined the sidebar and composer.** The sidebar has a hairline divider, single written questions appear inside the composer, and notification opt-in shares its frame.
+- **Made choices and files easier to scan.** Reply options show a clear selection, the submit action stays visible, and attached documents use less space.
+- **Simplified cards in conversation.** Approvals put details and choices in distinct sections, active work is easier to spot, and reconnect actions sit with the relevant app.
+- **Fixed: a message sent while the Bot was still answering was dropped after a short wait, with "Send it again".** It now waits its turn and goes to the Bot in the order sent. This affected messages from OpenBot Mobile, Slack, Teams, texts and the API.
+- **Fixed: a long conversation could stop with "This conversation filled up again right after OpenBot made room in it" when it hadn't filled up.** Once OpenBot makes room in a conversation, that room holds until the conversation really fills again, for every Bot and model. Routines that run often no longer stop this way either.
+
+**Routines.**
+
+- **Fixed: a routine that runs often no longer slows down, costs more each run or starts failing as its conversation grows.** Each run now starts fresh from the routine's instruction and what you said in its conversation, as Claude Code's scheduled tasks and ChatGPT's standalone tasks do. The conversation still shows every run.
+
+**Bots.**
+
+- A Bot that draws an interface as HTML knows up front that photos from other websites don't show in it, so it shows a photo in the conversation's picture box with Show image instead of drawing an empty grey box.
+- A Bot on the LangGraph (TypeScript) engine no longer turns a large conversation away as busy just after other large runs end. The engine now checks how much memory is really in use before it says it is full.
+- **Fixed: many runs ended with "OpenBot hit an error while sending this conversation to your model provider" when the provider had refused for a reason of its own.** A model the provider doesn't serve, a provider that is down, a model the account can't run on Amazon Bedrock, and a conversation too long for the model now each end with their own reason. When a provider refuses a request for a setting it names, OpenBot mends that and sends once more by itself.
+- A request a model provider refuses as too big, such as one over a free plan's tokens-per-minute limit, is no longer sent again unchanged: the run ends at once with the same message.
+- Every picture a Bot sends its model is at most 512 KB, as in Claude Code. A heavier screenshot, upload or picture is made smaller first, so large pictures no longer fill a conversation as fast.
+
+**OpenBot.**
+
+- Changing a long skill from chat now shows the change as done, with the skill, instead of "Didn't work". Any settings card whose answer is too long to show whole says so beside a done badge, never beside "Didn't work".
+
+**Web app.**
+
+- Shared OpenBot links now show the same artwork as the open.bot homepage.
+
+**Web app and OpenBot Desktop.**
+
+- Review in Needs you takes you to the approval waiting on you and outlines it, even when its conversation is already open. Before, it did nothing over that conversation.
+- Every approval, question and stalled hand-off in Needs you and All tasks now has a button, even when the Bot asked in a run with no conversation to open: Review shows what it would do with Allow and Deny, Answer opens a reply box, and Open goes to the Bot's Activity. Before, those rows had nothing to press.
+
+**OpenBot Desktop.**
+
+- **Fixed: a page a Bot built stayed blank in the artifact viewer on OpenBot Desktop connected to OpenBot Cloud or a team's own servers.** It now shows in Preview and beside Comments. Before, only downloading it worked.
+
+**Running OpenBot.**
+
+- When the memory service is overloaded or out of reach (a 408, 429 or any 5xx, its load balancer's included), OpenBot holds memory back and asks again later, sooner at first and then less often, instead of resending every memory on every pass. Memories stay in OpenBot meanwhile, and nothing is lost.
+- Sending the server `SIGUSR2` writes one heap snapshot to its temporary directory and logs where it went, for diagnosing memory. Nothing else changes.
+
 ## 1.3.1
 
 **OpenBot Desktop.**
