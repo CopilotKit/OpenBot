@@ -428,4 +428,25 @@ describe("the shell's fields", () => {
     expect(fields).toContain("textarea");
     expect(fields).toContain("font-size: 1rem;");
   });
+
+  // The panel draws a hairline between itself and the strip (section-panel.tsx). The shell has no strip.
+  test("the Chats and Bots tabs draw no line down the screen's edge: the panel's divider is off", () => {
+    const divider = rule(
+      'html[data-native-shell] [data-slot="section-panel"]::before {',
+    );
+    expect(divider).toContain("display: none;");
+    // The line this takes off: were the panel to stop drawing it, this rule would be dead.
+    const panel = readFileSync(
+      join(
+        import.meta.dir,
+        "..",
+        "src",
+        "components",
+        "layout",
+        "section-panel.tsx",
+      ),
+      "utf8",
+    );
+    expect(panel).toContain("before:start-0 before:w-(--hairline)");
+  });
 });

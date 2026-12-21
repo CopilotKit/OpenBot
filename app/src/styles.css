@@ -1088,6 +1088,13 @@ html[data-native-shell] [data-slot="combobox-chip-input"]::placeholder {
 html[data-native-shell] [data-slot="section-panel-header"] {
   height: 3.5rem;
 }
+/*
+ * The panel's hairline at its start divides it from the strip beside it. Here no strip is beside it:
+ * the panel is the screen, and the line would be drawn down the screen's edge.
+ */
+html[data-native-shell] [data-slot="section-panel"]::before {
+  display: none;
+}
 html[data-native-shell]
   [data-slot="section-panel-header"]
   [data-slot="button"] {
