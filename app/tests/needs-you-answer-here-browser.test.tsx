@@ -17,6 +17,7 @@ import {
 import { botGrantsBody } from "./bot-grants-api";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { browserBuild } from "./browser-bundle";
+import { expectSettled } from "../../tests/support/settled-read";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
 
@@ -453,23 +454,26 @@ describe.skipIf(!asked)("Everything in Needs you has an answer", () => {
           await sheet(page)
             .getByRole("button", { name: `Answer: ${QUESTION.title}` })
             .waitFor();
-          expect(await deadRows(page)).toEqual([]);
+          await expectSettled(() => deadRows(page)).toEqual([]);
 
           // The stalled hand-off opens its Bot's Activity, where it is picked up.
-          expect(
-            await sheet(page)
-              .getByRole("button", { name: `Open: ${STALLED.title}` })
-              .getAttribute("href"),
-          ).toBe(`/bots/${CHIEF}/activity`);
+          const open = sheet(page).getByRole("button", {
+            name: `Open: ${STALLED.title}`,
+          });
+          await expectSettled(() => open.getAttribute("href")).toBe(
+            `/bots/${CHIEF}/activity`,
+          );
 
           // The approval: Review opens what it would do, whole, and its answers, under the row.
           const reviews = sheet(page).getByRole("button", {
             name: `Review: ${COMMIT.title}`,
           });
-          expect(await reviews.count()).toBe(2);
+          await expectSettled(() => reviews.count()).toBe(2);
           const review = reviews.first();
           await review.click();
-          expect(await review.getAttribute("aria-expanded")).toBe("true");
+          await expectSettled(() => review.getAttribute("aria-expanded")).toBe(
+            "true",
+          );
           const panel = page.locator(
             `[id="${await review.getAttribute("aria-controls")}"]`,
           );
@@ -487,7 +491,7 @@ describe.skipIf(!asked)("Everything in Needs you has an answer", () => {
             `${approvalDecisionPath("commit-1")} ${JSON.stringify({ decision: "allow_once" })}`,
           );
           // Answered in the sheet, the sheet stays open on what is left.
-          expect(await sheet(page).isVisible()).toBe(true);
+          await expectSettled(() => sheet(page).isVisible()).toBe(true);
 
           // The question: Answer opens the box, and the answer reaches the server.
           await sheet(page)
@@ -535,7 +539,9 @@ describe.skipIf(!asked)("Everything in Needs you has an answer", () => {
             name: `Review: ${COMMIT_AGAIN.title}`,
           });
           await review.waitFor({ timeout: 20_000 });
-          expect(await review.getAttribute("aria-expanded")).toBe("true");
+          await expectSettled(() => review.getAttribute("aria-expanded")).toBe(
+            "true",
+          );
           await row.getByLabel("What it would send").waitFor();
           await shoot(page, shot("5-all-tasks"));
           await row.locator("button[data-decision=deny]").click();
