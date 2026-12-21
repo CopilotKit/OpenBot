@@ -65,6 +65,13 @@ const LOCK_WAIT: Duration = Duration::from_secs(30);
 /// Tests wait less, so a fixture download can outlast the wait the way a real one does.
 #[cfg(test)]
 const LOCK_WAIT: Duration = Duration::from_secs(5);
+/// Held by an update check (`refresh`) from its descriptor request until the newer part it fetches
+/// is ready. Start's pick (`cached`) waits for it, so a Start that begins while the check is
+/// fetching a newer part runs on that part, not on the one the check is replacing.
+const REFRESH_LOCK: &str = "refresh.lock";
+/// How long Start's pick waits for an update check. Past it, Start runs on the newest part ready
+/// then, as before, and the check's part waits for the next Start.
+const REFRESH_WAIT: Duration = Duration::from_secs(30 * 60);
 
 /// Test seam type for `BEFORE_RUNTIME_RENAME`.
 #[cfg(test)]
@@ -1137,6 +1144,8 @@ impl PartStore {
         progress: &dyn Progress,
     ) -> Result<Option<ReadyPart>, DeliveryError> {
         self.check_context(ctx)?;
+        // Until the newer part is ready: a Start that picks its part now waits for it (`cached`).
+        let _checking = self.lock_within(REFRESH_LOCK, REFRESH_WAIT)?;
         {
             let _state = self.lock(STATE_LOCK)?;
             let state = self.state()?;
@@ -1168,8 +1177,24 @@ impl PartStore {
 
     /// The newest ready compatible part at or above the floor and not marked failed, with no
     /// network. A damaged one is logged and cleared, and the next is tried.
+    ///
+    /// An update check fetching a newer part (`refresh`, from launch or the schedule) is waited
+    /// for first: Start would otherwise run on the part that check is replacing, and the newer one
+    /// would wait for a restart nobody is asked for.
     pub fn cached(&self, ctx: &VerifyContext) -> Result<Option<ReadyPart>, DeliveryError> {
         self.check_context(ctx)?;
+        if self.try_lock(REFRESH_LOCK)?.is_none() {
+            log::info!(
+                "[native parts] {}: waiting for the update check to finish",
+                self.kind.as_str()
+            );
+            if let Err(error) = self.lock_within(REFRESH_LOCK, REFRESH_WAIT) {
+                log::warn!(
+                    "[native parts] {}: picked without waiting for the update check: {error}",
+                    self.kind.as_str()
+                );
+            }
+        }
         let failed = self
             .active()?
             .map(|record| record.failed)
@@ -1945,9 +1970,13 @@ impl PartStore {
     }
 
     fn lock(&self, name: &str) -> Result<File, DeliveryError> {
+        self.lock_within(name, LOCK_WAIT)
+    }
+
+    fn lock_within(&self, name: &str, wait: Duration) -> Result<File, DeliveryError> {
         require_private_directory(&self.directory)?;
         let lock = open_private(&self.directory.join(name), true)?;
-        let deadline = Instant::now() + LOCK_WAIT;
+        let deadline = Instant::now() + wait;
         loop {
             match lock.try_lock() {
                 Ok(()) => return Ok(lock),

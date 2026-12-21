@@ -1593,6 +1593,117 @@ fn a_download_reports_its_download_check_and_install_to_the_end() {
     let _ = remove_tree(&tls);
 }
 
+/// Holds a download once its first bytes are on disk, until the test lets it go: the update
+/// check's download still running when the person presses Start.
+#[cfg(unix)]
+#[derive(Default)]
+struct HoldOnFirstBytes {
+    holding: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    release: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[cfg(unix)]
+impl Progress for HoldOnFirstBytes {
+    fn bytes(&self, bytes: u64) {
+        use std::sync::atomic::Ordering::SeqCst;
+        if bytes > 0 && !self.holding.swap(true, SeqCst) {
+            while !self.release.load(SeqCst) {
+                // exact-wait: the test releases it within a second
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+}
+
+/// Jordan's install, Dec 21: the launch's update check was still fetching runtime 3 (the one
+/// that serves a Claude plan) when setup's Start picked the runtime to run. Start took runtime 2,
+/// the only one ready yet, and runtime 3 waited for a restart, so OpenBot asked to sign in to
+/// Claude again. Start's pick (`cached`, on its own handle as `part_store` opens one) waits for an
+/// update check that is fetching a newer part, and runs on it.
+#[test]
+#[cfg(unix)]
+fn start_waits_for_the_update_check_fetching_a_newer_part() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let key = key();
+    let public = base64::engine::general_purpose::STANDARD.encode(key.public_key());
+    let tls = private_temp("start-waits-tls");
+    let (origin, root, served) = https_parts_source(&tls);
+    let policy = PartsPolicy::parse(
+        &example_with(|p| {
+            p["keys"] = json!([public]);
+            p["origins"] = json!([ORIGIN, origin]);
+            p["descriptors"] = json!({
+                "runtime": format!("{origin}/runtime/descriptor.json"),
+                "guest": format!("{origin}/guest/descriptor.json"),
+            });
+            p["proof_root_ca"] = root.into();
+        }),
+        MAC,
+    )
+    .unwrap();
+    let fixture = Fixture::with("start-waits", PartKind::Runtime, key, policy);
+    let (two, two_manifest) = fixture.version("two");
+    let running = fixture.install(2, &two, &two_manifest).unwrap();
+    fixture.store.switch(&running).unwrap();
+    // The feed now names runtime 3.
+    let (three, three_manifest) = fixture.version("three");
+    let asset = sha(&three);
+    let mut payload = runtime_payload(3, &three_manifest, &asset, three.len() as u64);
+    payload["asset"]["uri"] = format!("{origin}/objects/{asset}.tar.zst").into();
+    {
+        let mut served = served.lock().unwrap();
+        served.insert(
+            "/runtime/descriptor.json".into(),
+            http_ok(&signed(&fixture.key, &payload)),
+        );
+        served.insert(format!("/objects/{asset}.tar.zst"), http_ok(&three));
+    }
+    let open = {
+        let (parts, policy) = (fixture.base.join("parts"), fixture.policy.clone());
+        move || {
+            PartStore::open(&parts, PartKind::Runtime, &policy, policy.client().unwrap()).unwrap()
+        }
+    };
+    // The launch's update check, on its own thread, held mid-download.
+    let hold = HoldOnFirstBytes::default();
+    let (holding, release) = (hold.holding.clone(), hold.release.clone());
+    let check = std::thread::spawn({
+        let open = open.clone();
+        move || {
+            open()
+                .refresh(&VERIFY, &hold)
+                .map(|ready| ready.map(|part| part.sequence))
+        }
+    });
+    let began = Instant::now();
+    while !holding.load(SeqCst) {
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "the update check never began its download"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // Start picks its runtime while the download runs.
+    let start =
+        std::thread::spawn(move || open().cached(&VERIFY).map(|part| part.map(|p| p.sequence)));
+    std::thread::sleep(Duration::from_millis(500));
+    release.store(true, SeqCst);
+    let picked = start.join().unwrap();
+    let refreshed = check.join().unwrap();
+    println!("update check: {refreshed:?}; Start picked: {picked:?}");
+    assert_eq!(
+        refreshed.unwrap(),
+        Some(3),
+        "the update check made runtime 3 ready"
+    );
+    assert_eq!(
+        picked.unwrap(),
+        Some(3),
+        "Start ran on the older runtime while the update check was fetching runtime 3"
+    );
+    let _ = remove_tree(&tls);
+}
+
 /// When the source is reachable but its descriptor cannot be used (it needs a newer Desktop, or
 /// it answers with a redirect), a good older ready part is still used, as when it is offline.
 #[test]
