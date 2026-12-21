@@ -51,7 +51,7 @@ const FIXTURES = {
   pictures: {
     script: () => picturesScript,
     heading: "Diagram pictures",
-    rects: 25,
+    rects: 29,
   },
 };
 
@@ -262,7 +262,26 @@ describe.skipIf(!asked)("a Bot's SVG reaches nothing past itself", () => {
  * function that names a picture stays only when all of it can be read as ours.
  */
 describe.skipIf(!asked)("a Bot's SVG names only pictures of ours", () => {
-  for (const engine of engines)
+  for (const engine of engines) {
+    test(`nothing the filter of before would take out is left in any form, in ${engine}`, async () => {
+      const { page, errors } = await open(engine, "pictures");
+      try {
+        // Nothing the filter of before would have taken out is left in any form's CSS.
+        const floor = await page.evaluate(() => {
+          const { written, left } = window as unknown as {
+            written: number;
+            left: string[];
+          };
+          return { written, left };
+        });
+        expect(floor.written).toBeGreaterThan(100);
+        expect(floor.left).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
     test(`a picture named through a custom property loads nothing, and ours draw, in ${engine}`, async () => {
       const { page, outside, ours, errors } = await open(engine, "pictures");
       try {
@@ -298,4 +317,5 @@ describe.skipIf(!asked)("a Bot's SVG names only pictures of ours", () => {
         await page.close();
       }
     }, 60_000);
+  }
 });
