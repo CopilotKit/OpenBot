@@ -257,6 +257,14 @@ describe.skipIf(!asked)("native part progress on the setup screens", () => {
         await nothingHeardYet(page);
         await send(page, { step: "database", state: "active" });
         expect(await startRows(page)).toEqual(startAt(0));
+        // Jordan saw "Starting the local services…" above the list while the database row was
+        // the one in progress: once a step is heard, its row says what starts, and no line over
+        // the list names another step.
+        expect(
+          await page
+            .getByText("Starting the local services…", { exact: true })
+            .count(),
+        ).toBe(0);
         await send(page, { step: "intelligence", state: "active" });
         expect(await startRows(page)).toEqual(startAt(1));
 

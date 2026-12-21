@@ -254,7 +254,10 @@ export function NativeStartSteps({ waiting }: { waiting: string }) {
   });
   return (
     <div className="native-start">
-      <StatusLine working={heard.at === -1}>{waiting}</StatusLine>
+      {/* Only until Start names its first step. The line is fixed ("Starting the local
+          services…"), so kept above the list it named another step than the one in progress:
+          a tester saw it over "Starting the database". The rows say what starts. */}
+      {heard.at === -1 && <StatusLine>{waiting}</StatusLine>}
       <SetupProgress steps={rows} label="Starting OpenBot" />
     </div>
   );
