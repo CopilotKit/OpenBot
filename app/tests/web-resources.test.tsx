@@ -167,6 +167,26 @@ describe("CSS loads nothing from another host", () => {
     ).toBe('--x:"\n;mask: none ;--y:"');
   });
 
+  test("line breaks are read as the browser reads them, each as one", () => {
+    for (const line of ["\n", "\r", "\f", "\r\n"]) {
+      const start = `--u:"https://a.example/x";--x:"\\${line}";background:`;
+      const read = `--u:"https://a.example/x";--x:"\\\n";background:`;
+      for (const value of [
+        "image-set(var(--u) 1x)",
+        'url("https://a.example/x',
+      ])
+        expect(cssWithoutOutsideLoads(start + value, own)).toBe(
+          `${read} none `,
+        );
+    }
+  });
+
+  test("a diagram's source with Windows line breaks holds nothing back", () => {
+    expect(
+      mermaidWithoutOutsideLoads("graph TD\r\nA-->B\r\nstyle A fill:red\r\n"),
+    ).toEqual({ source: "graph TD\nA-->B\nstyle A fill:red\n", held: 0 });
+  });
+
   test("a url() the browser reads as broken is written as none", () => {
     for (const css of [
       "fill:url(/a'b)",
@@ -253,6 +273,7 @@ describe("CSS loads nothing from another host", () => {
   test("styles the filter of before kept are kept", () => {
     for (const css of [
       "background-image:image-set(url(/a.png) min(1x, 2x))",
+      "background-image:image-set('/a.png' max(1x, 2x), url(#g) clamp(1x, 2x, 3x))",
       "background-image:image-set(linear-gradient(light-dark(red, blue), blue) 1x)",
       "background:url('/a (1).png')",
       "background:url(\"data:image/svg+xml,<svg fill='url(#a)'/>\") no-repeat",

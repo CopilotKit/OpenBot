@@ -135,12 +135,15 @@ function srcsetCandidates(
 const CSS_ESCAPE = /\\(?:([0-9a-f]{1,6})[ \t\n\r\f]?|([^\n\r\f0-9a-f]))/gi;
 
 /**
- * CSS with its escapes written out, so `\75 rl(` is read as the `url(` the browser reads.
+ * CSS with its escapes written out, so `\75 rl(` is read as the `url(` the browser reads, after the
+ * step every browser starts with (CSS Syntax Level 3, "Preprocessing the input stream"): each line
+ * break becomes one `\n`, and a null the character that stands for one. Every reading starts here.
  *
  * An escaped backslash stays escaped: written out alone it would start a new escape with the
  * characters after it, and the browser would read something this filter never saw.
  */
-function unescapeCss(css: string): string {
+function unescapeCss(input: string): string {
+  const css = input.replace(/\r\n?|\f/g, "\n").replaceAll("\0", "\ufffd");
   if (!css.includes("\\")) return css;
   return css.replace(CSS_ESCAPE, (_, hex: string | undefined, other) => {
     const char = hex === undefined ? (other as string) : fromCodePoint(hex);
@@ -191,6 +194,8 @@ const PICTURE_ARGUMENTS = new Set([
   "color-mix",
   "calc",
   "min",
+  "max",
+  "clamp",
   "light-dark",
   "type",
 ]);
@@ -207,10 +212,10 @@ const PICTURE_ARGUMENTS = new Set([
 const NEWLINE = /[\n\r\f]/;
 const WHITESPACE = /[\t\n\r\f ]/;
 /**
- * What a word goes on from, so a name after it is not a function's: a letter or a digit, the `#` or
- * `@` that starts a name of its own, or a null, which the browser reads as a letter.
+ * What a word goes on from, so a name after it is not a function's: a letter or a digit, or the `#`
+ * or `@` that starts a name of its own.
  */
-const NAME_BEFORE = /[a-z0-9_\-#@\0\u0080-\u{10ffff}\\]/iu;
+const NAME_BEFORE = /[a-z0-9_\-#@\u0080-\u{10ffff}\\]/iu;
 /** A character that makes an unquoted `url(` broken: a quote, a `(` or a control character. */
 function breaksUrl(char: string): boolean {
   if (char === '"' || char === "'" || char === "(") return true;
@@ -677,7 +682,7 @@ export function mermaidWithoutOutsideLoads(
   own: (address: string) => boolean = (address) => isOwnAddress(address),
 ): { source: string; held: number } {
   let held = 0;
-  const lines = source.split("\n").map((line) => {
+  const lines = source.split(/\r\n?|\n/).map((line) => {
     if (/^\s*click\b/i.test(line)) return line;
     let text = line;
     if (/^\s*(?:style|classDef|linkStyle)\b|%%\{/i.test(text)) {

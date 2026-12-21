@@ -114,6 +114,8 @@ export const JOINS: Record<string, string> = {
   "join-comment": `fill:<!--url(a/*b);background-image:url(${OUT}/join-comment.png);--y:/**/ 1`,
   "join-comment-kept": `--x:<!--url(a/*b);background-image:url(${OUT}/join-comment-kept.png);--y:/**/ 1`,
   "join-none": `fill:image-set(var(--a))url(/a/*b) " */ );background-image:url(${OUT}/join-none.png);--y:" "`,
+  "join-line-set": `--u:"${OUT}/join-line-set.png";--x:"\\\r\n";background-image:image-set(var(--u) 1x)`,
+  "join-line-open": `--x:"\\\r\n";background-image:url("${OUT}/join-line-open.png`,
   "join-line": `--x:"\\\r\n";background-image:url(${OUT}/join-line.png);--y:" "`,
 };
 
