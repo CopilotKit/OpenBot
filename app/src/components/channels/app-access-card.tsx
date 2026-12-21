@@ -288,7 +288,7 @@ function LiveAppAccessCard({
 
   return (
     <Item
-      className="my-2 max-w-2xl gap-2.5 rounded-xl border-t-border-lit bg-card px-3 py-2.5"
+      className="my-2 max-w-2xl gap-x-3 gap-y-2.5 rounded-xl border-t-border-lit bg-card px-3 py-2.5"
       data-app-access={prompt.serverId}
       data-state={access?.state}
       size="sm"
@@ -302,7 +302,8 @@ function LiveAppAccessCard({
         {sentence}
       </ItemContent>
       {action ? (
-        <ItemActions className="ml-auto min-w-0 max-w-full flex-wrap justify-end">
+        // The open note takes its own row and aligns with the text after the mark and gap.
+        <ItemActions className="ml-auto min-w-0 max-w-full flex-wrap justify-end has-data-[slot=request-note]:basis-full">
           {action}
         </ItemActions>
       ) : null}
