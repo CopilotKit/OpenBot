@@ -562,8 +562,10 @@ impl Control {
                     && frame["features"]
                         .as_array()
                         .is_some_and(|features| features.iter().any(|feature| feature == "run"));
-                if !state.greeting && state.hello.is_some() {
-                    // Unsolicited: the agent restarted, and what it was running is gone.
+                // FOUND ON A MAC: the agent's hello at its start and its answer to Desktop's
+                // hello can both arrive, so a second hello with nothing in flight is not a
+                // restart. One while operations run is: what it was running is gone.
+                if !state.greeting && state.hello.is_some() && !state.in_flight.is_empty() {
                     log::warn!("[host access] the folder-share agent restarted");
                     let lost: Vec<String> = state.in_flight.iter().cloned().collect();
                     for id in lost {

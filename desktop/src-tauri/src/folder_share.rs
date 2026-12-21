@@ -213,6 +213,19 @@ fn is_kind(stat: &libc::stat, kind: libc::mode_t) -> bool {
     stat.st_mode & libc::S_IFMT == kind
 }
 
+/// The mode the guest sees: the node's type, and its owner's permissions for everyone.
+///
+/// FOUND ON A MAC: the guest kernel checks permissions itself (`access=user`), on attributes it
+/// caches from the mount's own attach as root, so a 0755 folder read as root's and the sandbox
+/// user could not write a writable grant. Inside the guest the sandbox user is the only one who
+/// sees the share, and what the grant allows is decided here, on the host (a read-only grant
+/// refuses every change, and the host's own permissions still apply to this process), so the
+/// guest is shown the owner's permissions for all. Set-id and sticky bits are not shown.
+fn shown_mode(mode: u32) -> u32 {
+    let owner = (mode >> 6) & 0o7;
+    (mode & libc::S_IFMT as u32) | (owner << 6) | (owner << 3) | owner
+}
+
 /// Where a fid is: the root itself, or a name in an open directory of the folder.
 #[derive(Clone)]
 enum Place {
@@ -506,7 +519,7 @@ impl Session<'_> {
         let qid = Qid::of(&stat);
         reply.u64(dotl::GETATTR_BASIC);
         reply.qid(qid);
-        reply.u32(stat.st_mode as u32);
+        reply.u32(shown_mode(stat.st_mode as u32));
         reply.u32(fid.owner.0);
         reply.u32(fid.owner.1);
         reply.u64(stat.st_nlink as u64);
@@ -1317,6 +1330,21 @@ mod tests {
             &attributes[8 + 13 + 4..8 + 13 + 12],
             [232, 3, 0, 0, 232, 3, 0, 0]
         );
+        // And its owner's permissions are shown for everyone: the guest kernel checks them on
+        // attributes it may have cached from root's attach.
+        fs::set_permissions(
+            folders.granted.join("sub/inner.txt"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o600),
+        )
+        .unwrap();
+        let attributes = guest
+            .expect(t::TGETATTR, |m| {
+                m.u32(3);
+                m.u64(dotl::GETATTR_BASIC);
+            })
+            .unwrap();
+        let mode = u32::from_le_bytes(attributes[8 + 13..8 + 13 + 4].try_into().unwrap());
+        assert_eq!(mode, libc::S_IFREG as u32 | 0o666);
     }
 
     /// `..`, absolute names and names with a slash never leave the root, from the root or below.

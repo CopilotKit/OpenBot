@@ -666,10 +666,11 @@ fn folder_probe(shell: &Shell, folder: &Path) -> Result<(), Problem> {
             script,
         };
         let created = guest.create(&config, &job);
-        let plugged = qtree(&ports)?.contains("openbot-vnext.share.");
+        // A failed check counts against the step but never skips the removal below.
+        let plugged = qtree(&ports).is_ok_and(|tree| tree.contains("openbot-vnext.share."));
         let ran = created.and_then(|()| guest.run(&config, &job_name, stdin));
         let removed = guest.remove(&job_name);
-        let after = qtree(&ports)?.contains("openbot-vnext.share.");
+        let after = qtree(&ports).map_or(true, |tree| tree.contains("openbot-vnext.share."));
         let left = guest.verify_none_left("probe");
         let (exit_code, output) = match &ran {
             Ok(ran) => (

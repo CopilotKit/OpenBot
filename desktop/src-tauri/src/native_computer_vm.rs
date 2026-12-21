@@ -1347,7 +1347,9 @@ impl Qmp {
 
     fn read(&mut self) -> io::Result<Value> {
         let mut frame = Vec::new();
-        (&mut self.0).take(16_384).read_until(b'\n', &mut frame)?;
+        // FOUND ON A MAC: `info qtree` of a running guest (the folder share's check) is larger
+        // than 16 KiB. Still bounded.
+        (&mut self.0).take(1 << 20).read_until(b'\n', &mut frame)?;
         if frame.last() != Some(&b'\n') {
             return Err(io::Error::other(
                 "Incomplete managed Computer monitor response.",
