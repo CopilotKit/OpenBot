@@ -2,13 +2,14 @@ import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { AppSidebar } from "@/components/app-sidebar/app-sidebar";
 import { NeedsYouPanel } from "@/components/chief-of-staff/needs-you-panel";
 import { ImportReminderBanner } from "@/components/imports/import-reminder";
+import { ItemDialog } from "@/components/items/item-page";
 import { ConnectionBanner } from "@/components/layout/connection-banner";
 import { LicenceBanner } from "@/components/layout/licence-banner";
 import { PageArrival } from "@/components/layout/page-arrival";
 import { PlanBanner } from "@/components/layout/plan-banner";
-import { SupportSessionBanner } from "@/components/layout/support-session-banner";
 import { SelfHostBanner } from "@/components/layout/self-host-banner";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
+import { SupportSessionBanner } from "@/components/layout/support-session-banner";
 import { UpdateBanner } from "@/components/layout/update-banner";
 import { MovedAppsBanner } from "@/components/moves/moved-apps-notice";
 import { MovedBotKeysBanner } from "@/components/moves/moved-bot-keys-notice";
@@ -97,6 +98,8 @@ function AppFrame() {
             </PageArrival>
           </div>
           <NeedsYouPanel />
+          {/* Something a Bot found, opened from wherever it is listed (`openItemDialog`). */}
+          <ItemDialog />
         </div>
       </SidebarInset>
     </SidebarShell>

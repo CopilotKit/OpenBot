@@ -97,18 +97,21 @@ export function SuggestionRow({
     <BoardRow
       actions={
         <>
-          <Button
-            disabled={act.isPending}
-            onClick={() => {
-              // Bots can't run until a card is added: the dialog says why, in place of a run.
-              if (stopIfNeedsCard()) return;
-              act.mutate({ id: suggestion.id, action: "start" });
-            }}
-            size="sm"
-            variant="outline"
-          >
-            {pressed === "start" ? "Starting…" : "Work on it"}
-          </Button>
+          {/* Where its words open its dialog, they are the way in: no second one (tasks-tab.tsx). */}
+          {itemPages && suggestion.status === "open" ? null : (
+            <Button
+              disabled={act.isPending}
+              onClick={() => {
+                // Bots can't run until a card is added: the dialog says why, in place of a run.
+                if (stopIfNeedsCard()) return;
+                act.mutate({ id: suggestion.id, action: "start" });
+              }}
+              size="sm"
+              variant="outline"
+            >
+              {pressed === "start" ? "Starting…" : "Work on it"}
+            </Button>
+          )}
           <ItemFeedback
             disabled={act.isPending}
             give={give}

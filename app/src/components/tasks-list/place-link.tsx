@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { ComponentProps, ReactNode } from "react";
 import { showInChat } from "@/lib/channels/show-in-chat";
+import { openItemDialog } from "@/lib/item-dialog";
 import type { EntryPlace } from "@/lib/tasks-list/place";
 
 /** A press the browser opens in another tab or window: a modifier held, or not the main button. */
@@ -80,15 +81,25 @@ export function PlaceLink({
         </a>
       );
     case "item":
+      /*
+       * Opens the item in its dialog over this screen (Guido, 2026-12-21). Still a link to its own
+       * page, so a press that opens a new tab gets the page, and a sheet it sits in closes as it
+       * does for any link (`closeOnGoing`).
+       */
       return (
-        <Link
+        <a
           {...props}
-          onClick={onClick}
-          params={{ itemId: place.itemId }}
-          to="/items/$itemId"
+          data-opens-item=""
+          href={`/items/${encodeURIComponent(place.itemId)}`}
+          onClick={(event) => {
+            onClick?.(event);
+            if (event.defaultPrevented || isNewTabPress(event)) return;
+            event.preventDefault();
+            openItemDialog(place.itemId);
+          }}
         >
           {children}
-        </Link>
+        </a>
       );
     case "answer":
       return (
