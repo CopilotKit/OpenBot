@@ -223,11 +223,18 @@ test("a Bot's question waits in the group, and answering it there clears the bad
   const composer = () =>
     view.container.querySelector('form[data-slot="composer"]');
   const box = await view.findByRole("textbox", { name: "Type your answer" });
+  expect(
+    box
+      .closest('form[data-slot="composer"]')
+      ?.querySelector(
+        'section[aria-label="Errand Helper is waiting on your answer"]',
+      ),
+  ).toBeTruthy();
   expect(composer()?.textContent).toContain("Type your answer…");
   expect(composer()?.textContent).not.toContain("Ask anything");
 
   await user.type(box, ANSWER);
-  await user.click(view.getByRole("button", { name: "Send message" }));
+  await user.click(view.getByRole("button", { name: "Send answer" }));
 
   // What they sent is the answer to the question, not a new message to every Bot.
   await waitFor(() => expect(answers).toEqual([{ response: ANSWER }]));

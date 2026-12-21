@@ -2091,7 +2091,7 @@ export function WorkingNow({ steps }: { steps: readonly StepDetails[] }) {
   return (
     <ol
       aria-label="Working now"
-      className="space-y-1 pl-5 text-xs text-muted-foreground"
+      className="ml-5 space-y-1 border-border border-l pl-2.5 text-xs text-muted-foreground"
     >
       {steps.map((step) =>
         step.kind === "subtask" ? (

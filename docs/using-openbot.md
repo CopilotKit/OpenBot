@@ -57,6 +57,9 @@ outside a box, and your words go into the message box, from the first letter. Ke
 or Alt still do their own thing, and so do Tab, Enter, Space and the arrows, and anything typed in a
 dialog or a menu stays there.
 
+Once you send a message, the composer may offer notifications for when a Bot finishes or needs
+your approval. Press **Enable** to turn them on, or **Dismiss notifications** to close the offer.
+
 In the team edition, **Explore Bots** under the box shows up to four Bots shared with you. Press one
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
 

@@ -26,6 +26,7 @@ import {
   askedSinceLastMessage,
   conversationQuestion,
   QuestionNotice,
+  questionUsesComposer,
   shownAnswer,
   useConversationQuestion,
 } from "@/components/approvals/question-notice";
@@ -33,7 +34,10 @@ import { BotKeyRefusedNotice } from "@/components/channels/bot-key-refused-notic
 import { CanvasContext, CanvasHost } from "@/components/channels/canvas";
 import { ChannelWorkRows } from "@/components/channels/channel-work";
 import { attachmentModality } from "@/components/channels/chat-messages";
-import { toAgentOptions } from "@/components/channels/composer";
+import {
+  type ComposerDraft,
+  toAgentOptions,
+} from "@/components/channels/composer";
 import {
   BotSwitcher,
   useMayChangeBot,
@@ -4260,6 +4264,8 @@ export function ChannelChat({
    * race.
    */
   const question = useConversationQuestion(channel.id, channel.threadId);
+  const acceptsAnswer = (draft: ComposerDraft) =>
+    draft.attachments.length === 0 && draft.commandIds.length === 0;
   /*
    * The question a message sent now answers. The inbox above is polled, so a person who answers the
    * moment the Bot asks can be ahead of it: their answer went as a plain message, the question stayed
@@ -4514,6 +4520,18 @@ export function ChannelChat({
    * was kept from last time. Either is drawn as described above, with nothing in it that adds a turn.
    */
   const copyShown = earlyShown || shown.fromKept;
+  const inlineQuestion = question && questionUsesComposer(question);
+  const questionNotice =
+    question && channel.active ? (
+      <QuestionNotice
+        key={question.id}
+        avatarSeed={botSeed}
+        botName={botName}
+        disabled={copyShown}
+        onAnswered={answerTo}
+        question={question}
+      />
+    ) : undefined;
   // A turn going, as `pending` below counts one: what is on screen is not kept on leaving.
   workingRef.current =
     agent.isRunning ||
@@ -4898,17 +4916,12 @@ export function ChannelChat({
               transcript.map(shownAnswer),
               voiceArchive.entries,
             )}
-            attached={
-              question && channel.active ? (
-                <QuestionNotice
-                  avatarSeed={botSeed}
-                  botName={botName}
-                  disabled={copyShown}
-                  onAnswered={answerTo}
-                  question={question}
-                />
-              ) : undefined
+            answerPrompt={
+              inlineQuestion && questionNotice
+                ? { content: questionNotice, acceptsDraft: acceptsAnswer }
+                : undefined
             }
+            attached={inlineQuestion ? undefined : questionNotice}
             // While it waits, what is sent next answers it (`onSubmit`), and the box says so.
             {...(question && channel.active
               ? { composerPrompt: ANSWER_PROMPT }
@@ -5013,10 +5026,9 @@ export function ChannelChat({
               // An answer is words only: a draft carrying files or a `/` skill is sent as a turn. The
               // skill stays at the start of the words as `/<command>`, where the server finds it and
               // gives the Bot its instructions (the server).
-              const asked =
-                draft.attachments.length === 0 && draft.commandIds.length === 0
-                  ? await waitingQuestion()
-                  : undefined;
+              const asked = acceptsAnswer(draft)
+                ? await waitingQuestion()
+                : undefined;
               if (asked) {
                 await answerTo(draft.text, asked);
                 return;
