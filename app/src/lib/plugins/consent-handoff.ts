@@ -157,7 +157,7 @@ export function consentHandoffWords(handoff: {
   ];
   if (signIn === "Slack")
     paragraphs.push(
-      "Slack may also say “Connector not approved by Slack”. That's Slack's note about Composio's connector, and it's expected.",
+      "Slack may also say “App not approved by Slack”. That's Slack's note about Composio's app, and it's expected.",
     );
   paragraphs.push(`You can disconnect ${app} any time in Connectors.`);
   return {
