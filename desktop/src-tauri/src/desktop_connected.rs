@@ -1726,7 +1726,7 @@ fn end_window_session<R: tauri::Runtime>(
 /// A debug build run by an end-to-end test (`OPENBOT_DESKTOP_TEST_BROWSER`) writes each address
 /// to that file instead, for the test to open as the person's browser would. A release binary never
 /// reads the variable.
-fn open_in_browser(address: &str) -> Result<(), String> {
+pub(crate) fn open_in_browser(address: &str) -> Result<(), String> {
     #[cfg(debug_assertions)]
     if let Some(file) = std::env::var_os("OPENBOT_DESKTOP_TEST_BROWSER") {
         use std::io::Write;

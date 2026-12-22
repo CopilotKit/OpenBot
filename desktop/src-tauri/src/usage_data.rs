@@ -15,14 +15,19 @@ pub const FILE: &str = "usage-data.json";
 /// Turned off in Settings, for this launch. Read by every CLI call.
 static OFF: AtomicBool = AtomicBool::new(false);
 
-/// Whether this installation shares usage data, as Settings last saved it. Sharing is the default,
-/// and a record that cannot be read leaves it as it was saved last: on.
+/// Whether this installation shares usage data, as Settings last saved it. Sharing is the default
+/// when nothing was saved. A record that is there but can't be read, or doesn't say `share` as
+/// `true` or `false`, is off: the person may have turned sharing off, and Settings shows it off
+/// until they turn it on again, which saves it afresh.
 pub fn saved(directory: &Path) -> bool {
-    std::fs::read_to_string(directory.join(FILE))
-        .ok()
-        .and_then(|record| serde_json::from_str::<serde_json::Value>(&record).ok())
-        .and_then(|record| record.get("share")?.as_bool())
-        .unwrap_or(true)
+    match std::fs::read_to_string(directory.join(FILE)) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+        Err(_) => false,
+        Ok(record) => serde_json::from_str::<serde_json::Value>(&record)
+            .ok()
+            .and_then(|record| record.get("share")?.as_bool())
+            .unwrap_or(false),
+    }
 }
 
 /// Keep the choice for the next launch. `set_off` applies it to this one.
@@ -56,8 +61,30 @@ mod tests {
         assert!(!saved(&directory));
         save(&directory, true).unwrap();
         assert!(saved(&directory));
-        std::fs::write(directory.join(FILE), "not json").unwrap();
-        assert!(saved(&directory));
-        let _ = std::fs::remove_dir_all(directory);
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    /// A saved choice that can't be read or parsed counts as off, never as the default: the person
+    /// may have turned sharing off. Only a missing record is the default, on.
+    #[test]
+    fn a_choice_that_cannot_be_read_is_off() {
+        let directory = crate::test_support::temp_root("usage-data-unreadable");
+        let file = directory.join(FILE);
+        std::fs::create_dir_all(&directory).unwrap();
+        for record in [
+            "not json",
+            "",
+            "{\"share\": fal",
+            "{}",
+            "{\"share\": \"no\"}",
+        ] {
+            std::fs::write(&file, record).unwrap();
+            assert!(!saved(&directory), "{record:?}");
+        }
+        std::fs::remove_file(&file).unwrap();
+        assert!(saved(&directory), "missing");
+        std::fs::create_dir(&file).unwrap();
+        assert!(!saved(&directory), "can't be read");
+        let _ = std::fs::remove_dir_all(&directory);
     }
 }
