@@ -820,6 +820,43 @@ out, the bar waits until it's done.
 In OpenBot Desktop, when the app itself has an update, its own bar shows instead. Its **Update and
 restart** brings the new version of both.
 
+## When your company's OpenBot license ends
+
+An OpenBot your company runs itself works under a license with an end date, a trial or a paid one.
+Only its admins are told about it. OpenBot Cloud has no license to renew, and OpenBot Desktop renews
+its own (below).
+
+**See when it ends.** Open **Admin settings**, then **License**. It says whether you're on a trial or
+a paid license, the day it ends and how many days are left. A bar at the top of OpenBot says the same:
+every day on a trial, and on a paid license from two weeks before the end, or from 30 days before
+where it was issued for more than 90 days. A paid license that's renewed before then never shows it.
+Close the bar with its **×** and it stays closed for the rest of the day, for you only.
+
+**What happens at the end.** OpenBot keeps running. It won't start again after its next restart until
+a new key is in, so put one in before then. Nothing is lost if you're late.
+
+**Ask for more time.** Press **Ask for more time** in the bar or on the License page, add a message if
+you want to, and press **Send request**. It sends your name and email address to OpenBot by
+CopilotKit, which answers you by email. Your license stays as it is until you put in the new key. If
+the request can't be sent, OpenBot says who to write to instead.
+
+**Put in a new key.** The License page has the steps, with each command to copy:
+
+1. Get the key with `npx --yes copilotkit@latest license --print`, or from
+   [the license key page](https://dashboard.operations.copilotkit.ai/openbot/license) in your browser,
+   or use the key you were sent.
+2. Replace `licenseToken` in `~/openbot-secrets.yaml` with it. It takes only the key, the part after
+   `COPILOTKIT_LICENSE_TOKEN=`.
+3. Upgrade OpenBot with the same `helm upgrade` you installed it with, keeping the version you run
+   now, so only the key changes. OpenBot restarts with the new key.
+
+The install guide has these steps in full:
+[When the trial is ending](https://open.bot/resources/enterprise-agent-guide#when-the-trial-is-ending).
+
+**Ask your Bot.** An admin can ask any Bot "when does our license run out?" or "ask for more time on
+our license". The request asks you first, with exactly what is sent. A Bot can't do either for anybody
+who isn't an admin, and says so.
+
 ## When OpenBot Desktop's license can't renew
 
 OpenBot Desktop, running on your computer, uses a free license that lasts 30 days. Two weeks before

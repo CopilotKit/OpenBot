@@ -288,6 +288,34 @@ test("an owner giving their Bot an app, and taking it back, reads as that", asyn
 });
 
 /*
+ * An admin asking for more time on the license. The row is a configuration row, and it changes
+ * nothing: sent, it must not read as a setting changed, and not sent, it must not read as sent.
+ */
+test("a request for more time on the license reads as that, sent or not", async () => {
+  const asked = (
+    id: string,
+    minute: number,
+    came: Record<string, unknown>,
+  ) => ({
+    ...row(id, minute, "configuration.changed", "licence", {}, "default"),
+    payload: { change: "licence_extension_requested", ...came },
+  });
+  const view = await renderAs("team", [
+    asked("l1", 41, { sent: true }),
+    asked("l2", 40, { sent: false, outcome: "failed" }),
+  ]);
+  expect(whats(view.container).map((line) => line.textContent)).toEqual([
+    "Ask for more time on the license",
+    "Ask for more time on the license",
+  ]);
+  expect(
+    [...view.container.querySelectorAll("tbody [data-column=decision]")].map(
+      (cell) => cell.textContent,
+    ),
+  ).toEqual(["Sent", "Did not happen"]);
+});
+
+/*
  * Only an admin can share a Bot that runs on its own server with everyone. A member's attempt is
  * refused, and the row reads as what they asked for, drawn as blocked.
  */

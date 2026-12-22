@@ -130,6 +130,13 @@ starting, and refuses to start when the key is missing or refused, or the addres
 Each refusal is one sentence that names the variable to fix. It then refuses an Intelligence older
 than 0.16.0-rc.12, which lacks operations the server calls.
 
+A license ends on the day it names. The server keeps running past it and refuses to start after its
+next restart, so OpenBot tells its admins before then, with a way to ask for more time and the steps
+to put in a new key:
+[When your company's OpenBot license ends](using-openbot.md#when-your-companys-openbot-license-ends).
+Where you set `COPILOTKIT_LICENSE_TOKEN` yourself, as with Docker Compose, replace its value and
+restart OpenBot.
+
 `COMPUTER_TOKEN` is generated at start if you do not set one. Both processes that need it are inside
 the container, so there is nothing to share it with.
 
