@@ -32,6 +32,8 @@ const KEEPS_BUN_BUILD: Record<string, string> = {
     "it builds the artifact page runtime as one classic script (`iife`), inlined in a sandboxed page",
   "artifact-page-stays-in-frame-browser.test.ts":
     "it builds the artifact page runtime as one classic script (`iife`), inlined in a sandboxed page",
+  "bot-page-focus-browser.test.tsx":
+    "it builds the artifact page runtime as one classic script (`iife`), inlined in a sandboxed page",
   "artifact-page-storage-browser.test.ts":
     "it builds the artifact page runtime as one classic script (`iife`), inlined in a sandboxed page",
 };
