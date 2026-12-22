@@ -479,6 +479,12 @@ export const GetDeploymentResponse = zod
       .describe(
         "Whether this OpenBot looks for newer releases of itself and tells its administrators when one is out (getOpenBotUpdate). Only an OpenBot a company runs itself does: never OpenBot Cloud, which is kept up to date for its people, nor the OpenBot that OpenBot Desktop runs, which updates with the app. False where whoever runs it turned the check off (OPENBOT_UPDATE_CHECK=off), as an installation with no way out to the internet does. Absent from a server older than it: a client then asks nothing and shows nothing.",
       ),
+    licenceStatus: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether this OpenBot runs on a licence its administrators can read the kind and the end of (getLicence). Never on OpenBot Cloud, which has none. Absent from a server older than it: a client then asks nothing and shows nothing.",
+      ),
     usagePixel: zod
       .boolean()
       .optional()
