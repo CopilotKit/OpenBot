@@ -82,10 +82,11 @@ export type ConversationServer = {
   firstRunInCreate: (on: boolean) => void;
   /**
    * From here on, the runtime streams each run on its own request (`mode: "sse"`, as OpenBot run
-   * on this computer serves it), with its first words `firstWordsMs` after the run starts; or, with
-   * `null`, it hands out join tokens for the thread's gateway again (Intelligence mode).
+   * on this computer serves it), each run started at once and its first words held until
+   * `firstWords` settles, so a test says when the Bot speaks rather than guessing at a clock; or,
+   * with `null`, it hands out join tokens for the thread's gateway again (Intelligence mode).
    */
-  streamed: (firstWordsMs: number | null) => void;
+  streamed: (firstWords: Promise<void> | null) => void;
   stop: () => Promise<void>;
 };
 
@@ -104,8 +105,8 @@ export async function startConversationServer({
   fixture?: string;
 }): Promise<ConversationServer> {
   let firstRunInCreate = false;
-  /** The wait before a streamed run's first words; null while runs go through the gateway. */
-  let streamedAfter: number | null = null;
+  /** What a streamed run's first words wait on; null while runs go through the gateway. */
+  let streamedAfter: Promise<void> | null = null;
   let scene = freshScene();
   let origin = "";
   let minted = 0;
@@ -170,7 +171,7 @@ export async function startConversationServer({
 
   /**
    * A run streamed on its own request, as the runtime streams it in `sse` mode: started at once,
-   * its first words `firstWordsMs` later, then finished.
+   * its first words once `firstWords` settles, then finished.
    */
   function streamedRun(
     input: {
@@ -178,7 +179,7 @@ export async function startConversationServer({
       threadId?: string;
       messages: { id: string; role: string; content?: unknown }[];
     },
-    firstWordsMs: number,
+    firstWords: Promise<void>,
   ): Response {
     const person = input.messages.filter((message) => message.role === "user");
     scene.runs.push(person.at(-1)?.content);
@@ -196,7 +197,7 @@ export async function startConversationServer({
             encoder.encode(`data: ${JSON.stringify({ ...event, ...ids })}\n\n`),
           );
         send({ type: "RUN_STARTED" });
-        await new Promise((done) => setTimeout(done, firstWordsMs));
+        await firstWords;
         send({ type: "TEXT_MESSAGE_START", messageId, role: "assistant" });
         send({ type: "TEXT_MESSAGE_CONTENT", messageId, delta: answered });
         send({ type: "TEXT_MESSAGE_END", messageId });
@@ -276,7 +277,7 @@ export async function startConversationServer({
       if (!firstRunInCreate)
         return json({ detail: "Unknown field: run." }, 400);
       /*
-       * In `sse` mode the server's first run (openbot-backend `api/first-run.ts`) reads the
+       * In `sse` mode the server's first run (its `api/first-run.ts`) reads the
        * runtime's answer whole: the run's stream, to its end, handed back as `{ error: text }`.
        */
       if (streamedAfter !== null) {
@@ -456,8 +457,8 @@ export async function startConversationServer({
     firstRunInCreate: (on) => {
       firstRunInCreate = on;
     },
-    streamed: (firstWordsMs) => {
-      streamedAfter = firstWordsMs;
+    streamed: (firstWords) => {
+      streamedAfter = firstWords;
     },
     stop: () => server.stop(true),
   };

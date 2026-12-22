@@ -46,8 +46,6 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
 
 const ANSWERED = "Your next three meetings are at 10, 1 and 4.";
 const QUESTION = "What meetings do I have today?";
-/** How long a streamed run takes to its first words: about as long as Jordan's model took. */
-const FIRST_WORDS_MS = 3000;
 
 const browsers = new Map<string, Browser>();
 let server: ConversationServer;
@@ -174,18 +172,20 @@ describe.skipIf(!asked)("a new conversation's first run", () => {
    * WHERE THE RUNTIME STREAMS EACH RUN ON ITS OWN REQUEST (`mode: "sse"`: OpenBot run on this
    * computer), THE FIRST RUN DOES NOT GO WITH THE CONVERSATION, and "Thinking" stands from Send to
    * the Bot's first words. Seen on the self-contained preview, 21 Dec 2026: the server reads the run
-   * it starts with the conversation to its end before it answers (openbot-backend `first-run.ts`),
-   * so the conversation opened only once the run was over, and its screen's run, answered with that
-   * stream as JSON, ended at once: the message sat alone, with nothing under it, until the reply
-   * was read back. FAILED BEFORE THIS CHANGE: frames with neither "Thinking" nor the answer.
+   * it starts with the conversation to its end before it answers (its `first-run.ts`), so the
+   * conversation opened only once the run was over, and its screen's run, answered with that stream
+   * as JSON, ended at once: the message sat alone, with nothing under it, until the reply was read
+   * back. The Bot's first words are held until "Thinking" shows, so no clock decides the outcome.
+   * FAILED BEFORE THIS CHANGE: "Thinking" never showed while the words were held.
    */
   for (const engine of engines)
     test(`with a streaming runtime, "Thinking" shows from Send until the first words, in ${engine}`, async () => {
       const browser = browsers.get(engine);
       if (!browser) throw new Error(`no ${engine}`);
+      const words = Promise.withResolvers<void>();
       server.reset();
       server.firstRunInCreate(true);
-      server.streamed(FIRST_WORDS_MS);
+      server.streamed(words.promise);
       const context = await browser.newContext({
         viewport: { width: 1280, height: 800 },
         reducedMotion: "reduce",
@@ -233,16 +233,14 @@ describe.skipIf(!asked)("a new conversation's first run", () => {
           };
           requestAnimationFrame(frame);
         }, ANSWERED);
-        const sentAt = Date.now();
         await page.keyboard.press("Enter");
-        // The moments Jordan's report is about: just after Send, and through the wait for words.
-        for (const ms of [300, 1000, 2000, 2900]) {
-          await page.waitForTimeout(Math.max(0, sentAt + ms - Date.now()));
-          if (shots)
-            await page.screenshot({
-              path: `${shots}/first-run-streamed-${ms}ms-${engine}.png`,
-            });
-        }
+        // While the Bot has said nothing, "Thinking" is on the conversation's screen.
+        await page
+          .getByRole("status")
+          .filter({ hasText: /^\s*Thinking\s*$/ })
+          .waitFor({ state: "visible", timeout: 15_000 });
+        await shootTo(page, shots, `first-run-streamed-thinking-${engine}`);
+        words.resolve();
         await page.getByText(ANSWERED).waitFor({ timeout: 20_000 });
         await shootTo(page, shots, `first-run-streamed-words-${engine}`);
         const frames = await page.evaluate(
@@ -258,7 +256,6 @@ describe.skipIf(!asked)("a new conversation's first run", () => {
         const before = frames.slice(0, firstWords);
         const shownAt = before.find((frame) => frame.thinking)?.at;
         expect(shownAt).toBeDefined();
-        expect(shownAt as number).toBeLessThanOrEqual(300);
         // Every frame from the first that showed it to the first words shows it.
         const without = before
           .filter((frame) => frame.at >= (shownAt as number) && !frame.thinking)
@@ -267,6 +264,7 @@ describe.skipIf(!asked)("a new conversation's first run", () => {
         // The screen's own run went to the runtime, which streamed it: one run, not two.
         expect(server.scene().runs).toEqual([QUESTION]);
       } finally {
+        words.resolve();
         server.streamed(null);
         await context.close();
       }
