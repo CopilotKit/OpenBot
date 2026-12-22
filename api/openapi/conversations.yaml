@@ -5493,7 +5493,8 @@ components:
             - passed-on
             - carried-on
           description: >-
-            item, the person pressed Work on it on an item; routine, one of
+            item, the person pressed Work on it on an item, or replied on its
+            own page; routine, one of
             their routines ran; task, their Bot handed a piece of work out of
             their conversation into a task; handoff, another Bot asked this one
             for something on their behalf; follow-up, a follow-up the Bot
@@ -5507,6 +5508,12 @@ components:
         title:
           type: string
           description: For an item, the item's title. For a task, the task's title.
+        reply:
+          type: string
+          description: >-
+            For an item, what the person replied on the item's own page, which
+            an app draws as their own words. Absent when the turn began from
+            Work on it, and from a server older than it.
         taskId:
           type: string
           description: >-

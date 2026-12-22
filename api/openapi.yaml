@@ -14058,7 +14058,7 @@ paths:
         - Check-ins
       operationId: getCheckInItem
       summary: Get one item
-      description: 'Return one of the caller''s items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it. Somebody else''s item is not found.'
+      description: 'Return one of the caller''s items, open or not, with its status: open, started, hidden (dismissed) or cleared (superseded). For a card that shows an item where it was raised, such as in a conversation, and keeps showing what became of it, and for an item''s own page, which reads it whole before the person replies. Somebody else''s item is not found.'
       security:
         - webSession: []
         - appOAuth:
@@ -14172,6 +14172,10 @@ paths:
               startInConversation:
                 value:
                   startInConversation: true
+              replyFromItemPage:
+                value:
+                  startInConversation: true
+                  reply: Draft a reply saying yes to annual billing
       responses:
         '200':
           description: The item, started, with the task it became or the conversation to work on it in.
@@ -43155,6 +43159,9 @@ components:
         eventWakeUps:
           type: boolean
           description: Whether an event from an app can wake a Bot's check-in (createEventWakeUp and the rest of the Event wake-ups tag). Absent from a server older than it, where a check-in only looks on its schedule and an app offers no event wake-ups.
+        itemConversations:
+          type: boolean
+          description: 'Whether workOnCheckInItem takes reply, so an app opens something a Bot found on a page of its own and the person''s first reply there starts its conversation. Absent from a server older than it, and false where Work on it makes tasks: an app then opens items as it did before.'
         auditSearch:
           type: boolean
           description: 'Whether listAuditEvents and exportAuditEvents take search, so text typed to search the audit trail is matched over the whole trail and the export holds the same events as the list. Absent from a server older than it, which ignores search: an app there searches only the events it has loaded, and its export is not searched.'
@@ -46693,13 +46700,16 @@ components:
             - goal
             - passed-on
             - carried-on
-          description: item, the person pressed Work on it on an item; routine, one of their routines ran; task, their Bot handed a piece of work out of their conversation into a task; handoff, another Bot asked this one for something on their behalf; follow-up, a follow-up the Bot scheduled for itself came due; goal, one of their goals ran; passed-on, their Bot passed something more on to a task it started; carried-on, a task that stopped for the person carries on now they have acted. A client draws nothing for a kind it does not know.
+          description: item, the person pressed Work on it on an item, or replied on its own page; routine, one of their routines ran; task, their Bot handed a piece of work out of their conversation into a task; handoff, another Bot asked this one for something on their behalf; follow-up, a follow-up the Bot scheduled for itself came due; goal, one of their goals ran; passed-on, their Bot passed something more on to a task it started; carried-on, a task that stopped for the person carries on now they have acted. A client draws nothing for a kind it does not know.
         itemId:
           type: string
           description: For an item, the item's id.
         title:
           type: string
           description: For an item, the item's title. For a task, the task's title.
+        reply:
+          type: string
+          description: For an item, what the person replied on the item's own page, which an app draws as their own words. Absent when the turn began from Work on it, and from a server older than it.
         taskId:
           type: string
           description: For a task, or what a Bot passed on to one, the task's id, so the line can name the Bot that sent it and lead back to the conversation that asked for it. Absent from a server older than this field.
@@ -53150,6 +53160,20 @@ components:
             - string
             - 'null'
           description: 'Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem''s `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.'
+        nextSteps:
+          type: array
+          maxItems: 3
+          description: 'What the Bot suggested the person reply with, in its order, written when it raised the item: an app offers each as a reply on the item''s page. Empty when it wrote none. Absent from a server from before.'
+          items:
+            type: string
+            minLength: 1
+            maxLength: 80
+        replyBotId:
+          type: string
+          description: 'The Bot a reply or Work on it goes to: the Bot that raised it, or, for a Chief of Staff''s item that came from exactly one other Bot, that Bot, which does the work. Absent from a server from before.'
+        foundBy:
+          type: string
+          description: 'What found it, in words an app shows beside it: Watching {subject} for a check-in that watches something named, Chief of Staff''s look for a Chief of Staff''s item. Absent when neither, and from a server from before.'
     CheckInItemPage:
       type: object
       required:
@@ -53209,6 +53233,11 @@ components:
         startInConversation:
           type: boolean
           description: Where the item goes to a conversation of the caller's own with its Bot, start the Bot on it there now, with the item as the Bot's instruction and nothing sent in the caller's name, and answer with `conversation.started` true. Absent or false, the caller is answered with the message to send, as before. Ignored where the item becomes a task.
+        reply:
+          type: string
+          minLength: 1
+          maxLength: 16000
+          description: 'The person''s reply, from the item''s own page. With startInConversation, the server starts the Bot on it in the item''s own conversation, with the item as context and the reply on the turn''s origin line (TurnOrigin.reply), and nothing else is sent. For an item already started in its own conversation, nothing is started: the answer names that conversation with started false, and the caller sends the reply there as an ordinary message. Ignored without startInConversation. Sent only where getDeployment says itemConversations: a server from before refuses a field it doesn''t know.'
     CheckInItemWork:
       type: object
       description: An item, started, and where the work on it goes on. Exactly one of `task` and `conversation` is set.
@@ -86541,6 +86570,11 @@ components:
           deliveredAt: null
           resolvedAt: '2026-11-14T10:12:00.000Z'
           createdAt: '2026-11-14T09:00:36.000Z'
+          nextSteps:
+            - Draft a reply asking for two more weeks
+            - Remind me on Monday
+          replyBotId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          foundBy: Watching my inbox
     StartedCheckInItemExample:
       summary: An item, started as a task.
       value:
