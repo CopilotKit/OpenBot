@@ -161,21 +161,52 @@ impl Log {
         }
     }
 
+    /// Read `output` to its end, whatever happens to the log: the process holds the other end of
+    /// the pipe, and a reader that stops leaves it to die of SIGPIPE (or EPIPE) on its next write.
+    /// A line the log refuses (disk full, a rename refused) is dropped; the log is tried again on
+    /// the next line, and its failure is said once until a line is written again.
     fn copy(&self, output: impl Read) {
+        /// Read errors in a row after which the output is taken to be gone.
+        const READ_ERRORS_MAX: u32 = 100;
         let mut output = BufReader::new(output);
         let mut line = Vec::new();
+        let mut refused = false;
+        let mut read_errors = 0;
         loop {
             line.clear();
             match (&mut output).take(LINE_MAX).read_until(b'\n', &mut line) {
                 Ok(0) => return,
                 Ok(_) => {
-                    if let Err(error) = self.write_line(&line) {
-                        log::warn!("[native log] could not write a line: {error}");
-                        return;
+                    read_errors = 0;
+                    match self.write_line(&line) {
+                        Ok(()) if refused => {
+                            refused = false;
+                            log::info!("[native log] {} takes lines again", self.path().display());
+                        }
+                        Ok(()) => {}
+                        Err(error) if !refused => {
+                            refused = true;
+                            log::warn!(
+                                "[native log] could not write to {}, dropping lines until it can: {error}",
+                                self.path().display()
+                            );
+                        }
+                        Err(_) => {}
                     }
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(_) => return,
+                Err(error) => {
+                    read_errors += 1;
+                    if read_errors == 1 || read_errors >= READ_ERRORS_MAX {
+                        log::warn!(
+                            "[native log] could not read a process's output for {} ({read_errors} in a row): {error}",
+                            self.path().display()
+                        );
+                    }
+                    if read_errors >= READ_ERRORS_MAX {
+                        return;
+                    }
+                }
             }
         }
     }
@@ -327,5 +358,34 @@ mod tests {
         let end = text(&root, Part::Postgres, 4096).unwrap();
         assert!(end.ends_with(&format!("{}\n", "x".repeat(1000))), "{end}");
         let _ = fs::remove_dir_all(root);
+    }
+
+    /// A log that can no longer be written (disk full, or here a folder that refuses the rename
+    /// that sets a full log aside) must not stop draining the process's output: a dropped pipe
+    /// kills the process (Postgres, the server) with SIGPIPE on its next write.
+    #[cfg(unix)]
+    #[test]
+    fn a_process_outlives_a_log_it_can_no_longer_write() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::process::ExitStatusExt;
+        let root = temp_root("unwritable");
+        let log = Log::open(&root, Part::OpenBot).unwrap();
+        let folder = path(&root, Part::OpenBot).parent().unwrap().to_path_buf();
+        // The open file still takes lines; setting it aside at MAX_BYTES is refused.
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+        let mut command = Command::new("head");
+        command.args(["-c", &(4 * MAX_BYTES).to_string(), "/dev/zero"]);
+        command.stdin(Stdio::null());
+        output_to(&mut command, Some(&log));
+        let mut child = command.spawn().unwrap();
+        follow(Some(&log), &mut child);
+        let status = child.wait().unwrap();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+        let _ = fs::remove_dir_all(&root);
+        assert!(
+            status.success(),
+            "the process died once its log stopped taking lines: {status:?} (signal {:?})",
+            status.signal()
+        );
     }
 }
