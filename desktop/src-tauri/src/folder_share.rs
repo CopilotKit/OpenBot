@@ -13,6 +13,10 @@
 //!   attributes (`EPERM`).
 //! - Only regular files and directories open; a FIFO or device in the folder is refused rather
 //!   than left to block the server.
+//! - A change of mode applies the permission bits only, never set-user-id, set-group-id or sticky.
+//! - Every host descriptor a share holds counts against one budget shared by all shares: half of
+//!   this process's soft limit, which `Share::open` first raises from a Mac app's 256. A guest that
+//!   holds more is refused (`EMFILE`); the rest of Desktop keeps the other half.
 //!
 //! No maintained crate does this (see `host-share-desktop.md`): the 9P2000.L servers on crates.io
 //! are Linux-only passthrough servers with no release in the last six months, or AGPL. The wire
@@ -30,12 +34,16 @@ use std::{
     fs::File,
     io::{self, Read, Write},
     mem::MaybeUninit,
+    ops::Deref,
     os::{
         fd::{AsRawFd, FromRawFd, OwnedFd},
         unix::{ffi::OsStrExt, fs::FileExt},
     },
     path::Path,
-    sync::Arc,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
 };
 
 /// The largest message this server takes or sends.
@@ -47,6 +55,85 @@ const NOFID: u32 = u32::MAX;
 const MAX_FIDS: usize = 4096;
 const MAX_WALK: usize = 16;
 const V9FS_MAGIC: u32 = 0x0102_1997;
+/// The soft descriptor limit `Share::open` raises this process to, when the hard limit allows:
+/// macOS's `OPEN_MAX`, the most `setrlimit` takes there.
+const RAISED_LIMIT: libc::rlim_t = 10240;
+
+/// Host descriptors held by every share in this process together.
+static HELD: AtomicUsize = AtomicUsize::new(0);
+
+/// How many descriptors the shares may hold together: half of the soft limit now in force.
+fn descriptor_budget() -> usize {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 {
+        return 64;
+    }
+    (limit.rlim_cur.min(1 << 20) / 2) as usize
+}
+
+/// Raise this process's soft descriptor limit toward its hard one. A Mac app starts at 256.
+fn raise_descriptor_limit() {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 {
+        return;
+    }
+    let wanted = limit.rlim_max.min(RAISED_LIMIT);
+    if limit.rlim_cur < wanted {
+        limit.rlim_cur = wanted;
+        // Not raised: the budget is half of what is in force, whatever that is.
+        unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limit) };
+    }
+}
+
+/// One descriptor's place in the shares' budget, given back when dropped.
+struct Slot;
+
+impl Slot {
+    fn take() -> io::Result<Slot> {
+        if HELD.fetch_add(1, Ordering::SeqCst) >= descriptor_budget() {
+            HELD.fetch_sub(1, Ordering::SeqCst);
+            return Err(io::Error::from_raw_os_error(libc::EMFILE));
+        }
+        Ok(Slot)
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        HELD.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// A host descriptor a share holds, counted against the budget while it is open.
+struct Held<T> {
+    inner: T,
+    _slot: Slot,
+}
+
+impl<T> Deref for Held<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.inner
+    }
+}
+
+impl Held<OwnedFd> {
+    fn into_file(self) -> Held<File> {
+        Held {
+            inner: File::from(self.inner),
+            _slot: self._slot,
+        }
+    }
+}
+
+/// An open directory of the folder, shared by the fids under it.
+type Dir = Arc<Held<OwnedFd>>;
 
 const QT_DIR: u8 = 0x80;
 const QT_SYMLINK: u8 = 0x02;
@@ -234,7 +321,7 @@ fn shown_mode(mode: u32) -> u32 {
 #[derive(Clone)]
 enum Place {
     Root,
-    Entry { dir: Arc<OwnedFd>, name: CString },
+    Entry { dir: Dir, name: CString },
 }
 
 struct Entry {
@@ -244,9 +331,9 @@ struct Entry {
 }
 
 enum Opened {
-    File(File),
+    File(Held<File>),
     Dir {
-        fd: OwnedFd,
+        fd: Held<OwnedFd>,
         /// Read once, at offset 0, so offsets stay stable for the client.
         entries: Vec<Entry>,
     },
@@ -262,14 +349,16 @@ struct Fid {
 
 /// One granted folder, read-only or writable, to serve to one connection.
 pub struct Share {
-    root: Arc<OwnedFd>,
+    root: Dir,
     writable: bool,
 }
 
 impl Share {
     /// `root` is the grant's canonical folder. It is opened here, refusing a symlink.
     pub fn open(root: &Path, writable: bool) -> io::Result<Self> {
+        raise_descriptor_limit();
         let path = CString::new(root.as_os_str().as_bytes())?;
+        let slot = Slot::take()?;
         let fd = cvt(unsafe {
             libc::open(
                 path.as_ptr(),
@@ -277,7 +366,10 @@ impl Share {
             )
         })?;
         Ok(Share {
-            root: Arc::new(unsafe { OwnedFd::from_raw_fd(fd) }),
+            root: Arc::new(Held {
+                inner: unsafe { OwnedFd::from_raw_fd(fd) },
+                _slot: slot,
+            }),
             writable,
         })
     }
@@ -309,7 +401,7 @@ impl Share {
             let kind = message[0];
             let tag = u16::from_le_bytes([message[1], message[2]]);
             let mut body = Decoder(&message[3..]);
-            let mut reply = Encoder::start(kind + 1, tag);
+            let mut reply = Encoder::start(kind.wrapping_add(1), tag);
             let outcome = session.handle(kind, &mut body, &mut reply);
             let reply = match outcome {
                 Ok(()) => reply,
@@ -392,10 +484,10 @@ impl Session<'_> {
     fn version(&mut self, body: &mut Decoder<'_>, reply: &mut Encoder) -> Answer<()> {
         let msize = body.u32()?;
         let version = body.string()?;
-        self.fids.clear();
         if msize < MIN_MSIZE {
             return Err(Fail(errno::EINVAL));
         }
+        self.fids.clear();
         self.msize = msize.min(MAX_MSIZE);
         reply.u32(self.msize);
         if version.starts_with(b"9P2000.L") {
@@ -439,7 +531,7 @@ impl Session<'_> {
     }
 
     /// The open directory a fid names: the root, or its name opened with no-follow.
-    fn directory(&self, place: &Place) -> Answer<Arc<OwnedFd>> {
+    fn directory(&self, place: &Place) -> Answer<Dir> {
         match place {
             Place::Root => Ok(Arc::clone(&self.share.root)),
             Place::Entry { dir, name } => Ok(Arc::new(open_at(
@@ -551,7 +643,8 @@ impl Session<'_> {
         cvt(unsafe { libc::fstatvfs(self.share.root.as_raw_fd(), stat.as_mut_ptr()) })?;
         let stat = unsafe { stat.assume_init() };
         reply.u32(V9FS_MAGIC);
-        reply.u32(stat.f_bsize as u32);
+        // The block counts are in fragment-size units.
+        reply.u32(stat.f_frsize as u32);
         reply.u64(stat.f_blocks as u64);
         reply.u64(stat.f_bfree as u64);
         reply.u64(stat.f_bavail as u64);
@@ -635,7 +728,8 @@ impl Session<'_> {
         let Some(Opened::Dir { fd, entries }) = &mut fid.opened else {
             return Err(Fail(errno::ENOTDIR));
         };
-        if offset == 0 {
+        // Every listing holds `.` and `..`, so an empty one has not been read yet.
+        if offset == 0 || entries.is_empty() {
             *entries = list_directory(fd)?;
         }
         let mut data = Encoder(Vec::new());
@@ -769,10 +863,10 @@ impl Session<'_> {
         // Owner and group changes are accepted and ignored: the folder stays this person's.
         if valid & (dotl::SETATTR_MODE | dotl::SETATTR_SIZE) != 0 {
             let opened;
-            let file = match (&fid.opened, &fid.place) {
+            let file: &File = match (&fid.opened, &fid.place) {
                 (Some(Opened::File(file)), _) => file,
                 (_, Place::Root) => {
-                    opened = File::from(dup(&self.share.root)?);
+                    opened = dup(&self.share.root)?.into_file();
                     &opened
                 }
                 (_, Place::Entry { dir, name }) => {
@@ -781,12 +875,14 @@ impl Session<'_> {
                     } else {
                         libc::O_RDONLY
                     };
-                    opened = File::from(open_at(dir, name, access)?);
+                    opened = open_settable(dir, name, access)?;
                     &opened
                 }
             };
             if valid & dotl::SETATTR_MODE != 0 {
-                cvt(unsafe { libc::fchmod(file.as_raw_fd(), (mode & 0o7777) as libc::mode_t) })?;
+                // Permission bits only: a guest never sets set-user-id, set-group-id or sticky
+                // on the person's files.
+                cvt(unsafe { libc::fchmod(file.as_raw_fd(), (mode & 0o777) as libc::mode_t) })?;
             }
             if valid & dotl::SETATTR_SIZE != 0 {
                 file.set_len(size)?;
@@ -968,11 +1064,17 @@ fn cvt(result: libc::c_int) -> io::Result<libc::c_int> {
 }
 
 /// `name` in `dir`, never following a symlink at it.
-fn open_at(dir: &OwnedFd, name: &CStr, flags: libc::c_int) -> io::Result<OwnedFd> {
+fn open_at(dir: &OwnedFd, name: &CStr, flags: libc::c_int) -> io::Result<Held<OwnedFd>> {
     open_at_mode(dir, name, flags, 0o600)
 }
 
-fn open_at_mode(dir: &OwnedFd, name: &CStr, flags: libc::c_int, mode: u32) -> io::Result<OwnedFd> {
+fn open_at_mode(
+    dir: &OwnedFd,
+    name: &CStr,
+    flags: libc::c_int,
+    mode: u32,
+) -> io::Result<Held<OwnedFd>> {
+    let slot = Slot::take()?;
     let fd = cvt(unsafe {
         libc::openat(
             dir.as_raw_fd(),
@@ -981,17 +1083,25 @@ fn open_at_mode(dir: &OwnedFd, name: &CStr, flags: libc::c_int, mode: u32) -> io
             mode as libc::c_uint,
         )
     })?;
-    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    Ok(Held {
+        inner: unsafe { OwnedFd::from_raw_fd(fd) },
+        _slot: slot,
+    })
 }
 
 /// A regular file `name` in `dir`: opened without blocking (a FIFO swapped in cannot stall the
 /// server), checked to be a regular file, then made blocking again.
-fn open_file(dir: &OwnedFd, name: &CStr, flags: libc::c_int) -> io::Result<File> {
+fn open_file(dir: &OwnedFd, name: &CStr, flags: libc::c_int) -> io::Result<Held<File>> {
     open_file_mode(dir, name, flags, 0o600)
 }
 
 /// As `open_file`, creating it with `mode` (less this process's umask) when `flags` say so.
-fn open_file_mode(dir: &OwnedFd, name: &CStr, flags: libc::c_int, mode: u32) -> io::Result<File> {
+fn open_file_mode(
+    dir: &OwnedFd,
+    name: &CStr,
+    flags: libc::c_int,
+    mode: u32,
+) -> io::Result<Held<File>> {
     let fd = open_at_mode(dir, name, flags | libc::O_NONBLOCK, mode)?;
     let stat = fstat_raw(fd.as_raw_fd())?;
     if !is_kind(&stat, libc::S_IFREG) {
@@ -999,7 +1109,22 @@ fn open_file_mode(dir: &OwnedFd, name: &CStr, flags: libc::c_int, mode: u32) -> 
     }
     let current = cvt(unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFL) })?;
     cvt(unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, current & !libc::O_NONBLOCK) })?;
-    Ok(File::from(fd))
+    Ok(fd.into_file())
+}
+
+/// A file or directory `name` in `dir`, opened for a change of mode or size without blocking.
+/// Anything else (a FIFO or a device) is refused (`EPERM`) before it is opened, and again if one
+/// was swapped in, so it cannot stall the server.
+fn open_settable(dir: &OwnedFd, name: &CStr, access: libc::c_int) -> Answer<Held<File>> {
+    let settable = |stat: &libc::stat| is_kind(stat, libc::S_IFREG) || is_kind(stat, libc::S_IFDIR);
+    if !settable(&stat_at(dir, name)?) {
+        return Err(Fail(errno::EPERM));
+    }
+    let fd = open_at(dir, name, access | libc::O_NONBLOCK)?;
+    if !settable(&fstat(&fd)?) {
+        return Err(Fail(errno::EPERM));
+    }
+    Ok(fd.into_file())
 }
 
 fn stat_at(dir: &OwnedFd, name: &CStr) -> io::Result<libc::stat> {
@@ -1025,13 +1150,18 @@ fn fstat_raw(fd: libc::c_int) -> io::Result<libc::stat> {
     Ok(unsafe { stat.assume_init() })
 }
 
-fn dup(fd: &OwnedFd) -> io::Result<OwnedFd> {
-    fd.try_clone()
+fn dup(fd: &OwnedFd) -> io::Result<Held<OwnedFd>> {
+    let slot = Slot::take()?;
+    Ok(Held {
+        inner: fd.try_clone()?,
+        _slot: slot,
+    })
 }
 
 /// Every entry of an open directory, `.` and `..` included, as the Linux client expects.
 fn list_directory(fd: &OwnedFd) -> io::Result<Vec<Entry>> {
-    let own = dup(fd)?;
+    // The slot is held until `closedir` below.
+    let Held { inner: own, _slot } = dup(fd)?;
     let raw = own.as_raw_fd();
     let stream = unsafe { libc::fdopendir(raw) };
     if stream.is_null() {
