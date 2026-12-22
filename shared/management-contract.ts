@@ -958,6 +958,8 @@ export async function releaseManifestDigest(manifest: string) {
  *
  *   GET /management/enrollment-token   Bearer <projected token, audience ENROLLMENT_TOKEN_AUDIENCE>
  *                                      -> 200 AgentEnrollmentToken once, then 410
+ *   POST /management/usage             AgentUsageRequest
+ *                                      -> 200 OTLP metrics (protobuf) on a trial licence, else 404
  */
 
 /** Where CopilotKit's enrollment API and page answer. */
@@ -976,6 +978,73 @@ export const ENROLLMENT_VERIFICATION_PATH = "/connect";
 
 /** On OpenBot's internal status port: where the agent collects the enrollment token. */
 export const AGENT_ENROLLMENT_TOKEN_PATH = "/management/enrollment-token";
+/**
+ * On OpenBot's internal status port: the usage counts, token counts and health metrics an install on
+ * a trial licence reports, ready to send. The server decides: it has read the licence, and answers
+ * 404 on any other one, as a server from before this path does. The answer is an OTLP/HTTP metrics
+ * request (protobuf) holding only what the health metrics allowlist names, which the agent forwards
+ * as it is to `OTLP_METRICS_PATH` with the install's certificate.
+ */
+export const AGENT_USAGE_PATH = "/management/usage";
+/** Where the management service takes OTLP/HTTP metrics, under the management URL. */
+export const OTLP_METRICS_PATH = "/v1/otlp/v1/metrics";
+/** What the management service refuses an OTLP request over, inflated: no part is larger. */
+export const OTLP_MAX_BYTES = 4 * 1024 * 1024;
+/** On a usage answer: the `part` to ask for next. Absent on the last one. */
+export const AGENT_USAGE_NEXT_PART_HEADER = "openbot-usage-next-part";
+/** The most parts one report has. */
+export const AGENT_USAGE_MAX_PARTS = 32;
+/** The most pods the agent names in `workloads`. */
+export const AGENT_USAGE_MAX_PODS = 1000;
+/** The most bytes a usage request's body has. */
+export const AGENT_USAGE_REQUEST_MAX_BYTES = 1024 * 1024;
+
+const count = z.number().int().min(0).max(1_000_000_000);
+const kubeName = z.string().min(1).max(253);
+/**
+ * How the product's workloads stand, as the agent reads them for its heartbeat. A pod is named by the
+ * opaque uid Kubernetes gave it, never by its name, which can carry a person's.
+ */
+export const AgentUsageWorkloads = z.object({
+  namespace: kubeName,
+  deployments: z
+    .array(z.object({ name: kubeName, available: count, desired: count }))
+    .max(500),
+  statefulSets: z
+    .array(z.object({ name: kubeName, ready: count, desired: count }))
+    .max(500),
+  pods: z
+    .array(
+      z.object({
+        uid: z.string().min(1).max(64),
+        phase: z.enum(["Pending", "Running", "Succeeded", "Failed", "Unknown"]),
+        containers: z
+          .array(
+            z.object({ name: kubeName, ready: z.boolean(), restarts: count }),
+          )
+          .max(32),
+      }),
+    )
+    .max(AGENT_USAGE_MAX_PODS),
+});
+export type AgentUsageWorkloads = z.infer<typeof AgentUsageWorkloads>;
+
+/** What the agent asks one server pod with. A field a server does not know is passed over. */
+export const AgentUsageRequest = z.object({
+  /** The uid of the pod being asked, which its own series are told apart by. */
+  podUid: z.string().min(1).max(64),
+  /** Which part of the answer, from 0 (`AGENT_USAGE_NEXT_PART_HEADER`). */
+  part: z
+    .number()
+    .int()
+    .min(0)
+    .max(AGENT_USAGE_MAX_PARTS - 1)
+    .default(0),
+  /** Sent to one pod only, so the workloads are counted once however many servers run. */
+  workloads: AgentUsageWorkloads.optional(),
+});
+export type AgentUsageRequest = z.input<typeof AgentUsageRequest>;
+
 /** The audience of the projected service account token the agent proves itself with. */
 export const ENROLLMENT_TOKEN_AUDIENCE = "openbot-management-enrollment";
 /** The only service account OpenBot hands the enrollment token to, as `namespace:name`. */

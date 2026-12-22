@@ -7,6 +7,8 @@
 > database migration, pod readiness counts, and upgrade state. It sends no conversations,
 > messages, files, prompts, names, secrets or logs, and by default it upgrades nothing. It never
 > runs on OpenBot Desktop, on the personal edition, on OpenBot Cloud, or without a team licence.
+> On a trial licence it also reports each day's usage and token counts and health metrics, with no
+> person in them.
 >
 > To turn it off, set `management.enabled=false` on the `openbot` chart
 > (`openbot.management.enabled=false` on `openbot-bundle`), or press Disconnect on Admin → Managed

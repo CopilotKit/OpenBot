@@ -93,9 +93,11 @@ import {
 import {
   collectHeartbeat,
   internalIdentity,
+  type ProductWorkloads,
   productTarget,
   readIdentity,
 } from "./status";
+import type { UsageReporter } from "./usage";
 import { upgradeAllowedNow } from "./window";
 
 const PHASE_STATE: Record<PromotionJournal["phase"], UpgradeState> = {
@@ -183,6 +185,8 @@ export class ManagementAgent {
   private keysRefusal: string | null = null;
   /** Renews the install's client certificate before it expires (certificate-renewal.ts). */
   renewal?: CertificateRenewal;
+  /** Reports for an install on a trial licence, where this agent is the one that does (usage.ts). */
+  usage?: UsageReporter;
   private stateLock: Promise<unknown> = Promise.resolve();
   /** The release whose last attempt was undone, and when. */
   private lastFailure: { digest: string; at: number; error: string } | null =
@@ -327,6 +331,7 @@ export class ManagementAgent {
     // The agent's own upgrade carries on across the restart it causes: before the heartbeat, so it
     // reports upgrading rather than a journal that blocks.
     this.resumeAgentUpgrade(view.journal);
+    const read: { workloads?: ProductWorkloads } = {};
     const heartbeat = await collectHeartbeat({
       config: this.config,
       kube: this.kube,
@@ -334,6 +339,9 @@ export class ManagementAgent {
       helmRelease: view.flux?.helmRelease ?? null,
       upgrade: this.upgradeStatus(view),
       acceptedVersion: view.state.accepted?.version ?? null,
+      onWorkloads: (workloads) => {
+        read.workloads = workloads;
+      },
     });
     // Before the heartbeat, so the heartbeat already goes with a renewed certificate. Never in the
     // heartbeat's way: the certificate it renews from is still valid.
@@ -344,6 +352,9 @@ export class ManagementAgent {
       // Only an agent that moves its own release asks for the release's agent chart.
       this.agent.selfUpgrade?.config.chartVersion ?? null,
     );
+    // Only once the service has answered, so one that can't be reached costs nothing more. Not waited
+    // for: a report never holds up a heartbeat, a command or an upgrade.
+    if (read.workloads) void this.usage?.report(read.workloads);
     // The window and the pause come from the signed desired state too; with none, nothing moves.
     const keys = await this.trusted(view.commandKeys);
     const { signed, keys: after } = await this.signedDesired(

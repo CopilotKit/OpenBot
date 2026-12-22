@@ -15,14 +15,37 @@ import { DEPLOYMENT, type Kube, POD, STATEFUL_SET } from "./kube";
 
 export const AGENT_VERSION = process.env.OPENBOT_AGENT_VERSION ?? "0.1.0";
 
-interface Workload {
+export interface Workload {
   metadata: { name: string; labels?: Record<string, string> };
   spec?: { replicas?: number };
-  status?: { readyReplicas?: number };
+  status?: { readyReplicas?: number; availableReplicas?: number };
 }
-interface Pod {
-  metadata: { name: string; labels?: Record<string, string> };
-  status?: { containerStatuses?: { name: string; imageID?: string }[] };
+export interface Pod {
+  metadata: {
+    name: string;
+    uid?: string;
+    labels?: Record<string, string>;
+    deletionTimestamp?: string;
+  };
+  spec?: {
+    containers?: { ports?: { name?: string; containerPort: number }[] }[];
+  };
+  status?: {
+    phase?: string;
+    podIP?: string;
+    containerStatuses?: {
+      name: string;
+      imageID?: string;
+      ready?: boolean;
+      restartCount?: number;
+    }[];
+  };
+}
+/** The product's workloads, as one heartbeat read them. */
+export interface ProductWorkloads {
+  deployments: Workload[];
+  statefulSets: Workload[];
+  pods: Pod[];
 }
 
 const unknown = (value: string | undefined | null) =>
@@ -121,6 +144,8 @@ export async function collectHeartbeat(options: {
     journal: string | null;
   };
   acceptedVersion: string | null;
+  /** Given the workloads this heartbeat read, so nothing else reads them again (usage.ts). */
+  onWorkloads?: (workloads: ProductWorkloads) => void;
 }): Promise<Heartbeat> {
   const { config, kube } = options;
   const namespace = config.product.namespace;
@@ -131,6 +156,7 @@ export async function collectHeartbeat(options: {
     kube.list<Pod>(namespace, POD).catch(() => []),
     readIdentity(config, options.cluster),
   ]);
+  options.onWorkloads?.({ deployments, statefulSets, pods });
   const imageDigests: Record<string, string> = {};
   for (const pod of pods) {
     const workload =
