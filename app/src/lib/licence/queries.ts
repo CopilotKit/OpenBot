@@ -51,8 +51,14 @@ export function licenceQueryOptions() {
         throw error;
       }
     },
-    // The server reads a new key when it starts, and the days are counted here.
-    staleTime: 60 * 60 * 1000,
+    /*
+     * A connected OpenBot takes a renewed license while it runs, asking CopilotKit once an hour, so an
+     * app left open reads it again as often, and when the person comes back to it. Without that, the bar
+     * went on naming the old end until the page was loaded again. The days are counted here.
+     */
+    staleTime: 5 * 60 * 1000,
+    refetchInterval: 60 * 60 * 1000,
+    refetchOnWindowFocus: true,
   });
 }
 

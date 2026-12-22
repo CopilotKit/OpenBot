@@ -293,6 +293,20 @@ describe("who the bar tells, and from when", () => {
     expect(shown.textContent).toContain("ended on");
   });
 
+  // A connected OpenBot takes a renewed license while it runs, so an app left open must hear of it.
+  test("a license renewed while the page is open is said when the person comes back to it", async () => {
+    licence = endsIn(2.5);
+    const view = show();
+    const shown = await view.findByRole("complementary", bar);
+    expect(shown.textContent).toContain("2 days left");
+
+    licence = endsIn(20.5);
+    setSystemTime(new Date(NOW + 10 * 60 * 1000));
+    fireEvent(window, new Event("focus"));
+    await waitFor(() => expect(shown.textContent).toContain("20 days left"));
+    expect(reads).toBe(2);
+  });
+
   test.each([
     // Issued for 30 days and renewed with 15 left: counted from 30 days before, it was never quiet.
     [

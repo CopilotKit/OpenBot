@@ -174,7 +174,7 @@ export function LicensePage() {
 function NewKeySteps() {
   return (
     <PageSection
-      description="When your new key is ready, whoever installed OpenBot puts it in."
+      description="When OpenBot is connected under Managed updates, a renewed license arrives by itself. Otherwise, whoever installed OpenBot puts the new key in."
       title="Put in a new key"
     >
       <PageCard className="mt-2">

@@ -63,7 +63,7 @@ function Request({
         <DialogHeader>
           <DialogTitle>Request sent</DialogTitle>
           <DialogDescription role="status">
-            {`OpenBot by CopilotKit will answer you ${answer}. Your license stays as it is until you put in a new key.`}
+            {`OpenBot by CopilotKit will answer you ${answer}. Your license stays as it is until then.`}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="mt-4">

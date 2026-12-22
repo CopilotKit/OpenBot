@@ -200,7 +200,7 @@ export function AskForMoreTimeCard({
             <p className="min-w-0 break-words text-muted-foreground text-sm">
               {`They'll answer you by email${
                 replyTo ? `, at ${replyTo}` : ""
-              }. Your license stays as it is until you put in a new key.`}
+              }. Your license stays as it is until then.`}
             </p>
           </div>
         </div>

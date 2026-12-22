@@ -7,8 +7,8 @@ export const MORE_TIME_MESSAGE_MAX = 2000;
 
 /**
  * Ask OpenBot by CopilotKit for more time, with an optional message. It changes nothing here: the
- * license stays as it is until a new key is put in, so there is nothing to read again. A refusal is
- * the server's own sentence, which says who to write to when the request couldn't be sent.
+ * license stays as it is until OpenBot by CopilotKit gives more, so there is nothing to read again. A
+ * refusal is the server's own sentence, which says who to write to when the request couldn't be sent.
  */
 export function askForMoreTimeMutationOptions() {
   return mutationOptions({
