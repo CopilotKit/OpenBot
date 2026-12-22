@@ -87,8 +87,9 @@ so it never connects. It is treated like a blocked network: OpenBot starts and k
 CopilotKit sees only that no install is reporting for that trial. Only a setting that is switched off
 (`OPENBOT_BUG_REPORTS=off`, `OPENBOT_PRODUCT_ANALYTICS_ENABLED=false`) keeps it from starting.
 
-Moving to a paid license, replace the key and restart. Every setting above is then yours, and
-Disconnect is back in Admin.
+When the trial becomes a paid license, a connected OpenBot gets the new key by itself, and shows its
+end date without a restart. Restart OpenBot once (or put the new key in by hand, and restart) and every
+setting above is yours, and Disconnect is back in Admin.
 
 ## When it connects
 
@@ -163,6 +164,11 @@ written to a volume in your cluster and is never uploaded.
 for the install (the host of OpenBot's address), OpenBot's address, and a random id the server makes
 once for the install. The server then reads the install's status from there for Admin, and tells the
 service when an admin disconnects. The agent sends it only a certificate request.
+
+**The license's renewal**, to the same address: once connected, the server asks each hour (every few
+minutes in the license's last day) whether its license was renewed, with the license token and the
+credential it got when it was connected. It takes the renewal by itself, with no restart. An install
+that isn't connected never asks: put its new license in by hand.
 
 **On a trial license, usage and health too.** An install on a trial license also reports, after each
 heartbeat and over the same connection:
