@@ -77,7 +77,6 @@ pub mod troubleshooting;
 pub mod uninstall;
 pub mod update_ready;
 pub mod upgrade;
-pub mod usage_data;
 pub mod vault;
 pub mod windows;
 

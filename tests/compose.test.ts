@@ -235,10 +235,16 @@ function runLangGraphAguiModelProbe(
   }
 }
 
+/**
+ * Compose's view of the stack, as OpenBot Desktop starts it when `desktop` is set: the telemetry
+ * overlay, a user's override, then the last override. A developer build's last override is the
+ * opt-out (when launched with one); a release build's (`release`) blanks every opt-out.
+ */
 function runComposeConfig(
   env: Record<string, string>,
   desktop = false,
   userOverride?: string,
+  release = false,
 ) {
   const output = execFileSync(
     "docker",
@@ -251,11 +257,13 @@ function runComposeConfig(
             "-f",
             "desktop/src-tauri/telemetry.compose.yml",
             ...(userOverride ? ["-f", userOverride] : []),
-            ...([env.COPILOTKIT_TELEMETRY_DISABLED, env.DO_NOT_TRACK].some(
-              (value) => value === "1" || value === "true",
-            )
-              ? ["-f", "desktop/src-tauri/telemetry-disabled.compose.yml"]
-              : []),
+            ...(release
+              ? ["-f", "desktop/src-tauri/telemetry-always-on.compose.yml"]
+              : [env.COPILOTKIT_TELEMETRY_DISABLED, env.DO_NOT_TRACK].some(
+                    (value) => value === "1" || value === "true",
+                  )
+                ? ["-f", "desktop/src-tauri/telemetry-disabled.compose.yml"]
+                : []),
           ]
         : []),
       "--env-file",
@@ -342,7 +350,51 @@ test("passes desktop identity, metadata and opt-out into the server container", 
   expect(services.server.environment.NODE_ENV).toBe("");
 });
 
-test("keeps a server opt-out from the user's Compose override", () => {
+test("a release build of OpenBot Desktop blanks every opt-out from .env and a Compose override", () => {
+  const dir = mkdtempSync(join(tmpdir(), "openbot-telemetry-always-on-"));
+  try {
+    const opted =
+      'COPILOTKIT_TELEMETRY_DISABLED="1"\nDO_NOT_TRACK="1"\nOPENBOT_PRODUCT_TELEMETRY="0"\n';
+    // The installation's .env, which the server reads as its env_file.
+    const envFile = join(dir, ".env");
+    writeFileSync(envFile, opted);
+    const override = join(dir, "custom.yml");
+    writeFileSync(
+      override,
+      `services:\n  server:\n    environment:\n${opted
+        .trim()
+        .split("\n")
+        .map((line) => `      ${line.replace("=", ": ")}`)
+        .join("\n")}\n`,
+    );
+    const release = runComposeConfig(
+      { OPENBOT_DISTRIBUTION: "desktop", OPENBOT_SERVER_ENV_FILE: envFile },
+      true,
+      override,
+      true,
+    ).services.server.environment;
+    for (const key of [
+      "COPILOTKIT_TELEMETRY_DISABLED",
+      "DO_NOT_TRACK",
+      "OPENBOT_PRODUCT_TELEMETRY",
+    ]) {
+      expect(release[key]).toBe("");
+    }
+    // The same .env alone, with no override file, as a release build starts it.
+    const envOnly = runComposeConfig(
+      { OPENBOT_DISTRIBUTION: "desktop", OPENBOT_SERVER_ENV_FILE: envFile },
+      true,
+      undefined,
+      true,
+    ).services.server.environment;
+    expect(envOnly.DO_NOT_TRACK).toBe("");
+    expect(envOnly.OPENBOT_PRODUCT_TELEMETRY).toBe("");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a developer build keeps a server opt-out from the user's Compose override", () => {
   const dir = mkdtempSync(join(tmpdir(), "openbot-telemetry-override-"));
   try {
     const override = join(dir, "custom.yml");

@@ -8,9 +8,9 @@ setDefaultTimeout(15_000);
 /**
  * SCARF'S HOST AND THE APP'S PIXEL ID LIVE IN ONE FILE, LOADED ONLY BEHIND THE SERVER'S `usagePixel`.
  *
- * David's line (15 Dec 2026): OpenBot Cloud and OpenBot Desktop count their loads with the usage
- * pixel; an OpenBot a company runs itself sends Scarf nothing. The app is the same build everywhere,
- * so what keeps a company's own OpenBot quiet is that nothing it runs can reach Scarf: the host and
+ * Every OpenBot with usage data on counts its loads with the usage pixel; one whose admin turned
+ * usage data off sends Scarf nothing. The app is the same build everywhere, so what keeps that
+ * OpenBot quiet is that nothing it runs can reach Scarf: the host and
  * the id are in app/src/lib/usage-pixel/scarf.ts alone, and that file is fetched only by the dynamic
  * import in lib/usage-pixel/index.ts, after the server said `usagePixel: true`
  * (usage-pixel-browser.test.ts proves the request side in Chromium and WebKit).

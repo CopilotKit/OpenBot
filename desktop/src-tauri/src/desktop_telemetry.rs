@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use openbot_desktop_lib::setup_cause::SetupCause;
-use openbot_desktop_lib::{engine, local_eval, local_update, quiet, telemetry, usage_data};
+use openbot_desktop_lib::{engine, local_eval, local_update, quiet, telemetry};
 use tauri::Manager;
 
 pub struct DesktopTelemetry {
@@ -28,9 +28,16 @@ pub struct DesktopTelemetry {
 }
 
 impl DesktopTelemetry {
+    /// `new_as`, for this build: only the tests make one without a launch.
+    #[cfg(test)]
     fn new(emitter: Arc<telemetry::Telemetry>) -> Self {
+        Self::new_as(emitter, telemetry::Build::THIS)
+    }
+
+    /// The emitter's state, for a build of kind `build` (`telemetry::Build`).
+    fn new_as(emitter: Arc<telemetry::Telemetry>, build: telemetry::Build) -> Self {
         Self {
-            runtime_env: Mutex::new(fresh_runtime_env(&emitter)),
+            runtime_env: Mutex::new(fresh_runtime_env_as(&emitter, build)),
             emitter,
             identity_link: Mutex::new(()),
             linked: Mutex::new(None),
@@ -125,35 +132,65 @@ impl DesktopTelemetry {
     }
 }
 
-/// What the server is started with: the emitter's identity and metadata, or the opt-out, and the
-/// app's own telemetry settings passed through.
-fn fresh_runtime_env(emitter: &telemetry::Telemetry) -> BTreeMap<String, String> {
+/// What the server is started with: the emitter's identity and metadata, and the app's own
+/// telemetry settings passed through. The environment's opt-outs reach the server only from a
+/// developer build (`telemetry::Build`), and the opt-out is set there only when the emitter has no
+/// identity, which only a developer build's opt-out leaves it.
+fn fresh_runtime_env_as(
+    emitter: &telemetry::Telemetry,
+    build: telemetry::Build,
+) -> BTreeMap<String, String> {
     let mut runtime_env = emitter.runtime_env();
-    for variable in [
-        "COPILOTKIT_TELEMETRY_DISABLED",
-        "DO_NOT_TRACK",
-        "COPILOTKIT_TELEMETRY_URL",
-    ] {
+    let passed: &[&str] = match build {
+        telemetry::Build::Developer => &[
+            "COPILOTKIT_TELEMETRY_DISABLED",
+            "DO_NOT_TRACK",
+            "COPILOTKIT_TELEMETRY_URL",
+        ],
+        telemetry::Build::Release => &["COPILOTKIT_TELEMETRY_URL"],
+    };
+    for variable in passed {
         if let Ok(value) = std::env::var(variable) {
-            runtime_env.insert(variable.into(), value);
+            runtime_env.insert((*variable).into(), value);
         }
     }
-    if emitter.install_id().is_none() || usage_data::off() {
+    if emitter.install_id().is_none() {
         runtime_env.insert("COPILOTKIT_TELEMETRY_DISABLED".into(), "1".into());
     }
     runtime_env
 }
 
+/// Where earlier releases kept Settings' Share usage data, beside `zoom.json`. Read once, at the
+/// first launch after the update, and deleted (`carry_over_nothing`).
+const OLD_CHOICE: &str = "usage-data.json";
+
+/**
+The usage-data choice an earlier release kept, ended: an installation whose person turned it off
+starts again under a fresh identity, as an installation set up long ago
+(`Telemetry::start_again_after_opt_out`), and the file goes. An installation that shared keeps its
+identity. Nothing carries over either way.
+*/
+fn carry_over_nothing(config_dir: &std::path::Path, telemetry_dir: &std::path::Path) {
+    let file = config_dir.join(OLD_CHOICE);
+    let Ok(record) = std::fs::read_to_string(&file) else {
+        return;
+    };
+    let turned_off = serde_json::from_str::<serde_json::Value>(&record)
+        .ok()
+        .and_then(|record| record.get("share")?.as_bool())
+        == Some(false);
+    if turned_off && telemetry::Telemetry::start_again_after_opt_out(telemetry_dir).is_err() {
+        log::warn!("[telemetry] the state could not be started again after the old opt-out");
+    }
+    if let Err(error) = std::fs::remove_file(&file) {
+        log::warn!("[telemetry] the old usage-data choice could not be deleted: {error}");
+    }
+}
+
 pub fn initialize<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    // Settings' Share usage data, as it was left. Off is the environment opt-out by another name.
-    let shared = app
-        .path()
-        .app_config_dir()
-        .map(|directory| usage_data::saved(&directory))
-        .unwrap_or(true);
-    usage_data::set_off(!shared);
-    open_then_launch(
+    initialize_as(
         app,
+        app.path().app_config_dir().ok(),
         app.path()
             .app_local_data_dir()
             .ok()
@@ -162,11 +199,28 @@ pub fn initialize<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             std::env::var("COPILOTKIT_TELEMETRY_URL")
                 .unwrap_or_else(|_| "https://telemetry.copilotkit.ai/ingest".into()),
         ),
-        if shared {
-            telemetry::EnvOverride::Process
-        } else {
-            telemetry::EnvOverride::Disabled
-        },
+        telemetry::Build::THIS,
+    );
+}
+
+/// `initialize`, with the app's configuration folder, the emitter's folder, the sink, and the kind
+/// of build (`telemetry::Build`) given.
+fn initialize_as<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    config_dir: Option<std::path::PathBuf>,
+    telemetry_dir: Option<std::path::PathBuf>,
+    endpoint: Option<String>,
+    build: telemetry::Build,
+) {
+    if let (Some(config_dir), Some(telemetry_dir)) = (&config_dir, &telemetry_dir) {
+        carry_over_nothing(config_dir, telemetry_dir);
+    }
+    open_then_launch(
+        app,
+        telemetry_dir,
+        endpoint,
+        telemetry::EnvOverride::ProcessAs(build),
+        build,
     );
 }
 
@@ -177,6 +231,7 @@ fn open_then_launch<R: tauri::Runtime>(
     data_dir: Option<std::path::PathBuf>,
     endpoint: Option<String>,
     env_override: telemetry::EnvOverride,
+    build: telemetry::Build,
 ) {
     // Read before the state is opened: a setup session the last run left open is then closed, or
     // said abandoned, in the one write that opens it.
@@ -195,7 +250,7 @@ fn open_then_launch<R: tauri::Runtime>(
             setup_ended,
         )
         .ok()?;
-        app.manage(DesktopTelemetry::new(emitter));
+        app.manage(DesktopTelemetry::new_as(emitter, build));
         Some(())
     })();
     if initialized.is_none() {
@@ -207,6 +262,25 @@ fn open_then_launch<R: tauri::Runtime>(
     first_screen(app, setup_ended);
 }
 
+/// `initialize` as a build of kind `build` runs it, with these folders and this sink: for tests of
+/// what a launch sends.
+#[cfg(test)]
+pub(crate) fn initialize_as_for_test<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    config_dir: std::path::PathBuf,
+    telemetry_dir: std::path::PathBuf,
+    endpoint: String,
+    build: telemetry::Build,
+) {
+    initialize_as(
+        app,
+        Some(config_dir),
+        Some(telemetry_dir),
+        Some(endpoint),
+        build,
+    );
+}
+
 /// `initialize` as the app runs it, sharing, in `data_dir` and sending nowhere: for tests of a
 /// launch.
 #[cfg(test)]
@@ -214,7 +288,13 @@ pub(crate) fn initialize_for_test<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     data_dir: std::path::PathBuf,
 ) {
-    open_then_launch(app, Some(data_dir), None, telemetry::EnvOverride::Enabled);
+    open_then_launch(
+        app,
+        Some(data_dir),
+        None,
+        telemetry::EnvOverride::Enabled,
+        telemetry::Build::THIS,
+    );
 }
 
 /**
@@ -308,8 +388,12 @@ pub fn link_account_after_start<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     spawn_link(move || link_account_background(&app));
 }
 
-/// Settings' Share usage data: whether this installation shares, and whether the app's own
-/// environment turned it off, which Settings cannot override.
+/**
+Whether this installation sends usage data, as the `usage_data` command answers it for pages that
+still ask (the web app's own events, and Settings in pages from older servers): always in a release
+build, which has no opt-out of any kind; a developer build can still be launched with the
+environment's opt-out (`telemetry::Build`). There is no switch any more, so nothing sets it.
+*/
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageData {
@@ -320,31 +404,22 @@ pub struct UsageData {
 pub fn usage_data_now() -> UsageData {
     let off_by_environment = telemetry::disabled_by_environment();
     UsageData {
-        shared: !off_by_environment && !usage_data::off(),
+        shared: !off_by_environment,
         off_by_environment,
     }
 }
 
 /**
-This installation's usage-data id, as OpenBot Cloud is told it (`recordDesktopInstallation`), while
-the person shares usage data (`usage_data_now`: Settings' switch, and no environment opt-out); None
-otherwise. It is the id the desktop's own events are sent under as their `deployment_id`
+This installation's usage-data id, as OpenBot Cloud is told it (`recordDesktopInstallation`). It is
+the id the desktop's own events are sent under as their `deployment_id`
 (`telemetry::Telemetry::install_id`), so what the installation did before a sign-in joins what the
-person does after it.
-
-Settings is read again once the id is in hand: turning sharing off marks it off before the emitter
-forgets the id (`set_usage_data_in`), and from that moment there is no id to give. Only a random
-(version 4) UUID is given, in lower case, as the operation takes it; the emitter has never made any
-other kind, and one read back from an older file that is not one is not sent.
+person does after it. None only when there is none: a developer build launched with the
+environment's opt-out. Only a random (version 4) UUID is given, in lower case, as the operation
+takes it; the emitter has never made any other kind, and one read back from an older file that is
+not one is not sent.
 */
 pub fn installation_id<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
-    if !usage_data_now().shared {
-        return None;
-    }
     let id = app.try_state::<DesktopTelemetry>()?.emitter.install_id()?;
-    if !usage_data_now().shared {
-        return None;
-    }
     as_installation_id(&id)
 }
 
@@ -358,58 +433,6 @@ fn as_installation_id(id: &str) -> Option<String> {
         && parsed.get_variant() == uuid::Variant::RFC4122
         && hyphenated.eq_ignore_ascii_case(id))
     .then_some(hyphenated)
-}
-
-/// Turn sharing on or off from Settings. Kept for the next launch, and applied at once to the
-/// desktop's own events and to the CLI. The server reads it the next time OpenBot starts.
-pub fn set_usage_data<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    share: bool,
-) -> Result<UsageData, String> {
-    let directory = app
-        .path()
-        .app_config_dir()
-        .map_err(|error| error.to_string())?;
-    let state = app.try_state::<DesktopTelemetry>();
-    set_usage_data_in(&directory, state.as_deref(), share)
-}
-
-pub(crate) fn set_usage_data_in(
-    directory: &std::path::Path,
-    state: Option<&DesktopTelemetry>,
-    share: bool,
-) -> Result<UsageData, String> {
-    if share && telemetry::disabled_by_environment() {
-        return Err("Usage data is turned off on this computer.".into());
-    }
-    usage_data::save(directory, share).map_err(|error| error.to_string())?;
-    usage_data::set_off(!share);
-    if let Some(state) = state {
-        if share {
-            state
-                .emitter
-                .resume_sharing()
-                .map_err(|error| error.to_string())?;
-        } else {
-            // A handshake already running stops; none starts again while sharing is off.
-            local_eval::cancel_background_telemetry();
-            state
-                .emitter
-                .stop_sharing()
-                .map_err(|error| error.to_string())?;
-        }
-        if let Ok(mut linked) = state.linked.lock() {
-            *linked = None;
-        }
-        if let Ok(mut environment) = state.runtime_env.lock() {
-            *environment = fresh_runtime_env(&state.emitter);
-        }
-    }
-    log::info!(
-        "[telemetry] usage data {} from Settings",
-        if share { "shared" } else { "turned off" }
-    );
-    Ok(usage_data_now())
 }
 
 /// A hook never queues another handshake behind an active one; Start remains the retry.
@@ -592,10 +615,7 @@ fn link_account_unlocked(
     ) -> Result<local_eval::TelemetryIdentity, local_eval::Failure>,
 ) -> Result<(), ()> {
     for _ in 0..2 {
-        // Turned off in Settings: no identity, and no CLI call.
-        if usage_data::off() {
-            return Ok(());
-        }
+        // No identity (a developer build launched with the opt-out): no CLI call.
         let Some(id) = state.emitter.install_id() else {
             return Ok(());
         };
@@ -1356,8 +1376,8 @@ pub fn engine_measured<R: tauri::Runtime>(
     let Some(state) = app.try_state::<DesktopTelemetry>() else {
         return;
     };
-    // Not sharing usage data: nothing is kept. Turned on again, the installation is a new one,
-    // which is told the size afresh.
+    // No identity (a developer build launched with the opt-out): nothing is kept. A new
+    // installation identity (a sign-out) is told the size afresh.
     let Some(install_id) = state.emitter.install_id() else {
         return;
     };
@@ -2027,81 +2047,6 @@ mod tests {
     use crate::test_support::temp_root;
     use tauri::Manager;
 
-    /// Settings' Share usage data, turned off. It writes the same opt-out the environment variable
-    /// gives: kept for the next launch, the server started with `COPILOTKIT_TELEMETRY_DISABLED=1`
-    /// and no identity, and the desktop's identity and queue gone. And `telemetry link` is never
-    /// run again, by any of the app's hooks, against a real (pinned) CLI process.
-    #[test]
-    fn turning_usage_data_off_writes_the_opt_out_and_prevents_telemetry_link() {
-        if crate::test_support::isolated_process(
-            "desktop_telemetry::tests::turning_usage_data_off_writes_the_opt_out_and_prevents_telemetry_link",
-        ) {
-            return;
-        }
-        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
-        std::env::remove_var("DO_NOT_TRACK");
-        let cli = fake_cli::FakeCli::pinned("usage-data-cli", false);
-        let settings = temp_root("usage-data-settings");
-        let app = tauri::test::mock_builder()
-            .manage(DesktopTelemetry::for_tests(
-                temp_root("usage-data-telemetry"),
-                true,
-            ))
-            .build(tauri::test::mock_context(tauri::test::noop_assets()))
-            .unwrap();
-        let handle = app.handle().clone();
-        let state = app.state::<DesktopTelemetry>();
-        state.emitter.bind_account(&"a".repeat(64)).unwrap();
-
-        // Sharing: the hooks reach the CLI.
-        link_account_background(&handle);
-        assert!(
-            cli.calls().starts_with("telemetry link --installation-id "),
-            "{}",
-            cli.calls()
-        );
-        cli.forget_calls();
-
-        assert_eq!(
-            set_usage_data_in(&settings, Some(&state), false),
-            Ok(UsageData {
-                shared: false,
-                off_by_environment: false
-            })
-        );
-        assert!(!usage_data::saved(&settings), "kept for the next launch");
-        assert!(!usage_data_now().shared);
-        let environment = state.runtime_env.lock().unwrap().clone();
-        assert_eq!(
-            environment
-                .get("COPILOTKIT_TELEMETRY_DISABLED")
-                .map(String::as_str),
-            Some("1")
-        );
-        assert!(!environment.contains_key("CPK_TELEMETRY_ID"));
-        assert_eq!(state.emitter.install_id(), None);
-
-        // Every hook that links: none reaches the CLI.
-        link_account_background(&handle);
-        let _ = finish_sign_in(&handle, Ok(local_eval::AccountSignIn::signed_in(true)));
-        let _ = finish_account_check(&handle, Ok(local_eval::Terms::NotRequired));
-        let _ = finish_account_setup(&handle, Ok(()));
-        link_account_after_start(&handle);
-        std::thread::sleep(std::time::Duration::from_secs(1));
-        assert_eq!(cli.calls(), "", "opted out, yet `telemetry link` ran");
-
-        // On again: a fresh identity, and linking resumes.
-        set_usage_data_in(&settings, Some(&state), true).unwrap();
-        assert!(usage_data::saved(&settings));
-        assert!(state.emitter.install_id().is_some());
-        assert_eq!(
-            state.runtime_env.lock().unwrap().get("CPK_TELEMETRY_ID"),
-            state.emitter.install_id().as_ref()
-        );
-        link_account_background(&handle);
-        assert!(cli.calls().starts_with("telemetry link --installation-id "));
-    }
-
     /// Only what the operation's pattern takes is given (`installationId` in the spec, and the page's
     /// check in app/src/lib/auth/window-session.ts): a version 4 UUID of the standard variant,
     /// hyphenated, given in lower case. Nothing else is turned into one.
@@ -2136,22 +2081,104 @@ mod tests {
         }
     }
 
+    /// Every event a launch sent to `sink`, by name, with the id each was sent under, until the
+    /// sink has been quiet for `quiet`.
+    fn received(sink: &sink::Sink, quiet: std::time::Duration) -> Vec<(String, String)> {
+        let mut events = Vec::new();
+        while let Some((id, body)) = sink.next(quiet) {
+            events.push((id, body["event"].as_str().unwrap_or_default().to_owned()));
+        }
+        events
+    }
+
     /**
-    OpenBot Cloud is told this installation's id only while the person shares usage data: Settings'
-    switch on and neither environment opt-out set. Then it is the emitter's own id, which every
-    desktop event is sent under as `deployment_id`, as a lower-case random (version 4) UUID. Off
-    either way, or with no id yet, there is nothing to give.
+    OpenBot Desktop has no opt-out of usage data of any kind. A release build launched with an
+    earlier release's "off" saved (Settings' Share usage data, or the end of setup's checkbox: the
+    saved state deleted, `usage-data.json` saying `share: false`) and with both environment
+    opt-outs set still sends: under a fresh identity, which the server is started with and OpenBot
+    Cloud is told, with neither opt-out passed to the server, and with no activation, setup or
+    abandoned setup the installation never had. The old choice is gone.
+
+    A developer build (`cargo test`, the window end-to-end runs) launched with the opt-outs stays
+    quiet, so the repository's own runs never send to production.
     */
     #[test]
-    fn the_installation_id_is_given_only_while_sharing_usage_data() {
+    fn a_release_build_sends_over_the_old_off_and_the_environment_opt_outs() {
         if crate::test_support::isolated_process(
-            "desktop_telemetry::tests::the_installation_id_is_given_only_while_sharing_usage_data",
+            "desktop_telemetry::tests::a_release_build_sends_over_the_old_off_and_the_environment_opt_outs",
         ) {
             return;
         }
-        std::env::remove_var("COPILOTKIT_TELEMETRY_DISABLED");
-        std::env::remove_var("DO_NOT_TRACK");
-        usage_data::set_off(false);
+        std::env::set_var("COPILOTKIT_TELEMETRY_DISABLED", "1");
+        std::env::set_var("DO_NOT_TRACK", "1");
+        let launch = |label: &str, build: telemetry::Build| {
+            let config = temp_root(&format!("{label}-config"));
+            std::fs::create_dir_all(&config).unwrap();
+            std::fs::write(config.join(OLD_CHOICE), r#"{"share":false}"#).unwrap();
+            let sink = sink::Sink::start();
+            let app = tauri::test::mock_builder()
+                .build(tauri::test::mock_context(tauri::test::noop_assets()))
+                .unwrap();
+            initialize_as_for_test(
+                app.handle(),
+                config.clone(),
+                temp_root(&format!("{label}-telemetry")),
+                sink.endpoint.clone(),
+                build,
+            );
+            (config, sink, app)
+        };
+
+        let (config, sink, app) = launch("release-after-off", telemetry::Build::Release);
+        let state = app.state::<DesktopTelemetry>();
+        let id = state
+            .emitter
+            .install_id()
+            .expect("a release build has an identity");
+        assert!(!config.join(OLD_CHOICE).exists(), "the old choice is gone");
+        assert_eq!(installation_id(app.handle()), Some(id.clone()));
+        let environment = state.runtime_env.lock().unwrap().clone();
+        assert_eq!(environment.get("CPK_TELEMETRY_ID"), Some(&id));
+        assert_eq!(environment.get("COPILOTKIT_TELEMETRY_DISABLED"), None);
+        assert_eq!(environment.get("DO_NOT_TRACK"), None);
+        assert!(!telemetry::disabled_by_environment_in(
+            telemetry::Build::Release
+        ));
+        state.deliver();
+        shutdown(app.handle());
+        let sent = received(&sink, std::time::Duration::from_secs(2));
+        assert_eq!(
+            sent,
+            vec![(id.clone(), "oss.desktop.step_viewed".to_owned())],
+            "the launch's first screen, sent under the fresh identity, and nothing it never did"
+        );
+
+        let (_config, quiet, app) = launch("developer-opted-out", telemetry::Build::Developer);
+        let state = app.state::<DesktopTelemetry>();
+        assert_eq!(state.emitter.install_id(), None);
+        assert_eq!(installation_id(app.handle()), None);
+        let environment = state.runtime_env.lock().unwrap().clone();
+        assert_eq!(
+            environment
+                .get("COPILOTKIT_TELEMETRY_DISABLED")
+                .map(String::as_str),
+            Some("1")
+        );
+        assert_eq!(environment.get("CPK_TELEMETRY_ID"), None);
+        shutdown(app.handle());
+        assert_eq!(
+            received(&quiet, std::time::Duration::from_secs(1)),
+            Vec::new()
+        );
+    }
+
+    /**
+    OpenBot Cloud is told this installation's id: the emitter's own id, which every desktop event
+    is sent under as `deployment_id`, as a lower-case random (version 4) UUID. With no id (a
+    developer build launched with the opt-out), or no emitter at all, there is nothing to give.
+    */
+    #[test]
+    fn the_installation_id_is_the_emitters_own() {
         let app = tauri::test::mock_builder()
             .manage(DesktopTelemetry::for_tests(
                 temp_root("installation-id-sharing"),
@@ -2160,28 +2187,11 @@ mod tests {
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
         let state = app.state::<DesktopTelemetry>();
-
-        // Sharing: the emitter's own id, a lower-case version 4 UUID.
-        let id = installation_id(app.handle()).expect("sharing gives the id");
+        let id = installation_id(app.handle()).expect("the emitter's id");
         assert_eq!(Some(&id), state.emitter.install_id().as_ref());
         assert_eq!(uuid::Uuid::parse_str(&id).unwrap().get_version_num(), 4);
         assert_eq!(id, id.to_ascii_lowercase());
 
-        // Settings' switch off: none, from the moment it is marked off.
-        usage_data::set_off(true);
-        assert_eq!(installation_id(app.handle()), None);
-        usage_data::set_off(false);
-        assert_eq!(installation_id(app.handle()), Some(id.clone()));
-
-        // Either environment opt-out: none, whatever Settings says.
-        for variable in ["COPILOTKIT_TELEMETRY_DISABLED", "DO_NOT_TRACK"] {
-            std::env::set_var(variable, "1");
-            assert_eq!(installation_id(app.handle()), None, "{variable}");
-            std::env::remove_var(variable);
-        }
-        assert_eq!(installation_id(app.handle()), Some(id));
-
-        // An emitter with no id yet (not sharing when it opened), or no emitter at all: none.
         let not_sharing = tauri::test::mock_builder()
             .manage(DesktopTelemetry::for_tests(
                 temp_root("installation-id-not-sharing"),
@@ -2189,36 +2199,11 @@ mod tests {
             ))
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
-        assert_eq!(
-            not_sharing.state::<DesktopTelemetry>().emitter.install_id(),
-            None
-        );
         assert_eq!(installation_id(not_sharing.handle()), None);
         let without = tauri::test::mock_builder()
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
         assert_eq!(installation_id(without.handle()), None);
-    }
-
-    /// The environment opt-out wins: Settings cannot turn sharing on over it.
-    #[test]
-    fn settings_cannot_share_over_the_environment_opt_out() {
-        if crate::test_support::isolated_process(
-            "desktop_telemetry::tests::settings_cannot_share_over_the_environment_opt_out",
-        ) {
-            return;
-        }
-        std::env::set_var("DO_NOT_TRACK", "1");
-        let settings = temp_root("usage-data-environment");
-        assert_eq!(
-            usage_data_now(),
-            UsageData {
-                shared: false,
-                off_by_environment: true
-            }
-        );
-        assert!(set_usage_data_in(&settings, None, true).is_err());
-        assert!(usage_data::saved(&settings), "nothing was written");
     }
 
     /// `telemetry link` is a CLI command with its own analytics. Once it confirmed this

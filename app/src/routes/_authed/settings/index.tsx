@@ -12,7 +12,6 @@ import { NameRow } from "@/components/settings/profile";
 import { StandingInstructionsRow } from "@/components/settings/standing-instructions";
 import { StarOnGitHubButton } from "@/components/settings/star-on-github";
 import { ThemeRow } from "@/components/settings/theme-row";
-import { UsageDataSection } from "@/components/settings/usage-data";
 import { Separator } from "@/components/ui/separator";
 import {
   asksCompanySignIn,
@@ -83,8 +82,6 @@ function RouteComponent() {
       </PageSection>
       {/* Only where the organization has identity providers: the person's company account, and the way to link it. */}
       <CompanySignInSection />
-      {/* Only in OpenBot Desktop, which sends usage data and keeps this choice. */}
-      <UsageDataSection />
       <PageSection title="Appearance">
         <PageRows>
           <ThemeRow />

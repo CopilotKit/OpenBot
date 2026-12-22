@@ -50,7 +50,6 @@ export const PAGE_COMMANDS = [
   "plugin:openbot-desktop|save_logs",
   "plugin:openbot-desktop|set_agent_sync",
   "plugin:openbot-desktop|set_organization",
-  "plugin:openbot-desktop|set_usage_data",
   "plugin:openbot-desktop|settle_ai_connection",
   "plugin:openbot-desktop|show_download",
   "plugin:openbot-desktop|sign_in_refused",

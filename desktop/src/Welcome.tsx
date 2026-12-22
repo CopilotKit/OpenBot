@@ -115,8 +115,7 @@ export type Hosting = "this-computer" | "connect";
  * Connecting this app to the OpenBot a company already runs is the link under the rows ("Already
  * have OpenBot at work?"), which opens the address and Connect (`ConnectToOpenBot`). While that
  * shows, no row is picked: it is none of them. A saved connection to OpenBot Cloud whose sign-in
- * ended opens on OpenBot Cloud, to sign in again. Usage data is not said here: it is the last
- * screen's choice (`UsageDataChoice`).
+ * ended opens on OpenBot Cloud, to sign in again.
  *
  * The big downloads start with Install (`startDownloads`), the moment the person chooses this
  * computer, and never before: somebody who connects to an OpenBot elsewhere downloads nothing.

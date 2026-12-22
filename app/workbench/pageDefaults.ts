@@ -270,11 +270,6 @@ export const SCRIPTED: Partial<
     args?.action === "status"
       ? { readiness: "ready" }
       : { outcome: "completed" },
-  "plugin:openbot-desktop|set_usage_data": (args) =>
-    ({
-      shared: Boolean(args?.share),
-      offByEnvironment: false,
-    }) satisfies DesktopUsageData,
   "plugin:openbot-desktop|agent_sync": () => AGENT_SYNC,
   "plugin:openbot-desktop|set_agent_sync": changeAgentSync,
   "plugin:openbot-desktop|sync_agents_now": () => AGENT_SYNC,

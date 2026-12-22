@@ -207,8 +207,7 @@ Where the window goes to trade `code` for its session cookie, and then on to `ne
 
 `installation_id`, when given, is this installation's usage-data id, last in the fragment: the page
 tells OpenBot Cloud with its own session once it has traded the code (`recordDesktopInstallation`).
-The caller gives it only for OpenBot Cloud itself and only while the person shares usage data
-(`cloud::links_installation`). The page's test reads the same fixed addresses this one checks
+The caller gives it only for OpenBot Cloud itself (`cloud::links_installation`). The page's test reads the same fixed addresses this one checks
 (`app/tests/fixtures/desktop-window-signed-in-address.json`).
 */
 pub fn signed_in_address(

@@ -14,9 +14,10 @@ import { desktopShell } from "@/lib/desktop/shell";
  * their pseudonym. Where OpenBot has product telemetry off it is accepted and dropped, so outside
  * Desktop the page always sends it and OpenBot decides.
  *
- * Inside the Desktop window, the person's Share usage data decides too: the page asks Desktop
- * (`usage_data`) and sends nothing unless it is on. A Desktop that can't answer (an older one, a
- * refusal) is not sharing, as far as this page knows.
+ * Inside the Desktop window, Desktop decides too: the page asks it (`usage_data`) and sends nothing
+ * unless it says usage data is sent. A release build of Desktop always says so; an older Desktop
+ * answers by its own switch. A Desktop that can't answer (a refusal) is not sending, as far as this
+ * page knows.
  */
 
 /** What the page does, kept here so a test can stand in for Desktop. */

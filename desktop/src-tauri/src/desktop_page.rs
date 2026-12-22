@@ -35,9 +35,10 @@
 //! browser comes back to `localhost`, and the code goes to the page, which sends it to the server.
 //! These work while connected too: that is where they are used.
 //!
-//! And Settings' Share usage data row (`usage_data`, `set_usage_data`): the opt-out the
-//! environment variables give, as a switch kept for the next launch. Setup's last screen asks the
-//! same two (`capabilities/default.json`), so its checkbox and Settings' switch are one setting.
+//! And `usage_data`: whether this installation sends usage data, for the pages that ask. OpenBot
+//! Desktop has no opt-out, so a release build always answers that it does. Pages from older servers
+//! still ask it to show their switch, and the web app's own events ask before they send. Nothing
+//! switches it: the switch and its `set_usage_data` are gone.
 //!
 //! And Quit (`quit`), for Ctrl+Q in the window on Windows (`QUIT_SHORTCUT_PAGE`), and Zoom
 //! (`zoom`), for the zoom keys no menu carries (`zoom::SHORTCUT_PAGE`). The setup and Status pages
@@ -79,7 +80,7 @@ pub const PLUGIN: &str = "openbot-desktop";
 pub const QUIT_SHORTCUT_PAGE: &str = include_str!("quit-shortcut.js");
 
 /// The permissions a page needs for every command here.
-pub const PERMISSIONS: [&str; 56] = [
+pub const PERMISSIONS: [&str; 55] = [
     "openbot-desktop:allow-connection",
     "openbot-desktop:allow-sign-out",
     "openbot-desktop:allow-sign-in-refused",
@@ -125,7 +126,6 @@ pub const PERMISSIONS: [&str; 56] = [
     "openbot-desktop:allow-prepare-ai-connection",
     "openbot-desktop:allow-settle-ai-connection",
     "openbot-desktop:allow-usage-data",
-    "openbot-desktop:allow-set-usage-data",
     "openbot-desktop:allow-quit",
     "openbot-desktop:allow-zoom",
     "openbot-desktop:allow-move-to-cloud",
@@ -801,22 +801,11 @@ async fn settle_ai_connection(
     .await
 }
 
-/// Settings' Share usage data: whether this installation shares, and whether the app's own
-/// environment turned it off.
+/// Whether this installation sends usage data (`desktop_telemetry::usage_data_now`): always, in a
+/// release build.
 #[tauri::command]
 async fn usage_data() -> crate::desktop_telemetry::UsageData {
     crate::desktop_telemetry::usage_data_now()
-}
-
-/// Settings' Share usage data, switched. Off is the same opt-out as `COPILOTKIT_TELEMETRY_DISABLED`,
-/// kept for the next launch. The desktop's own events and the CLI follow at once; the server, the
-/// next time OpenBot starts. Refused when the environment turned sharing off.
-#[tauri::command]
-async fn set_usage_data(
-    app: tauri::AppHandle,
-    share: bool,
-) -> Result<crate::desktop_telemetry::UsageData, String> {
-    crate::desktop_telemetry::set_usage_data(&app, share)
 }
 
 /// Quit, by the same path as the tray's Quit: Ctrl+Q in the window on Windows, where no menu
@@ -949,7 +938,6 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             prepare_ai_connection,
             settle_ai_connection,
             usage_data,
-            set_usage_data,
             quit,
             zoom,
             connection,
@@ -975,11 +963,10 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 #[cfg(test)]
 mod tests {
-    /// Setup's last screen switches usage data with Settings' own commands, so the setup window is
-    /// granted them: without the grant its checkbox would be refused, and Settings' choice and setup's
-    /// would be two settings.
+    /// OpenBot Desktop has no opt-out of usage data: no page and no window is granted a command
+    /// that switches it, and the pages that still ask whether it is sent may.
     #[test]
-    fn the_setup_window_may_read_and_switch_usage_data() {
+    fn no_page_or_window_may_switch_usage_data() {
         let capability: serde_json::Value =
             serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
         let granted: Vec<&str> = capability["permissions"]
@@ -988,24 +975,16 @@ mod tests {
             .iter()
             .filter_map(|permission| permission.as_str())
             .collect();
-        for permission in [
-            "openbot-desktop:allow-usage-data",
-            "openbot-desktop:allow-set-usage-data",
-        ] {
-            assert!(super::PERMISSIONS.contains(&permission));
-            assert!(granted.contains(&permission), "{permission} not granted");
+        for permissions in [&super::PERMISSIONS[..], &granted[..]] {
+            assert!(!permissions.contains(&"openbot-desktop:allow-set-usage-data"));
         }
-        assert!(capability["windows"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|window| window == "main"));
+        assert!(super::PERMISSIONS.contains(&"openbot-desktop:allow-usage-data"));
     }
 
     /// The two 1Password commands are the page's own, each with its permission, listed once.
     #[test]
     fn the_page_may_ask_the_two_1password_commands() {
-        assert_eq!(super::PERMISSIONS.len(), 56);
+        assert_eq!(super::PERMISSIONS.len(), 55);
         for permission in [
             "openbot-desktop:allow-onepassword-available",
             "openbot-desktop:allow-onepassword-fill",
