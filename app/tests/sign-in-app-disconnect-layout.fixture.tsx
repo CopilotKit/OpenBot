@@ -188,7 +188,7 @@ const connections = createRoute({
 const connectionsIndex = createRoute({
   path: "/",
   getParentRoute: () => connections,
-  component: () => <p>Apps</p>,
+  component: () => <p>Connectors</p>,
 });
 const appPage = (
   ConnectionsAppRoute as unknown as { update: (options: unknown) => unknown }

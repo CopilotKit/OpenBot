@@ -257,9 +257,9 @@ describe("an app's page in the personal edition", () => {
     expect(view.queryByRole("link", { name: /search/ })).toBeNull();
   });
 
-  test("goes back to Connections", async () => {
+  test("goes back to Connectors", async () => {
     const view = draw("personal", [notionServer]);
-    const back = await view.findByRole("button", { name: /Apps/ });
+    const back = await view.findByRole("button", { name: "Connectors" });
     expect(back.getAttribute("href")).toBe("/connections");
   });
 });
@@ -358,7 +358,6 @@ describe("Gmail's page in the personal edition", () => {
     ).toBeTruthy();
     const text = view.container.textContent ?? "";
     expect(text).not.toContain("documents");
-    expect(text).not.toContain("connector");
     expect(text).not.toContain("Composio");
   });
 
