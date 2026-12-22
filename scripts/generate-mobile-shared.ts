@@ -52,6 +52,8 @@
  * - unread.ts: shared/unread.ts, word for word, so a conversation is unread on the phone exactly when it is
  *   in the web app and in the server's count: a Bot said the last thing after the person last read it. The
  *   phone kept a rule of its own that left out who spoke last.
+ * - conversation-title.ts: shared/conversation-title.ts, word for word, so a conversation nobody has named
+ *   yet is called by the same first words on the phone as in the web app's sidebar.
  * - web-address.ts: shared/web-address.ts, word for word, so a picture in a Bot's reply loads at once on the phone
  *   exactly when it does in the web app (it is the server's own), and every other one waits for a tap.
  * - ai-provider-marks.ts: the text of each mark shared/ai-provider-brands.ts gives a provider
@@ -78,6 +80,7 @@ export const COPIED = [
   "approval-choices.ts",
   "approval-outcomes.ts",
   "feature-gates.ts",
+  "conversation-title.ts",
   "outside-steps.ts",
   "retry-wait.ts",
   "unread.ts",

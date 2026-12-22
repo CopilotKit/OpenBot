@@ -31,6 +31,7 @@ import {
   searchable,
   searchText,
 } from "../../../src/conversation-search";
+import { conversationTitle } from "../../../src/conversation-title";
 import { TabHeading, tabRoot } from "../../../src/header";
 import { useTopRoom } from "../../../src/hiding-header";
 import { homeView } from "../../../src/home-view";
@@ -364,9 +365,9 @@ export default function Conversations() {
         const unread = !(wide && item.id === open) && unseen(item);
         return (
           <ConversationRow
-            name={item.name}
+            name={conversationTitle(item) || item.name}
             bots={withBots}
-            lastMessage={item.lastMessage ?? item.summary}
+            lastMessage={item.lastMessage}
             when={shortWhen(item.lastMessageAt ?? item.createdAt)}
             unread={unread}
             working={Boolean(item.busy) || item.work.length > 0}
