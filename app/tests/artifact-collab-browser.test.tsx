@@ -475,7 +475,9 @@ describe.skipIf(!asked)(
       await style(ana);
       await ana.getByRole("menuitem", { name: "Page permissions" }).click();
       const permissions = ana.getByRole("dialog", { name: "Page permissions" });
-      await permissions.getByText("Allowed, with Atlas's apps.").waitFor();
+      await permissions
+        .getByText("Allowed, with Atlas's connectors.")
+        .waitFor();
       await permissions.getByText("Not allowed.").waitFor();
       await shoot(ana, "viewer-permissions-light-1280");
       await ana.keyboard.press("Escape");
@@ -608,7 +610,7 @@ describe.skipIf(!asked)(
             .click();
           await viewer
             .getByRole("dialog", { name: "Page permissions" })
-            .getByText("Allowed, with Atlas's apps.")
+            .getByText("Allowed, with Atlas's connectors.")
             .waitFor();
           await shoot(viewer, `viewer-permissions-${theme}-${width}`);
 
