@@ -6853,7 +6853,7 @@ test("relaunch never starts a local stack that is not exactly ready and valid", 
       "unknown",
       "OpenBot started, and hasn't said yet whether it's ready.",
     ],
-    ["ready", "invalid", "The evaluation licence is not valid."],
+    ["ready", "invalid", "The evaluation license is not valid."],
     [
       "degraded",
       "valid",

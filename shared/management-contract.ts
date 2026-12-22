@@ -53,6 +53,13 @@ export const commandResultPath = (commandId: string) =>
   `/v1/commands/${encodeURIComponent(commandId)}/result`;
 /** How often the agent sends a heartbeat. It adds up to 10% jitter. */
 export const HEARTBEAT_INTERVAL_SECONDS = 60;
+/** The longest a trial's agent goes between heartbeats, whatever its config says. */
+export const TRIAL_HEARTBEAT_INTERVAL_SECONDS_MAX = 120;
+/** CopilotKit's management service, where the agent's heartbeats go. The first is the default. */
+export const COPILOTKIT_MANAGEMENT_URLS = [
+  "https://fleet.bot.copilotkit.ai",
+  "https://fleet.cp.copilotkit.ai",
+] as const;
 /** The shortest maintenance window the service may send. */
 export const SHORTEST_WINDOW_HOURS = 4;
 /** How far a command's `issuedAt` may be ahead of the agent's clock and still be run. */
@@ -964,6 +971,10 @@ export async function releaseManifestDigest(manifest: string) {
 
 /** Where CopilotKit's enrollment API and page answer. */
 export const ENROLLMENT_URL = "https://enroll.bot.copilotkit.ai";
+export const COPILOTKIT_ENROLLMENT_URLS = [
+  ENROLLMENT_URL,
+  "https://enroll.cp.copilotkit.ai",
+] as const;
 export const ENROLLMENT_REQUESTS_PATH = "/enroll/v1/requests";
 export const enrollmentTokenPath = (requestId: string) =>
   `/enroll/v1/requests/${encodeURIComponent(requestId)}/token`;

@@ -97,6 +97,7 @@ import {
   productTarget,
   readIdentity,
 } from "./status";
+import { heldIntervalMs, heldManagementUrl } from "./trial";
 import type { UsageReporter } from "./usage";
 import { upgradeAllowedNow } from "./window";
 
@@ -188,6 +189,8 @@ export class ManagementAgent {
   /** Reports for an install on a trial licence, where this agent is the one that does (usage.ts). */
   usage?: UsageReporter;
   private stateLock: Promise<unknown> = Promise.resolve();
+  /** What the server last said of itself. Kept while it doesn't answer: a trial stays one. */
+  private identity: ReleaseIdentity | null = null;
   /** The release whose last attempt was undone, and when. */
   private lastFailure: { digest: string; at: number; error: string } | null =
     null;
@@ -217,6 +220,27 @@ export class ManagementAgent {
 
   private get config() {
     return this.agent.config;
+  }
+
+  /** On a trial the heartbeats go to CopilotKit, whatever address this agent was given (trial.ts). */
+  private heard(identity: ReleaseIdentity) {
+    this.identity = identity;
+    const url = heldManagementUrl(identity, this.config.managementUrl);
+    if (this.client.holdTo(url))
+      this.log(
+        url
+          ? "this OpenBot is on a trial license, so the agent reports to CopilotKit's own address"
+          : "this OpenBot is no longer on a trial license, so the agent reports to the address it was given",
+        { managementUrl: url ?? this.config.managementUrl },
+      );
+  }
+
+  /** Until the next heartbeat, before jitter: the config's interval, or a trial's if that is sooner. */
+  intervalMs() {
+    const configured = heartbeatIntervalMs(this.config);
+    return this.identity
+      ? heldIntervalMs(this.identity, configured)
+      : configured;
   }
 
   /** Read-modify-write of the state ConfigMap, one at a time. */
@@ -342,6 +366,7 @@ export class ManagementAgent {
       onWorkloads: (workloads) => {
         read.workloads = workloads;
       },
+      onIdentity: (identity) => this.heard(identity),
     });
     // Before the heartbeat, so the heartbeat already goes with a renewed certificate. Never in the
     // heartbeat's way: the certificate it renews from is still valid.
@@ -479,7 +504,6 @@ export class ManagementAgent {
   /** Runs forever: a heartbeat every interval (a minute unless the config says otherwise) with up
    * to 10% jitter. */
   async loop(signal?: AbortSignal) {
-    const interval = heartbeatIntervalMs(this.config);
     while (!signal?.aborted) {
       try {
         await this.tick();
@@ -492,7 +516,7 @@ export class ManagementAgent {
         );
       }
       const jitter = 1 + Math.random() * 0.1;
-      await Bun.sleep(interval * jitter);
+      await Bun.sleep(this.intervalMs() * jitter);
     }
   }
 

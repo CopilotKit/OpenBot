@@ -248,13 +248,13 @@ export class UsageReporter {
     const before = this.state;
     this.state = state;
     if (state === "reporting")
-      this.log("reporting usage and health for a trial licence");
+      this.log("reporting usage and health for a trial license");
     else if (state === "failing")
       this.log(
         "a usage report did not get through; OpenBot runs on, and the next one goes with the next heartbeat",
         fields,
       );
     else if (before !== "none")
-      this.log("the server has no usage to report on this licence");
+      this.log("the server has no usage to report on this license");
   }
 }

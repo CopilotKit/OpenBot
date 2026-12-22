@@ -2,15 +2,17 @@
 
 > **On Kubernetes, a team install connects to CopilotKit by default.** Separately from the usage
 > events on this page, the `openbot` and `openbot-bundle` charts install a management agent that
-> connects the install to CopilotKit's management service with its team licence, with no step from
+> connects the install to CopilotKit's management service with its team license, with no step from
 > you. Every minute it sends a heartbeat: OpenBot's version, chart and image digests, the last
 > database migration, pod readiness counts, and upgrade state. It sends no conversations,
 > messages, files, prompts, names, secrets or logs, and by default it upgrades nothing. It never
-> runs on OpenBot Desktop, on the personal edition, on OpenBot Cloud, or without a team licence.
-> On a trial licence it also reports each day's usage and token counts and health metrics, with no
-> person in them.
+> runs on OpenBot Desktop, on the personal edition, on OpenBot Cloud, or without a team license.
 >
-> To turn it off, set `management.enabled=false` on the `openbot` chart
+> On a trial license it also sends health metrics, and usage and token counts, and none of it can be
+> turned off: see [what a trial shares](managed-upgrades.md#on-a-trial-license). A trial connects
+> with nobody approving it.
+>
+> With a paid license, to turn it off, set `management.enabled=false` on the `openbot` chart
 > (`openbot.management.enabled=false` on `openbot-bundle`), or press Disconnect on Admin → Managed
 > updates. [CopilotKit management on Kubernetes](managed-upgrades.md) lists every field that
 > leaves your cluster.

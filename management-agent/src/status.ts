@@ -146,6 +146,8 @@ export async function collectHeartbeat(options: {
   acceptedVersion: string | null;
   /** Given the workloads this heartbeat read, so nothing else reads them again (usage.ts). */
   onWorkloads?: (workloads: ProductWorkloads) => void;
+  /** Called with what the server says of itself, when it answers. */
+  onIdentity?: (identity: ReleaseIdentity) => void;
 }): Promise<Heartbeat> {
   const { config, kube } = options;
   const namespace = config.product.namespace;
@@ -157,6 +159,7 @@ export async function collectHeartbeat(options: {
     readIdentity(config, options.cluster),
   ]);
   options.onWorkloads?.({ deployments, statefulSets, pods });
+  if (identity) options.onIdentity?.(identity);
   const imageDigests: Record<string, string> = {};
   for (const pod of pods) {
     const workload =
