@@ -80,6 +80,12 @@ export type ConversationServer = {
   reset: () => void;
   /** Whether a new conversation's first run may go with the request that makes it, from here on. */
   firstRunInCreate: (on: boolean) => void;
+  /**
+   * From here on, the runtime streams each run on its own request (`mode: "sse"`, as OpenBot run
+   * on this computer serves it), with its first words `firstWordsMs` after the run starts; or, with
+   * `null`, it hands out join tokens for the thread's gateway again (Intelligence mode).
+   */
+  streamed: (firstWordsMs: number | null) => void;
   stop: () => Promise<void>;
 };
 
@@ -98,6 +104,8 @@ export async function startConversationServer({
   fixture?: string;
 }): Promise<ConversationServer> {
   let firstRunInCreate = false;
+  /** The wait before a streamed run's first words; null while runs go through the gateway. */
+  let streamedAfter: number | null = null;
   let scene = freshScene();
   let origin = "";
   let minted = 0;
@@ -160,6 +168,47 @@ export async function startConversationServer({
     }, 150);
   }
 
+  /**
+   * A run streamed on its own request, as the runtime streams it in `sse` mode: started at once,
+   * its first words `firstWordsMs` later, then finished.
+   */
+  function streamedRun(
+    input: {
+      runId: string;
+      threadId?: string;
+      messages: { id: string; role: string; content?: unknown }[];
+    },
+    firstWordsMs: number,
+  ): Response {
+    const person = input.messages.filter((message) => message.role === "user");
+    scene.runs.push(person.at(-1)?.content);
+    const messageId = `reply-${input.runId}`;
+    scene.stored = [
+      ...person.slice(-1),
+      { id: messageId, role: "assistant", content: answered },
+    ];
+    const ids = { threadId: input.threadId ?? THREAD, runId: input.runId };
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const send = (event: Record<string, unknown>) =>
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify({ ...event, ...ids })}\n\n`),
+          );
+        send({ type: "RUN_STARTED" });
+        await new Promise((done) => setTimeout(done, firstWordsMs));
+        send({ type: "TEXT_MESSAGE_START", messageId, role: "assistant" });
+        send({ type: "TEXT_MESSAGE_CONTENT", messageId, delta: answered });
+        send({ type: "TEXT_MESSAGE_END", messageId });
+        send({ type: "RUN_FINISHED" });
+        controller.close();
+      },
+    });
+    return new Response(body, {
+      headers: { "content-type": "text/event-stream" },
+    });
+  }
+
   function joined(send: Send, params: Record<string, unknown>) {
     const run = scene.current;
     const mode = params.stream_mode === "run" ? "run" : "connect";
@@ -191,8 +240,12 @@ export async function startConversationServer({
       return json({
         version: "fixture",
         agents: { [BOT_ID]: { description: "Fixture", capabilities: {} } },
-        mode: "intelligence",
-        intelligence: { wsUrl: `${origin.replace("http", "ws")}/client` },
+        ...(streamedAfter === null
+          ? {
+              mode: "intelligence",
+              intelligence: { wsUrl: `${origin.replace("http", "ws")}/client` },
+            }
+          : { mode: "sse" }),
         telemetryDisabled: true,
       });
     if (path.endsWith("/connect")) {
@@ -202,6 +255,7 @@ export async function startConversationServer({
     if (path.endsWith("/run")) {
       const run = await request.json();
       scene.posted.push(run);
+      if (streamedAfter !== null) return streamedRun(run, streamedAfter);
       start(run);
       return json(credentials());
     }
@@ -221,6 +275,20 @@ export async function startConversationServer({
       // An older server refuses a field it doesn't know: its body is strict.
       if (!firstRunInCreate)
         return json({ detail: "Unknown field: run." }, 400);
+      /*
+       * In `sse` mode the server's first run (openbot-backend `api/first-run.ts`) reads the
+       * runtime's answer whole: the run's stream, to its end, handed back as `{ error: text }`.
+       */
+      if (streamedAfter !== null) {
+        const text = await streamedRun(
+          { ...(asked.run as Parameters<typeof start>[0]), threadId: THREAD },
+          streamedAfter,
+        ).text();
+        return json(
+          { conversation, run: { status: 200, body: { error: text } } },
+          201,
+        );
+      }
       start(asked.run as Parameters<typeof start>[0]);
       return json(
         { conversation, run: { status: 200, body: credentials() } },
@@ -387,6 +455,9 @@ export async function startConversationServer({
     },
     firstRunInCreate: (on) => {
       firstRunInCreate = on;
+    },
+    streamed: (firstWordsMs) => {
+      streamedAfter = firstWordsMs;
     },
     stop: () => server.stop(true),
   };

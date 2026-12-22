@@ -350,9 +350,17 @@ export function useStartChannel(
      * (`lib/copilot/first-run.ts`): built here, started by the server as it makes the conversation,
      * and answered to the screen's own first run. Not with a model pick to save or files to upload
      * first, which the run must not leave without: those start as before.
+     *
+     * ONLY WHERE THE SCREEN JOINS RUNS THROUGH THE THREAD'S GATEWAY (Intelligence mode). Where the
+     * runtime streams each run on its own request (`sse`, OpenBot run on this computer), the server
+     * reads the run it starts to its end before it answers, so the conversation opened only once
+     * the Bot was done, and its screen's run, answered with that stream as JSON, ended at once:
+     * the message sat with nothing under it until the reply was read back (self-contained preview,
+     * 21 Dec 2026). There the screen posts its own run and streams it, "Thinking" under it.
      */
     const withRun =
       source !== null &&
+      source().copilotkit.runtimeMode === "intelligence" &&
       queryClient.getQueryData<DeploymentCapabilities>(
         deploymentKeys.capabilities(),
       )?.firstRunInCreate === true &&

@@ -6,6 +6,7 @@ import {
   type ConversationServer,
   shoot as shootTo,
   startConversationServer,
+  styleConversation,
 } from "./conversation-browser-scene";
 import { test } from "./renderer-crash";
 
@@ -45,6 +46,8 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
 
 const ANSWERED = "Your next three meetings are at 10, 1 and 4.";
 const QUESTION = "What meetings do I have today?";
+/** How long a streamed run takes to its first words: about as long as Jordan's model took. */
+const FIRST_WORDS_MS = 3000;
 
 const browsers = new Map<string, Browser>();
 let server: ConversationServer;
@@ -165,6 +168,108 @@ describe.skipIf(!asked)("a new conversation's first run", () => {
       expect(sameRun(sent)).toEqual(sameRun(posted));
       expect((sent.tools as unknown[]).length).toBeGreaterThan(0);
       expect(said.filter((line) => line.includes("[first-run]"))).toEqual([]);
+    }, 90_000);
+
+  /*
+   * WHERE THE RUNTIME STREAMS EACH RUN ON ITS OWN REQUEST (`mode: "sse"`: OpenBot run on this
+   * computer), THE FIRST RUN DOES NOT GO WITH THE CONVERSATION, and "Thinking" stands from Send to
+   * the Bot's first words. Seen on the self-contained preview, 21 Dec 2026: the server reads the run
+   * it starts with the conversation to its end before it answers (openbot-backend `first-run.ts`),
+   * so the conversation opened only once the run was over, and its screen's run, answered with that
+   * stream as JSON, ended at once: the message sat alone, with nothing under it, until the reply
+   * was read back. FAILED BEFORE THIS CHANGE: frames with neither "Thinking" nor the answer.
+   */
+  for (const engine of engines)
+    test(`with a streaming runtime, "Thinking" shows from Send until the first words, in ${engine}`, async () => {
+      const browser = browsers.get(engine);
+      if (!browser) throw new Error(`no ${engine}`);
+      server.reset();
+      server.firstRunInCreate(true);
+      server.streamed(FIRST_WORDS_MS);
+      const context = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        reducedMotion: "reduce",
+      });
+      try {
+        const page = await context.newPage();
+        page.on("pageerror", (error) => console.error(error));
+        await page.goto(`${server.origin}/home`);
+        await box(page).waitFor({ timeout: 15_000 });
+        await box(page).click();
+        await page.keyboard.type(QUESTION);
+        if (shots) await styleConversation(page);
+        await page.evaluate((answer) => {
+          const watch = window as unknown as {
+            frames: { at: number; thinking: boolean; words: boolean }[];
+            sent: number | null;
+          };
+          watch.frames = [];
+          watch.sent = null;
+          document.addEventListener(
+            "keydown",
+            (event) => {
+              if (event.key === "Enter" && watch.sent === null)
+                watch.sent = performance.now();
+            },
+            { capture: true },
+          );
+          const frame = () => {
+            const thinking = [
+              ...document.querySelectorAll('[role="status"]'),
+            ].some(
+              (line) =>
+                line.textContent?.trim() === "Thinking" &&
+                line.getClientRects().length > 0,
+            );
+            const words = document.body.innerText.includes(answer);
+            if (watch.sent !== null)
+              watch.frames.push({
+                at: performance.now() - watch.sent,
+                thinking,
+                words,
+              });
+            if (!words || watch.frames.length === 0)
+              requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        }, ANSWERED);
+        const sentAt = Date.now();
+        await page.keyboard.press("Enter");
+        // The moments Jordan's report is about: just after Send, and through the wait for words.
+        for (const ms of [300, 1000, 2000, 2900]) {
+          await page.waitForTimeout(Math.max(0, sentAt + ms - Date.now()));
+          if (shots)
+            await page.screenshot({
+              path: `${shots}/first-run-streamed-${ms}ms-${engine}.png`,
+            });
+        }
+        await page.getByText(ANSWERED).waitFor({ timeout: 20_000 });
+        await shootTo(page, shots, `first-run-streamed-words-${engine}`);
+        const frames = await page.evaluate(
+          () =>
+            (
+              window as unknown as {
+                frames: { at: number; thinking: boolean; words: boolean }[];
+              }
+            ).frames,
+        );
+        const firstWords = frames.findIndex((frame) => frame.words);
+        expect(firstWords).toBeGreaterThan(0);
+        const before = frames.slice(0, firstWords);
+        const shownAt = before.find((frame) => frame.thinking)?.at;
+        expect(shownAt).toBeDefined();
+        expect(shownAt as number).toBeLessThanOrEqual(300);
+        // Every frame from the first that showed it to the first words shows it.
+        const without = before
+          .filter((frame) => frame.at >= (shownAt as number) && !frame.thinking)
+          .map((frame) => Math.round(frame.at));
+        expect(without).toEqual([]);
+        // The screen's own run went to the runtime, which streamed it: one run, not two.
+        expect(server.scene().runs).toEqual([QUESTION]);
+      } finally {
+        server.streamed(null);
+        await context.close();
+      }
     }, 90_000);
 
   /*
