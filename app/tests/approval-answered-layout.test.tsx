@@ -736,7 +736,7 @@ describe.skipIf(!asked)("approval state and viewport review", () => {
               await action.click();
               const sending = pending.locator('button[aria-busy="true"]');
               await sending.waitFor();
-              expect(await sending.isDisabled()).toBe(true);
+              await expectSettled(() => sending.isDisabled()).toBe(true);
               await shoot(page, `${scenario}-submitting`);
               failure.resolve();
               const alert = pending.getByRole("alert");

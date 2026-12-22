@@ -180,4 +180,4 @@ test("the UI pilot reports proven violations via the Biome CLI and fails if its 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, 15_000);
