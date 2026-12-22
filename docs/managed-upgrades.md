@@ -78,12 +78,32 @@ for the install (the host of OpenBot's address), OpenBot's address, and a random
 once for the install. The server then reads the install's status from there for Admin, and tells the
 service when an admin disconnects. The agent sends it only a certificate request.
 
-**Health metrics, only once upgrades are set up.** The default agent sends no metrics. The
-`openbot-agent` release you install to set up upgrades (below) also runs an OpenTelemetry Collector
-that sends the health metrics on its allowlist: request rate, errors and latency, database
-reachability and connection pool, pod restarts and readiness, and CPU and memory. Any other metric is
-dropped, and any label that could name a person, an organization or a tenant is removed before it
-leaves. No logs or traces are read or sent. `otel.enabled=false` on that release turns it off.
+**On a trial licence, usage and health too.** An install on a trial licence also reports, after each
+heartbeat and over the same connection:
+
+- each day's counts: people, organizations and Bots in total and new, invitations accepted, how many
+  people were active that day, week and month, runs by what started them, by app and by how they
+  ended, and how many of each week's new people came back;
+- each day's token counts, by organization (its opaque id, never its name), model provider and model;
+- health: request rate, errors and latency by route pattern, database reachability, refused
+  sign-ins, and the readiness and restarts of OpenBot's pods, each named by the random id Kubernetes
+  gave it.
+
+No person is named, by name, address or id. The server makes the report, and only when the licence it
+started on is a trial: on any other licence the default agent sends its heartbeat alone, and a trial
+that becomes a paid licence stops reporting as soon as OpenBot runs on the new key. When CopilotKit
+can't be reached, OpenBot runs as it did and nothing is stored up. The next report carries today's
+and yesterday's counts whole, so an outage that ends by the end of the next day (UTC) loses none of
+them; the days a longer one missed go with the next OpenBot release you install. OpenBot run as a
+single container or with Docker Compose has no management agent, so a trial there reports none of
+this.
+
+**Metrics on any licence, once upgrades are set up.** The `openbot-agent` release you install to set
+up upgrades (below) also runs an OpenTelemetry Collector that sends the health metrics on its
+allowlist: request rate, errors and latency, database reachability and connection pool, pod restarts
+and readiness, and CPU and memory. Any other metric is dropped, and any label that could name a
+person, an organization or a tenant is removed before it leaves. No logs or traces are read or sent.
+`otel.enabled=false` on that release turns it off.
 
 **What never leaves:** conversations, messages, files, prompts, Bot settings, people's names or
 email addresses, secrets, logs and database contents. The agent never reads Secrets in OpenBot's
