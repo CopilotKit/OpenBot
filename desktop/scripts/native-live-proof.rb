@@ -1,7 +1,9 @@
 # The native Self-Contained live lifecycle proof, end to end on this Mac, as CI runs it
-# (.github/workflows/desktop.yml, `native-live`).
+# (.github/workflows/native-live.yml).
 #
-# From the approved native input it builds the runtime (ad-hoc signed, as a proof feed takes it),
+# From the approved native input and the export's tools (stage-native-export-tools.rb stages them
+# here unless --export-tools names a folder it already staged) it builds the runtime (ad-hoc signed,
+# as a proof feed takes it),
 # signs it and the input's guest into a throwaway loopback feed with a throwaway key, CA and parts
 # policy, serves that feed over HTTPS on 127.0.0.1, builds the Desktop tests with the policy
 # compiled in, starts aimock, and runs the ignored live test
@@ -13,7 +15,7 @@
 # Nothing here is published, and every key it makes dies with the run.
 #
 # usage: ruby desktop/scripts/native-live-proof.rb --input DIR --manifest-sha256 PIN \
-#            --license FILE --work DIR
+#            --license FILE --work DIR [--export-tools DIR]
 require "base64"
 require "digest"
 require "fileutils"
@@ -25,6 +27,13 @@ require "optparse"
 require "rbconfig"
 require "socket"
 require "timeout"
+# Not a default gem since Ruby 3.0: fail here, before the half-hour build, not at step 4.
+begin
+    require "webrick"
+    require "webrick/https"
+rescue LoadError
+    abort "The proof serves its feed with WEBrick: gem install webrick"
+end
 
 REPO = File.expand_path("../..", __dir__)
 TAURI = File.join(REPO, "desktop/src-tauri")
@@ -38,8 +47,9 @@ OptionParser.new do |parser|
     parser.on("--manifest-sha256 PIN") { |value| options[:pin] = value }
     parser.on("--license FILE") { |value| options[:license] = File.realpath(value) }
     parser.on("--work DIR") { |value| options[:work] = value }
+    parser.on("--export-tools DIR") { |value| options[:export_tools] = File.realpath(value) }
 end.parse!
-abort "usage: --input DIR --manifest-sha256 PIN --license FILE --work DIR" unless
+abort "usage: --input DIR --manifest-sha256 PIN --license FILE --work DIR [--export-tools DIR]" unless
     options.values_at(:input, :pin, :license, :work).all?
 abort "--manifest-sha256 must be 64 lowercase hex" unless /\A[0-9a-f]{64}\z/.match?(options[:pin])
 
@@ -86,11 +96,16 @@ def certificate(subject:, issuer:, key:, signer:, serial:, ca:)
     cert
 end
 
-# 1. The runtime, from the approved input, as build-native-runtime.rb builds a proof runtime.
+# 1. The runtime, from the approved input and the export's tools, as build-native-runtime.rb builds
+# a proof runtime. The tools are staged as the runtime publish stages them (native-part-publish.yml).
+export_tools = options[:export_tools] || path("export-tools").tap do |staged|
+    run!(RbConfig.ruby, File.join(REPO, "desktop/scripts/stage-native-export-tools.rb"), "--target", TARGET,
+        "--cache", path("export-tools-cache"), "--out", staged)
+end
 runtime_out = path("runtime-out")
 run!(RbConfig.ruby, File.join(REPO, "desktop/scripts/build-native-runtime.rb"), "--input", options[:input],
-    "--manifest-sha256", options[:pin], "--target", TARGET, "--sign", "adhoc", "--out", runtime_out,
-    "--label", "proof-ci")
+    "--manifest-sha256", options[:pin], "--target", TARGET, "--export-tools", export_tools, "--sign", "adhoc",
+    "--out", runtime_out, "--label", "proof-ci")
 qemu_img = File.join(runtime_out, "runtime/computer-vm/bin/qemu-img")
 guest = File.join(options[:input], "computer-vm/base.qcow2")
 abort "the approved input has no guest image at #{guest}" unless File.file?(guest)
@@ -132,8 +147,6 @@ run!(RbConfig.ruby, publish, "--part", "guest", "--image", guest, "--host-target
 FileUtils.rm_f(path("keys/proof.pem"))
 
 # 4. The feed, over HTTPS on loopback, from this process.
-require "webrick"
-require "webrick/https"
 feed = WEBrick::HTTPServer.new(BindAddress: "127.0.0.1", Port: port, SSLEnable: true,
     SSLCertificate: server, SSLPrivateKey: server_key, SSLExtraChainCert: [ca],
     Logger: WEBrick::Log.new($stderr, WEBrick::Log::WARN), AccessLog: [], DoNotReverseLookup: true)
@@ -158,6 +171,7 @@ File.write(path("aimock.json"), JSON.generate({ "host" => "127.0.0.1", "port" =>
 aimock = Process.spawn("npx", "--yes", "@copilotkit/aimock", "-c", path("aimock.json"),
     out: path("aimock.log"), err: [:child, :out], pgroup: true)
 status = nil
+test = nil
 begin
     Timeout.timeout(180) do
         until (Net::HTTP.get_response(URI("http://127.0.0.1:#{aimock_port}/v1/models")).code.to_i < 500 rescue false)
@@ -178,9 +192,18 @@ begin
     }
     say("live test: #{CASE}")
     test = Process.spawn(test_env, binary, CASE, "--exact", "--ignored", "--nocapture", "--test-threads=1",
-        chdir: WORK, unsetenv_others: true)
+        chdir: WORK, unsetenv_others: true, pgroup: true)
     _, status = Process.wait2(test)
 ensure
+    # Interrupted (Ctrl-C, a timeout) while the live test runs: stop it and what it started, as aimock.
+    if test && status.nil?
+        begin
+            Process.kill("TERM", -test)
+        rescue Errno::ESRCH
+            nil
+        end
+        Process.wait(test) rescue nil
+    end
     begin
         Process.kill("TERM", -aimock)
     rescue Errno::ESRCH
