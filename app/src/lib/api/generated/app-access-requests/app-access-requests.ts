@@ -46,11 +46,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -111,10 +145,20 @@ export const getListAppAccessRequestsQueryKey = (
   organizationId: string,
   params?: ListAppAccessRequestsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/app-access-requests`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listAppAccessRequests>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListAppAccessRequestsQueryOptions = <
@@ -163,7 +207,13 @@ export const getListAppAccessRequestsQueryOptions = <
     Awaited<ReturnType<typeof listAppAccessRequests>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listAppAccessRequests>>,
+      TError
+    >;
+  };
 };
 
 export type ListAppAccessRequestsQueryResult = NonNullable<
@@ -177,6 +227,10 @@ export type ListAppAccessRequestsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the organization's requests waiting for an administrator: all of them for an administrator of the organization, and only their own for anybody else. appId narrows them to one app. Newest first, and by id among requests made at the same moment. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List requests for apps
+ */
 export function useListAppAccessRequests<
   TData = Awaited<ReturnType<typeof listAppAccessRequests>>,
   TError =
@@ -209,8 +263,16 @@ export function useListAppAccessRequests<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAppAccessRequests>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the organization's requests waiting for an administrator: all of them for an administrator of the organization, and only their own for anybody else. appId narrows them to one app. Newest first, and by id among requests made at the same moment. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List requests for apps
+ */
 export function useListAppAccessRequests<
   TData = Awaited<ReturnType<typeof listAppAccessRequests>>,
   TError =
@@ -243,38 +305,16 @@ export function useListAppAccessRequests<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListAppAccessRequests<
-  TData = Awaited<ReturnType<typeof listAppAccessRequests>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: ListAppAccessRequestsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listAppAccessRequests>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAppAccessRequests>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the organization's requests waiting for an administrator: all of them for an administrator of the organization, and only their own for anybody else. appId narrows them to one app. Newest first, and by id among requests made at the same moment. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List requests for apps
  */
-
 export function useListAppAccessRequests<
   TData = Awaited<ReturnType<typeof listAppAccessRequests>>,
   TError =
@@ -299,7 +339,45 @@ export function useListAppAccessRequests<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAppAccessRequests>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the organization's requests waiting for an administrator: all of them for an administrator of the organization, and only their own for anybody else. appId narrows them to one app. Newest first, and by id among requests made at the same moment. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List requests for apps
+ */
+export function useListAppAccessRequests<
+  TData = Awaited<ReturnType<typeof listAppAccessRequests>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: ListAppAccessRequestsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listAppAccessRequests>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listAppAccessRequests>>,
+    TError
+  >;
 } {
   const queryOptions = getListAppAccessRequestsQueryOptions(
     organizationId,
@@ -310,7 +388,13 @@ export function useListAppAccessRequests<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listAppAccessRequests>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -329,37 +413,16 @@ export const createAppAccessRequest = async (
   headers: CreateAppAccessRequestHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AppAccessRequest> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AppAccessRequest>(
     getCreateAppAccessRequestUrl(organizationId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(appAccessRequestInput),
     },
   );
@@ -437,6 +500,7 @@ export type CreateAppAccessRequestMutationVariables = {
 };
 
 /**
+ * Ask an administrator to make an app usable on a Bot. OpenBot decides what is asked for from the app's state: turning it on, giving it to the Bot, or connecting its shared account. Leave botId out to ask for an app nobody has added yet, for everyone in the organization: the request is to turn it on, and its botId is null. With actions, the request is to give the Bot those actions of the app, including a Bot that already has some of the app, and its kind is grant. Asking again answers the same request while it is waiting, with any new actions added to it, and its note and urgent set again. note and urgent are for the administrator who answers. A person may have 20 requests waiting at once. Recorded on the audit trail. Anybody who can use the Bot may ask, and anybody signed in may ask for an app alone. Asking is how a person gets an app while the organization's apps are locked down (getAppsSetting); while they're open a person adds and connects an app themselves (createApp, approveBotApp), and asks only for what stays an administrator's, such as giving an app to a Bot nobody owns (the app's restrictedBy says why). A waiting request is closed as superseded once nothing is left for an administrator to do.
  * @summary Ask an administrator for an app
  */
 export const useCreateAppAccessRequest = <
@@ -488,33 +552,12 @@ export const deleteAppAccessRequest = async (
   headers: DeleteAppAccessRequestHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<void> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<void>(
     getDeleteAppAccessRequestUrl(organizationId, appAccessRequestId),
     {
       ...options,
       method: "DELETE",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -591,6 +634,7 @@ export type DeleteAppAccessRequestMutationVariables = {
 };
 
 /**
+ * Withdraw your own request while it is waiting. Somebody else's request is not found, like one that doesn't exist, and one already answered is a conflict. Recorded on the audit trail.
  * @summary Withdraw a request for an app
  */
 export const useDeleteAppAccessRequest = <
@@ -643,37 +687,16 @@ export const approveAppAccessRequest = async (
   appAccessApprovalInput?: AppAccessApprovalInput,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AppAccessApproval> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AppAccessApproval>(
     getApproveAppAccessRequestUrl(organizationId, appAccessRequestId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(appAccessApprovalInput),
     },
   );
@@ -761,6 +784,7 @@ export type ApproveAppAccessRequestMutationVariables = {
 };
 
 /**
+ * Do what a request asks: turn the app on, give the Bot its actions, or confirm the app's shared account is connected. actions names the actions to give. Without it the Bot gets the actions the request names, or, for a request that names none, every action of the app (only the actions that only read where the organization's apps are locked down). The request is answered before anything changes, so a second answer loses. A change that can't be made puts the request back to wait, and the answer says what is missing. Recorded on the audit trail. Only an administrator may approve.
  * @summary Approve a request for an app
  */
 export const useApproveAppAccessRequest = <
@@ -815,33 +839,12 @@ export const dismissAppAccessRequest = async (
   headers: DismissAppAccessRequestHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<AppAccessRequest> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<AppAccessRequest>(
     getDismissAppAccessRequestUrl(organizationId, appAccessRequestId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -920,6 +923,7 @@ export type DismissAppAccessRequestMutationVariables = {
 };
 
 /**
+ * Close a waiting request without changing anything else. Recorded on the audit trail. Only an administrator may dismiss one.
  * @summary Dismiss a request for an app
  */
 export const useDismissAppAccessRequest = <

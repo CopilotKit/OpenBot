@@ -7,19 +7,22 @@ import * as zod from "zod";
  * Return one page of the organization's audit trail, newest first, narrowed by the filters given. Each organization has its own trail, and an event is on the trail of the organization it happened in. What happens to the organization itself is on its trail too: organization.created, organization.renamed, organization.member_invited, organization.invitation_canceled, organization.member_joined, organization.member_removed, organization.member_role_changed and organization.deleted, and its teams: team.created, team.updated, team.deleted, team.member_added, team.member_role_changed, team.member_removed and team.models_changed (the models before and after, each null when the team set none). A run refused on its model is model.refused: its payload names the model (provider/model), its source, and the rule that refused it (organization or team); when the rule is team, teams lists the teams whose lists applied to the person then, each with its id and its name as it was then ({ id, name }). An event written before this has no teams. Each filter narrows the events, and a filter that takes several values separated by commas matches any of them. A value that names nothing in the trail matches no event rather than being refused. search narrows the events to those holding what was typed, over the whole trail and not only one page of it. A missing cursor starts at the newest event and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Only an administrator of the organization may read its trail.
  * @summary List audit events
  */
+export const listAuditEventsPathOrganizationIdMin = 1;
 
 export const ListAuditEventsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listAuditEventsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
 export const listAuditEventsQueryLimitDefault = 50;
+export const listAuditEventsQueryLimitMin = 1;
 export const listAuditEventsQueryLimitMax = 100;
 
+export const listAuditEventsQueryCursorMin = 1;
 export const listAuditEventsQueryCursorMax = 4096;
 
 export const listAuditEventsQueryCursorRegExp = new RegExp("^[A-Za-z0-9_-]+$");
@@ -86,13 +89,13 @@ export const listAuditEventsQueryStartedByRegExp = new RegExp("^[^\\x00]*$");
 export const ListAuditEventsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listAuditEventsQueryLimitMin)
     .max(listAuditEventsQueryLimitMax)
     .default(listAuditEventsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listAuditEventsQueryCursorMin)
     .max(listAuditEventsQueryCursorMax)
     .regex(listAuditEventsQueryCursorRegExp)
     .optional()
@@ -346,11 +349,12 @@ export const ListAuditEventsResponse = zod.object({
  * Return every event the filters match, newest first, as one CSV file (RFC 4180): the same filters as listing audit events, search included, without its paging, so the file and the list agree. The file holds at most 5,000 events; when more match, OpenBot-Export-Truncated says how many it holds, and narrowing the dates exports the rest. A cell a spreadsheet would run as a formula starts with an apostrophe. Each export is recorded on the trail. Only an administrator of the organization may export its trail.
  * @summary Export audit events as CSV
  */
+export const exportAuditEventsPathOrganizationIdMin = 1;
 
 export const ExportAuditEventsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(exportAuditEventsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -579,11 +583,12 @@ export const ExportAuditEventsResponse = zod.unknown();
  * Return what a filter on the audit trail can name in this organization: its Bots, its people, the apps and tools the trail has seen, and the boundary rules, both the policy's current ones and any that refused something in the trail. These are the only values a question asked of the trail can turn into. Only an administrator may read it. With since, the tools' calls and the rules' refusals count only the events after that moment, and only rules that refused something since then are added to the policy's own. With omit, the lists it names come back empty without being read: an organization with tens of thousands of Bots and people pages and searches those with listAuditVocabularyBots and listOrganizationMembers instead. Without either, the answer is what it has always been: every Bot, people up to 1,000, and counts over the whole trail.
  * @summary Read what the audit filters can name
  */
+export const getAuditEventVocabularyPathOrganizationIdMin = 1;
 
 export const GetAuditEventVocabularyParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getAuditEventVocabularyPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -681,11 +686,12 @@ export const GetAuditEventVocabularyResponse = zod
  * Return one page of the Bots the audit trail's Bot filter can name: the same Bots the vocabulary lists, each with whose it is, ordered by name and then id. Every person has their own copy of the Bots OpenBot starts with, under one name, so the owner tells them apart. search narrows them to the Bots whose name, or whose owner's name or address, holds what was typed, ignoring case; what is typed is matched as itself. A missing cursor starts at the first Bot and nextCursor null ends the list. A cursor belongs to the search that made it. Only an administrator may read it.
  * @summary List the Bots an audit filter can name
  */
+export const listAuditVocabularyBotsPathOrganizationIdMin = 1;
 
 export const ListAuditVocabularyBotsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listAuditVocabularyBotsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
@@ -696,12 +702,15 @@ export const listAuditVocabularyBotsQuerySearchMax = 200;
 export const listAuditVocabularyBotsQuerySearchRegExp = new RegExp(
   "^[^\\x00]*$",
 );
+export const listAuditVocabularyBotsQueryIdMin = 1;
 export const listAuditVocabularyBotsQueryIdMax = 200;
 
 export const listAuditVocabularyBotsQueryIdRegExp = new RegExp("\\S");
 export const listAuditVocabularyBotsQueryLimitDefault = 50;
+export const listAuditVocabularyBotsQueryLimitMin = 1;
 export const listAuditVocabularyBotsQueryLimitMax = 100;
 
+export const listAuditVocabularyBotsQueryCursorMin = 1;
 export const listAuditVocabularyBotsQueryCursorMax = 4096;
 
 export const listAuditVocabularyBotsQueryCursorRegExp = new RegExp(
@@ -719,7 +728,7 @@ export const ListAuditVocabularyBotsQueryParams = zod.object({
     ),
   id: zod
     .string()
-    .min(1)
+    .min(listAuditVocabularyBotsQueryIdMin)
     .max(listAuditVocabularyBotsQueryIdMax)
     .regex(listAuditVocabularyBotsQueryIdRegExp)
     .optional()
@@ -728,13 +737,13 @@ export const ListAuditVocabularyBotsQueryParams = zod.object({
     ),
   limit: zod
     .int()
-    .min(1)
+    .min(listAuditVocabularyBotsQueryLimitMin)
     .max(listAuditVocabularyBotsQueryLimitMax)
     .default(listAuditVocabularyBotsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listAuditVocabularyBotsQueryCursorMin)
     .max(listAuditVocabularyBotsQueryCursorMax)
     .regex(listAuditVocabularyBotsQueryCursorRegExp)
     .optional()
@@ -792,28 +801,31 @@ export const ListAuditVocabularyBotsResponse = zod.object({
  * Turn a question in English into filters on the audit trail. The deployment's model chooses the filters and never answers the question itself: the events the filters list are the answer. Every filter is checked against what the trail can name (getAuditEventVocabulary), and filters that still fail on the model's second try are refused, never guessed at. A second call that never sees the question reads the filters back in one line. Nothing changes but the trail, which records each question with the filters it became. Only an administrator may ask. A repeated request with the same Idempotency-Key and body returns the first answer without asking the model again.
  * @summary Ask the audit trail a question
  */
+export const askAuditEventsPathOrganizationIdMin = 1;
 
 export const AskAuditEventsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(askAuditEventsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
+export const askAuditEventsHeaderIdempotencyKeyMin = 1;
 export const askAuditEventsHeaderIdempotencyKeyMax = 128;
 
 export const AskAuditEventsHeader = zod.object({
   "Idempotency-Key": zod
     .string()
-    .min(1)
+    .min(askAuditEventsHeaderIdempotencyKeyMin)
     .max(askAuditEventsHeaderIdempotencyKeyMax)
     .describe(
       "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
     ),
 });
 
+export const askAuditEventsBodyQuestionMin = 1;
 export const askAuditEventsBodyQuestionMax = 500;
 
 export const askAuditEventsBodyQuestionRegExp = new RegExp("^[^\\x00]*$");
@@ -822,7 +834,7 @@ export const askAuditEventsBodyTimeZoneMax = 100;
 export const AskAuditEventsBody = zod.object({
   question: zod
     .string()
-    .min(1)
+    .min(askAuditEventsBodyQuestionMin)
     .max(askAuditEventsBodyQuestionMax)
     .regex(askAuditEventsBodyQuestionRegExp)
     .describe("The question, 1 to 500 characters once trimmed."),
@@ -919,19 +931,22 @@ export const AskAuditEventsResponse = zod
  * Return one page of this OpenBot's own trail, newest first: what happened to the installation and to no organization. That includes what the server found when it started, a Recorder connect code nobody knows, identity providers registered or removed, and the configuration making somebody the admin who runs this OpenBot. Where this OpenBot keeps one organization, those events are on that organization's trail, and this list is empty. Only the admin who runs this OpenBot may read it. Where it keeps one organization, that is the organization's admins. Where it may hold several, it is the people its configuration names (INITIAL_ADMIN_EMAILS), asking in an organization they administer, and any other admin is refused. eventType, from and to narrow the events as they do on an organization's trail. A missing cursor starts at the newest event, and nextCursor null ends the list. A cursor belongs to the filters that made it, so changing a filter starts again without one; limit may change from page to page. Events older than the audit retention window are removed, as they are from every organization's trail.
  * @summary List this OpenBot's own audit events
  */
+export const listDeploymentAuditEventsPathOrganizationIdMin = 1;
 
 export const ListDeploymentAuditEventsParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(listDeploymentAuditEventsPathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
 });
 
 export const listDeploymentAuditEventsQueryLimitDefault = 50;
+export const listDeploymentAuditEventsQueryLimitMin = 1;
 export const listDeploymentAuditEventsQueryLimitMax = 100;
 
+export const listDeploymentAuditEventsQueryCursorMin = 1;
 export const listDeploymentAuditEventsQueryCursorMax = 4096;
 
 export const listDeploymentAuditEventsQueryCursorRegExp = new RegExp(
@@ -946,13 +961,13 @@ export const listDeploymentAuditEventsQueryEventTypeRegExp = new RegExp(
 export const ListDeploymentAuditEventsQueryParams = zod.object({
   limit: zod
     .int()
-    .min(1)
+    .min(listDeploymentAuditEventsQueryLimitMin)
     .max(listDeploymentAuditEventsQueryLimitMax)
     .default(listDeploymentAuditEventsQueryLimitDefault)
     .describe("Most items in one page."),
   cursor: zod
     .string()
-    .min(1)
+    .min(listDeploymentAuditEventsQueryCursorMin)
     .max(listDeploymentAuditEventsQueryCursorMax)
     .regex(listDeploymentAuditEventsQueryCursorRegExp)
     .optional()

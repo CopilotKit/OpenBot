@@ -1,3 +1,4 @@
+import { sharedChoices } from "@openbot/shared/standing-rule";
 import { approvalPhrase } from "@openbot/shared/tool-name";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -40,11 +41,16 @@ export function SharedWaits({
     const person = people.find((one) => one.userId === userId);
     return person ? (person.name ?? person.email) : "someone who left";
   };
-  const mine = waits.filter(
-    (wait) => wait.askedFor === meId && wait.kind === "approval",
-  );
+  // A card only where the server takes an answer from this reader (`sharedChoices`).
+  const answerable = (wait: SharedWait) =>
+    wait.askedFor === meId &&
+    wait.kind === "approval" &&
+    wait.approval !== undefined &&
+    sharedChoices(wait.approval).length > 0;
+  const mine = waits.filter(answerable);
   const others = waits.filter(
     (wait) =>
+      !answerable(wait) &&
       wait.askedFor !== meId &&
       (wait.kind === "approval" || wait.kind === "question"),
   );
@@ -77,7 +83,13 @@ export function SharedWaits({
   );
 }
 
-/** The approval card for the person who asked: allow once, or don't. */
+/** Each answer a shared conversation's card offers, as the conversation's decide takes it. */
+const SHARED_OPTION = {
+  allow_once: { value: "allow", label: "Allow once" },
+  deny: { value: "deny", label: "Don't allow" },
+} as const;
+
+/** The approval card for the person who asked: allow once, or don't, as the server takes them. */
 function MyApproval({
   channelId,
   botName,
@@ -98,12 +110,20 @@ function MyApproval({
   );
   const approval = wait.approval;
   if (!approval) return null;
+  // Only what the server takes from this reader (`sharedChoices`): Don't allow alone for read only.
+  const choices = sharedChoices(approval);
+  const options = choices.map((choice) => ({ ...SHARED_OPTION[choice] }));
+  const allows = choices.includes("allow_once");
   const title = approvalPhrase(approval.action, whose, titleOf);
   const command = commandOf(approval.action);
   return (
     <section aria-label="Waiting for your approval">
       <DecisionCard
-        caption={`${botName} asks before it does this. A shared conversation offers no standing answer.`}
+        caption={
+          allows
+            ? `${botName} asks before it does this. A shared conversation offers no standing answer.`
+            : `${botName} asks before it does this. You can read this conversation but not post in it, so you can stop this but not allow it.`
+        }
         error={decide.error}
         onSubmit={(value) =>
           decide.mutate({
@@ -111,10 +131,7 @@ function MyApproval({
             decision: value === "allow" ? "allow" : "deny",
           })
         }
-        options={[
-          { value: "allow", label: "Allow once" },
-          { value: "deny", label: "Don't allow" },
-        ]}
+        options={options}
         submitting={decide.isPending}
         title={title.charAt(0).toUpperCase() + title.slice(1)}
       >

@@ -1,6 +1,6 @@
 import { useRenderTool } from "@copilotkit/react-core/v2";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { z } from "zod";
 import { stashFirstMessage } from "@/components/channels/transcript-messages";
@@ -253,12 +253,33 @@ export function NextStepCard({
           </div>
         </div>
       );
-    if (status === "started")
+    if (status === "started") {
+      /*
+       * Started in a conversation of its own (`conversationId`): Open goes back there, the one
+       * conversation made for this item, never another item's. A server from before names none,
+       * and the card says only that it started. Stacked, for the narrow column.
+       */
+      const own = known.conversationId;
       return (
-        <Outcome icon={<IconCheck className="text-success" />}>
-          Started. Any change asks you first.
-        </Outcome>
+        <div className="flex flex-col items-start gap-2">
+          <Outcome icon={<IconCheck className="text-success" />}>
+            Started. Any change asks you first.
+          </Outcome>
+          {own && own !== here ? (
+            <Button
+              aria-label={`Open: ${title}`}
+              render={
+                <Link params={{ channelId: own }} to="/channel/$channelId" />
+              }
+              size="sm"
+              variant="outline"
+            >
+              Open
+            </Button>
+          ) : null}
+        </div>
       );
+    }
     if (status === "dismissed")
       return (
         <Outcome icon={<IconEyeOff />}>

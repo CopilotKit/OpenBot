@@ -472,6 +472,21 @@
         "on_miss": "full_request",
         "verified": true
       },
+      "stall": {
+        "first_event_seconds": 30,
+        "first_event_seconds_per_32kb": 1,
+        "idle_seconds": 300,
+        "retries": 5,
+        "fresh_connection": true,
+        "verified": true,
+        "sources": [
+          "first_event_seconds: response.created is the Responses stream's first event and comes as soon as the request is taken, before any reasoning or reading. Measured by hand on 2026-12-18, gpt-6.2-sol: at high effort, 13.5K-token requests with 60 tools, API over HTTP 323-873 ms (4 calls), API over WebSocket 223-366 ms (3), ChatGPT plan over HTTP 556-645 ms (2) and over WebSocket 235-236 ms (2), xhigh 427 ms; a 162K-token request 302 ms over HTTP and 238 ms over WebSocket. The first output came 13-54 s later. 30 s is over 30 times the slowest first event seen",
+          "first_event_seconds_per_32kb: Claude Code's first-byte deadline adds 1 s per 32 KB of request, for the time a large body takes to send (code.claude.com/docs/en/network-config, 'Streaming idle watchdogs', read 2026-12-18). Claude Code's own base is 180 s on Anthropic's API, set for proxies that hold the stream; this route reads OpenAI's own stream, whose first event was measured above",
+          "idle_seconds: Codex's stream idle limit, 300000 ms (openai/codex codex-rs/model-provider-info/src/lib.rs, stream_idle_timeout_ms), Claude Code's event watchdog, 300 s (same Claude Code page), and the gateway's own silence limit; measured gaps between events while gpt-6.2-sol reasons at high effort were 6.6-10.8 s",
+          "retries: Codex sends a stream that broke or went idle again up to 5 times (stream_max_retries 5, codex-rs/model-provider-info/src/lib.rs) and its HTTP requests up to 4 times; OpenAI's SDKs retry connection errors and timeouts twice, 0.5 s doubling to 8 s with jitter (github.com/openai/openai-node README, 'Retries' and 'Timeouts'); OpenAI: 'Limit both the number of attempts and the total elapsed time' (developers.openai.com/api/docs/guides/rate-limits). All read 2026-12-18",
+          "fresh_connection: Codex moves a session from its WebSocket to HTTPS when its retries on the socket are spent, for at least 5 minutes (codex-rs/core/src/client.rs try_switch_fallback_transport, WEBSOCKET_FALLBACK_COOLDOWN, read 2026-12-18). Here each try after a stall goes over HTTP on a new connection, and the quiet socket takes nothing new, since one dead request is not an outage of the endpoint"
+        ]
+      },
       "speed_tier": {
         "field": "service_tier",
         "value": "fast",
@@ -607,7 +622,7 @@
         "lifetime_field": "cache_control.ttl",
         "min_cacheable_tokens": [
           {
-            "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5",
+            "model": "(fable|mythos)-5|opus-5|sonnet-5-[56]|sonnet-5\\.[56]|haiku-5",
             "tokens": 512
           },
           { "model": "opus-4-7|opus-4\\.7|mythos-preview", "tokens": 2048 },
@@ -699,7 +714,7 @@
         ]
       },
       "sources": [
-        "platform.claude.com/docs/en/build-with-claude/prompt-caching: up to 4 breakpoints, 20-block lookback, 5-minute or 1-hour life, minimums 512/1,024/2,048/4,096 by model, automatic top-level cache_control (read 2026-12-11)",
+        "platform.claude.com/docs/en/build-with-claude/prompt-caching: up to 4 breakpoints, 20-block lookback, 5-minute or 1-hour life, minimums 512/1,024/2,048/4,096 by model, automatic top-level cache_control (read 2026-12-11); Claude Opus 5.6 and Sonnet 5.6 at 512, as Opus and Sonnet 5.5 (read 2026-12-21)",
         "platform.claude.com/docs/en/build-with-claude/prompt-caching, what invalidates the cache: changing tool definitions invalidates the whole cache, and changing tool_choice invalidates the messages cache; so a step with tools off keeps both as the step before and refuses any call (tools.off_step) (read 2026-12-12)",
         "platform.claude.com/docs/en/build-with-claude/thinking: pass every thinking block back unmodified with its signature; on Opus/Sonnet/Haiku 5.5 any change before a block fails the prefix check (read 2026-12-11)",
         "platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool: defer_loading, deferred tools excluded from the cached prefix (read 2026-12-11)",
@@ -752,7 +767,7 @@
         "lifetime_field": "cache_control.ttl",
         "min_cacheable_tokens": [
           {
-            "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5",
+            "model": "(fable|mythos)-5|opus-5|sonnet-5-[56]|sonnet-5\\.[56]|haiku-5",
             "tokens": 512
           },
           { "model": "opus-4-[567]|opus-4\\.[567]|haiku-4", "tokens": 4096 },
@@ -1404,7 +1419,7 @@
         "long_lifetime_seconds": null,
         "min_cacheable_tokens": [
           {
-            "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5",
+            "model": "(fable|mythos)-5|opus-5|sonnet-5-[56]|sonnet-5\\.[56]|haiku-5",
             "tokens": 512
           },
           { "model": ".*", "tokens": 1024 }

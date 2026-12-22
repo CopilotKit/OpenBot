@@ -19,12 +19,14 @@ import {
 import { BotOrb } from "@/components/agents/bot-orb";
 import { BotApprovalNotice } from "@/components/approvals/bot-approval-notice";
 import { ConversationAllowances } from "@/components/approvals/conversation-allowances";
+import { FiledApprovals } from "@/components/approvals/filed-approvals";
 import {
   ANSWER_PROMPT,
   answerMessage,
   askedSinceLastMessage,
   conversationQuestion,
   QuestionNotice,
+  questionUsesComposer,
   shownAnswer,
   useConversationQuestion,
 } from "@/components/approvals/question-notice";
@@ -32,7 +34,10 @@ import { BotKeyRefusedNotice } from "@/components/channels/bot-key-refused-notic
 import { CanvasContext, CanvasHost } from "@/components/channels/canvas";
 import { ChannelWorkRows } from "@/components/channels/channel-work";
 import { attachmentModality } from "@/components/channels/chat-messages";
-import { toAgentOptions } from "@/components/channels/composer";
+import {
+  type ComposerDraft,
+  toAgentOptions,
+} from "@/components/channels/composer";
 import {
   BotSwitcher,
   useMayChangeBot,
@@ -43,6 +48,7 @@ import {
 } from "@/components/channels/composer/kept-first-message";
 import { ModelPicker } from "@/components/channels/composer/model-picker";
 import { StillWorkingError } from "@/components/channels/composer/queue";
+import { conversationDraftKey } from "@/components/channels/composer/saved-draft";
 import { ConversationIntro } from "@/components/channels/conversation-intro";
 import { ConversationView } from "@/components/channels/conversation-view";
 import { LostBotNotice } from "@/components/channels/lost-bot-notice";
@@ -147,6 +153,11 @@ import {
   useKeptAgent,
 } from "@/lib/copilot/kept-agents";
 import {
+  endRedraw,
+  overHeld,
+  useRedrawHeld,
+} from "@/lib/copilot/redrawn-thread";
+import {
   keepTranscript,
   keptTranscript,
   transcriptEra,
@@ -241,6 +252,8 @@ import {
   useConversationModel,
   usePickerCatalogue,
 } from "@/lib/models/run-model";
+import type { FirstTaskRun } from "@/lib/onboarding/first-task";
+import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
 import { stopIfNeedsCard } from "@/lib/plan/queries";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import {
@@ -967,6 +980,7 @@ export function ChannelChat({
       text: pending.text,
       attachments,
       started: pending.id !== undefined,
+      firstTaskRun: pending.firstTaskRun,
     };
   });
   const seed = first?.seed ?? null;
@@ -3055,6 +3069,7 @@ export function ChannelChat({
     trimmed: string,
     attachments: Attachment[],
     sent?: Message,
+    firstTaskRun?: FirstTaskRun,
   ) => {
     // Wait briefly for the runtime agent instance before adding the message.
     if (!isReadyRef.current) {
@@ -3156,6 +3171,7 @@ export function ChannelChat({
      */
 
     const voiceHistory = voiceArchiveContext(priorCalls);
+    const reportOnboarding = firstTaskRun && (await sharesOnboardingData());
     // Older development calls used a system row, which built-in agents discard.
     const previousVoiceContextId = `voice-history:${channel.id}`;
     if (
@@ -3373,7 +3389,17 @@ export function ChannelChat({
           target.agentId,
           voiceHistory,
           () =>
-            whileObserved(target, () => copilotkit.runAgent({ agent: target })),
+            whileObserved(target, () =>
+              copilotkit.runAgent({
+                agent: target,
+                ...(!carriedOn && firstTaskRun
+                  ? { runId: firstTaskRun.runId }
+                  : {}),
+                ...(!carriedOn && reportOnboarding
+                  ? { forwardedProps: { openbotOnboarding: firstTaskRun } }
+                  : {}),
+              }),
+            ),
         );
         const ended = await Promise.race([
           run.then(() => "ran" as const),
@@ -3817,6 +3843,7 @@ export function ChannelChat({
     attachments: Attachment[] = [],
     /** The message to send for `text`, when it is more than the words: an answer to a question. */
     sent?: Message,
+    firstTaskRun?: FirstTaskRun,
   ) => {
     const trimmed = text.trim();
     // A pasted screenshot with no caption is still a message to send: `canSendDraft` already
@@ -3878,7 +3905,7 @@ export function ChannelChat({
     const noLongerOutgoing = () =>
       setOutgoing((drawn) => (drawn?.id === message.id ? null : drawn));
     return duringTurn(async () => {
-      const reply = await deliver(trimmed, attachments, message);
+      const reply = await deliver(trimmed, attachments, message, firstTaskRun);
       /*
        * The person left while this turn was running (holding control of the Bot's browser, say) and the turn went on
        * without this screen. The run-finished subscription that tells the roster what the Bot said went with it, so the
@@ -4237,6 +4264,8 @@ export function ChannelChat({
    * race.
    */
   const question = useConversationQuestion(channel.id, channel.threadId);
+  const acceptsAnswer = (draft: ComposerDraft) =>
+    draft.attachments.length === 0 && draft.commandIds.length === 0;
   /*
    * The question a message sent now answers. The inbox above is polled, so a person who answers the
    * moment the Bot asks can be ahead of it: their answer went as a plain message, the question stayed
@@ -4437,6 +4466,7 @@ export function ChannelChat({
         pending.text,
         pending.attachments,
         pending.started ? pending.seed : undefined,
+        pending.firstTaskRun,
       )
       .catch(() => undefined);
 
@@ -4462,15 +4492,26 @@ export function ChannelChat({
    */
   const earlyShown = earlyHistory !== null;
   /*
+   * What the screen showed, while a join draws the thread again from its replay onto an agent it
+   * emptied: drawn as it went, the conversation went blank mid-run (`redrawn-thread.ts`).
+   */
+  const redrawHeld = useRedrawHeld(agent);
+  /*
    * Every render, as the transcript's messages always were: the agent's list changes in place. The
    * stored history while the join replays it, which empties the agent (see `earlyHistory`), and
    * before even that read is in, what was kept from the last time this conversation was open.
    */
+  const liveMessages = withSettled(
+    channel.threadId,
+    agent.messages,
+  ) as Message[];
   const shown = shownTranscript({
     // With the older steps settled off the agent in front (`live-window.ts`).
     live: earlyShown
       ? earlyHistory
-      : (withSettled(channel.threadId, agent.messages) as Message[]),
+      : redrawHeld
+        ? overHeld(redrawHeld, liveMessages)
+        : liveMessages,
     kept: declared ? (kept?.messages ?? null) : null,
     loading: historyLoading,
   });
@@ -4479,6 +4520,18 @@ export function ChannelChat({
    * was kept from last time. Either is drawn as described above, with nothing in it that adds a turn.
    */
   const copyShown = earlyShown || shown.fromKept;
+  const inlineQuestion = question && questionUsesComposer(question);
+  const questionNotice =
+    question && channel.active ? (
+      <QuestionNotice
+        key={question.id}
+        avatarSeed={botSeed}
+        botName={botName}
+        disabled={copyShown}
+        onAnswered={answerTo}
+        question={question}
+      />
+    ) : undefined;
   // A turn going, as `pending` below counts one: what is on screen is not kept on leaving.
   workingRef.current =
     agent.isRunning ||
@@ -4560,6 +4613,10 @@ export function ChannelChat({
    * when it differs from the copy there, so a conversation sitting open writes nothing.
    */
   const keptAtRest = atRest && historyInRef.current;
+  // A turn over draws the agent's messages alone, whatever a redraw still held (`redrawn-thread.ts`).
+  useEffect(() => {
+    if (atRest) endRedraw(agent);
+  }, [atRest, agent]);
   useEffect(() => {
     if (!keptAtRest) return;
     keepTranscript(
@@ -4774,7 +4831,7 @@ export function ChannelChat({
             // What waits as queued goes once the conversation is free (`askFreeFirst`).
             freeToSend={freeToSend}
             // An unsent reply stays with this conversation when somebody looks at another one.
-            draftKey={`conversation:${channel.id}`}
+            draftKey={conversationDraftKey(channel.id)}
             composerOpening={composerOpenings}
             attachmentLimits={attachmentLimits}
             starterSuggestions={
@@ -4859,17 +4916,12 @@ export function ChannelChat({
               transcript.map(shownAnswer),
               voiceArchive.entries,
             )}
-            attached={
-              question && channel.active ? (
-                <QuestionNotice
-                  avatarSeed={botSeed}
-                  botName={botName}
-                  disabled={copyShown}
-                  onAnswered={answerTo}
-                  question={question}
-                />
-              ) : undefined
+            answerPrompt={
+              inlineQuestion && questionNotice
+                ? { content: questionNotice, acceptsDraft: acceptsAnswer }
+                : undefined
             }
+            attached={inlineQuestion ? undefined : questionNotice}
             // While it waits, what is sent next answers it (`onSubmit`), and the box says so.
             {...(question && channel.active
               ? { composerPrompt: ANSWER_PROMPT }
@@ -4883,6 +4935,13 @@ export function ChannelChat({
                 {/* What the person allowed for this conversation, each with Turn off. */}
                 {channel.active ? (
                   <ConversationAllowances threadId={channel.threadId} />
+                ) : null}
+                {/* What its Bot asked in a run with no conversation of its own (a Chief of Staff's look). */}
+                {channel.active ? (
+                  <FiledApprovals
+                    channelId={channel.id}
+                    threadId={channel.threadId}
+                  />
                 ) : null}
                 {/* What the Bot stopped its own run to ask; the answer is the next run's `resume`. */}
                 <BotApprovalNotice
@@ -4967,10 +5026,9 @@ export function ChannelChat({
               // An answer is words only: a draft carrying files or a `/` skill is sent as a turn. The
               // skill stays at the start of the words as `/<command>`, where the server finds it and
               // gives the Bot its instructions (the server).
-              const asked =
-                draft.attachments.length === 0 && draft.commandIds.length === 0
-                  ? await waitingQuestion()
-                  : undefined;
+              const asked = acceptsAnswer(draft)
+                ? await waitingQuestion()
+                : undefined;
               if (asked) {
                 await answerTo(draft.text, asked);
                 return;

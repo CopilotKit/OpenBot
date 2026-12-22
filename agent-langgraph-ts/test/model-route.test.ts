@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inspect } from "node:util";
 import { chatModel } from "../src/models.ts";
-import { RECONNECTING, useRetryTiming } from "../src/retry.ts";
+import { RECONNECTING, RETRIES, useRetryTiming } from "../src/retry.ts";
 import {
   always,
   type FakeProvider,
@@ -656,13 +656,14 @@ const DECK = Array.from(
 ).join("\n\n---\n\n");
 
 /*
- * A stream that breaks once is asked again by the engine itself (reconnect.test.ts). One that keeps
- * breaking through every try ends the run saying the connection dropped, as before.
+ * A stream that breaks once, a call half written included, is asked again by the engine itself
+ * (reconnect.test.ts, mid-reply-failure.test.ts). One that keeps breaking through every try ends the
+ * run saying the connection dropped, as before.
  */
-test("A model's stream that breaks part way through a call on the gateway's /v1/responses ends the run at once, saying the connection dropped, and carrying on answers", async (t) => {
+test("A model's stream that breaks part way through a call on the gateway's /v1/responses, on every try, ends the run saying the connection dropped, and carrying on answers", async (t) => {
   t.after(useRetryTiming({ firstWaitMs: 1, longestWaitMs: 2 }));
   const cut: Responder = (request, index) =>
-    index === 0
+    index <= RETRIES
       ? {
           text: "I'll make a short call deck around Spotify's use case and the Java/ADK POC.",
           calls: [
@@ -690,8 +691,8 @@ test("A model's stream that breaks part way through a call on the gateway's /v1/
         gateway.requests[0]!.path,
         "/api/model-provider/v1/responses",
       );
-      // A try that broke while writing a call isn't asked again here (Claude Code's rule): once.
-      assert.equal(gateway.requests.length, 1, "asked once");
+      // Asked again by the engine itself, its ten tries, before it says the connection dropped.
+      assert.equal(gateway.requests.length, RETRIES + 1, "every try made");
       // What the person saw before it broke stays: the line and the call it was making.
       assert.match(words(first.events), /short call deck/);
       assert.ok(

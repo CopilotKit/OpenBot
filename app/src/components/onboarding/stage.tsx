@@ -14,15 +14,135 @@ import {
   useState,
 } from "react";
 
-/**
- * The full screen every onboarding step sits on: one column in the middle, `max-w-lg` (32rem) on
- * every step, as in the prototype. A step taller than the screen scrolls from the top.
- */
-export function Stage({ children }: { children: ReactNode }) {
+import { OpenBotLogo } from "@/components/edition/openbot-logo";
+import { appConfig } from "@/lib/generated/application-config";
+import { cn } from "@/lib/utils";
+import { useSetup } from "./setup-context";
+import { WorkspacePreview } from "./workspace-preview";
+
+/** Onboarding uses an inset preview and a form column with the product header above it. */
+export function Stage({
+  children,
+  panel,
+  bookingPanel,
+  previewBackdrop,
+}: {
+  children: ReactNode;
+  panel?: ReactNode;
+  bookingPanel?: ReactNode;
+  previewBackdrop?: ReactNode;
+}) {
+  const setup = useSetup();
+  const progress = setup?.progress;
+  const reduced = useReducedMotionConfig();
+  const booking = Boolean(bookingPanel);
+  const right =
+    panel === undefined && setup ? (
+      <WorkspacePreview
+        backdrop={previewBackdrop}
+        covered={booking}
+        identity={setup.identity}
+        rows={setup.rows}
+      />
+    ) : (
+      panel
+    );
   return (
-    <div className="grid min-h-dvh w-full overflow-y-auto px-4 py-10 sm:px-6">
+    <div
+      className={cn(
+        "grid min-h-dvh w-full flex-1",
+        right && "gap-3 lg:gap-4 lg:p-4 xl:p-5",
+        right && "lg:grid-cols-[minmax(0,6fr)_minmax(0,7fr)]",
+      )}
+    >
       <DesktopDragStrip />
-      <div className="mx-auto my-auto w-full max-w-lg">{children}</div>
+      <div
+        className={cn(
+          "flex min-w-0 flex-col px-6 pt-12 pb-8 sm:px-10",
+          right &&
+            "lg:px-9 lg:pt-5 xl:px-12 in-data-[desktop-titlebar=overlay]:pt-12",
+          booking && "max-lg:pb-0",
+        )}
+      >
+        {right && (
+          <header className="flex items-center justify-between gap-4">
+            <span className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+              <OpenBotLogo aria-hidden className="size-5 shrink-0" />
+              <span className="truncate">{appConfig.brand.productName}</span>
+            </span>
+            {progress && (
+              <div
+                aria-label="Setup progress"
+                aria-valuemax={progress.total}
+                aria-valuemin={1}
+                aria-valuenow={progress.position}
+                className="flex shrink-0 gap-1"
+                role="progressbar"
+              >
+                {Array.from({ length: progress.total }, (_, i) => i + 1).map(
+                  (position) => (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "h-1 w-4 rounded-full sm:w-5",
+                        position <= progress.position
+                          ? "bg-foreground"
+                          : "bg-muted",
+                      )}
+                      key={position}
+                    />
+                  ),
+                )}
+              </div>
+            )}
+          </header>
+        )}
+        {/* Keep the form at a readable measure while the preview takes the other pane. */}
+        <div
+          className={cn(
+            "m-auto w-full py-10",
+            right ? "max-w-md" : "max-w-lg",
+            booking && "max-lg:py-4",
+          )}
+        >
+          {children}
+        </div>
+      </div>
+      {right && (
+        <motion.div
+          animate={{ opacity: 1, x: 0 }}
+          aria-hidden={booking ? undefined : true}
+          className={cn(
+            "relative min-w-0 overflow-hidden rounded-lg",
+            !booking && "hidden lg:block",
+          )}
+          inert={!booking}
+          initial={
+            reduced || (setup && setup.step !== "welcome")
+              ? false
+              : { opacity: 0, x: 12 }
+          }
+          transition={{
+            delay: reduced ? 0 : 0.12,
+            duration: reduced ? 0 : 0.45,
+            ease: SETTLE_EASE,
+          }}
+        >
+          {right}
+          {/* The iframe scrolls on wide windows. On narrow windows its height follows the content. */}
+          {bookingPanel && (
+            <motion.div
+              animate={{ opacity: 1 }}
+              className="relative flex flex-col px-3 py-4 max-[22rem]:px-0 sm:px-4 lg:absolute lg:inset-0 lg:min-h-0 lg:p-6"
+              data-booking-panel=""
+              initial={reduced ? false : { opacity: 0 }}
+              transition={{ duration: reduced ? 0 : 0.2, ease: SETTLE_EASE }}
+            >
+              {bookingPanel}
+            </motion.div>
+          )}
+        </motion.div>
+      )}
     </div>
   );
 }
@@ -155,20 +275,12 @@ const REVEAL_IN = { opacity: 1, y: 0, filter: "blur(0px)" };
 const REVEAL_NEXT_MS = 700;
 
 /**
- * A screen of onboarding (a step, and the terms before the first step) leaves in 0.3s, rising 8px
- * into a 4px blur, and the next comes in over 0.5s from 12px below: the prototype's.
+ * The terms screen fades out once consent has been saved.
  */
 export const STEP_FADE_MS = 300;
-export const STEP_ENTER_S = 0.5;
 export const STEP_LEAVING = {
   opacity: 0,
   y: -8,
-  scale: 0.985,
-  filter: "blur(4px)",
-};
-export const STEP_COMING = {
-  opacity: 0,
-  y: 12,
   scale: 0.985,
   filter: "blur(4px)",
 };

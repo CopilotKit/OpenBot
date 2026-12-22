@@ -93,7 +93,7 @@ test("both rows are there, at Risky changes and off at first, under the question
   const view = openOnboarding("/onboarding?step=preferences");
   await view.findByRole("heading", {
     level: 1,
-    name: "What about your preferences?",
+    name: "Your preferences",
   });
   await waitFor(async () =>
     expect((await askBefore(view)).textContent).toContain(
@@ -132,7 +132,27 @@ test("Ask before, set to Every change, asks first from now on, by the name the s
   await waitFor(() =>
     expect(server.askFirstChanges).toEqual([{ enabled: true }]),
   );
+  // The workspace preview beside the step says it, in the same words, and stops once it's back.
+  const preview = view.container.querySelector("[data-workspace-preview]");
+  const said = `${ASK_BEFORE_TITLE}: ${ASK_BEFORE_LABELS.every}`;
+  await waitFor(() => expect(preview?.textContent).toContain(said));
   expect(view.container.textContent).not.toMatch(/vigilant/i);
+  await waitFor(() =>
+    expect(
+      select.hasAttribute("data-disabled") || select.hasAttribute("disabled"),
+    ).toBe(false),
+  );
+  await user.click(select);
+  await user.click(
+    await view.findByRole("option", { name: ASK_BEFORE_LABELS.risky }),
+  );
+  await waitFor(() =>
+    expect(server.askFirstChanges).toEqual([
+      { enabled: true },
+      { enabled: false },
+    ]),
+  );
+  await waitFor(() => expect(preview?.textContent).not.toContain(said));
 });
 
 test("without their own rules there is no Ask before", async () => {
@@ -163,4 +183,24 @@ test("a browser that says no turns the switch back off, and says how to allow it
   );
   expect(on(await toggle(view, NOTIFY))).toBe(false);
   expect(notifyPromptAnswered()).toBe(true);
+});
+
+test("back on the step after turning notifications on, the switch still says on", async () => {
+  serveOnboarding("cloud-member");
+  const view = openOnboarding("/onboarding?step=preferences");
+  fireEvent.click(await toggle(view, NOTIFY));
+  await waitFor(async () => expect(on(await toggle(view, NOTIFY))).toBe(true));
+  const preview = view.container.querySelector("[data-workspace-preview]");
+  await waitFor(() =>
+    expect(preview?.textContent).toContain("Notifications are on"),
+  );
+  fireEvent.click(await view.findByRole("button", { name: "Continue" }));
+  await waitFor(() =>
+    expect(
+      (view.router.state.location.search as { step?: string }).step,
+    ).not.toBe("preferences"),
+  );
+  fireEvent.click(await view.findByRole("button", { name: "Back" }));
+  await view.findByRole("heading", { level: 1, name: "Your preferences" });
+  expect(on(await toggle(view, NOTIFY))).toBe(true);
 });

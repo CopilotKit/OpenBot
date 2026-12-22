@@ -64,11 +64,45 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+const getHeaders = (
+  ...sources: (
+    | RequestInit["headers"]
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === "object" ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit["headers"],
+    Record<string, unknown>
+  >;
+};
 
 const withQueryKey = <T extends object, K>(
   query: T,
@@ -117,9 +151,20 @@ export const getGetChiefOfStaffQueryKey = (
   organizationId: string,
   personId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/chief-of-staff`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getChiefOfStaff>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetChiefOfStaffQueryOptions = <
@@ -170,7 +215,13 @@ export const getGetChiefOfStaffQueryOptions = <
     Awaited<ReturnType<typeof getChiefOfStaff>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getChiefOfStaff>>,
+      TError
+    >;
+  };
 };
 
 export type GetChiefOfStaffQueryResult = NonNullable<
@@ -185,6 +236,10 @@ export type GetChiefOfStaffQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the person's Chief of Staff in this organization, or null before they have one, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run. A person allowed Proactivity has one without setting it up: the first read makes it, covering every Bot they use and every app they connected, and its first look runs live when they set it up or open its page (`setUpChiefOfStaff`). A server that predates this answers null until the person sets one up.
+ * @summary Read a person's Chief of Staff
+ */
 export function useGetChiefOfStaff<
   TData = Awaited<ReturnType<typeof getChiefOfStaff>>,
   TError =
@@ -218,8 +273,16 @@ export function useGetChiefOfStaff<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getChiefOfStaff>>,
+    TError
+  >;
 };
+/**
+ * Return the person's Chief of Staff in this organization, or null before they have one, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run. A person allowed Proactivity has one without setting it up: the first read makes it, covering every Bot they use and every app they connected, and its first look runs live when they set it up or open its page (`setUpChiefOfStaff`). A server that predates this answers null until the person sets one up.
+ * @summary Read a person's Chief of Staff
+ */
 export function useGetChiefOfStaff<
   TData = Awaited<ReturnType<typeof getChiefOfStaff>>,
   TError =
@@ -253,39 +316,16 @@ export function useGetChiefOfStaff<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetChiefOfStaff<
-  TData = Awaited<ReturnType<typeof getChiefOfStaff>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getChiefOfStaff>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getChiefOfStaff>>,
+    TError
+  >;
 };
 /**
+ * Return the person's Chief of Staff in this organization, or null before they have one, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run. A person allowed Proactivity has one without setting it up: the first read makes it, covering every Bot they use and every app they connected, and its first look runs live when they set it up or open its page (`setUpChiefOfStaff`). A server that predates this answers null until the person sets one up.
  * @summary Read a person's Chief of Staff
  */
-
 export function useGetChiefOfStaff<
   TData = Awaited<ReturnType<typeof getChiefOfStaff>>,
   TError =
@@ -311,7 +351,46 @@ export function useGetChiefOfStaff<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getChiefOfStaff>>,
+    TError
+  >;
+};
+/**
+ * Return the person's Chief of Staff in this organization, or null before they have one, and whether Proactivity is off for them, and who turned it off. While it is off, the Chief of Staff does not run. A person allowed Proactivity has one without setting it up: the first read makes it, covering every Bot they use and every app they connected, and its first look runs live when they set it up or open its page (`setUpChiefOfStaff`). A server that predates this answers null until the person sets one up.
+ * @summary Read a person's Chief of Staff
+ */
+export function useGetChiefOfStaff<
+  TData = Awaited<ReturnType<typeof getChiefOfStaff>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getChiefOfStaff>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getChiefOfStaff>>,
+    TError
+  >;
 } {
   const queryOptions = getGetChiefOfStaffQueryOptions(
     organizationId,
@@ -322,7 +401,13 @@ export function useGetChiefOfStaff<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getChiefOfStaff>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -345,37 +430,16 @@ export const updateChiefOfStaff = async (
   headers: UpdateChiefOfStaffHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ChiefOfStaffState> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ChiefOfStaffState>(
     getUpdateChiefOfStaffUrl(organizationId, personId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateChiefOfStaffRequest),
     },
   );
@@ -457,6 +521,7 @@ export type UpdateChiefOfStaffMutationVariables = {
 };
 
 /**
+ * Pause the person's Chief of Staff, or start it again. Paused, it doesn't look on its schedule or wake for things in flight, and the Bots that report to it look on their own schedules; it is not removed, and everything it was set to stays. Started again, its next look is one schedule from now. Only the fields sent change.
  * @summary Pause or resume the Chief of Staff
  */
 export const useUpdateChiefOfStaff = <
@@ -510,37 +575,16 @@ export const setUpChiefOfStaff = async (
   setUpChiefOfStaffRequest?: SetUpChiefOfStaffRequest,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ChiefOfStaffState> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ChiefOfStaffState>(
     getSetUpChiefOfStaffUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(setUpChiefOfStaffRequest),
     },
   );
@@ -624,6 +668,7 @@ export type SetUpChiefOfStaffMutationVariables = {
 };
 
 /**
+ * Make the person's Chief of Staff: a Bot of their own, never shared, on its default instructions, covering every Bot they use (the Bots they own, and shared Bots they used in the last 30 days), each reporting to it, except what `coverage` says otherwise. It runs every `intervalMinutes`, every 4 hours unless sent, and the Bots that report to it look on that schedule. Its first run asks every covered Bot to look. Setting up a person who has one already answers the one they have, with `coverage` and any `intervalMinutes` applied, and, when it has never looked yet (one made by a read), runs that first look now, live, as a new one's does: a page opening it calls this. Refused while Proactivity is off for them.
  * @summary Set up a Chief of Staff
  */
 export const useSetUpChiefOfStaff = <
@@ -700,10 +745,21 @@ export const getListChiefOfStaffCoverageQueryKey = (
   personId: string,
   params?: ListChiefOfStaffCoverageParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/chief-of-staff/coverage`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffCoverage>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListChiefOfStaffCoverageQueryOptions = <
@@ -758,7 +814,13 @@ export const getListChiefOfStaffCoverageQueryOptions = <
     Awaited<ReturnType<typeof listChiefOfStaffCoverage>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listChiefOfStaffCoverage>>,
+      TError
+    >;
+  };
 };
 
 export type ListChiefOfStaffCoverageQueryResult = NonNullable<
@@ -773,6 +835,10 @@ export type ListChiefOfStaffCoverageQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the Bots the person uses (the Bots they own, and shared Bots they used in the last 30 days), each with whether the Chief of Staff covers it and where what it raises goes. Before the person sets one up, the page says what setting up would cover: every one switched on, reporting to it. A Bot they started using since their last save is listed switched on. Owned Bots first, then by name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what the Chief of Staff covers
+ */
 export function useListChiefOfStaffCoverage<
   TData = Awaited<ReturnType<typeof listChiefOfStaffCoverage>>,
   TError =
@@ -807,8 +873,16 @@ export function useListChiefOfStaffCoverage<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffCoverage>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the Bots the person uses (the Bots they own, and shared Bots they used in the last 30 days), each with whether the Chief of Staff covers it and where what it raises goes. Before the person sets one up, the page says what setting up would cover: every one switched on, reporting to it. A Bot they started using since their last save is listed switched on. Owned Bots first, then by name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what the Chief of Staff covers
+ */
 export function useListChiefOfStaffCoverage<
   TData = Awaited<ReturnType<typeof listChiefOfStaffCoverage>>,
   TError =
@@ -843,40 +917,16 @@ export function useListChiefOfStaffCoverage<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListChiefOfStaffCoverage<
-  TData = Awaited<ReturnType<typeof listChiefOfStaffCoverage>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListChiefOfStaffCoverageParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listChiefOfStaffCoverage>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffCoverage>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the Bots the person uses (the Bots they own, and shared Bots they used in the last 30 days), each with whether the Chief of Staff covers it and where what it raises goes. Before the person sets one up, the page says what setting up would cover: every one switched on, reporting to it. A Bot they started using since their last save is listed switched on. Owned Bots first, then by name. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what the Chief of Staff covers
  */
-
 export function useListChiefOfStaffCoverage<
   TData = Awaited<ReturnType<typeof listChiefOfStaffCoverage>>,
   TError =
@@ -903,7 +953,47 @@ export function useListChiefOfStaffCoverage<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffCoverage>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the Bots the person uses (the Bots they own, and shared Bots they used in the last 30 days), each with whether the Chief of Staff covers it and where what it raises goes. Before the person sets one up, the page says what setting up would cover: every one switched on, reporting to it. A Bot they started using since their last save is listed switched on. Owned Bots first, then by name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what the Chief of Staff covers
+ */
+export function useListChiefOfStaffCoverage<
+  TData = Awaited<ReturnType<typeof listChiefOfStaffCoverage>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffCoverageParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffCoverage>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffCoverage>>,
+    TError
+  >;
 } {
   const queryOptions = getListChiefOfStaffCoverageQueryOptions(
     organizationId,
@@ -915,7 +1005,13 @@ export function useListChiefOfStaffCoverage<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listChiefOfStaffCoverage>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -938,37 +1034,16 @@ export const updateChiefOfStaffCoverage = async (
   headers: UpdateChiefOfStaffCoverageHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ChiefOfStaffCoverage> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ChiefOfStaffCoverage>(
     getUpdateChiefOfStaffCoverageUrl(organizationId, personId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateChiefOfStaffCoverageRequest),
     },
   );
@@ -1051,6 +1126,7 @@ export type UpdateChiefOfStaffCoverageMutationVariables = {
 };
 
 /**
+ * Switch Bots the person uses on or off for their Chief of Staff, and choose for each whether what it raises goes to the Chief of Staff or reaches the person directly. Only the Bots sent change, and only the fields sent for each. A Bot switched off can't be read or asked by the Chief of Staff from its next step on. A Bot the person doesn't use is refused.
  * @summary Change what the Chief of Staff covers
  */
 export const useUpdateChiefOfStaffCoverage = <
@@ -1104,37 +1180,16 @@ export const updateChiefOfStaffSchedule = async (
   headers: UpdateChiefOfStaffScheduleHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ChiefOfStaffState> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ChiefOfStaffState>(
     getUpdateChiefOfStaffScheduleUrl(organizationId, personId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateChiefOfStaffScheduleRequest),
     },
   );
@@ -1217,6 +1272,7 @@ export type UpdateChiefOfStaffScheduleMutationVariables = {
 };
 
 /**
+ * Set the Chief of Staff's schedule: how often it runs and has the Bots that report to it look. Those Bots look on this schedule, not their own, so this one change sets it for every one of them. A shorter schedule brings the next run forward; a longer one never pushes a run already due further out than the new schedule would.
  * @summary Change how often the Chief of Staff runs
  */
 export const useUpdateChiefOfStaffSchedule = <
@@ -1281,9 +1337,20 @@ export const getGetChiefOfStaffInstructionsQueryKey = (
   organizationId: string,
   personId: string,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/chief-of-staff/instructions`,
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getChiefOfStaffInstructions>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetChiefOfStaffInstructionsQueryOptions = <
@@ -1337,7 +1404,13 @@ export const getGetChiefOfStaffInstructionsQueryOptions = <
     Awaited<ReturnType<typeof getChiefOfStaffInstructions>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getChiefOfStaffInstructions>>,
+      TError
+    >;
+  };
 };
 
 export type GetChiefOfStaffInstructionsQueryResult = NonNullable<
@@ -1352,6 +1425,10 @@ export type GetChiefOfStaffInstructionsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return the instructions the person's Chief of Staff works to now, which version they are, and whether they are OpenBot's current default.
+ * @summary Read the Chief of Staff's instructions
+ */
 export function useGetChiefOfStaffInstructions<
   TData = Awaited<ReturnType<typeof getChiefOfStaffInstructions>>,
   TError =
@@ -1385,8 +1462,16 @@ export function useGetChiefOfStaffInstructions<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getChiefOfStaffInstructions>>,
+    TError
+  >;
 };
+/**
+ * Return the instructions the person's Chief of Staff works to now, which version they are, and whether they are OpenBot's current default.
+ * @summary Read the Chief of Staff's instructions
+ */
 export function useGetChiefOfStaffInstructions<
   TData = Awaited<ReturnType<typeof getChiefOfStaffInstructions>>,
   TError =
@@ -1420,39 +1505,16 @@ export function useGetChiefOfStaffInstructions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetChiefOfStaffInstructions<
-  TData = Awaited<ReturnType<typeof getChiefOfStaffInstructions>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | ChiefOfStaffNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getChiefOfStaffInstructions>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getChiefOfStaffInstructions>>,
+    TError
+  >;
 };
 /**
+ * Return the instructions the person's Chief of Staff works to now, which version they are, and whether they are OpenBot's current default.
  * @summary Read the Chief of Staff's instructions
  */
-
 export function useGetChiefOfStaffInstructions<
   TData = Awaited<ReturnType<typeof getChiefOfStaffInstructions>>,
   TError =
@@ -1478,7 +1540,46 @@ export function useGetChiefOfStaffInstructions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getChiefOfStaffInstructions>>,
+    TError
+  >;
+};
+/**
+ * Return the instructions the person's Chief of Staff works to now, which version they are, and whether they are OpenBot's current default.
+ * @summary Read the Chief of Staff's instructions
+ */
+export function useGetChiefOfStaffInstructions<
+  TData = Awaited<ReturnType<typeof getChiefOfStaffInstructions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getChiefOfStaffInstructions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getChiefOfStaffInstructions>>,
+    TError
+  >;
 } {
   const queryOptions = getGetChiefOfStaffInstructionsQueryOptions(
     organizationId,
@@ -1489,7 +1590,13 @@ export function useGetChiefOfStaffInstructions<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getChiefOfStaffInstructions>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1512,37 +1619,16 @@ export const updateChiefOfStaffInstructions = async (
   headers: UpdateChiefOfStaffInstructionsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ChiefOfStaffInstructions> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ChiefOfStaffInstructions>(
     getUpdateChiefOfStaffInstructionsUrl(organizationId, personId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateChiefOfStaffInstructionsRequest),
     },
   );
@@ -1625,6 +1711,7 @@ export type UpdateChiefOfStaffInstructionsMutationVariables = {
 };
 
 /**
+ * Save new instructions for the person's Chief of Staff. Each save is a new version, kept in its history; its next run works to it. Instructions the same as the ones in force save nothing new.
  * @summary Change the Chief of Staff's instructions
  */
 export const useUpdateChiefOfStaffInstructions = <
@@ -1704,10 +1791,21 @@ export const getListChiefOfStaffInstructionVersionsQueryKey = (
   personId: string,
   params?: ListChiefOfStaffInstructionVersionsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/chief-of-staff/instructions/versions`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffInstructionVersions>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListChiefOfStaffInstructionVersionsQueryOptions = <
@@ -1766,7 +1864,13 @@ export const getListChiefOfStaffInstructionVersionsQueryOptions = <
     Awaited<ReturnType<typeof listChiefOfStaffInstructionVersions>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listChiefOfStaffInstructionVersions>>,
+      TError
+    >;
+  };
 };
 
 export type ListChiefOfStaffInstructionVersionsQueryResult = NonNullable<
@@ -1781,6 +1885,10 @@ export type ListChiefOfStaffInstructionVersionsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of every version of the Chief of Staff's instructions, newest first. The first is OpenBot's default as it was when the person set it up. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the instructions' history
+ */
 export function useListChiefOfStaffInstructionVersions<
   TData = Awaited<ReturnType<typeof listChiefOfStaffInstructionVersions>>,
   TError =
@@ -1815,8 +1923,16 @@ export function useListChiefOfStaffInstructionVersions<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffInstructionVersions>>,
+    TError
+  >;
 };
+/**
+ * Return one page of every version of the Chief of Staff's instructions, newest first. The first is OpenBot's default as it was when the person set it up. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the instructions' history
+ */
 export function useListChiefOfStaffInstructionVersions<
   TData = Awaited<ReturnType<typeof listChiefOfStaffInstructionVersions>>,
   TError =
@@ -1851,40 +1967,16 @@ export function useListChiefOfStaffInstructionVersions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListChiefOfStaffInstructionVersions<
-  TData = Awaited<ReturnType<typeof listChiefOfStaffInstructionVersions>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | ChiefOfStaffNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListChiefOfStaffInstructionVersionsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listChiefOfStaffInstructionVersions>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffInstructionVersions>>,
+    TError
+  >;
 };
 /**
+ * Return one page of every version of the Chief of Staff's instructions, newest first. The first is OpenBot's default as it was when the person set it up. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the instructions' history
  */
-
 export function useListChiefOfStaffInstructionVersions<
   TData = Awaited<ReturnType<typeof listChiefOfStaffInstructionVersions>>,
   TError =
@@ -1911,7 +2003,47 @@ export function useListChiefOfStaffInstructionVersions<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffInstructionVersions>>,
+    TError
+  >;
+};
+/**
+ * Return one page of every version of the Chief of Staff's instructions, newest first. The first is OpenBot's default as it was when the person set it up. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the instructions' history
+ */
+export function useListChiefOfStaffInstructionVersions<
+  TData = Awaited<ReturnType<typeof listChiefOfStaffInstructionVersions>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffInstructionVersionsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffInstructionVersions>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffInstructionVersions>>,
+    TError
+  >;
 } {
   const queryOptions = getListChiefOfStaffInstructionVersionsQueryOptions(
     organizationId,
@@ -1923,7 +2055,13 @@ export function useListChiefOfStaffInstructionVersions<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listChiefOfStaffInstructionVersions>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -1945,33 +2083,12 @@ export const resetChiefOfStaffInstructions = async (
   headers: ResetChiefOfStaffInstructionsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ChiefOfStaffInstructions> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ChiefOfStaffInstructions>(
     getResetChiefOfStaffInstructionsUrl(organizationId, personId),
     {
       ...options,
       method: "POST",
-      headers: { ...headers, ...getHeaders(options?.headers) },
+      headers: getHeaders(headers, options?.headers),
     },
   );
 };
@@ -2050,6 +2167,7 @@ export type ResetChiefOfStaffInstructionsMutationVariables = {
 };
 
 /**
+ * Put back OpenBot's current default instructions, as a new version in the history, so the edits before it can still be read. Instructions that are the current default already save nothing new.
  * @summary Reset the instructions to the default
  */
 export const useResetChiefOfStaffInstructions = <
@@ -2129,10 +2247,21 @@ export const getListChiefOfStaffClosedItemsQueryKey = (
   personId: string,
   params?: ListChiefOfStaffClosedItemsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/chief-of-staff/closed-items`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffClosedItems>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListChiefOfStaffClosedItemsQueryOptions = <
@@ -2187,7 +2316,13 @@ export const getListChiefOfStaffClosedItemsQueryOptions = <
     Awaited<ReturnType<typeof listChiefOfStaffClosedItems>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listChiefOfStaffClosedItems>>,
+      TError
+    >;
+  };
 };
 
 export type ListChiefOfStaffClosedItemsQueryResult = NonNullable<
@@ -2202,6 +2337,10 @@ export type ListChiefOfStaffClosedItemsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the items Bots reporting to the Chief of Staff raised and the Chief of Staff closed, newest first: the ones it raised to the person as an item of its own, and the ones it decided need not reach them. Nothing a Bot raises is lost. With botId, only that Bot's. The last 30 days. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what the Chief of Staff closed
+ */
 export function useListChiefOfStaffClosedItems<
   TData = Awaited<ReturnType<typeof listChiefOfStaffClosedItems>>,
   TError =
@@ -2236,8 +2375,16 @@ export function useListChiefOfStaffClosedItems<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffClosedItems>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the items Bots reporting to the Chief of Staff raised and the Chief of Staff closed, newest first: the ones it raised to the person as an item of its own, and the ones it decided need not reach them. Nothing a Bot raises is lost. With botId, only that Bot's. The last 30 days. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what the Chief of Staff closed
+ */
 export function useListChiefOfStaffClosedItems<
   TData = Awaited<ReturnType<typeof listChiefOfStaffClosedItems>>,
   TError =
@@ -2272,40 +2419,16 @@ export function useListChiefOfStaffClosedItems<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListChiefOfStaffClosedItems<
-  TData = Awaited<ReturnType<typeof listChiefOfStaffClosedItems>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | ChiefOfStaffNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListChiefOfStaffClosedItemsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listChiefOfStaffClosedItems>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffClosedItems>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the items Bots reporting to the Chief of Staff raised and the Chief of Staff closed, newest first: the ones it raised to the person as an item of its own, and the ones it decided need not reach them. Nothing a Bot raises is lost. With botId, only that Bot's. The last 30 days. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what the Chief of Staff closed
  */
-
 export function useListChiefOfStaffClosedItems<
   TData = Awaited<ReturnType<typeof listChiefOfStaffClosedItems>>,
   TError =
@@ -2332,7 +2455,47 @@ export function useListChiefOfStaffClosedItems<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffClosedItems>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the items Bots reporting to the Chief of Staff raised and the Chief of Staff closed, newest first: the ones it raised to the person as an item of its own, and the ones it decided need not reach them. Nothing a Bot raises is lost. With botId, only that Bot's. The last 30 days. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what the Chief of Staff closed
+ */
+export function useListChiefOfStaffClosedItems<
+  TData = Awaited<ReturnType<typeof listChiefOfStaffClosedItems>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffClosedItemsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffClosedItems>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffClosedItems>>,
+    TError
+  >;
 } {
   const queryOptions = getListChiefOfStaffClosedItemsQueryOptions(
     organizationId,
@@ -2344,7 +2507,13 @@ export function useListChiefOfStaffClosedItems<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listChiefOfStaffClosedItems>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2367,37 +2536,16 @@ export const chooseChiefOfStaffBot = async (
   headers: ChooseChiefOfStaffBotHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ChiefOfStaffState> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ChiefOfStaffState>(
     getChooseChiefOfStaffBotUrl(organizationId, personId),
     {
       ...options,
       method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(chooseChiefOfStaffBotRequest),
     },
   );
@@ -2479,6 +2627,7 @@ export type ChooseChiefOfStaffBotMutationVariables = {
 };
 
 /**
+ * Make one of the person's own Bots their Chief of Staff, a built-in Bot or one connected over AG-UI alike, or, with `botId` null, the one OpenBot makes for the role (made now if they have none). Its schedule, coverage, apps and instructions carry over; the Bot that held the role stays one of the person's Bots, and reports to the new one. A Bot chosen keeps its own instructions: the Chief of Staff's are given to it with every look. Only a Bot the person owns may be chosen; a Bot shared with them is refused, since the role's grants are written on the Bot itself.
  * @summary Choose which Bot is the Chief of Staff
  */
 export const useChooseChiefOfStaffBot = <
@@ -2558,10 +2707,21 @@ export const getListChiefOfStaffAppsQueryKey = (
   personId: string,
   params?: ListChiefOfStaffAppsParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/chief-of-staff/apps`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListChiefOfStaffAppsQueryOptions = <
@@ -2616,7 +2776,13 @@ export const getListChiefOfStaffAppsQueryOptions = <
     Awaited<ReturnType<typeof listChiefOfStaffApps>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+      TError
+    >;
+  };
 };
 
 export type ListChiefOfStaffAppsQueryResult = NonNullable<
@@ -2631,6 +2797,10 @@ export type ListChiefOfStaffAppsQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of the apps the person connected with their own account, each with whether their Chief of Staff reads it. It reads only what they connected, and only through actions that read: this gives it no access they didn't already give OpenBot. Every app is read unless they switched it off, and one they connect later is read too. By name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the apps the Chief of Staff reads
+ */
 export function useListChiefOfStaffApps<
   TData = Awaited<ReturnType<typeof listChiefOfStaffApps>>,
   TError =
@@ -2665,8 +2835,16 @@ export function useListChiefOfStaffApps<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+    TError
+  >;
 };
+/**
+ * Return one page of the apps the person connected with their own account, each with whether their Chief of Staff reads it. It reads only what they connected, and only through actions that read: this gives it no access they didn't already give OpenBot. Every app is read unless they switched it off, and one they connect later is read too. By name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the apps the Chief of Staff reads
+ */
 export function useListChiefOfStaffApps<
   TData = Awaited<ReturnType<typeof listChiefOfStaffApps>>,
   TError =
@@ -2701,40 +2879,16 @@ export function useListChiefOfStaffApps<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListChiefOfStaffApps<
-  TData = Awaited<ReturnType<typeof listChiefOfStaffApps>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | ChiefOfStaffNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListChiefOfStaffAppsParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listChiefOfStaffApps>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+    TError
+  >;
 };
 /**
+ * Return one page of the apps the person connected with their own account, each with whether their Chief of Staff reads it. It reads only what they connected, and only through actions that read: this gives it no access they didn't already give OpenBot. Every app is read unless they switched it off, and one they connect later is read too. By name. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List the apps the Chief of Staff reads
  */
-
 export function useListChiefOfStaffApps<
   TData = Awaited<ReturnType<typeof listChiefOfStaffApps>>,
   TError =
@@ -2761,7 +2915,47 @@ export function useListChiefOfStaffApps<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+    TError
+  >;
+};
+/**
+ * Return one page of the apps the person connected with their own account, each with whether their Chief of Staff reads it. It reads only what they connected, and only through actions that read: this gives it no access they didn't already give OpenBot. Every app is read unless they switched it off, and one they connect later is read too. By name. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List the apps the Chief of Staff reads
+ */
+export function useListChiefOfStaffApps<
+  TData = Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffAppsParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+    TError
+  >;
 } {
   const queryOptions = getListChiefOfStaffAppsQueryOptions(
     organizationId,
@@ -2773,7 +2967,13 @@ export function useListChiefOfStaffApps<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listChiefOfStaffApps>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -2796,37 +2996,16 @@ export const updateChiefOfStaffApps = async (
   headers: UpdateChiefOfStaffAppsHeaders,
   options?: Parameters<typeof apiRequest>[1],
 ): Promise<ChiefOfStaffApps> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit["headers"]>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(
-          h as Iterable<Iterable<string>>,
-          (entry) => Array.from(entry) as [string, string],
-        ),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<
-      string | readonly string[] | undefined
-    >(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
   return apiRequest<ChiefOfStaffApps>(
     getUpdateChiefOfStaffAppsUrl(organizationId, personId),
     {
       ...options,
       method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        ...headers,
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
       body: JSON.stringify(updateChiefOfStaffAppsRequest),
     },
   );
@@ -2908,6 +3087,7 @@ export type UpdateChiefOfStaffAppsMutationVariables = {
 };
 
 /**
+ * Switch apps the person connected on or off for their Chief of Staff. Only the apps sent change. Off, it doesn't read that app from its next step on; the app stays connected for the person and their other Bots. An app the person hasn't connected is refused.
  * @summary Switch apps on or off for the Chief of Staff
  */
 export const useUpdateChiefOfStaffApps = <
@@ -2987,10 +3167,21 @@ export const getListChiefOfStaffInFlightQueryKey = (
   personId: string,
   params?: ListChiefOfStaffInFlightParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/chief-of-staff/in-flight`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListChiefOfStaffInFlightQueryOptions = <
@@ -3045,7 +3236,13 @@ export const getListChiefOfStaffInFlightQueryOptions = <
     Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+      TError
+    >;
+  };
 };
 
 export type ListChiefOfStaffInFlightQueryResult = NonNullable<
@@ -3060,6 +3257,10 @@ export type ListChiefOfStaffInFlightQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of what the Chief of Staff sees in OpenBot itself for the person, newest first: tasks that finished, failed, wait for them or stalled, approvals waiting too long, hand-offs that stalled, routines and checks that failed, and apps whose connection broke. Only what involves the Bots it covers, and the person's own apps. Each of these wakes it when it happens, at most once an hour, and it decides what reaches the Tasks list. Any Bot reads the same facts in its runs with the `openbot_read_in_flight` tool. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what is in flight in OpenBot
+ */
 export function useListChiefOfStaffInFlight<
   TData = Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
   TError =
@@ -3094,8 +3295,16 @@ export function useListChiefOfStaffInFlight<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+    TError
+  >;
 };
+/**
+ * Return one page of what the Chief of Staff sees in OpenBot itself for the person, newest first: tasks that finished, failed, wait for them or stalled, approvals waiting too long, hand-offs that stalled, routines and checks that failed, and apps whose connection broke. Only what involves the Bots it covers, and the person's own apps. Each of these wakes it when it happens, at most once an hour, and it decides what reaches the Tasks list. Any Bot reads the same facts in its runs with the `openbot_read_in_flight` tool. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what is in flight in OpenBot
+ */
 export function useListChiefOfStaffInFlight<
   TData = Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
   TError =
@@ -3130,40 +3339,16 @@ export function useListChiefOfStaffInFlight<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListChiefOfStaffInFlight<
-  TData = Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | ChiefOfStaffNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListChiefOfStaffInFlightParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+    TError
+  >;
 };
 /**
+ * Return one page of what the Chief of Staff sees in OpenBot itself for the person, newest first: tasks that finished, failed, wait for them or stalled, approvals waiting too long, hand-offs that stalled, routines and checks that failed, and apps whose connection broke. Only what involves the Bots it covers, and the person's own apps. Each of these wakes it when it happens, at most once an hour, and it decides what reaches the Tasks list. Any Bot reads the same facts in its runs with the `openbot_read_in_flight` tool. A missing cursor starts at the first page and nextCursor null ends the list.
  * @summary List what is in flight in OpenBot
  */
-
 export function useListChiefOfStaffInFlight<
   TData = Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
   TError =
@@ -3190,7 +3375,47 @@ export function useListChiefOfStaffInFlight<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+    TError
+  >;
+};
+/**
+ * Return one page of what the Chief of Staff sees in OpenBot itself for the person, newest first: tasks that finished, failed, wait for them or stalled, approvals waiting too long, hand-offs that stalled, routines and checks that failed, and apps whose connection broke. Only what involves the Bots it covers, and the person's own apps. Each of these wakes it when it happens, at most once an hour, and it decides what reaches the Tasks list. Any Bot reads the same facts in its runs with the `openbot_read_in_flight` tool. A missing cursor starts at the first page and nextCursor null ends the list.
+ * @summary List what is in flight in OpenBot
+ */
+export function useListChiefOfStaffInFlight<
+  TData = Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | ChiefOfStaffNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffInFlightParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+    TError
+  >;
 } {
   const queryOptions = getListChiefOfStaffInFlightQueryOptions(
     organizationId,
@@ -3202,7 +3427,13 @@ export function useListChiefOfStaffInFlight<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listChiefOfStaffInFlight>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }
@@ -3251,10 +3482,21 @@ export const getListChiefOfStaffMadeQueryKey = (
   personId: string,
   params?: ListChiefOfStaffMadeParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/people/${personId}/chief-of-staff/made`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getListChiefOfStaffMadeQueryOptions = <
@@ -3309,7 +3551,13 @@ export const getListChiefOfStaffMadeQueryOptions = <
     Awaited<ReturnType<typeof listChiefOfStaffMade>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+      TError
+    >;
+  };
 };
 
 export type ListChiefOfStaffMadeQueryResult = NonNullable<
@@ -3324,6 +3572,10 @@ export type ListChiefOfStaffMadeQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return one page of what the person's Chief of Staff and the Bots it covers finished for them, newest first: each artifact one of those Bots made in a conversation with the person, and that the person owns. A Bot the Chief of Staff no longer covers drops out of the list. A missing cursor starts at the first page and nextCursor null ends the list. Before the person has a Chief of Staff, the list is empty.
+ * @summary List what the Chief of Staff and its Bots made
+ */
 export function useListChiefOfStaffMade<
   TData = Awaited<ReturnType<typeof listChiefOfStaffMade>>,
   TError =
@@ -3358,8 +3610,16 @@ export function useListChiefOfStaffMade<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+    TError
+  >;
 };
+/**
+ * Return one page of what the person's Chief of Staff and the Bots it covers finished for them, newest first: each artifact one of those Bots made in a conversation with the person, and that the person owns. A Bot the Chief of Staff no longer covers drops out of the list. A missing cursor starts at the first page and nextCursor null ends the list. Before the person has a Chief of Staff, the list is empty.
+ * @summary List what the Chief of Staff and its Bots made
+ */
 export function useListChiefOfStaffMade<
   TData = Awaited<ReturnType<typeof listChiefOfStaffMade>>,
   TError =
@@ -3394,40 +3654,16 @@ export function useListChiefOfStaffMade<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useListChiefOfStaffMade<
-  TData = Awaited<ReturnType<typeof listChiefOfStaffMade>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | OwnOnlyResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  personId: string,
-  params?: ListChiefOfStaffMadeParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof listChiefOfStaffMade>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+    TError
+  >;
 };
 /**
+ * Return one page of what the person's Chief of Staff and the Bots it covers finished for them, newest first: each artifact one of those Bots made in a conversation with the person, and that the person owns. A Bot the Chief of Staff no longer covers drops out of the list. A missing cursor starts at the first page and nextCursor null ends the list. Before the person has a Chief of Staff, the list is empty.
  * @summary List what the Chief of Staff and its Bots made
  */
-
 export function useListChiefOfStaffMade<
   TData = Awaited<ReturnType<typeof listChiefOfStaffMade>>,
   TError =
@@ -3454,7 +3690,47 @@ export function useListChiefOfStaffMade<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+    TError
+  >;
+};
+/**
+ * Return one page of what the person's Chief of Staff and the Bots it covers finished for them, newest first: each artifact one of those Bots made in a conversation with the person, and that the person owns. A Bot the Chief of Staff no longer covers drops out of the list. A missing cursor starts at the first page and nextCursor null ends the list. Before the person has a Chief of Staff, the list is empty.
+ * @summary List what the Chief of Staff and its Bots made
+ */
+export function useListChiefOfStaffMade<
+  TData = Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | OwnOnlyResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  params?: ListChiefOfStaffMadeParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+    TError
+  >;
 } {
   const queryOptions = getListChiefOfStaffMadeQueryOptions(
     organizationId,
@@ -3466,7 +3742,13 @@ export function useListChiefOfStaffMade<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof listChiefOfStaffMade>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

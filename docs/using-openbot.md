@@ -6,32 +6,39 @@ Bot has, and where each part is set, is in [How OpenBot works](how-openbot-works
 
 ## Your first time in OpenBot
 
-The first time you sign in, OpenBot opens with a few short screens, one at a time, before the app.
-**Continue** moves on, and **Sign out** is at the top right of each. Which screens you see depends on
-where your OpenBot runs and whether you set it up or were invited:
+The first time you sign in, OpenBot shows how Bots can work in your apps. On a wide window, the
+preview beside setup shows your name and avatar, organization, connections and preferences as you
+set them up. The dashes show your progress through the screens that apply to you.
 
-1. **The terms**, on OpenBot Cloud only. Agree to them to go on. When they change, you see only the
-   new version, the next time you sign in.
-2. **Welcome**, everywhere else: where your data stays. On your company's servers when your company
-   runs its own OpenBot, on your computer with OpenBot Desktop or the personal edition.
-3. **Tell us about yourself.** Your name, and your organization's name if you're setting it up. If
-   you were invited, it says which organization you're joining.
-4. **Bring your own AI**, only when your Bots would have no AI to work with. Connect an account with
-   an AI provider, or an API key. If you set up the organization, choose **For everyone** or **Only
-   for me**. On OpenBot Cloud you need one to go on; elsewhere you can press **Skip for now** and
-   connect one later in Settings.
-5. **Bots work better with your apps.** Press the apps you use, up to ten. Each opens its sign-in in
-   a new tab, which closes itself when you're done. You can add apps later too.
-6. **What about your preferences?** Set **Ask before** to **Every change** to approve every change a
-   Bot makes to your apps, websites and files, routine edits included, and turn on notifications to
-   hear when a Bot finishes or needs your approval. Both are in Settings later.
-7. **OpenBot for Business**, except where your company runs its own OpenBot: what it adds for a
-   team. Press **Book a demo** to talk to us, or **Maybe later**.
-8. **Your first task.** Your first Bot greets you. Pick one of its suggestions and press
-   **Continue**, or write your own under **Describe a new task** and send it. The app opens on that
-   conversation, with the Bot already at work.
+1. **Welcome.** See examples of work Bots can do, then press **Get started**. On OpenBot Cloud,
+   agree to the Terms of Service and Acceptable Use Policy to continue. When the terms change, you
+   see the updated agreement on its own.
+2. **Tell us about yourself.** Choose your name and, if you're setting it up, your organization's
+   name. If you were invited, you'll see the organization you're joining.
+3. **Choose your AI.** If your Bots need AI, choose a provider and connect it with an available sign-in
+   method or an API key. If you can set up a connection for the organization, choose **Just me** or
+   **Everyone at [organization name]**. After connecting, choose **Continue** or **Add more** where
+   your OpenBot supports several providers. OpenBot Cloud requires a working AI to continue. Other
+   installations may offer **Skip for now**.
+4. **Apps.** Connect the available apps you want your Bots to use. An app opens its sign-in in a new
+   tab when possible. On OpenBot Cloud, setup offers up to ten popular apps available here. If you
+   can add apps to your organization, you can add an app and sign in with one press. In an
+   organization with locked-down apps, members can connect accounts for apps an admin has already
+   added. You can also connect accounts later in Apps in the sidebar.
+5. **Preferences.** Set **Ask before** to **Every change** to approve every change a Bot makes to
+   your apps, websites and files, routine edits included. Turn on notifications to hear when a Bot finishes or needs
+   your approval. The controls OpenBot can offer are also in Settings.
+6. **OpenBot for Business.** Explore running OpenBot for your organization. Choose **Book a demo**
+   to open the calendar in place of the workspace preview. **Back** and **Not now** stay with the
+   offer, so you can return to it or go to your first task while the calendar is open. You skip
+   this offer if your company runs its own OpenBot.
+7. **Your first task.** Your Bot greets you and recaps your setup. Pick a suggestion and press
+   **Start task**, or write and send your own task. OpenBot opens the new conversation with the Bot
+   at work.
 
-You see these screens once. If you sign out partway, you start again where you left off.
+When you move between setup screens with the keyboard, focus follows the new screen. On OpenBot
+Cloud, **Back** from the agreement returns focus to **Get started**. You can sign out during setup
+and resume where you left off.
 
 ## Home
 
@@ -43,16 +50,37 @@ too, or File → New Conversation in the Mac's menu bar). In a browser, ⌘K or 
 Write what you want and send it: your default Bot answers, and the line above the box names it.
 Your default Bot is your own General Assistant (when OpenBot runs on your own computer, the Bot you
 picked at setup), whichever Bot you talked to last. If you don't have one, it's the Bot you last
-talked to. Type @ to choose another Bot. A skill picked with / that your default Bot doesn't have
-goes to the first of your Bots that has it.
+talked to.
 
 You don't have to click the message box first. On Home and in a conversation, start typing anywhere
 outside a box, and your words go into the message box, from the first letter. Keys held with ⌘, Ctrl
 or Alt still do their own thing, and so do Tab, Enter, Space and the arrows, and anything typed in a
 dialog or a menu stays there.
 
+Once you send a message, the composer may offer notifications for when a Bot finishes or needs
+your approval. Press **Enable** to turn them on, or **Dismiss notifications** to close the offer.
+
 In the team edition, **Explore Bots** under the box shows up to four Bots shared with you. Press one
 to start a conversation with it. **All Bots** opens the Bots page, with the rest.
+
+### Choose which Bot answers
+
+Type @ to choose another Bot, or start your message with a Bot's name ("Chief of Staff,
+plan my week"), say hi to it by name ("hi Research, …"), or ask it by name ("ask Research to …"): the
+line above the box names the Bot your message goes to. A Bot only mentioned along the way ("don't
+tell Research") isn't chosen. If your message names two Bots, OpenBot asks you to pick one with @. A
+skill picked with / that your default Bot doesn't have goes to the first of your Bots that has it.
+
+### Links that open a Bot with a message ready
+
+A link can open OpenBot with a message already typed in the box. Nothing is sent until you send it.
+
+- `/?ask=<words>` opens Home with the words in the box. Words that start with a Bot's name go to that
+  Bot when you send them.
+- `/?bot=chief-of-staff&ask=<words>` opens Home's box for your own Chief of Staff, whoever opens the
+  link. `?bot=` also takes a Bot's id, or `general-assistant` for your own General Assistant.
+- `/chief-of-staff?ask=<words>` opens your Chief of Staff's conversation with the words in its box.
+- `/channel/<conversation id>?ask=<words>` does the same for any conversation of yours.
 
 ## Find a Bot or a conversation
 
@@ -230,7 +258,7 @@ this the same way for every Bot, built in or connected.
   conversation and makes the next turn decline too.
 - It tries your message once more by itself. Where the model's provider recommends another model
   for that kind of request (Anthropic does for Claude), it tries that model, and a note above the
-  answer says so: "Claude Opus 5.5 couldn't answer this, so Claude Opus 4.8 answered instead."
+  answer says so: "Claude Opus 5.6 couldn't answer this, so Claude Opus 4.8 answered instead."
 - On a Bot whose model OpenBot runs, the conversation then stays on that model, as Claude Code
   stays on it for the session, and the model picker shows it. To go back, pick a model in the
   picker, the one that declined included. A Bot you connected runs its own model, so OpenBot tries
@@ -339,11 +367,11 @@ goes in the Vault: you add it with its app. A Bot never sees any of them, and no
 into a conversation.
 
 - **An API key or token for an app listed under Browse apps** goes on that app's own tile: open
-  **Apps**, press **Browse apps**, find the app, press its tile, which says **Connect**, and enter
-  its key when it asks for one.
+  **Plugins → Apps**, press **Browse apps**, find the app, press its tile, which says **Connect**,
+  and enter its key when it asks for one.
 - **An API key or token for any other service**, such as Luma's, goes in **Add custom MCP**. Open
-  **Apps**, press **Add custom MCP**, type a **Name** and the **Server address** the service gives
-  for its MCP server, and paste the key into **Key**. If the service reads its key from a header of
+  **Plugins → Apps**, open **Add app**, choose **Add custom MCP**, type a **Name** and the **Server
+  address** the service gives for its MCP server, and paste the key into **Key**. If the service reads its key from a header of
   its own, such as `x-api-key`, type that header in **Key header**. In the team edition only an admin
   can give a server a key, because every Bot in the organization would use it, so ask an admin. A
   service with no MCP server has no place for its key in OpenBot yet.
@@ -387,7 +415,8 @@ files icon, beside the canvas and the Computer). It lists, newest first:
 - **Links**: each web address said in the conversation, by you or a Bot, once, with its site and
   how many times it was said.
 - **Sites read**: the websites a Bot read with a web search or by opening a page, each with how many
-  of its pages it read. Open a site to see those pages.
+  of its pages it read. Open a site to see those pages. A page that didn't load (the site refused
+  it, or it wasn't there) isn't listed as read: a Bot never has a page it couldn't open to cite.
 
 On a computer the list opens in the panel beside the conversation. When an artifact or the canvas
 is already there, it drops down from the button instead. On a phone it opens as a sheet.
@@ -447,7 +476,9 @@ An interface a Bot builds as a page of its own (a custom component, or one publi
 Playground) loads no picture or video from another website at all, and has no **Show image**
 button: a button inside that page would be the Bot's, not yours. It shows the picture's
 description in its place. Pictures from OpenBot itself, and pictures written into the page, show
-as usual. See [What a page a Bot builds can load](#what-a-page-a-bot-builds-can-load).
+as usual. See [What a page a Bot builds can load](#what-a-page-a-bot-builds-can-load). Every Bot is
+told this before it draws, so for a photo from the web it draws the picture box with **Show image**
+in the conversation instead, or a drawing of its own in the page.
 
 Asking for a picture tells the site it's on that you're looking, and a picture's address can carry
 words from your conversation. A Bot that read something written to trick it could put your
@@ -566,6 +597,10 @@ passkey. The Bot can also ask you to take over itself. Either way the conversati
 3. Press **Hand back**. The Bot carries on.
 
 Press **Cancel request** if you don't want to. The Bot is told nobody took over.
+
+A passkey on your own device can't be used in the Bot's browser. The site is told that no passkey was
+given, as when you cancel the passkey window in your own browser, so sign in another way if the site
+offers one, such as a password or a code.
 
 The card stays in the conversation until you answer it, on a phone too, and after you leave and come
 back. The Computer beside the conversation shows the same request: answer it in either place and

@@ -38,10 +38,13 @@ import {
 import { saveConversationModel } from "@/lib/models/mutations";
 import type { ConversationModelInput } from "@/lib/models/queries";
 import { newId } from "@/lib/new-id";
+import type { FirstTaskRun } from "@/lib/onboarding/first-task";
+import { sharesOnboardingData } from "@/lib/onboarding/telemetry";
 import {
   createChannelMutationOptions,
   deleteChannelMutationOptions,
 } from "./mutations";
+import { addressedByName, severalNamedSaid } from "./addressed-by-name";
 import {
   pendingStartPath,
   settlePendingStart,
@@ -103,11 +106,19 @@ export const NO_BOT_HAS_THE_SKILLS =
  * recipient: ChatGPT, Teams and Slack take an explicit `@`, and a plain message goes to the default.
  * So an untagged message goes to the default Bot, and `@` chooses another.
  *
+ * A message that speaks to a Bot by its name ("Chief of Staff, plan my week", "ask Writer to …")
+ * goes to that Bot (`addressedByName`): the names as written, matched here, still with no request
+ * and no model. The server's route matched names this way before it asked its model, and taking the
+ * call away took the name match with it (Onboarding Email 1, 18 Dec 2026). Two Bots named refuses,
+ * so the person picks one with `@`.
+ *
  * One rule stays: a message that runs `/` skills goes only to a Bot whose runs have them. The
  * default Bot when it does, else the first Bot that does in the same order (`botsFor` is what the
  * `/` menu itself was built from). None at all refuses, and the composer keeps the message.
  */
 export function pickBotFor(input: {
+  /** The message's words, for a Bot it speaks to by name. */
+  text?: string;
   /** The `/` skills the message runs. */
   skills: readonly string[];
   roster: readonly AgentProfile[] | undefined;
@@ -117,10 +128,19 @@ export function pickBotFor(input: {
   const fallback = fallbackBot(input.roster);
   if (!fallback)
     throw new Error("There's no Bot to send this to. Try again in a moment.");
-  if (input.skills.length === 0) return fallback.id;
   const holds = (agentId: string) =>
     input.skills.every((slug) => input.botsFor?.(slug).includes(agentId));
   const roster = input.roster ?? [];
+  if (input.text) {
+    // Only a Bot that can take the message's skills can be the one it names, as the server had it.
+    const named = addressedByName(
+      input.text,
+      input.skills.length ? roster.filter((agent) => holds(agent.id)) : roster,
+    );
+    if (named.kind === "one") return named.bot.id;
+    if (named.kind === "several") throw new Error(severalNamedSaid(named));
+  }
+  if (input.skills.length === 0) return fallback.id;
   const holder = [
     fallback,
     ...roster.filter((agent) => agent.id !== fallback.id),
@@ -280,13 +300,33 @@ export function useStartChannel(
     from: () => FirstRunSource,
     botId: string,
     message: Message,
+    firstTaskRun?: FirstTaskRun,
   ) => {
-    const run = await buildFirstRun({
+    const built = await buildFirstRun({
       ...from(),
       queries: queryClient,
       botId,
       message,
     });
+    /*
+     * Onboarding's first task goes as the screen's own run marks it (`deliver`): its id, and, where
+     * the person shares onboarding data, the marker the server joins the run to the onboarding
+     * attempt by. Without them the run the server starts here is never joined.
+     */
+    const run = firstTaskRun
+      ? {
+          ...built,
+          runId: firstTaskRun.runId,
+          ...((await sharesOnboardingData())
+            ? {
+                forwardedProps: {
+                  ...built.forwardedProps,
+                  openbotOnboarding: firstTaskRun,
+                },
+              }
+            : {}),
+        }
+      : built;
     const { body, carried } = await firstRunBody(run, queryClient);
     // The server sets the thread: the conversation's, made in the same request.
     const { threadId: _setByTheServer, ...sendable } = body;
@@ -302,6 +342,7 @@ export function useStartChannel(
     pendingId?: string,
     /** Files a held composer kept for the first message (`holdsFilesUntilSent`), not yet uploaded. */
     files: readonly Attachment[] = [],
+    firstTaskRun?: FirstTaskRun,
   ) => {
     let attachments: readonly Attachment[] = [];
     /*
@@ -332,9 +373,12 @@ export function useStartChannel(
         // A run that can't be built goes as before: the screen sends its own.
         const first =
           withRun && source
-            ? await firstRunFor(source, agentId, seedMessage(text, id)).catch(
-                () => undefined,
-              )
+            ? await firstRunFor(
+                source,
+                agentId,
+                seedMessage(text, id),
+                firstTaskRun,
+              ).catch(() => undefined)
             : undefined;
         const { firstRun, ...channel } = await createChannel.mutateAsync(
           first ? { agentIds: [agentId], run: first.body } : [agentId],
@@ -364,7 +408,7 @@ export function useStartChannel(
       open: async (channelId) => {
         // Kept with its conversation from here until the server has it (`kept-first-message.ts`),
         // so the box it was typed in lets it go.
-        stashFirstMessage(channelId, text, attachments, firstId);
+        stashFirstMessage(channelId, text, attachments, firstId, firstTaskRun);
         // Its row in the lists says these words until the server's own line for it arrives.
         noteStartedOpening(channelId, text);
         if (sentFrom) forgetSavedDraft(sentFrom);
@@ -485,12 +529,14 @@ export function useStartChannel(
       pick?: ConversationModelInput | null,
       pendingId?: string,
       files?: readonly Attachment[],
+      firstTaskRun?: FirstTaskRun,
     ) =>
       startWithChosen({
         agentId,
         text,
         record: routeMessage,
-        start: (id, message) => start(id, message, pick, pendingId, files),
+        start: (id, message) =>
+          start(id, message, pick, pendingId, files, firstTaskRun),
       }),
     /**
      * The Bot a message nobody was named for goes to, as `startPicked` picks it (the default Bot, no
@@ -498,6 +544,8 @@ export function useStartChannel(
      * chosen.
      */
     pickBot: (input: {
+      /** The message's words, for a Bot it speaks to by name. */
+      text?: string;
       skills: readonly string[];
       roster: readonly AgentProfile[] | undefined;
       /** The ids of the Bots whose runs have a skill, for a message that runs `/` skills. */
@@ -525,6 +573,7 @@ export function useStartChannel(
       onPicked?: (agentId: string) => void;
     }) => {
       const agentId = pickBotFor({
+        text: input.text,
         skills: input.skills,
         roster: input.roster,
         ...(input.botsFor ? { botsFor: input.botsFor } : {}),

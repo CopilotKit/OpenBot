@@ -36,8 +36,10 @@ test("the most used come first, in their own order, then the rest", () => {
   expect(offered[0]).toEqual({
     key: "composio-gmail",
     serverId: "composio-gmail",
+    directoryEntryId: "directory:gmail",
     title: "Gmail",
     logo: null,
+    reportAs: "composio-gmail",
   });
 });
 
@@ -105,7 +107,14 @@ test("catalogue entries not added yet are offered only to whoever may add them",
   });
   expect(onboardingApps({ apps: [], catalogue, canAdd: false })).toEqual([]);
   expect(onboardingApps({ apps: [], catalogue, canAdd: true })).toEqual([
-    { key: "notion", serverId: null, title: "Notion", logo: null },
+    {
+      key: "notion",
+      serverId: null,
+      directoryEntryId: "catalogue:notion",
+      title: "Notion",
+      logo: null,
+      reportAs: "notion",
+    },
   ]);
 });
 
@@ -124,7 +133,14 @@ test("an added app is not offered twice from the catalogue", () => {
     ],
   });
   expect(onboardingApps({ apps, catalogue, canAdd: true })).toEqual([
-    { key: "notion", serverId: "notion", title: "Notion", logo: null },
+    {
+      key: "notion",
+      serverId: "notion",
+      directoryEntryId: "catalogue:notion",
+      title: "Notion",
+      logo: null,
+      reportAs: "notion",
+    },
   ]);
 });
 
@@ -134,12 +150,12 @@ test("the most used list names ten apps", () => {
 
 test("the sentence names memory only where there is memory, and proactive work only where it is on", () => {
   const full = appsSentence({ memory: true, proactive: true });
-  expect(full).toContain("learn from past interactions");
-  expect(full).toContain("proactive work on your behalf");
+  expect(full).toContain("learn from past work");
+  expect(full).toContain("watch your apps for updates");
   const desktop = appsSentence({ memory: false, proactive: true });
-  expect(desktop).not.toContain("learn from past interactions");
+  expect(desktop).not.toContain("learn from past work");
   expect(desktop).toContain("routines");
   const plain = appsSentence({ memory: false, proactive: false });
-  expect(plain).not.toContain("proactive");
-  expect(plain).toContain("[routines] routines");
+  expect(plain).not.toContain("watch your apps");
+  expect(plain).toContain("run routines");
 });

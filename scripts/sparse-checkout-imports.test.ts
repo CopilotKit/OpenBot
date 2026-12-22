@@ -101,8 +101,11 @@ function sparseCheckouts(): Checkout[] {
         paths,
         runs: [
           ...runs,
+          // A `./` action runs from the checkout. A `$/` action comes from the workflow's own
+          // commit, whole, checkout or none (shuffled-tests.yml's seed job runs one with no
+          // checkout at all), so a sparse checkout needs none of its files.
           ...steps.flatMap((step) =>
-            /^[.$]\/\.github\/actions\//.test(step.uses ?? "")
+            /^\.\/\.github\/actions\//.test(step.uses ?? "")
               ? [`uses ${(step.uses as string).slice(2)}`]
               : [],
           ),

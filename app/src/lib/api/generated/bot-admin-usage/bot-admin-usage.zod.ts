@@ -11,19 +11,22 @@ import * as zod from "zod";
  * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise). An administrator of the organization reads any Bot's; the Bot's owner and its Bot admins read that Bot's (Bot Admin's access model). Anybody else is refused.
  * @summary Read how a Bot is used
  */
+export const getBotUsagePathOrganizationIdMin = 1;
+
+export const getBotUsagePathBotIdMin = 1;
 
 export const getBotUsagePathBotIdRegExp = new RegExp("\\S");
 
 export const GetBotUsageParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getBotUsagePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),
   botId: zod
     .string()
-    .min(1)
+    .min(getBotUsagePathBotIdMin)
     .regex(getBotUsagePathBotIdRegExp)
     .describe("The Bot's id."),
 });
@@ -68,6 +71,8 @@ export const getBotUsageResponseSpendPreviousUsdMin = 0;
 export const getBotUsageResponseSpendUnpricedRequestsMin = 0;
 
 export const getBotUsageResponsePerDayItemConversationsMin = 0;
+
+export const getBotUsageResponseMostActiveItemConversationsMin = 1;
 
 export const getBotUsageResponseMostActiveMax = 5;
 
@@ -205,7 +210,7 @@ export const GetBotUsageResponse = zod
               .describe("Their name, or their email where they have no name."),
             conversations: zod
               .int()
-              .min(1)
+              .min(getBotUsageResponseMostActiveItemConversationsMin)
               .describe(
                 "How many conversations they had a run of the Bot in, in the days asked for.",
               ),
@@ -229,11 +234,12 @@ export const GetBotUsageResponse = zod
  * Only for an organization Bot Admin is offered to (BOT_ADMIN_OFF otherwise), and only for an administrator of the organization.
  * @summary Read how the organization's Bots are used
  */
+export const getOrganizationBotUsagePathOrganizationIdMin = 1;
 
 export const GetOrganizationBotUsageParams = zod.object({
   organizationId: zod
     .string()
-    .min(1)
+    .min(getOrganizationBotUsagePathOrganizationIdMin)
     .describe(
       "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
     ),

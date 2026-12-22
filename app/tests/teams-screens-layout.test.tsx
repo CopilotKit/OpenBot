@@ -10,18 +10,18 @@ import type {
   TeamBot,
   TeamMember,
 } from "@/lib/api/generated/model";
+import { expectSettled } from "../../tests/support/settled-read";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
 import { personBody } from "./accounts-api";
 import { teamBotOf } from "./bots-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { personLearningBody, reviewBody } from "./learning-api";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
+import { addStyle } from "./page-style";
 import { test } from "./renderer-crash";
 import { SKILLS_PATH, skillBody } from "./skills-api";
-import { addStyle } from "./page-style";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * The team screens hold their layout at every width, in light and dark.
@@ -945,11 +945,13 @@ async function shoot(page: Page, name: string) {
 
 /** Admin's frame is drawn: its way back to the app is there. */
 const backTo = (page: Page) =>
-  page.getByRole("link", { name: "Back to app" }).waitFor();
+  page.getByRole("link", { name: "Admin settings" }).waitFor();
 
 /** Admin's sidebar entry for Teams: the link inside the sidebar, not a back button on the page. */
 const sidebarTeams = (page: Page) =>
-  page.locator('[data-slot="sidebar"]').getByRole("link", { name: "Teams" });
+  page
+    .locator('[data-slot="section-panel"]')
+    .getByRole("link", { name: "Teams" });
 
 /*
  * Teams opened from Admin stays in Admin: from People, the sidebar's Teams opens the list in
@@ -967,10 +969,12 @@ describe.concurrent.skipIf(!asked)("Teams opened from Admin", () => {
       test(`stays in Admin, and Settings' Teams stays in Settings, in ${engine}, ${theme}`, async () => {
         const page = await open(people, engine, theme, WIDE);
         const tag = `${engine}-${theme}`;
-        const backToApp = page.getByRole("link", { name: "Back to app" });
+        const adminSettings = page.getByRole("link", {
+          name: "Admin settings",
+        });
         const inAdmin = async (path: string) => {
           expect(new URL(page.url()).pathname).toBe(path);
-          await expectSettled(() => backToApp.isVisible()).toBe(true);
+          await expectSettled(() => adminSettings.isVisible()).toBe(true);
           await expectSettled(() =>
             sidebarTeams(page).getAttribute("data-status"),
           ).toBe("active");
@@ -1038,7 +1042,7 @@ describe.concurrent.skipIf(!asked)("Teams opened from Admin", () => {
           await restyle(page);
           expect(new URL(page.url()).pathname).toBe("/admin/teams");
           await expectSettled(() =>
-            page.getByRole("link", { name: "Back to app" }).isVisible(),
+            page.getByRole("link", { name: "Admin settings" }).isVisible(),
           ).toBe(true);
           await expectSettled(() =>
             sidebarTeams(page).getAttribute("data-status"),

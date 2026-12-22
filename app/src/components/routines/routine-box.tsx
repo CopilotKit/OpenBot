@@ -114,9 +114,10 @@ export function RoutineBox({
       botId = draft.agentId;
       sentence = withoutMention(draft.text, nameOf(botId));
     } else {
-      // The default Bot, as on Home: no request and no model call before the read.
+      // The Bot the sentence speaks to by name, else the default Bot, as on Home: no request and no
+      // model call before the read.
       try {
-        botId = pickBotFor({ skills: [], roster: bots });
+        botId = pickBotFor({ text: draft.text, skills: [], roster: bots });
       } catch (error) {
         setLine(lineForReadError(error, ""));
         return false;

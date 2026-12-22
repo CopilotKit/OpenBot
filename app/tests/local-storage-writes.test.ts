@@ -170,9 +170,9 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
     when: "a person moves an app (sessionStorage)",
   },
   "app/src/lib/notices.ts": { calls: 1, when: "a person reads their notices" },
-  "app/src/lib/onboarding/preview.ts": {
+  "app/src/lib/onboarding/attempt.ts": {
     calls: 1,
-    when: "a person previews onboarding (sessionStorage)",
+    when: "an onboarding step is shown or reported, with the attempt's last-seen time (sessionStorage)",
   },
   "app/src/lib/organizations/invitation-link.ts": {
     calls: 1,
@@ -198,6 +198,10 @@ const WRITERS: Record<string, { calls: number; when: string }> = {
   "app/src/lib/plugins/consent-handoff.ts": {
     calls: 1,
     when: "once per consent hand-off",
+  },
+  "app/src/lib/sections.tsx": {
+    calls: 1,
+    when: "a conversation opens and its path differs from the last one saved for this account and organization (sessionStorage)",
   },
   "app/src/lib/settings/conversation-view.ts": {
     calls: 1,

@@ -59,15 +59,17 @@ jobs:
       contents: read
       # To rerun the run's failed jobs.
       actions: write
-      # To find the culprit commit's pull request.
-      pull-requests: read
-      # To comment on that pull request (a pull request's comments are an issue's).
-      issues: write
+      # To find the culprit commit's pull request, and comment on it. `gh pr comment` is GraphQL's
+      # addComment on the pull request, which needs pull-requests write: issues write is refused with
+      # "Resource not accessible by integration" (scripts/token-permissions.test.ts).
+      pull-requests: write
     steps:
       # The commit this file came from, never `main`, which can move on before this step runs
       # (scripts/workflow-script-commit.test.ts).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
+        id: checkout
+        continue-on-error: true
+        with: &rerun-checkout
           ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: |
@@ -77,10 +79,24 @@ jobs:
             scripts/gh.ts
             scripts/gh.sh
           sparse-checkout-cone-mode: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-          no-cache: true
+      # A first try cut off mid-fetch can leave a half-made repository (a submodule with no commit),
+      # and actions/checkout would reuse it: without its .git, the folder is emptied and the second
+      # try starts clean, as Buildkite wipes a failed checkout before its retry
+      # (scripts/ci-downloads.test.ts).
+      - name: Clear the first try's checkout
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          FIRST_TRY: ${{ github.workspace }}
+        run: rm -rf "${FIRST_TRY:?}/.git"
+      # actions/checkout retries its fetch, not the files a partial clone fetches as it checks them
+      # out: once more here (scripts/ci-downloads.test.ts).
+      - name: Check out again, the first try having failed
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: *rerun-checkout
+      - uses: $/.github/actions/setup-bun
       - name: Rerun the failed jobs, and warn the culprit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -117,10 +133,7 @@ jobs:
           ref: main
           fetch-depth: 100
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-          no-cache: true
+      - uses: $/.github/actions/setup-bun
       # Workflows write: a revert of a change to .github/workflows pushes that file back.
       - id: ci-app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0

@@ -433,6 +433,9 @@ const changes = (settleUntil: string) => ({
   },
 });
 
+/** `format, lint, types` passed. */
+const passed = { result: "success" };
+
 describe("ci.yml: only the real-browser jobs wait, and only on main's push", () => {
   test("settle starts only on a push that changes gave a time, never on a pull request", () => {
     const job = ci.jobs.settle as Job;
@@ -448,28 +451,41 @@ describe("ci.yml: only the real-browser jobs wait, and only on main's push", () 
     "%s needs settle, and runs after it waited or was skipped",
     (id) => {
       const job = ci.jobs[id] as Job;
-      expect([job.needs].flat()).toEqual(["changes", "settle"]);
+      expect([job.needs].flat()).toEqual(["changes", "settle", "static"]);
       for (const result of ["success", "skipped"])
-        expect(runs(job, { changes: changes(""), settle: { result } })).toBe(
-          true,
-        );
+        expect(
+          runs(job, {
+            changes: changes(""),
+            settle: { result },
+            static: passed,
+          }),
+        ).toBe(true);
       // A run cancelled while it waited (it stood down for a newer commit) starts none of them.
       expect(
         runs(
           job,
-          { changes: changes("1"), settle: { result: "success" } },
+          {
+            changes: changes("1"),
+            settle: { result: "success" },
+            static: passed,
+          },
           true,
         ),
       ).toBe(false);
       // Nor does a settle that failed or was cancelled, nor a decision that did not succeed.
       for (const result of ["failure", "cancelled"])
-        expect(runs(job, { changes: changes("1"), settle: { result } })).toBe(
-          false,
-        );
+        expect(
+          runs(job, {
+            changes: changes("1"),
+            settle: { result },
+            static: passed,
+          }),
+        ).toBe(false);
       expect(
         runs(job, {
           changes: { ...changes(""), result: "failure" },
           settle: { result: "skipped" },
+          static: passed,
         }),
       ).toBe(false);
     },
@@ -696,7 +712,8 @@ done`,
   );
   const ran: string[] = [];
   for (const one of settleSteps) {
-    if (!one.run) continue;
+    // The checkout's own steps (its clearing before a second try: scripts/ci-downloads.test.ts).
+    if (!one.run || one.name === "Clear the first try's checkout") continue;
     if (one.if) {
       expect(one.if).toBe("steps.wait.outputs.stood_down == 'true'");
       if (!readFileSync(at("output"), "utf8").includes("stood_down=true"))
@@ -1443,4 +1460,55 @@ describe("settle's step on main waits for the end of its window, and hands over 
     expect(run).toContain('startswith("app (real browser")');
     expect(run).toContain("--paginate");
   });
+});
+
+// The heavy jobs, the real-browser jobs, the shards and the changed tests, wait for `format, lint,
+// types` and are skipped when it fails: a push that fails it never bills their runners (Depot,
+// 15 December 2026: most of the bill was 8-core legs of pushes that went red). A skipped
+// `static` (nothing it checks changed) holds nothing back.
+const STATIC_GATED = [...BROWSER_JOBS, "test", "changed-tests"];
+
+describe("ci.yml: the heavy jobs start only after format, lint, types", () => {
+  const ready = {
+    changes: {
+      result: "success",
+      outputs: {
+        app_browser: "true",
+        app_browser_webkit: "true",
+        draft: "false",
+        settle_until: "",
+        suite: "true",
+        partial: "true",
+      },
+    },
+    settle: { result: "skipped" },
+  };
+
+  test.each(STATIC_GATED)("%s needs static", (id) => {
+    expect([ci.jobs[id]?.needs].flat()).toContain("static");
+  });
+
+  test.each(STATIC_GATED)(
+    "%s runs after static passed or was skipped, and never after it failed",
+    (id) => {
+      const job = ci.jobs[id] as Job;
+      for (const result of ["success", "skipped"])
+        expect(
+          runs(job, { ...ready, static: { result } }, false, "pull_request"),
+        ).toBe(true);
+      for (const result of ["failure", "cancelled"])
+        expect(
+          runs(job, { ...ready, static: { result } }, false, "pull_request"),
+        ).toBe(false);
+      // Nor in a run cancelled while it waited (a newer push).
+      expect(
+        runs(
+          job,
+          { ...ready, static: { result: "success" } },
+          true,
+          "pull_request",
+        ),
+      ).toBe(false);
+    },
+  );
 });

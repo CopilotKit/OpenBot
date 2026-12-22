@@ -305,7 +305,7 @@ Chromium it never starts. The image builds from Ubuntu and installs Playwright's
 without its separate headless shell, so Firefox and WebKit are never in its layers: every launch
 names a Chromium channel, and Playwright runs the full browser for a named channel even when
 headless. The images keep the
-baseline Node command-line tools (`node`, `npm`, and `npx`) from the official Node 24.18.1 image.
+baseline Node command-line tools (`node`, `npm`, and `npx`) from the official Node 24.24.0 image.
 Measured as local zstd OCI layer descriptors against the previous Playwright-base `agent-computer`
 image, the compressed image fell from 884.2 MiB to 535.0 MiB on arm64 and from 894.6 MiB to
 518.1 MiB on amd64.

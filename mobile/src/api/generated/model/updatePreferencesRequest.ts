@@ -10,7 +10,7 @@ import type { UpdateModelPicker } from "./updateModelPicker";
 /**
  * The preferences to change. At least one; the rest stay as they are.
  */
-export interface UpdatePreferencesRequest {
+export type UpdatePreferencesRequest = {
   messageListEmphasis?: MessageListEmphasis;
   selfHostBannerDismissed?: boolean;
   /**
@@ -22,4 +22,12 @@ export interface UpdatePreferencesRequest {
   skin?: SkinId;
   proactive?: OnOff;
   modelPicker?: UpdateModelPicker;
-}
+} & (
+  | { messageListEmphasis: MessageListEmphasis }
+  | { selfHostBannerDismissed: boolean }
+  | { dismissedNotices: NoticeId[] }
+  | { narration: OnOff }
+  | { skin: SkinId }
+  | { proactive: OnOff }
+  | { modelPicker: UpdateModelPicker }
+);

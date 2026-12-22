@@ -14,7 +14,8 @@ A Bot asks you first, on a card, before some actions. What asks is decided in th
 4. **Ask before**, your own setting in Settings → Approvals: **Risky changes** unless you choose
    **Every change**, in both editions. Onboarding's preferences offer the same **Ask before** row,
    with the same two choices. Ask before chooses what would ask, not who answers: in Manual you
-   do, and in Auto OpenBot's safety check answers the routine edits Every change adds.
+   do, and in Auto OpenBot's safety check answers the routine edits Every change adds. A step that
+   only reads never asks (see [What doesn't ask](#what-doesnt-ask)).
 
 When a Bot turns down one of your safety settings for you (Ask before to Risky changes,
 Auto-review off, Commands on your computer to Always allow, Approval mode to Auto), it asks you on
@@ -112,6 +113,14 @@ A command shows the command itself, whole, and the heading says whose computer i
 command on Scout's computer" is the Bot's own computer, never yours. A command in a folder on your
 own computer names the folder.
 
+A card that asks to share something private names who it goes to in its heading. Work given to
+another person's Bot reads "Share your private information with Sam Rivera's Bot “Pipeline”". Under
+it, a sentence says that Bot would do part of the work for you, and that Sam Rivera can read the
+instructions it gets. The instructions are written for that Bot, so they show only when you press
+**Show the instructions**. A post to a channel or a group conversation is named by where it goes, and
+shows the text those people would read. The card reads the same in the web app, OpenBot Desktop and
+OpenBot Mobile.
+
 Under the heading, one sentence says why the card asks, in plain words: which kind of action it is,
 which rule asks, or that Auto-review checked it against your request and your rules and wants you
 to confirm it. Auto-review's own reasoning is written for a model, so it isn't on the card. OpenBot
@@ -129,6 +138,21 @@ card show as they happen, with no reload, for any Bot.
 | **Always allow for this Bot** | The Bot does it now, and does the same action again in any conversation from now on without asking: the same Bot, the same tool (in your own browser, the same site) and the same account. Another Bot still asks. It is saved as one of your rules in Settings → Approvals, which names the Bot, and you can remove it there. The answered card says **Always allowed for** and the Bot's name. |
 | **Deny** | The Bot doesn't do it, and is told you said no. |
 
+A card offers only the answers OpenBot will take from you on that action, in the web app, OpenBot
+Desktop, OpenBot Mobile and an approval card in Slack or Teams alike. Where an answer isn't there,
+it's because you can't give it on that card:
+
+- a link the Bot found (below), or something that asks every time;
+- **Always allow for this Bot** when your admin switched **Custom rules** off for you;
+- **Allow for this conversation** and **Always allow for this Bot** when your admin switched custom
+  rules off for the whole organization, or in a shared conversation, where an approval covers one
+  action;
+- **Allow once** in a shared conversation you can read but not post in: you can stop the action
+  there, not allow it.
+
+In a shared conversation only the person who asked the Bot gets the card; everyone else sees which
+Bot is waiting on whom, with nothing to press.
+
 Every action run under one of these answers is still on the audit trail. A conversation answer's
 row says **Allowed for this conversation**.
 
@@ -136,7 +160,8 @@ row says **Allowed for this conversation**.
 this website** and **Deny**, as Claude Cowork asks about a website. Allow all for this website lets
 the Bot open links to that website (the same host name: `docs.example.com`, not
 `www.example.com`) for the rest of the conversation without asking. A link to any other website
-still asks, and nothing is saved past the conversation. The line above the message box says
+still asks, and nothing is saved past the conversation. A file an app handed back as a download
+link isn't a link the Bot found: opening it doesn't ask. The line above the message box says
 **Opening links on** and the website, with **Turn off**. Where the tool is set to Always ask, or an
 admin closed it, the card offers Allow once and Deny only.
 
@@ -230,6 +255,19 @@ With Ask before at Risky changes, a Bot reads and makes ordinary changes without
 an email, editing your documents, creating a calendar event for yourself, labelling mail, saving a
 page, writing a file on its own computer.
 
+**A step that only reads never asks**, at Every change too, in a conversation or a routine, for any
+Bot: reading mail, a document or a file through an app, opening a file an app handed back, and a
+command on the Bot's own computer that only reads. When an app hands back a file as a download
+link, as GitHub's and Google Drive's file reads and Gmail's attachments do through some
+connections, OpenBot reads the file for the Bot and gives it the text: a text file, a PDF, or a
+Word, Excel or PowerPoint file, up to 8 MB and the first 120,000 characters. A picture is shown to
+the Bot as a picture. A file it can't read that way (a zip, a scan) keeps its link, and a Bot that
+opens it is reading the app's own answer, so that doesn't ask either. Commands that only read are
+the ones Claude Code runs without asking: `ls`, `cat`, `head`, `tail`, `grep`, `find`, `wc`,
+`diff`, `stat`, `du`, `pwd`, `echo`, `which`, `cd`, and `git status`, `log`, `diff` and `show`
+([Claude Code permissions](https://code.claude.com/docs/en/permissions)). A command that writes to a
+file (`>`), runs another command, or does anything else asks as before.
+
 **What a Bot made in this conversation is its own new work.** When a Bot makes a page, a document, a
 sheet, a file, an event, a draft, a record or a folder in one of your apps, then changes or deletes
 it later in the same conversation (fixing a heading, fitting a document on two pages, colouring a
@@ -247,9 +285,10 @@ it. This is how Claude Code treats what it made in a session: its auto mode dele
 Claude created earlier in the same session" and blocks destroying files "that existed before the
 session" ([permission modes](https://code.claude.com/docs/en/permission-modes)).
 
-A Bot's own computer is its scratch space. Writing, reading and deleting files there, and the
-commands it runs there, are not account actions and don't ask unless Ask before is at Every
-change, or Auto-review or a rule says so. A folder on your own computer is different: the OpenBot desktop app
+A Bot's own computer is its scratch space. Writing and deleting files there, and the commands it
+runs there, are not account actions and don't ask unless Ask before is at Every change, or
+Auto-review or a rule says so. Reading a file there, or a command that only reads, doesn't ask at
+Every change either. A folder on your own computer is different: the OpenBot desktop app
 asks before every edit or command in it, and **Commands on your computer** in Settings → Approvals
 can refuse commands there altogether. Settings → Approvals says this above its switches.
 

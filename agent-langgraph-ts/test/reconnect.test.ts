@@ -84,25 +84,24 @@ function finished(events: Event[]): Event {
   return last;
 }
 
-test("A stream that breaks while a call is being written is not asked again here: the run ends at once with the dropped connection, for the server to carry on from its words", async () => {
+test("A stream that breaks while a call is being written, through OpenBot's model gateway, is asked again here: the line stays, the call is written whole, and the run finishes", async () => {
   /*
-   * Claude Code doesn't re-run a request once a tool call has started; it keeps what was completed
-   * and continues the turn (code.claude.com/docs/en/errors, "Automatic retries"), as the built-in
-   * Bot does (server `model-retry.ts`) and the server's carry-on does for every Bot
-   * (`run-carry-on.ts`). FOUND IN THE LIVE PROVIDER-ERRORS JOURNEY, 2026-12-10: a call that broke the
-   * same way every time was asked again ten times, two and a half minutes, before that carry-on, and
-   * the person's wait for the answer ran out.
+   * The engine owns its retries, mid-answer included (retry.ts): the gateway passes its answers
+   * through (`x-openbot-retries: own`), and nothing else asks again while a person watches. Claude
+   * Code re-issues a request that broke before any of it completed, "even if some text had already
+   * started streaming" (code.claude.com/docs/en/errors, "Automatic retries", read 18 Dec 2026). The
+   * half-written call is closed and left out, never run; the try after it carries the line on.
    */
-  const fake = await fakeProvider(() => ({
-    text: LINE,
+  const fake = await fakeProvider((_, index) => ({
+    ...(index === 0 ? { text: LINE } : {}),
     calls: [
       {
-        id: "call_slides",
+        id: index === 0 ? "call_slides" : "call_slides_again",
         name: SLIDES_TOOL.name,
         args: { title: "Call deck", markdown: DECK },
       },
     ],
-    cut: true,
+    ...(index === 0 ? { cut: true as const } : {}),
   }));
   const gateway = await modelGateway(
     {
@@ -120,7 +119,6 @@ test("A stream that breaks while a call is being written is not asked again here
         openbotModelRoute: { via: "openai", token: "run-token" },
       },
     });
-    const started = Date.now();
     const result = await withEngine(
       {
         env: {
@@ -131,14 +129,19 @@ test("A stream that breaks while a call is being written is not asked again here
       },
       (base) => run(base, input),
     );
-    assert.equal(gateway.requests.length, 1, "asked once, never again here");
-    assert.ok(Date.now() - started < 5_000, "no backoff waited");
-    assert.equal(custom(result.events, "openbot.reconnecting").length, 0);
-    // The line the person saw stays, and the run says the connection dropped, for the carry-on.
+    assert.equal(gateway.requests.length, 2, "asked again once, here");
+    assert.equal(custom(result.events, "openbot.reconnecting").length, 1);
+    // The line the person saw stays, said once, and the call is the one written whole.
     assert.equal(words(result.events), LINE);
-    const last = result.events.at(-1)!;
-    assert.equal(last.type, "RUN_ERROR");
-    assert.match(String(last.message), /^Connection dropped \(/);
+    finished(result.events);
+    assert.deepEqual(
+      (
+        result.events.at(-1)!.outcome as
+          | { pendingToolCallIds?: string[] }
+          | undefined
+      )?.pendingToolCallIds,
+      ["call_slides_again"],
+    );
   } finally {
     await gateway.close();
     await fake.close();

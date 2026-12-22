@@ -1440,11 +1440,13 @@ function fullBrowserFiles(
         // A draft skips the job and runs it once marked ready (scripts/runner-class.test.ts); a
         // skipped job never passed, so it proves nothing either way. Main's push may wait for its
         // batch in `settle` first (scripts/ci-settle.ts), which changes when the job starts, never
-        // what runs.
+        // what runs. It also waits for `format, lint, types` and is skipped when that fails, as the
+        // whole run is then red: that too changes when it starts, never what a passing run ran.
         [
           "needs.changes.outputs.app_browser_webkit == 'true'",
           "needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true'",
           "needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped')",
+          "needs.changes.outputs.app_browser_webkit == 'true' && needs.changes.outputs.draft != 'true' && !cancelled() && needs.changes.result == 'success' && (needs.settle.result == 'success' || needs.settle.result == 'skipped') && (needs.static.result == 'success' || needs.static.result == 'skipped')",
         ].includes(String(job.if)) &&
         JSON.stringify(Object.keys(matrix ?? {}).sort()) ===
           '["engine","shard"]' &&
@@ -1704,13 +1706,6 @@ function exec(
     stdout: "pipe",
     stderr: "pipe",
     timeout,
-    // CI's pull request checkout is a partial clone, where any Git command that meets a missing
-    // object fetches it from the remote on its own, with no deadline. None may: only `git fetch`,
-    // which the history deadline bounds, reaches the remote (git(1), --no-lazy-fetch).
-    env:
-      cmd[0] === "git" && cmd[1] !== "fetch"
-        ? { ...process.env, GIT_NO_LAZY_FETCH: "1" }
-        : undefined,
   });
   if (result.exitCode !== 0 && result.exitCode !== allowedExitCode) {
     throw new Error(`${cmd.join(" ")}: ${result.stderr.toString().trim()}`);
@@ -1881,8 +1876,8 @@ function liveDeps(
           if (!tree) continue;
           const present = () => {
             try {
-              // Asks the local clone only (exec turns lazy fetching off), so it never waits on
-              // the remote. A missing commit gets the explicit, deadline-bounded fetch below.
+              // Asks the local clone only (a whole clone, never a partial one, so nothing is
+              // fetched on the side). A missing commit gets the explicit, deadline-bounded fetch below.
               exec(["git", "cat-file", "-e", `${tree}^{commit}`]);
               return true;
             } catch {
@@ -1892,9 +1887,9 @@ function liveDeps(
           if (!present()) {
             historyCommand([
               "git",
+              // not a download: an optional read inside the history's time budget; a miss skips this tree
               "fetch",
               "--no-tags",
-              "--filter=blob:none",
               "origin",
               tree,
             ]);

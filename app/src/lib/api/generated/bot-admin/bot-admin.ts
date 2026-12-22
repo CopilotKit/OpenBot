@@ -28,10 +28,6 @@ import type {
 
 import { apiRequest } from "../../request";
 
-type AwaitedInput<T> = PromiseLike<T> | T;
-
-type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
-
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 const withQueryKey = <T extends object, K>(
@@ -97,10 +93,21 @@ export const getGetBotAdminSummaryQueryKey = (
   organizationId: string,
   params?: GetBotAdminSummaryParams,
 ) => {
-  return [
+  const queryKey = [
     `/api/v2/organizations/${organizationId}/bot-admin/summary`,
     ...(params ? [params] : []),
   ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotAdminSummary>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminHomeForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
 };
 
 export const getGetBotAdminSummaryQueryOptions = <
@@ -147,7 +154,13 @@ export const getGetBotAdminSummaryQueryOptions = <
     Awaited<ReturnType<typeof getBotAdminSummary>>,
     TError,
     TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotAdminSummary>>,
+      TError
+    >;
+  };
 };
 
 export type GetBotAdminSummaryQueryResult = NonNullable<
@@ -162,6 +175,14 @@ export type GetBotAdminSummaryQueryError =
   | ServerErrorResponse
   | UnexpectedErrorResponse;
 
+/**
+ * Return every Bot the caller administers, each with how many conversations it had and how many people used it over the last days (days, 30 unless said), the same counts for the days before them, its status, and who it is shared with. An admin of the organization administers every Bot in it, people's private Bots included; anybody else administers the Bots they may change. Counts only: nothing anybody wrote or any Bot answered is ever part of it.
+ *
+ * A conversation counts once in a window when a Bot ran in it during that window, whoever started it: a person, a routine or a trigger. A person counts once however many Bots and conversations they used.
+ *
+ * Only where the organization has Bot admin (the deployment's botAdmin); anywhere else it is refused 403 BOT_ADMIN_OFF.
+ * @summary Read the Bot admin summary
+ */
 export function useGetBotAdminSummary<
   TData = Awaited<ReturnType<typeof getBotAdminSummary>>,
   TError =
@@ -195,8 +216,20 @@ export function useGetBotAdminSummary<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotAdminSummary>>,
+    TError
+  >;
 };
+/**
+ * Return every Bot the caller administers, each with how many conversations it had and how many people used it over the last days (days, 30 unless said), the same counts for the days before them, its status, and who it is shared with. An admin of the organization administers every Bot in it, people's private Bots included; anybody else administers the Bots they may change. Counts only: nothing anybody wrote or any Bot answered is ever part of it.
+ *
+ * A conversation counts once in a window when a Bot ran in it during that window, whoever started it: a person, a routine or a trigger. A person counts once however many Bots and conversations they used.
+ *
+ * Only where the organization has Bot admin (the deployment's botAdmin); anywhere else it is refused 403 BOT_ADMIN_OFF.
+ * @summary Read the Bot admin summary
+ */
 export function useGetBotAdminSummary<
   TData = Awaited<ReturnType<typeof getBotAdminSummary>>,
   TError =
@@ -230,39 +263,20 @@ export function useGetBotAdminSummary<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
-};
-export function useGetBotAdminSummary<
-  TData = Awaited<ReturnType<typeof getBotAdminSummary>>,
-  TError =
-    | InvalidRequestResponse
-    | UnauthenticatedResponse
-    | BotAdminHomeForbiddenResponse
-    | OrganizationNotFoundResponse
-    | TooManyRequestsResponse
-    | ServerErrorResponse
-    | UnexpectedErrorResponse,
->(
-  organizationId: string,
-  params?: GetBotAdminSummaryParams,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getBotAdminSummary>>,
-        TError,
-        TData
-      >
-    >;
-    request?: SecondParameter<typeof apiRequest>;
-  },
-  queryClient?: QueryClient,
-): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotAdminSummary>>,
+    TError
+  >;
 };
 /**
+ * Return every Bot the caller administers, each with how many conversations it had and how many people used it over the last days (days, 30 unless said), the same counts for the days before them, its status, and who it is shared with. An admin of the organization administers every Bot in it, people's private Bots included; anybody else administers the Bots they may change. Counts only: nothing anybody wrote or any Bot answered is ever part of it.
+ *
+ * A conversation counts once in a window when a Bot ran in it during that window, whoever started it: a person, a routine or a trigger. A person counts once however many Bots and conversations they used.
+ *
+ * Only where the organization has Bot admin (the deployment's botAdmin); anywhere else it is refused 403 BOT_ADMIN_OFF.
  * @summary Read the Bot admin summary
  */
-
 export function useGetBotAdminSummary<
   TData = Awaited<ReturnType<typeof getBotAdminSummary>>,
   TError =
@@ -288,7 +302,50 @@ export function useGetBotAdminSummary<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
-  queryKey: DataTag<QueryKey, TData, TError>;
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotAdminSummary>>,
+    TError
+  >;
+};
+/**
+ * Return every Bot the caller administers, each with how many conversations it had and how many people used it over the last days (days, 30 unless said), the same counts for the days before them, its status, and who it is shared with. An admin of the organization administers every Bot in it, people's private Bots included; anybody else administers the Bots they may change. Counts only: nothing anybody wrote or any Bot answered is ever part of it.
+ *
+ * A conversation counts once in a window when a Bot ran in it during that window, whoever started it: a person, a routine or a trigger. A person counts once however many Bots and conversations they used.
+ *
+ * Only where the organization has Bot admin (the deployment's botAdmin); anywhere else it is refused 403 BOT_ADMIN_OFF.
+ * @summary Read the Bot admin summary
+ */
+export function useGetBotAdminSummary<
+  TData = Awaited<ReturnType<typeof getBotAdminSummary>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | BotAdminHomeForbiddenResponse
+    | OrganizationNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  params?: GetBotAdminSummaryParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotAdminSummary>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotAdminSummary>>,
+    TError
+  >;
 } {
   const queryOptions = getGetBotAdminSummaryQueryOptions(
     organizationId,
@@ -299,7 +356,13 @@ export function useGetBotAdminSummary<
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<
     TData,
     TError
-  > & { queryKey: DataTag<QueryKey, TData, TError> };
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotAdminSummary>>,
+      TError
+    >;
+  };
 
   return withQueryKey(query, queryOptions.queryKey);
 }

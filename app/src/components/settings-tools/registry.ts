@@ -12,8 +12,10 @@ import {
   asText,
   flaggedFailure,
   refusalOf,
+  saysItRan,
   toolResultFailed,
   untrustedContentOf,
+  withNotesApart,
   withoutOutcomeLine,
   withoutUntrustedEnvelope,
 } from "@/lib/plugins/tool-result";
@@ -293,24 +295,164 @@ export function settingsResult(result: string | undefined): {
   const inner = withoutUntrustedEnvelope(withoutOutcomeLine(text)).trim();
   const parsed = leadingObject(inner);
   if (parsed) return { state: "done", output: parsed };
+  /*
+   * AN ANSWER THE CARD CAN'T READ WHOLE IS STILL AN ANSWER: THE CALL WORKED. FOUND IN DOGFOODING
+   * (20 Dec 2026): a change to a 19,000-character skill was saved, and its answer (the skill, and
+   * the skill before and after) came to 50,549 characters, past the 50,000 one result may be. The
+   * server kept it whole for the Bot and sent its first 2,000 characters and a note naming the rest.
+   * The card couldn't parse JSON cut short, and drew the saved change as "Didn't work" beside "Your
+   * Bot still got it". The AI SDK draws a call as failed only when the call itself errored
+   * (`output-error`), never because the page couldn't draw its output (`output-available`), and
+   * Claude Code shows a long output's preview with the call as a success. So: with OpenBot's notes
+   * set aside, a JSON answer cut short is drawn done, from the fields that came whole, and the card
+   * says it can't show all of it.
+   */
+  const { body } = withNotesApart(inner);
+  if (body.startsWith("{")) {
+    const came = wholeMembersOf(body);
+    return {
+      state: "done",
+      output: came && Object.keys(came).length > 0 ? came : null,
+      reason: UNREADABLE_ANSWER,
+    };
+  }
+  // The server said the app answered, in words this card doesn't draw: done, never failed.
+  if (saysItRan(text))
+    return { state: "done", output: null, reason: UNREADABLE_ANSWER };
   // A sentence, not JSON, and none of the server's own: a refusal the approval service relayed.
   const plain = said(answer);
   if (plain && readable(plain))
     return { state: "refused", output: null, reason: plain };
-  return { state: "failed", output: null, reason: UNREADABLE_ANSWER };
+  return { state: "failed", output: null, reason: NOT_DONE_UNREADABLE };
 }
 
 /**
- * What a card says about an answer it can't read: the Bot got the answer whatever the card made of
- * it, so asking it to try again only asks the same question again.
+ * What a card says about an answer it can't show all of: the call worked and the Bot has the whole
+ * answer, so asking it to try again only asks the same question again.
  *
  * FOUND IN DOGFOODING (16 Dec 2026): a page loaded before a server update drew three screen-guide
  * answers in a row as "Couldn't be read" and told the person to ask their Bot to try again. The
  * answers were fine, and the Bot had read them; only the card couldn't. A retry helps a failure that
- * passes (a timeout, a server busy for a moment), never an answer the card can't read.
+ * passes (a timeout, a server busy for a moment), never an answer the card can't read. And (20 Dec
+ * 2026) it is said beside "Done", never beside "Didn't work": said together, the two contradict.
  */
 export const UNREADABLE_ANSWER =
-  "This card couldn't show the answer. Your Bot still got it.";
+  "This card can't show all of the answer. Your Bot has all of it.";
+
+/**
+ * What a card says when a call didn't go through and its reason is written for the Bot, not the
+ * person (an identifier, a program's words): the Bot was told, so it can say why.
+ */
+export const NOT_DONE_UNREADABLE =
+  "This didn't go through. Your Bot was told why.";
+
+/**
+ * The fields of a JSON object cut short that came whole, or undefined when `text` isn't one. A value
+ * is kept only once it closed: a string, number or list cut short is left out, never finished with
+ * anything the app didn't send. An object cut short is kept with the fields of its own that came
+ * whole, so a skill cut in its instructions still has its command, title and one-liner.
+ */
+function wholeMembersOf(text: string): Record<string, unknown> | undefined {
+  let at = 0;
+  const space = () => {
+    while (at < text.length && /\s/.test(text[at] as string)) at++;
+  };
+  /** A value from `at`: `whole` false when the text ran out inside it. Throws on what isn't JSON. */
+  const value = (): { value: unknown; whole: boolean } => {
+    space();
+    const char = text[at];
+    if (char === undefined) return { value: undefined, whole: false };
+    if (char === "{") return object();
+    if (char === "[") return list();
+    const end = char === '"' ? stringEnd(text, at) : scalarEnd(text, at);
+    if (end === undefined) return { value: undefined, whole: false };
+    const parsed: unknown = JSON.parse(text.slice(at, end));
+    at = end;
+    return { value: parsed, whole: true };
+  };
+  const object = (): { value: Record<string, unknown>; whole: boolean } => {
+    const fields: Record<string, unknown> = {};
+    at++;
+    for (;;) {
+      space();
+      if (at >= text.length) return { value: fields, whole: false };
+      if (text[at] === "}") {
+        at++;
+        return { value: fields, whole: true };
+      }
+      const keyEnd = stringEnd(text, at);
+      if (keyEnd === undefined) return { value: fields, whole: false };
+      const key = JSON.parse(text.slice(at, keyEnd)) as string;
+      at = keyEnd;
+      space();
+      if (at >= text.length) return { value: fields, whole: false };
+      if (text[at] !== ":") throw new SyntaxError("Not JSON");
+      at++;
+      const field = value();
+      if (!field.whole) {
+        if (isObject(field.value) && Object.keys(field.value).length > 0)
+          fields[key] = field.value;
+        return { value: fields, whole: false };
+      }
+      fields[key] = field.value;
+      space();
+      if (text[at] === ",") at++;
+      else if (text[at] !== "}" && at < text.length)
+        throw new SyntaxError("Not JSON");
+    }
+  };
+  const list = (): { value: unknown[]; whole: boolean } => {
+    const items: unknown[] = [];
+    at++;
+    for (;;) {
+      space();
+      if (at >= text.length) return { value: items, whole: false };
+      if (text[at] === "]") {
+        at++;
+        return { value: items, whole: true };
+      }
+      const item = value();
+      if (!item.whole) return { value: items, whole: false };
+      items.push(item.value);
+      space();
+      if (text[at] === ",") at++;
+      else if (text[at] !== "]" && at < text.length)
+        throw new SyntaxError("Not JSON");
+    }
+  };
+  try {
+    if (!text.startsWith("{")) return undefined;
+    return object().value;
+  } catch {
+    return undefined;
+  }
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+/** One past the string opening at `from`, or undefined when the text ends inside it. */
+function stringEnd(text: string, from: number): number | undefined {
+  if (text[from] !== '"') throw new SyntaxError("Not JSON");
+  for (let at = from + 1; at < text.length; at++) {
+    if (text[at] === "\\") at++;
+    else if (text[at] === '"') return at + 1;
+  }
+  return undefined;
+}
+
+/**
+ * One past a number, `true`, `false` or `null` at `from`, or undefined when the text ends with it:
+ * a number at the very end may have been cut mid-digit.
+ */
+function scalarEnd(text: string, from: number): number | undefined {
+  const match = /^(?:-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/.exec(
+    text.slice(from, from + 64),
+  );
+  if (!match) throw new SyntaxError("Not JSON");
+  const end = from + match[0].length;
+  return end >= text.length ? undefined : end;
+}
 
 /**
  * The tool's JSON object, read from the start of the answer, with anything the server wrote after it

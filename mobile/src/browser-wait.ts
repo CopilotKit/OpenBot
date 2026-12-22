@@ -137,7 +137,7 @@ const SECRET_STEP = "computer_request_secret";
 
 /** What the page asked for when it asked for a passkey, said after the reason where the reason doesn't (`waitingReason`). */
 export const PASSKEY_NOTICE =
-  "This page is asking for a passkey. A passkey on your own device can't be used here, so choose Try another way on the page to sign in with a password or a code.";
+  "This page asked for a passkey. A passkey on your own device can't be used here, so sign in another way if the page offers one, such as a password or a code.";
 
 /**
  * What the Bot needs the person for: the request's reason, never a person's own take, whose reason is the app's words

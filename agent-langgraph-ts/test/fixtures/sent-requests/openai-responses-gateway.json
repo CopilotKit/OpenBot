@@ -75,7 +75,9 @@
           "strict": null
         }
       ],
-      "text": {},
+      "text": {
+        "verbosity": "low"
+      },
       "store": false,
       "prompt_cache_key": "openbot-4b0a5fefc328e6b9257bc535e3c5d26f",
       "reasoning": {
@@ -181,7 +183,9 @@
           "strict": null
         }
       ],
-      "text": {},
+      "text": {
+        "verbosity": "low"
+      },
       "store": false,
       "prompt_cache_key": "openbot-4b0a5fefc328e6b9257bc535e3c5d26f",
       "reasoning": {
@@ -309,7 +313,9 @@
           "strict": null
         }
       ],
-      "text": {},
+      "text": {
+        "verbosity": "low"
+      },
       "store": false,
       "prompt_cache_key": "openbot-4b0a5fefc328e6b9257bc535e3c5d26f",
       "reasoning": {
@@ -470,7 +476,9 @@
           "strict": null
         }
       ],
-      "text": {},
+      "text": {
+        "verbosity": "low"
+      },
       "store": false,
       "prompt_cache_key": "openbot-4b0a5fefc328e6b9257bc535e3c5d26f",
       "reasoning": {
@@ -653,7 +661,9 @@
           "strict": null
         }
       ],
-      "text": {},
+      "text": {
+        "verbosity": "low"
+      },
       "store": false,
       "prompt_cache_key": "openbot-4b0a5fefc328e6b9257bc535e3c5d26f",
       "reasoning": {
@@ -858,7 +868,9 @@
           "strict": null
         }
       ],
-      "text": {},
+      "text": {
+        "verbosity": "low"
+      },
       "store": false,
       "prompt_cache_key": "openbot-4b0a5fefc328e6b9257bc535e3c5d26f",
       "reasoning": {
@@ -1090,7 +1102,9 @@
           "strict": null
         }
       ],
-      "text": {},
+      "text": {
+        "verbosity": "low"
+      },
       "store": false,
       "prompt_cache_key": "openbot-4b0a5fefc328e6b9257bc535e3c5d26f",
       "reasoning": {
@@ -1344,7 +1358,9 @@
           "strict": null
         }
       ],
-      "text": {},
+      "text": {
+        "verbosity": "low"
+      },
       "store": false,
       "prompt_cache_key": "openbot-4b0a5fefc328e6b9257bc535e3c5d26f",
       "reasoning": {
@@ -1614,7 +1630,9 @@
           "strict": null
         }
       ],
-      "text": {},
+      "text": {
+        "verbosity": "low"
+      },
       "store": false,
       "prompt_cache_key": "openbot-4b0a5fefc328e6b9257bc535e3c5d26f",
       "reasoning": {

@@ -118,6 +118,27 @@ def test_an_overload_in_a_stream_and_a_busy_429():
     assert not is_overloaded_answer(429, "the model is overloaded with requests")
 
 
+def test_an_error_part_way_through_a_stream_that_gives_its_status_as_its_code():
+    # As OpenAI's SDK raises an error event from a stream: no status, the event's error as its body.
+    def streamed(error):
+        request = httpx2.Request("POST", "https://provider.example/v1/chat/completions")
+        return openai.APIError(str(error.get("message")), request, body=error)
+
+    # Google's, OpenRouter's, and LiteLLM's proxy's (the status as a string, the type as None).
+    for error in (
+        {"code": 503, "message": "The model is overloaded. Please try again later."},
+        {"code": 502, "message": "Provider returned error"},
+        {"message": "upstream connect error", "type": "None", "param": "None", "code": "500"},
+    ):
+        assert passing_failure(streamed(error), NOW) is not None, error
+    assert passing_failure(
+        streamed({"code": 429, "message": "Resource has been exhausted (e.g. check quota)."}), NOW
+    ) == Passing("throttled")
+    assert passing_failure(
+        streamed({"code": 400, "message": "Request contains an invalid argument."}), NOW
+    ) is None
+
+
 def test_a_background_call_gives_up_on_an_overload_and_three_in_a_row_are_due_a_fallback():
     assert asks_again_on_overload("foreground", 9)
     assert not asks_again_on_overload("background", 0)

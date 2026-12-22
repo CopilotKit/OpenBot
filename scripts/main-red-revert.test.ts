@@ -205,8 +205,8 @@ describe("main-red-revert.yml", () => {
     expect(rerun?.permissions).toEqual({
       contents: "read",
       actions: "write",
-      "pull-requests": "read",
-      issues: "write",
+      // The culprit's warning is `gh pr comment`: GraphQL's addComment needs pull-requests write.
+      "pull-requests": "write",
     });
     expect(revert?.permissions).toEqual({
       contents: "write",

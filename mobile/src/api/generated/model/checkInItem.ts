@@ -59,4 +59,9 @@ export interface CheckInItem {
   feedback?: CheckInItemFeedback | null;
   /** How soon it matters, as the Bot said with suggest_next_step's speed: now is pushed within a minute, today is never pushed and waits for the morning brief. A server from before speeds leaves it out; read that as today. */
   speed?: TaskListSpeed;
+  /**
+   * Where the work on it goes on, once Work on it started it in a conversation: the conversation made for this item alone (workOnCheckInItem's `conversation.id`), which opening the item again goes back to. Null while it is open, where it became a task (that task is on the Tasks list), for an item started before each item had a conversation of its own, and once that conversation is deleted. A server from before leaves it out.
+   * @nullable
+   */
+  conversationId?: string | null;
 }

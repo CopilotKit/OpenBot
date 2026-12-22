@@ -16,22 +16,30 @@ import { resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 
-export type GitRun = (args: string[]) => {
+/** `limit`: seconds before the command is stopped, and reported as failed (exit 124). */
+export type GitRun = (
+  args: string[],
+  limit?: number,
+) => {
   exitCode: number;
   stdout: string;
   stderr: string;
 };
 
 export function gitIn(directory: string): GitRun {
-  return (args) => {
+  return (args, limit) => {
     const done = Bun.spawnSync(["git", "-C", directory, ...args], {
       stdout: "pipe",
       stderr: "pipe",
+      ...(limit === undefined ? {} : { timeout: limit * 1000 }),
     });
+    const stopped = done.exitCode === null;
     return {
-      exitCode: done.exitCode,
+      exitCode: stopped ? 124 : done.exitCode,
       stdout: done.stdout.toString(),
-      stderr: done.stderr.toString(),
+      stderr: stopped
+        ? `${done.stderr.toString()}stopped after ${limit} s with no answer`
+        : done.stderr.toString(),
     };
   };
 }
@@ -53,18 +61,25 @@ function refspec(ref: string): string {
  * one fetch, shallow where the checkout is shallow (so a full clone stays full), tried up to five
  * times, each after a random wait up to 2, 4, 8 and 16 seconds (full jitter), so the jobs a GitHub
  * blip failed together don't fetch again together. Throws when a ref still cannot be read.
+ *
+ * Each try is stopped after `limit` seconds (60): a stalled connection otherwise fails only after
+ * curl's 300 s, and the step's own limit ends the job before a second try (main's "API spec", 19 Dec
+ * 2026: one try stalled 5 minutes, then the step was cancelled). A healthy fetch of one tag or commit
+ * takes seconds, as curl's stall cut-off for CI's downloads assumes (.github/actions/cached-tool).
  */
 export function fetchRefs(
   refs: string[],
   git: GitRun = gitIn(ROOT),
   wait: (seconds: number) => void = (seconds) => Bun.sleepSync(seconds * 1000),
   random: () => number = Math.random,
+  limit = 60,
 ): void {
   const missing = [...new Set(refs)].filter((ref) => !has(git, ref));
   if (missing.length === 0) return;
   const shallow =
     git(["rev-parse", "--is-shallow-repository"]).stdout.trim() === "true";
   const args = [
+    // retried: up to five tries below, with full jitter
     "fetch",
     "--no-tags",
     ...(shallow ? ["--depth", "1"] : []),
@@ -74,7 +89,7 @@ export function fetchRefs(
   const tries = 5;
   let last = "";
   for (let attempt = 1; attempt <= tries; attempt++) {
-    const done = git(args);
+    const done = git(args, limit);
     if (done.exitCode === 0) break;
     last = done.stderr.trim();
     if (attempt < tries) {
