@@ -61,6 +61,10 @@ export const botApprovalModePath = (botId: string) =>
 export class SkipApprovalsServer {
   /** The organization's switch. Undefined is a server without Skip approvals. */
   available: boolean | undefined = true;
+  /** Whether an admin chose it; false is a team's own start, off. */
+  chosen = true;
+  /** The Bots somebody else owns, which have no setting. */
+  others = new Set<string>();
   bots = new Map<string, boolean>();
   conversations = new Map<string, boolean>();
   /** Every change asked for, in order. */
@@ -79,7 +83,7 @@ export class SkipApprovalsServer {
       ? {}
       : {
           skipApprovalsAvailable: this.available,
-          skipApprovalsAvailableSet: false,
+          skipApprovalsAvailableSet: this.chosen,
         };
   }
 
@@ -125,8 +129,13 @@ export class SkipApprovalsServer {
     }
     return ofBot
       ? served(contract.GetBotApprovalModeResponse, {
-          skipApprovals: this.bots.get(id) === true,
-          available: this.available === true,
+          skipApprovals: this.bots.get(id) === true && !this.others.has(id),
+          available: this.available === true && !this.others.has(id),
+          unavailableReason: this.others.has(id)
+            ? "not_owner"
+            : this.available
+              ? null
+              : "organization",
         })
       : served(contract.GetApprovalModeResponse, this.conversation(id));
   }

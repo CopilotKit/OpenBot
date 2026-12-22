@@ -163,8 +163,9 @@ export function TeamApprovalSettings() {
                           checks them first. Deleting, paying, sign-in details,
                           and security settings still ask. Turning this off
                           stops it everywhere right away.
-                          {settings.skipApprovalsAvailableSet === false
-                            ? " Until you choose, it's OpenBot's default for your plan: on, or off on an enterprise plan."
+                          {settings.skipApprovalsAvailableSet === false &&
+                          !settings.skipApprovalsAvailable
+                            ? " It's off until you turn it on."
                             : ""}
                         </ItemDescription>
                       </ItemContent>

@@ -261,7 +261,11 @@ export function useDraftSkipApprovals(botIds: readonly string[]) {
   };
 }
 
-/** Skip approvals for one Bot, on its Approvals page. Off and said why where an admin turned it off. */
+/**
+ * Skip approvals for one Bot, on its Approvals page. Off and said why where the organization has it
+ * off. A Bot somebody else owns has no such setting, since its owner can change what it does
+ * afterwards, so nothing is shown: a conversation with it has the choice.
+ */
 export function BotSkipApprovals({ botId }: { botId: string }) {
   const id = useId();
   // Undefined from a server without Skip approvals, which has no setting to show.
@@ -273,6 +277,7 @@ export function BotSkipApprovals({ botId }: { botId: string }) {
   });
   const change = useMutation(botSkipMutationOptions(queryClient, botId));
   if (available === undefined || (bot.isPending && !bot.error)) return null;
+  if (bot.data?.unavailableReason === "not_owner") return null;
   const error = bot.error ?? change.error;
   return (
     <>

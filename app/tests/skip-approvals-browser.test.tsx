@@ -393,6 +393,38 @@ describe.skipIf(!asked)("Skip approvals", () => {
       await expectSettled(() => control.isDisabled()).toBe(true);
     }, 60_000);
 
+    test(`off for a team until its admin turns it on, and says so, in ${engine}`, async () => {
+      skip.available = false;
+      skip.chosen = false;
+      const admin = await open(engine, "/admin/approvals");
+      await admin.getByText("It's off until you turn it on.").waitFor();
+      const bot = await open(engine, `/bots/${BOT_ID}/approvals`);
+      const control = bot.getByRole("switch", { name: "Skip approvals" });
+      await control.waitFor({ state: "attached" });
+      await expectSettled(() => control.isDisabled()).toBe(true);
+      // Nobody turned it off, so no admin is said to have.
+      await expectSettled(() => bot.getByText(/has turned off/).count()).toBe(
+        0,
+      );
+    }, 60_000);
+
+    test(`a Bot somebody else owns has no switch and no word of an admin, and a conversation with it still has the choice, in ${engine}`, async () => {
+      skip.others.add(BOT_ID);
+      const bot = await open(engine, `/bots/${BOT_ID}/approvals`);
+      await bot.getByRole("heading", { name: "Rules" }).waitFor();
+      await bot.waitForLoadState("networkidle");
+      await expectSettled(() => bot.getByText(/skip approvals/i).count()).toBe(
+        0,
+      );
+      await expectSettled(() =>
+        bot.getByRole("switch", { name: "Skip approvals" }).count(),
+      ).toBe(0);
+      const page = await open(engine, CONVERSATION_PATH);
+      await choose(page, SKIP);
+      await on(page).waitFor();
+      expect(skip.conversations.get(THREAD)).toBe(true);
+    }, 60_000);
+
     test(`a server without it offers it nowhere, in ${engine}`, async () => {
       skip.available = undefined;
       for (const path of [
@@ -423,6 +455,7 @@ describe.skipIf(!asked)("Skip approvals", () => {
             ["conversation-narrow", CONVERSATION_PATH, 390],
             ["group", `/group/${GROUP}`, 1280],
             ["bot-approvals", `/bots/${BOT_ID}/approvals`, 1280],
+            ["bot-approvals-narrow", `/bots/${BOT_ID}/approvals`, 390],
             ["settings", "/settings/approvals", 1280],
             ["admin", "/admin/approvals", 1280],
           ] as const) {
@@ -439,6 +472,22 @@ describe.skipIf(!asked)("Skip approvals", () => {
             skip.available = true;
             const after = await open(engine, path, { theme, width });
             await save(after, "after");
+            if (name === "admin" || name.startsWith("bot-approvals")) {
+              skip.available = false;
+              skip.chosen = false;
+              const off = await open(engine, path, { theme, width });
+              await save(off, "off-by-default");
+              await off.close();
+              skip.available = true;
+              skip.chosen = true;
+            }
+            if (name.startsWith("bot-approvals")) {
+              skip.others.add(BOT_ID);
+              const theirs = await open(engine, path, { theme, width });
+              await save(theirs, "somebody-elses");
+              await theirs.close();
+              skip.others.clear();
+            }
             if (name.startsWith("conversation") || name.startsWith("home")) {
               await picker(after).click();
               await after.getByRole("menuitemradio", { name: SKIP }).waitFor();

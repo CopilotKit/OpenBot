@@ -75,7 +75,8 @@ own approval mode.
 
 **For one Bot:** open the Bot, then **Approvals**, and turn on **Skip approvals**. It holds in your
 own conversations with that Bot, and nobody else's. What you choose in a conversation wins over the
-Bot's setting there.
+Bot's setting there. A Bot somebody else owns has no such switch, because its owner can change what
+it does after you turned it on. If one of your Bots goes to another owner, its setting stops.
 
 **While it is on, the conversation says so.** A line above the message box says **Skip approvals is
 on**, with **Turn off**. The line can't be hidden. Turning it off there turns it off for that
@@ -97,7 +98,9 @@ An action set to **Blocked** stays blocked. Commands on your own computer keep t
 | Where | What happens |
 | --- | --- |
 | The agents and your own Bots a Bot hands work to in that conversation | They skip approvals too. |
+| Your own conversation with a Bot somebody else owns | You can turn it on for that conversation. It can't be set for the Bot. |
 | Work handed to another person's Bot | Asks. |
+| Work handed to a Bot nobody owns, such as one that came with OpenBot | Asks. You can set it for the Bot in your own conversations with it. |
 | A shared conversation | Asks. It can't be turned on there. |
 | Routines, goals, and tasks from proactivity | Ask as before. |
 | Slack, Teams and text messages | Ask as before. |
@@ -107,10 +110,10 @@ your words alone. It shows one card, with before and after, and it is on once yo
 it on closes the approval cards already waiting that it covers, and the Bot tries those steps again.
 A Bot uses `manage_approval_rules` (`skip_approvals`) for this, and never in a routine.
 
-**Admins** turn it off for everybody with **Let members use Skip approvals** in **Admin →
-Approvals**. It stops everywhere right away, also where it is on. Until an admin chooses, it is
-available to one person and to teams, and off on an enterprise plan. A Bot changes it for an admin
-with `manage_approval_rules` and `settings` (`skipApprovalsAvailable`).
+**Admins** turn it on or off for everybody with **Let members use Skip approvals** in **Admin →
+Approvals**. It stops everywhere right away, also where it is on. For a team or an enterprise it is
+off until an admin turns it on. In OpenBot's personal edition it is there from the start. A Bot
+changes it for an admin with `manage_approval_rules` and `settings` (`skipApprovalsAvailable`).
 
 The audit trail shows each action run this way as **Allowed: approvals were skipped**, with who
 turned it on and whether it was for the conversation or the Bot.
