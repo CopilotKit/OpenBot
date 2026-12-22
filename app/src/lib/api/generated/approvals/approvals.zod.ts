@@ -858,7 +858,7 @@ export const UpdateApprovalPreferencesBody = zod.object({
       zod
         .enum(["manual", "auto"])
         .describe(
-          "How a person's Bots get a go-ahead for the actions that would ask. manual asks the person on a card. auto has OpenBot's safety check decide instead: what it finds safe goes ahead, and what it doesn't is refused to the Bot, which is told to carry on another way. After three refusals in a row, or twenty in one conversation, it asks the person again. Deleting, sharing, payments, sign-in details and security settings ask the person in every mode, as do a kind the organization closed, a rule that asks, and a tool set to always ask.",
+          "How a person's Bots get a go-ahead for the actions that would ask. manual asks the person on a card. auto has OpenBot's safety check decide instead: what it finds safe goes ahead, and what it doesn't is refused to the Bot, which is told to carry on another way. After three refusals in a row, or twenty in one conversation, it asks the person again. Deleting, sharing, payments, sign-in details and security settings ask the person in both modes, as do a kind the organization closed, a rule that asks, and a tool set to always ask. Skip approvals, chosen for one conversation or one Bot (updateApprovalMode and updateBotApprovalMode), lets sharing go ahead too.",
         ),
       zod.null(),
     ])
