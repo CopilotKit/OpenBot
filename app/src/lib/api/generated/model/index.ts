@@ -792,6 +792,7 @@ export * from "./browserRequestNotJsonResponse";
 export * from "./browserResourceType";
 export * from "./browserTab";
 export * from "./browserTabsRequest";
+export * from "./browserTicket";
 export * from "./browserTooManyConnectionsResponse";
 export * from "./browserUnavailableResponse";
 export * from "./browserUnfinishedResponse";

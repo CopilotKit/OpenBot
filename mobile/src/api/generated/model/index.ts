@@ -292,6 +292,7 @@ export * from "./botsReadScope";
 export * from "./botTitle";
 export * from "./botViewerAccess";
 export * from "./botVisibility";
+export * from "./browserTicket";
 export * from "./carriedOnConversation";
 export * from "./carryOnConversationRequest";
 export * from "./catalogueAppEntry";
