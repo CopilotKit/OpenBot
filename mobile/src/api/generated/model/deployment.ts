@@ -153,6 +153,8 @@ export interface Deployment {
   dataChanged?: string[];
   /** Whether this OpenBot looks for newer releases of itself and tells its administrators when one is out (getOpenBotUpdate). Only an OpenBot a company runs itself does: never OpenBot Cloud, which is kept up to date for its people, nor the OpenBot that OpenBot Desktop runs, which updates with the app. False where whoever runs it turned the check off (OPENBOT_UPDATE_CHECK=off), as an installation with no way out to the internet does. Absent from a server older than it: a client then asks nothing and shows nothing. */
   openbotUpdates?: boolean;
+  /** Whether this OpenBot runs on a licence its administrators can read the kind and the end of (getLicence). Never on OpenBot Cloud, which has none. Absent from a server older than it: a client then asks nothing and shows nothing. */
+  licenceStatus?: boolean;
   /** Whether an app counts its loads with OpenBot by CopilotKit's usage pixel (Scarf): one image request per load of the app, carrying no person, organization or conversation, and only where the person's consent, region and usage-data choice allow it. True only on OpenBot Cloud and on the personal edition that OpenBot Desktop starts on the person's own computer. False on every OpenBot a company runs itself, and on the personal edition run from source or from a container, where an app loads nothing and sends nothing to Scarf. No setting turns it on. Absent from a server older than it: false. */
   usagePixel?: boolean;
   notSetUp?: FeaturesNotSetUp;
