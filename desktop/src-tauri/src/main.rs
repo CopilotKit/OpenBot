@@ -13727,10 +13727,10 @@ fn selected_root_or_default<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Pat
 }
 
 /**
-Connect this installation's apps with the CopilotKit sign-in that just finished, and again on
-Connect apps.
+Set up this installation's connectors with the CopilotKit sign-in that just finished, and
+again on Set up connectors.
 
-Only adds a key, and never fails the sign-in: the window offers Continue without apps, and every
+Only adds a key, and never fails the sign-in: the window offers Continue without connectors, and every
 Start tries again. `attempt` lets `cancel_local_eval` stop the CLI call.
 */
 #[tauri::command]

@@ -23,7 +23,7 @@ import { useLoad } from "../src/use-load";
 import { useLoadPages } from "../src/use-load-pages";
 import { usePull } from "../src/use-pull";
 
-/** Apps: what a Bot can use. Its skills are switched on and off here; its connected tools are listed. */
+/** Connectors: what a Bot can use. Its skills are switched on and off here; its connected tools are listed. */
 export default function PluginsScreen() {
   const { botId = "" } = useLocalSearchParams<{ botId: string }>();
   const { data: session, isPending } = authClient.useSession();
@@ -139,7 +139,7 @@ export default function PluginsScreen() {
           </Rows>
         ) : null}
         <Text variant="caption" tone="muted" className="px-1 leading-4">
-          Connecting an app needs its sign-in, so add and remove tools in
+          To connect an account or change which tools this Bot can use, open
           OpenBot on your computer.
         </Text>
       </Section>
