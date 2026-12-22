@@ -554,12 +554,6 @@ export const ALLOWED: Allowed[] = [
     why: "the native front uses these selectors to choose the protected upstream",
   },
   {
-    file: "desktop/src-tauri/src/native_owned_front.rs",
-    what: "/api/v2/organizations/",
-    rule: "socket",
-    why: "the native front checks this prefix with the terminal and screen channel suffixes in api/asyncapi.yaml",
-  },
-  {
     file: "scripts/start.sh",
     what: /^\/api\/install\/enter\?token=/,
     rule: "sign-in-protocol",
