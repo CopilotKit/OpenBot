@@ -104,9 +104,10 @@ function turnsOnSkipApprovals(action?: {
 
 /**
  * An answer's words on one card. Allowing Skip approvals once is the end of being asked, so that card
- * says how long it lasts, never "You're asked again next time". On a card for a link the Bot found, where the server names its
- * website (`policy.site`), "Allow for this conversation" is that website's, so it says so: Cowork's
- * "Allow all for this website" (claude.com/docs/cowork/guide/web-links.md).
+ * says how long it lasts, never "You're asked again next time". On a card for a link the Bot found,
+ * where the server names its website (`policy.site`), "Allow for this conversation" is that website's,
+ * so it says so: Cowork's "Allow all for this website"
+ * (claude.com/docs/cowork/guide/web-links.md).
  */
 export function choiceWords(
   choice: ApprovalChoice,
