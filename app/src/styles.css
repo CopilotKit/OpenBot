@@ -1115,21 +1115,20 @@ html[data-native-shell]
   [data-slot="bots-templates"] {
   height: 2.75rem;
 }
-/* A Bot's row, and the press on it that opens and closes the Bot. */
+/* A Bot's row, and the Bot on it: the link to its page, inside the wrapper its menu opens from. */
 html[data-native-shell] [data-slot="section-panel"] [data-slot="bot-row"],
 html[data-native-shell]
   [data-slot="section-panel"]
   [data-slot="bot-row"]
   > *
-  > button {
+  > a {
   height: 2.75rem;
 }
-/* The gear to the Bot's page, on its row while the Bot is open. */
+/* The squares at the row's end: + for a new conversation with the Bot, and the caret. */
 html[data-native-shell]
   [data-slot="section-panel"]
   [data-slot="bot-row"]
-  > *
-  > a {
+  > :is(a, button) {
   width: 2.75rem;
   height: 2.75rem;
 }

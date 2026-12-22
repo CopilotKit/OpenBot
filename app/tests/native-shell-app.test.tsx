@@ -1340,6 +1340,16 @@ describe("the Bots tab in the shell", () => {
   test("every size its stylesheet gives a Bot's row lands on what the panel draws", async () => {
     inShell(true);
     serve([]);
+    // 1 conversation with the Bot and more to read, so Show more is drawn under them.
+    const served = global.fetch;
+    global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(input), "http://127.0.0.1:3010");
+      if (url.pathname === CONVERSATIONS_PATH && url.searchParams.has("botId"))
+        return Response.json(
+          conversationPage([channel("c-1", "Quarterly numbers")], "more"),
+        );
+      return served(input, init);
+    }) as typeof fetch;
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
@@ -1364,18 +1374,22 @@ describe("the Bots tab in the shell", () => {
         <RouterProvider router={router as never} />
       </QueryClientProvider>,
     );
-    const press = await waitFor(() => {
+    const caret = await waitFor(() => {
       const found = view.container.querySelector<HTMLElement>(
         "[data-slot=bot-row] button[aria-expanded]",
       );
       expect(found).not.toBeNull();
       return found as HTMLElement;
     });
-    fireEvent.click(press);
-    const gear = await view.findByRole("link", {
-      name: "Research Bot settings",
-    });
-    const start = await view.findByRole("link", {
+    if (caret.getAttribute("aria-expanded") !== "true") fireEvent.click(caret);
+    const more = await view.findByRole("button", { name: "Show more" });
+    const row = caret.closest("[data-slot=bot-row]") as HTMLElement;
+    // The Bot itself: the link to its page, which holds its name.
+    const bot = within(row)
+      .getByText("Research Bot")
+      .closest("a") as HTMLElement;
+    expect(bot.getAttribute("href")).toBe("/bots/research");
+    const start = within(row).getByRole("link", {
       name: "New conversation with Research Bot",
     });
 
@@ -1385,35 +1399,47 @@ describe("the Bots tab in the shell", () => {
       join(import.meta.dir, "..", "src", "styles.css"),
       "utf8",
     );
-    const selectors = [
-      ...styles.matchAll(/^(html\[data-native-shell\][^{}]*)\{/gm),
-    ]
-      .flatMap((rule) => rule[1].split(","))
-      .map((selector) => selector.replace(/\s+/g, " ").trim())
-      .filter((selector) =>
-        /bot-row|bots-templates|data-bot-list-action/.test(selector),
-      )
-      .map((selector) => selector.replace("html[data-native-shell] ", ""));
-    expect(selectors.length).toBeGreaterThanOrEqual(5);
-    for (const selector of selectors)
+    const rules = [
+      ...styles.matchAll(/^(html\[data-native-shell\][^{}]*)\{([^}]*)\}/gm),
+    ].flatMap((rule) =>
+      rule[1]
+        .split(/,(?![^(]*\))/)
+        .map((selector) => selector.replace(/\s+/g, " ").trim())
+        .filter((selector) =>
+          /bot-row|bots-templates|data-bot-list-action/.test(selector),
+        )
+        .map((selector) => ({
+          selector: selector.replace("html[data-native-shell] ", ""),
+          wide: /\bwidth:/.test(rule[2]),
+        })),
+    );
+    expect(rules.length).toBeGreaterThanOrEqual(5);
+    for (const { selector } of rules)
       expect({
         selector,
         lands: view.container.querySelectorAll(selector).length > 0,
       }).toEqual({ selector, lands: true });
 
-    const row = press.closest("[data-slot=bot-row]") as HTMLElement;
     const templates = view.getByRole("link", { name: "Browse templates" });
     for (const [name, part] of [
       ["Browse templates", templates],
       ["the Bot's row", row],
-      ["the press that opens the Bot", press],
-      ["the gear", gear],
-      ["New conversation", start],
+      ["the Bot, which opens its page", bot],
+      ["+, for a new conversation", start],
+      ["the caret", caret],
+      ["Show more", more],
     ] as const)
       expect({
         name,
-        sized: selectors.some((selector) => part.matches(selector)),
+        sized: rules.some(({ selector }) => part.matches(selector)),
       }).toEqual({ name, sized: true });
+    // A rule that sets a width is for the squares. On the Bot it would cut its name to 44px, as
+    // the old gear's rule did when the panel made the Bot a link (2026-12-22).
+    expect({
+      squared: rules.some(
+        ({ selector, wide }) => wide && bot.matches(selector),
+      ),
+    }).toEqual({ squared: false });
   });
 });
 
