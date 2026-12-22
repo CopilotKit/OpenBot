@@ -10,7 +10,8 @@ A Bot asks you first, on a card, before some actions. What asks is decided in th
    kind for everybody (see [What an admin can close](#what-an-admin-can-close)).
 2. **Rules.** Yours, the admin's in the team edition, and what you allowed for this conversation.
    The strictest one that matches wins, so a team rule that asks beats anything you allowed.
-3. **Auto-review**, when you or the admin turn it on.
+3. **Auto-review**, when you or the admin turn it on. It lets a step through or asks you, and never
+   leaves you to do the step yourself.
 4. **Ask before**, your own setting in Settings → Approvals: **Risky changes** unless you choose
    **Every change**, in both editions. Onboarding's preferences offer the same **Ask before** row,
    with the same two choices. Ask before chooses what would ask, not who answers: in Manual you
@@ -255,6 +256,10 @@ Each asks with Allow once, Allow for this conversation, Always allow for this Bo
 a form, and only you have it, so no answer of yours can stand in for it. It is handed to you: the
 card says it is yours to do, and offers **I did it myself** and **Don't do it**. A credential an app's own
 tool changes (rotating an API key, say) asks like everything else.
+
+Apart from that, a step is yours to do only when somebody said so: a rule that hands it off, or an
+admin who set its kind to **Members do it themselves**. OpenBot's own checks, Auto-review included,
+never take **Allow once** off a card.
 
 This reverses [#998](https://github.com/CopilotKit/OpenBot/pull/998), which made deleting, sending,
 sharing and posting ask every time with Allow once and Deny only, and handed payments and account

@@ -30,7 +30,7 @@ export const getGetApprovalSettingsResponseMock = (): ApprovalSettings => ({
   defaultMode: "auto",
   defaultModeSet: false,
   autoModeAvailable: true,
-  skipApprovalsAvailable: true,
+  skipApprovalsAvailable: false,
   skipApprovalsAvailableSet: false,
 });
 
@@ -42,7 +42,7 @@ export const getUpdateApprovalSettingsResponseMock = (): ApprovalSettings => ({
   defaultMode: "auto",
   defaultModeSet: false,
   autoModeAvailable: true,
-  skipApprovalsAvailable: true,
+  skipApprovalsAvailable: false,
   skipApprovalsAvailableSet: false,
 });
 

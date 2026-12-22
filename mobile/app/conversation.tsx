@@ -758,6 +758,9 @@ function PlainConversation({
     setDelivered(null);
     setAwaiting(null);
     setStopAsked(new Set());
+    // A group has no one thread to join, so it isn't asked for. Before the conversation is read it may be one: it is
+    // asked for then, so a chat with one Bot is live no later, and the watch gives up on a group's refusal.
+    if (isGroup) return;
     const held = (): Held => ({
       read: lastRead.current.read,
       afterEnd: lastRead.current.at > runEnded.current,
@@ -855,7 +858,7 @@ function PlainConversation({
       for (const timer of settling) clearTimeout(timer);
       watch.stop();
     };
-  }, [channelId, person, store, calls]);
+  }, [channelId, person, isGroup, store, calls]);
   // Each read of the newest page: a run that ended goes once the messages hold what it wrote.
   useEffect(() => {
     if (newest)

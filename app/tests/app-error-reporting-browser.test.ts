@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
-import { readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Browser, BrowserType } from "playwright-core";
 import { atTestEnd, waitUntil } from "../../tests/support/wait-until";
+import { appPolicyMeta } from "./app-policy";
 import { test } from "./renderer-crash";
 
 /**
@@ -45,20 +45,9 @@ const engines = (process.env.OPENBOT_APP_ENGINES ?? "chromium")
   | "webkit"
 )[];
 
-const APP = join(import.meta.dir, "..");
 const ORIGIN = "https://openbot.test";
 /** Where a report goes before the person's organization is known, as on this page. */
 const SIGNED_OUT_APP_ERRORS = "/api/v2/app-errors";
-
-/** The Content-Security-Policy `<meta>` in the app's `index.html`, as written. */
-function cspMeta(): string {
-  const html = readFileSync(join(APP, "index.html"), "utf8");
-  const meta = /<meta\s+http-equiv="Content-Security-Policy"[^>]*>/i.exec(
-    html,
-  )?.[0];
-  if (!meta) throw new Error("index.html has no Content-Security-Policy");
-  return meta;
-}
 
 /**
  * Cloudflare's JavaScript detections, as Cloudflare writes them at the end of a page's body: a
@@ -74,13 +63,13 @@ const CLOUDFLARE_FILE =
 function html(which: string): string {
   if (which === "translated" || which === "untranslated")
     // As Google Translate leaves a page it translated into Japanese: `lang` and a class on `<html>`.
-    return `<!doctype html><html ${which === "translated" ? 'lang="ja" class="translated-ltr"' : 'lang="en"'}><head><meta charset="utf-8">${cspMeta()}</head><body><div id="root"></div><script type="module" src="/context.js"></script></body></html>`;
+    return `<!doctype html><html ${which === "translated" ? 'lang="ja" class="translated-ltr"' : 'lang="en"'}><head><meta charset="utf-8">${appPolicyMeta()}</head><body><div id="root"></div><script type="module" src="/context.js"></script></body></html>`;
   const cloudflare =
     which === "cloudflare"
       ? `<script defer src="${CLOUDFLARE_FILE}"></script>${CLOUDFLARE_SCRIPT}`
       : "";
   // The app's code first, as the app's page has it; Cloudflare's after, at the end of the body.
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${cspMeta()}</head><body><div id="root"></div><script type="module" src="/fixture.js"></script>${cloudflare}</body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${appPolicyMeta()}</head><body><div id="root"></div><script type="module" src="/fixture.js"></script>${cloudflare}</body></html>`;
 }
 
 let files: Map<string, string>;
