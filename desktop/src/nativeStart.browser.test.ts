@@ -3,6 +3,8 @@ import { setDefaultTimeout, test } from "../../tests/support/browser-test";
 import {
   asked,
   browser,
+  buildWindow,
+  built,
   open,
   type Page,
   settled,
@@ -385,86 +387,95 @@ describe.skipIf(!asked)("native Self-Contained startup", () => {
     }, 30_000);
   }
 
-  test("Status Start after the services stopped starts them again", async () => {
-    const page = await browser.newPage({
-      viewport: { width: 1440, height: 900 },
-    });
-    const status = await browser.newPage({
-      viewport: { width: 1440, height: 900 },
-    });
-    const starts = () =>
-      page.evaluate(
-        () =>
-          globalThis.__workbench
-            ?.calls()
-            .filter(({ command }) => command === "start_stack").length,
-      );
-    try {
-      await open(page);
-      await page.evaluate(() => {
-        const control = globalThis.__workbench;
-        control?.setAnswer("native_operator_license_status", {
-          mode: "value",
-          value: { status: "valid" },
-        });
-        control?.setAnswer("start_stack", { mode: "value", value: null });
+  // The same window from a native build, which leaves Regular's own setup out (`nativeBuild.ts`).
+  for (const native of [false, true])
+    test(`Status Start after the services stopped starts them again${native ? " in a native build" : ""}`, async () => {
+      const served = native
+        ? await buildWindow({ VITE_OPENBOT_NATIVE: "true" })
+        : built;
+      const page = await browser.newPage({
+        viewport: { width: 1440, height: 900 },
       });
-      await page.getByRole("button", { name: "Install", exact: true }).click();
-      // A license already held passes the Account step straight through.
-      await page.getByText("Anthropic", { exact: true }).click();
-      await page
-        .getByRole("tab", { name: "Use an API key", exact: true })
-        .click();
-      await page
-        .getByLabel("Anthropic API key", { exact: true })
-        .fill("isolated-model-fixture");
-      await page.getByRole("button", { name: "Continue", exact: true }).click();
-      await page
-        .getByRole("button", { name: "Open OpenBot", exact: true })
-        .waitFor({ timeout: 4_000 });
-      expect(await starts()).toBe(1);
+      const status = await browser.newPage({
+        viewport: { width: 1440, height: 900 },
+      });
+      const starts = () =>
+        page.evaluate(
+          () =>
+            globalThis.__workbench
+              ?.calls()
+              .filter(({ command }) => command === "start_stack").length,
+        );
+      try {
+        await open(page, "", served);
+        await page.evaluate(() => {
+          const control = globalThis.__workbench;
+          control?.setAnswer("native_operator_license_status", {
+            mode: "value",
+            value: { status: "valid" },
+          });
+          control?.setAnswer("start_stack", { mode: "value", value: null });
+        });
+        await page
+          .getByRole("button", { name: "Install", exact: true })
+          .click();
+        // A license already held passes the Account step straight through.
+        await page.getByText("Anthropic", { exact: true }).click();
+        await page
+          .getByRole("tab", { name: "Use an API key", exact: true })
+          .click();
+        await page
+          .getByLabel("Anthropic API key", { exact: true })
+          .fill("isolated-model-fixture");
+        await page
+          .getByRole("button", { name: "Continue", exact: true })
+          .click();
+        await page
+          .getByRole("button", { name: "Open OpenBot", exact: true })
+          .waitFor({ timeout: 4_000 });
+        expect(await starts()).toBe(1);
 
-      // The services stopped: the Status window says Stopped and offers Start.
-      await page.evaluate(() => {
-        globalThis.__workbench?.setAnswer("start_stack", { mode: "never" });
-      });
-      await requestStartInStatus(status, false);
-      // The shell hands the Status window's Start to the setup window.
-      await page.evaluate(() => {
-        const control = globalThis.__workbench;
-        control?.setAnswer("take_start_asked", {
-          mode: "script",
-          run: () => {
-            control.clearAnswer("take_start_asked");
-            return true;
-          },
+        // The services stopped: the Status window says Stopped and offers Start.
+        await page.evaluate(() => {
+          globalThis.__workbench?.setAnswer("start_stack", { mode: "never" });
         });
-        control?.emit("setup:start", null);
-      });
-      await settled(page);
-      const progress = await page
-        .getByText("Starting the local services…", { exact: true })
-        .count();
-      console.log(
-        `Second Start from Status: start_stack calls ${await starts()}, progress shown ${progress > 0}`,
-      );
-      expect(await starts()).toBe(2);
-      expect(progress).toBe(1);
+        await requestStartInStatus(status, false);
+        // The shell hands the Status window's Start to the setup window.
+        await page.evaluate(() => {
+          const control = globalThis.__workbench;
+          control?.setAnswer("take_start_asked", {
+            mode: "script",
+            run: () => {
+              control.clearAnswer("take_start_asked");
+              return true;
+            },
+          });
+          control?.emit("setup:start", null);
+        });
+        await settled(page);
+        const progress = await page
+          .getByText("Starting the local services…", { exact: true })
+          .count();
+        console.log(
+          `Second Start from Status: start_stack calls ${await starts()}, progress shown ${progress > 0}`,
+        );
+        expect(await starts()).toBe(2);
+        expect(progress).toBe(1);
 
-      await page.evaluate(() => {
-        globalThis.__workbench?.setAnswer("start_stack", {
-          mode: "value",
-          value: null,
+        await page.evaluate(() => {
+          globalThis.__workbench?.setAnswer("start_stack", {
+            mode: "value",
+            value: null,
+          });
         });
-      });
-      await page
-        .getByRole("button", { name: "Open OpenBot", exact: true })
-        .waitFor({ timeout: 4_000 });
-      expect(await starts()).toBe(2);
-    } finally {
-      await Promise.all([page.close(), status.close()]);
-    }
-  }, 30_000);
+        await page
+          .getByRole("button", { name: "Open OpenBot", exact: true })
+          .waitFor({ timeout: 4_000 });
+        expect(await starts()).toBe(2);
+      } finally {
+        await Promise.all([page.close(), status.close()]);
+      }
+    }, 30_000);
 });
 
 describe.skipIf(!asked)("Self-Contained welcome disk guidance", () => {

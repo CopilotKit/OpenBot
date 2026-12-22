@@ -43,6 +43,7 @@ import {
 } from "./MoveToCloud";
 import { NativeEvaluationAccount } from "./NativeEvaluationAccount";
 import { NativeOperatorLicense } from "./NativeOperatorLicense";
+import { REGULAR } from "./nativeBuild";
 import { NativeStartSteps } from "./NativePartProgress";
 import { PausePodman, PodmanGoAhead } from "./PodmanGoAhead";
 import {
@@ -1163,7 +1164,8 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    * longer works is refused at Start, which sends the person to the AI screen for it.
    */
   async function installLocally(again = false) {
-    setStep("install");
+    // A native build installs behind its account step, which says how the install is going.
+    setStep(REGULAR ? "install" : "account");
     if (!(await beginLocalInstall())) return;
     // The person was waiting on the install, and what comes next is theirs: the AI screen, or
     // Start carrying on. In front, wherever they went while it installed.
@@ -1459,6 +1461,12 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
         setRecoveryFailure(null);
         setStep("connect");
         setRefreshIntelligence(false);
+        // A native build starts again as it started first: its AI step, then its own Start.
+        if (!REGULAR) {
+          setNativeAccountRoot(root.trim());
+          setNativeLaunch(null);
+          setStep("model");
+        }
       }
     } finally {
       setBusy(false);
@@ -1585,6 +1593,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    * Start that waited for the install it asked for, which is carrying on, not starting anew.
    */
   const localAuto =
+    REGULAR &&
     !nativeAccount &&
     !checkingResume &&
     !running &&
@@ -1691,11 +1700,12 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
 
   // The person closed macOS's password prompt: whichever screen they are on says so, with Try
   // again, and Install waits for it. See `install::GoAhead`.
-  const goAhead = goAheadNow(steps);
+  // A native build runs no Podman machine, so it never asks.
+  const goAhead = REGULAR ? goAheadNow(steps) : null;
   // On a Mac whose own Podman OpenBot can't use: the offer to pause it while OpenBot runs, on
   // whichever screen the person is on, with the button that says yes. See `own_machine`.
-  const pauseOffer = pauseOfferNow(steps);
-  const pauseCard = pauseOffer && (
+  const pauseOffer = REGULAR ? pauseOfferNow(steps) : null;
+  const pauseCard = REGULAR && pauseOffer && (
     <PausePodman key={pauseOffer} offer={pauseOffer} />
   );
 
@@ -1872,7 +1882,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     );
   }
 
-  if (!running && step === "install") {
+  if (REGULAR && !running && step === "install") {
     const installRows = plainInstallSteps(
       steps,
       busy,
@@ -1959,7 +1969,8 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    * screen, with the version accepted here.
    */
   if (!running && step === "account") {
-    const legacyAccount = (
+    // A native shell always answers with its own licence step, so a native build never shows this.
+    const legacyAccount = REGULAR && (
       <main>
         <CopilotKitAccount
           root={root.trim()}
@@ -2067,12 +2078,14 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           chosen={model}
           returning={returningToInstallation}
           busy={busy}
+          // Regular's local Intelligence, which a native build has not got.
           status={
-            returningToInstallation ? (
+            REGULAR &&
+            (returningToInstallation ? (
               <LocalStatus sequence={local} />
             ) : (
               <LocalStatus sequence={local} download={false} />
-            )
+            ))
           }
           background={
             returningToInstallation ? undefined : (
@@ -2090,7 +2103,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             setSteps([]);
             setModel(choice);
             setRecoveryFailure(problem);
-            setStep("install");
+            setStep(REGULAR ? "install" : "account");
           }}
           onChoose={(choice) => {
             recordSetupEvent(modelChoiceEvent(choice));
@@ -2270,7 +2283,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
       ? startFailed(local, recoveryFailure)
       : null;
 
-  if (starting && returning && !refreshIntelligence) {
+  if (REGULAR && starting && returning && !refreshIntelligence) {
     // A Start that moves the installation to this app's release is an update, and says so:
     // "Starting OpenBot" over "Updating OpenBot..." read as if nothing were updated. It says why
     // the real update stages replace setup navigation while the operation runs.
@@ -2489,7 +2502,7 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
    * and valid. While a CLI call runs, Cancel is the only control; leaving is offered only once
    * nothing runs. Once OpenBot is up, it says so and offers Open OpenBot (`readyToOpen`).
    */
-  if (starting) {
+  if (REGULAR && starting) {
     return (
       <main>
         <SetupRail>{!returning && <Sections at="Start" />}</SetupRail>
@@ -2598,6 +2611,15 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           </footer>
         </div>
       </main>
+    );
+  }
+
+  // A native build between its own screens, which come straight after: never Regular's Start.
+  if (starting) {
+    return (
+      <SetupPage heading="Getting OpenBot ready">
+        <SetupProgress steps={steps} />
+      </SetupPage>
     );
   }
 
