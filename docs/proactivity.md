@@ -281,7 +281,8 @@ Everything your Bots bring you is on one list, **All tasks**, opened from **Need
 Chief of Staff's name: what they raised,
 the approvals and questions waiting on you, and your tasks. Each says which Bots it came from.
 
-- **Needs you**: what waits on you, ranked, **Now** first.
+- **Needs you**: what waits on you, **Now** first, then newest first by when each thing last
+  changed, the time each row shows.
 - **Being handled**: what a Bot is working on, and what it is waiting on.
 - **Done**: what was finished today.
 
