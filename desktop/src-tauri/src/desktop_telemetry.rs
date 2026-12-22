@@ -2029,6 +2029,7 @@ mod tests {
     /// and no identity, and the desktop's identity and queue gone. And `telemetry link` is never
     /// run again, by any of the app's hooks, against a real (pinned) CLI process.
     #[test]
+    #[cfg(not(openbot_native))]
     fn turning_usage_data_off_writes_the_opt_out_and_prevents_telemetry_link() {
         if crate::test_support::isolated_process(
             "desktop_telemetry::tests::turning_usage_data_off_writes_the_opt_out_and_prevents_telemetry_link",
@@ -2923,6 +2924,7 @@ mod tests {
     /// their tags (`v1.0.4`). One that could not put it back is `update_failed` (`restore_failed`).
     /// A release name that is not a version says nothing, rather than something open.
     #[test]
+    #[cfg(not(openbot_native))]
     fn a_release_put_back_is_restored_with_both_versions() {
         let app = tauri::test::mock_builder()
             .manage(DesktopTelemetry::for_tests(

@@ -2135,6 +2135,61 @@ fn regular_removed() -> Problem {
     Problem::refusal("This OpenBot runs OpenBot Self-Contained only.")
 }
 
+#[cfg(test)]
+mod native_build_has_no_regular_tests {
+    /// The line right above `item` (which starts with its newline), where its own `cfg` sits.
+    fn attribute_above<'a>(code: &'a str, item: &str) -> &'a str {
+        let at = code
+            .find(item)
+            .unwrap_or_else(|| panic!("`{item}` is not in the source"));
+        code[..at].lines().last().unwrap_or_default().trim()
+    }
+
+    /**
+    Decision 9A: OpenBot Self-Contained (scv2) replaces Regular (scv1) where it runs. A native build
+    (`cfg(openbot_native)`) carries none of Regular's own Start, install, engine wake, early
+    downloads, Podman go-ahead, engine move, machine resize or release update: each is compiled out,
+    and its command answers `regular_removed`. Only the move from scv1 reaches scv1's code there.
+    Every other build keeps Regular as it is.
+    */
+    #[test]
+    fn a_native_build_compiles_out_regulars_start_setup_and_update() {
+        let code = include_str!("main.rs");
+        for regular in [
+            "async fn start_stack_now<",
+            "async fn upgrade_and_start_now(",
+            "async fn put_back_interrupted_upgrade(",
+            "async fn heal_installation_engine<",
+            "fn move_steps(",
+            "fn remove_superseded_images<",
+            "fn own_containers_up(",
+        ] {
+            let above = attribute_above(code, &format!("\n{regular}"));
+            assert!(
+                above.contains("#[cfg(not(openbot_native))]"),
+                "a native build still compiles in Regular's `{regular}`: {above}"
+            );
+        }
+        // The move from scv1 is what a native build keeps of it, never gated out.
+        for kept in [
+            "\npub(crate) async fn scv1_export_session(",
+            "\nfn remove_scv1(",
+            "\nfn stop_scv1(",
+        ] {
+            let move_code = include_str!("desktop_scv1_move.rs");
+            let above = attribute_above(move_code, kept);
+            assert!(
+                !above.contains("openbot_native"),
+                "the move's `{kept}` must stay in a native build: {above}"
+            );
+        }
+        // And the build marks only the two targets Self-Contained runs on as native.
+        let build = include_str!("../build.rs");
+        assert!(build.contains(r#"("macos", "aarch64") | ("windows", "x86_64")"#));
+        assert!(build.contains("cargo:rustc-cfg=openbot_native\""));
+    }
+}
+
 /// Whether this build runs the legacy container engine. A native build has its own stop
 /// (`stop_native_intelligence`) and must never stop the legacy app's containers.
 fn legacy_engine_profile(shell: &Shell) -> bool {
@@ -20031,6 +20086,7 @@ mod tests {
 
     /// `move_steps` with each step giving `stop`, `moved` and `started`: what it returns, and the
     /// steps that ran, in order.
+    #[cfg(not(openbot_native))]
     fn move_steps_with(
         stop: Result<(), String>,
         moved: Result<(), String>,
@@ -20055,6 +20111,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(openbot_native))]
     fn move_steps_stop_the_machine_then_move_it_then_start_it() {
         assert_eq!(
             move_steps_with(Ok(()), Ok(()), Ok(())),
@@ -20064,6 +20121,7 @@ mod tests {
 
     /// The machine still runs where it was, so nothing is moved or started.
     #[test]
+    #[cfg(not(openbot_native))]
     fn move_steps_do_not_move_a_machine_that_did_not_stop() {
         assert_eq!(
             move_steps_with(Err("machine is busy".into()), Ok(()), Ok(())),
@@ -20073,6 +20131,7 @@ mod tests {
 
     /// WSL is shut down, but the disk did not move: the machine starts again where it was.
     #[test]
+    #[cfg(not(openbot_native))]
     fn move_steps_start_the_machine_again_when_the_move_fails() {
         assert_eq!(
             move_steps_with(Ok(()), Err("ERROR_SHARING_VIOLATION".into()), Ok(())),
@@ -20084,6 +20143,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(openbot_native))]
     fn move_steps_give_both_errors_when_the_move_and_the_start_fail() {
         assert_eq!(
             move_steps_with(
@@ -20102,6 +20162,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(openbot_native))]
     fn move_steps_give_the_start_error_after_a_good_move() {
         assert_eq!(
             move_steps_with(Ok(()), Ok(()), Err("WSL is not running".into())),
@@ -20113,6 +20174,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(openbot_native))]
     fn move_engine_failed_line_says_the_engine_is_still_on_its_drive() {
         assert_eq!(
             move_engine_failed_line(Some("F:"), Some("C:")),
@@ -20122,6 +20184,7 @@ mod tests {
 
     /// The disk moved, and only the start failed.
     #[test]
+    #[cfg(not(openbot_native))]
     fn move_engine_failed_line_says_the_engine_moved_when_it_is_on_the_new_drive() {
         assert_eq!(
             move_engine_failed_line(Some("F:"), Some("F:")),
@@ -20130,6 +20193,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(openbot_native))]
     fn move_engine_failed_line_without_known_drives() {
         assert_eq!(
             move_engine_failed_line(None, None),
@@ -23645,6 +23709,7 @@ mod tests {
     /// was skipped as if they were running, and the machine was never started. Only Quit and a
     /// relaunch, which hold no containers, started it.
     #[test]
+    #[cfg(not(openbot_native))]
     fn retry_starts_the_machine_stopped_under_a_running_openbot() {
         use std::cell::RefCell;
         let shell = Shell::default();
@@ -23701,6 +23766,7 @@ mod tests {
     /// "OpenBot can't run on this computer as it's set up", with no way on. Now, on Windows, the
     /// relaunch makes OpenBot's machine again, and the tool is never asked before it answers.
     #[test]
+    #[cfg(not(openbot_native))]
     fn a_relaunch_without_openbots_machine_makes_it_again_and_never_judges_the_persons() {
         use engine::Engine::{Docker, Podman};
         // `podman machine list --format json` as box I printed it: only the person's machine.
@@ -23772,6 +23838,7 @@ mod tests {
     /// the engine before every CLI call that sets up, updates or starts the back end, and the wake
     /// now makes OpenBot's machine ready last, after the engine is up.
     #[test]
+    #[cfg(not(openbot_native))]
     fn the_wake_makes_openbots_machine_ready_after_the_engine_and_before_the_back_end() {
         use std::cell::RefCell;
         let run = |wake: Result<(), Problem>| {
