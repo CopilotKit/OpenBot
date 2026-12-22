@@ -1,6 +1,5 @@
 import type { OpenBotPage } from "@openbot/shared/artifacts/page-runtime";
 import { createOpenBotPage } from "@openbot/shared/artifacts/page-runtime";
-import { keepFocusWithThePerson } from "../../frame-focus";
 import { installPresenting } from "./page-presenting";
 import { installPageStorage } from "./page-storage";
 import {
@@ -17,8 +16,7 @@ import {
  * THE BRIDGE'S PAGE RUNTIME: the first script of every artifact page OpenBot serves, bundled on
  * its own into the artifacts kit's runtime.js. It imports nothing but the constants in wire.ts, the
  * in-memory storage a sandboxed page is given (page-storage.ts), the full screen a page's own Present
- * asks for (page-presenting.ts), the rule that it takes the keyboard only when the person gives it
- * (lib/frame-focus.ts), and the page side of the person's
+ * asks for (page-presenting.ts), and the page side of the person's
  * capabilities (shared/artifacts/page-runtime.ts, plain TypeScript with no imports of its own), and
  * runs as it loads.
  *
@@ -223,8 +221,6 @@ export function install(): void {
   installPageStorage();
   // Before them too, so it hears whether the page asks for full screen itself.
   installPresenting();
-  // And before any of them can take the keyboard from what is around the frame.
-  keepFocusWithThePerson();
 
   let port: MessagePort | null = null;
   const queue: Outgoing[] = [];
