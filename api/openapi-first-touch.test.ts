@@ -138,7 +138,7 @@ test("its own key promises nothing past the kept report, and the 429 names both 
   expect(keyText).not.toContain("24 hours");
   // Sent twice changes nothing only while the first is kept: 30 days, or, joined, until the
   // account goes. After an unjoined one is deleted, the same installation is a new report.
-  expect(keyText).toContain("while the first is kept");
+  expect(keyText).toContain("while the first is kept: 30 days at most");
   expect(keyText).toContain("until the account is deleted");
   expect(keyText).toContain("is kept as a new one");
   // The 429 is the operation's own, with both of the server's limits (api/first-touch.ts: 10 per
@@ -397,6 +397,10 @@ test("the description says who sends it, what consent it follows, where it is ke
     "The first report for an installation is the one kept",
   );
   expect(text).toContain("A report that never joins is deleted after 30 days");
+  // One that arrives after a sign-in never keeps that sign-in longer: both go at the sign-in's end.
+  expect(text).toContain(
+    "or sooner when a sign-in still kept came before it: with that sign-in, when the sign-in's own 30 days end",
+  );
   // A converted installation is never counted twice: its proof outlives the 30 days.
   expect(text).toContain("kept until the account is deleted");
   expect(text).toContain("OpenBot Cloud only");
