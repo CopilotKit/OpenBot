@@ -1021,14 +1021,14 @@ for (const [name, body] of Object.entries(STATES)) {
   });
 }
 
-test("on a trial, upgrades need a paid licence, so nothing offers to set them up", async () => {
+test("a trial is shown how to set up upgrades, as any licence is", async () => {
   licensed("trial");
   answer = { status: 200, body: CHART_CONNECTED };
   const view = await draw(ManagementPage);
-  expect(await view.findByText("Needs a paid license.")).toBeTruthy();
-  expect(
-    view.queryByRole("link", { name: "How to set up upgrades" }),
-  ).toBeNull();
+  const link = await view.findByRole("link", {
+    name: "How to set up upgrades",
+  });
+  expect(link.getAttribute("href")).toContain("managed-upgrades.md");
 });
 
 test("Disconnect is never drawn before the licence is known, so a trial never sees it", async () => {

@@ -156,6 +156,8 @@ export interface ServiceAccountKeys {
 export class FakeOpenBotInternal {
   /** The token OpenBot collected when the admin's approval came through; null before. */
   token: AgentEnrollmentToken | null = null;
+  /** What it says on `/release`, on the same port; null for a server that isn't answering there. */
+  release: object | null = null;
   private handedOut = false;
   readonly answers: { status: number; subject: string | null }[] = [];
   private server: ReturnType<typeof Bun.serve> | null = null;
@@ -183,6 +185,8 @@ export class FakeOpenBotInternal {
 
   private async handle(request: Request) {
     const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/release" && this.release)
+      return Response.json(this.release);
     if (
       request.method !== "GET" ||
       url.pathname !== AGENT_ENROLLMENT_TOKEN_PATH

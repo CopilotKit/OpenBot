@@ -52,7 +52,7 @@ needs (`kubectl describe pod` shows the server's):
 | Setting (`openbot.` in front on the bundle) | Needs |
 | --- | --- |
 | `management.enabled` | `true` |
-| `management.agent.enabled` | Unset, or `true` |
+| `management.agent.enabled` | Unset or `true`, or `false` with the [agent's own release](#letting-copilotkit-run-your-upgrades) installed |
 | `server.managementEnrollment.enabled` | `true` |
 | `config.productAnalytics` | `true` |
 | `config.bugReports.enabled` | `true` |
@@ -72,8 +72,11 @@ The server refuses the same in its own variables: `OPENBOT_MANAGEMENT_ENABLED`,
 `OPENBOT_MANAGEMENT_ENROLL_URL`, `OPENBOT_PRODUCT_ANALYTICS_ENABLED`, `OPENBOT_BUG_REPORTS` and
 `OPENBOT_BUG_REPORTS_URL`.
 
-**CopilotKit can't run your upgrades on a trial.** That needs the agent in a release of its own, with
-the default one left out (`management.agent.enabled=false`), so it waits for a paid license.
+**CopilotKit can run your upgrades on a trial too**, through the agent's own release
+([below](#letting-copilotkit-run-your-upgrades)). That agent also always reports to CopilotKit, at
+least every two minutes, whatever its `management.url`, `enrollment.url` and
+`heartbeatIntervalSeconds` say. Once the default agent is left out, OpenBot starts on a trial only
+while that release is installed and not `paused`.
 
 **A network that blocks CopilotKit doesn't stop a trial.** OpenBot starts and keeps running, and
 tries to reach CopilotKit again by itself. CopilotKit sees only that no install is reporting for that
@@ -237,8 +240,6 @@ After that, Disconnect asks you to uninstall that agent's `openbot-agent` releas
 
 ## Letting CopilotKit run your upgrades
 
-This needs a paid license: a trial keeps the default agent ([above](#on-a-trial-license)).
-
 Upgrades run through the `openbot-agent` release, which brings Flux's source and Helm controllers,
 limited to `openbot-system`. It takes over from the default agent with the same certificate, so the
 install keeps its identity: there is never a second agent or a second install.
@@ -312,6 +313,10 @@ hand (`helm upgrade openbot-agent oci://ghcr.io/copilotkit/charts/openbot-agent 
    helm upgrade openbot <chart> --reuse-values --set openbot.management.agent.enabled=false  # bundle
    ```
 
+   On a trial license, leave `--wait` out and go straight on to step 4. OpenBot keeps serving from
+   the server that is already running. The new one starts by itself, within about five minutes, once
+   step 4 is done; until then `kubectl describe pod` shows that it needs the agent.
+
 4. **Install the `openbot-agent` release**, pointing it at your server as the default agent was:
 
    ```sh
@@ -330,4 +335,5 @@ versions), and keep your Flux off `openbot-system`, where the controllers it ins
 
 To stop managed upgrades again, `helm uninstall openbot-agent -n openbot-system` (OpenBot stays
 installed and upgradable with plain Helm), then set `management.agent.enabled=true` on the product
-release to have the default agent back, or `management.enabled=false` to opt out.
+release to have the default agent back, or `management.enabled=false` to opt out. On a trial license,
+have the default agent back right away: until then a server that restarts waits for an agent.

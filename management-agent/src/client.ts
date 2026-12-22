@@ -57,8 +57,11 @@ async function boundedText(response: Response, limit: number) {
 }
 
 export class ManagementClient {
+  /** On a trial (trial.ts): CopilotKit's own address, in place of the configured one. */
+  private held: string | null = null;
+
   constructor(
-    private readonly baseUrl: string,
+    readonly baseUrl: string,
     private credentials: Credentials,
     private readonly timeoutMs = 20_000,
   ) {}
@@ -68,12 +71,20 @@ export class ManagementClient {
     this.credentials = credentials;
   }
 
+  /** Every call from now on goes to `url`, checked against the public authorities, whatever address
+   * and private CA the agent was given; null puts those back. Says whether that is a change. */
+  holdTo(url: string | null) {
+    const changed = url !== this.held;
+    this.held = url;
+    return changed;
+  }
+
   private async post(
     path: string,
     body: unknown,
     headers: Record<string, string> = {},
   ) {
-    const response = await fetch(new URL(path, this.baseUrl), {
+    const response = await fetch(new URL(path, this.held ?? this.baseUrl), {
       method: "POST",
       headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify(body),
@@ -81,7 +92,9 @@ export class ManagementClient {
       tls: {
         cert: this.credentials.cert,
         key: this.credentials.key,
-        ...(this.credentials.ca ? { ca: this.credentials.ca } : {}),
+        ...(this.credentials.ca && !this.held
+          ? { ca: this.credentials.ca }
+          : {}),
       },
     });
     if (!response.ok)

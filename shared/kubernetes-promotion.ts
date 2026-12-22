@@ -400,6 +400,9 @@ export interface ReleaseIdentity {
     host?: string | null;
     instanceConnectionName?: string | null;
   } | null;
+  /** On a trial license, which always reports to CopilotKit. `toCopilotKit`: and nowhere else (false
+   * for a license a test signed). Absent on any other license, and on servers from before it. */
+  reporting?: { required?: boolean; toCopilotKit?: boolean } | null;
 }
 /** The name of the last migration a server reports, whichever shape it reports it in. */
 export function lastMigrationName(identity: ReleaseIdentity | null) {

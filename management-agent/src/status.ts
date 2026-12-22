@@ -121,6 +121,8 @@ export async function collectHeartbeat(options: {
     journal: string | null;
   };
   acceptedVersion: string | null;
+  /** Called with what the server says of itself, when it answers. */
+  onIdentity?: (identity: ReleaseIdentity) => void;
 }): Promise<Heartbeat> {
   const { config, kube } = options;
   const namespace = config.product.namespace;
@@ -131,6 +133,7 @@ export async function collectHeartbeat(options: {
     kube.list<Pod>(namespace, POD).catch(() => []),
     readIdentity(config, options.cluster),
   ]);
+  if (identity) options.onIdentity?.(identity);
   const imageDigests: Record<string, string> = {};
   for (const pod of pods) {
     const workload =

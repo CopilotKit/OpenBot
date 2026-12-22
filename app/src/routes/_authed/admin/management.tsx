@@ -103,8 +103,6 @@ const CONNECTING_APPROVED =
 const TURNED_OFF =
   "Managed updates are off, so OpenBot doesn't connect by itself. Connect to turn them back on.";
 const UPGRADES_NOT_SET_UP = "Needs a one-time setup in the cluster.";
-/** A trial keeps the agent OpenBot's chart installs, and upgrades need one in a release of its own. */
-const UPGRADES_ON_A_TRIAL = "Needs a paid license.";
 
 const APPROVE_FLOW =
   "To connect, you approve a code with the CopilotKit account your license is under, then install the management agent with one Helm command.";
@@ -577,10 +575,7 @@ function Connected({
             value: status.upgrades === "on" ? "On" : "Not set up",
             icon: IconTool,
             description:
-              status.upgrades !==
-              "not-set-up" ? undefined : !disconnectButton ? (
-                UPGRADES_ON_A_TRIAL
-              ) : (
+              status.upgrades === "not-set-up" ? (
                 <>
                   {UPGRADES_NOT_SET_UP}{" "}
                   <a
@@ -592,7 +587,7 @@ function Connected({
                     How to set up upgrades
                   </a>
                 </>
-              ),
+              ) : undefined,
           },
         ]
       : []),
