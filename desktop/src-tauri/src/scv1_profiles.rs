@@ -196,16 +196,15 @@ pub fn extend(manifest: &[u8], tar: &[u8]) -> Result<Option<Extended>, String> {
     let data_parts = manifest["dataParts"]
         .as_array_mut()
         .ok_or("the export's manifest lists no data parts")?;
-    let mut next = data_parts
+    let last = data_parts
         .iter()
         .filter_map(|part| part["number"].as_u64())
         .max()
         .unwrap_or(1) as u32;
     let mut parts = Vec::new();
-    for slice in stream.chunks(PART_BYTES) {
-        next += 1;
+    for (number, slice) in (last + 1..).zip(stream.chunks(PART_BYTES)) {
         let part = Part {
-            number: next,
+            number,
             bytes: slice.len() as u64,
             sha256: sha256(slice),
         };
