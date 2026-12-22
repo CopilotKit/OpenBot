@@ -336,6 +336,9 @@ test("Skip approvals asked for in words waits on one card that says what it mean
   );
   expect(asked.getByText(/nothing checks them first/)).toBeTruthy();
   expect(asked.getByText(/sign-in details and security/)).toBeTruthy();
+  // Allowed once, it stays on: the card can't promise to ask again next time.
+  expect(asked.queryByText(/asked again next time/)).toBeNull();
+  expect(asked.getByText(/stays on until you turn it off/)).toBeTruthy();
   const done = view.container.querySelector<HTMLElement>(
     "[data-slot=admin-change-card]",
   );

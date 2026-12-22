@@ -4,12 +4,17 @@
  * that has no join tokens.
  */
 import { beforeEach, expect, test } from "bun:test";
-import { socketAddress, watchConversation } from "../src/live-thread";
+import {
+  type LiveDeps,
+  socketAddress,
+  watchConversation,
+} from "../src/live-thread";
 
 class FakeApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -62,7 +67,7 @@ beforeEach(() => {
 
 function watch(
   joinToken: () => Promise<ReturnType<typeof token>>,
-  more: { joinSoonMs?: readonly number[] } = {},
+  more: Partial<LiveDeps> = {},
 ) {
   const events: [string, boolean][] = [];
   const caught: (string | null)[] = [];
@@ -240,5 +245,62 @@ test("a conversation whose run never starts is not asked about for ever", async 
   // Once on opening, once on the send, and once for each wait after it.
   expect(asked).toBe(4);
   expect(FakeSocket.opened).toHaveLength(0);
+  watcher.stop();
+});
+
+test("a group is given up on for good: not asked for after a message, or on coming back to the front", async () => {
+  let asked = 0;
+  let front: (inFront: boolean) => void = () => {};
+  const { watcher } = watch(
+    async () => {
+      asked += 1;
+      throw new FakeApiError(
+        "This conversation has no single thread to join.",
+        409,
+        "CONVERSATION_NOT_JOINABLE",
+      );
+    },
+    {
+      joinSoonMs: [1, 1, 1],
+      onInFront(listener) {
+        front = listener;
+        return () => {};
+      },
+    },
+  );
+  await tick();
+  expect(asked).toBe(1);
+  watcher.reconnect();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  front(false);
+  front(true);
+  await tick();
+  expect(asked).toBe(1);
+  expect(FakeSocket.opened).toHaveLength(0);
+  watcher.stop();
+});
+
+test("a conversation whose Bot hasn't started is still asked for again, by its code", async () => {
+  let asked = 0;
+  const { watcher } = watch(
+    async () => {
+      asked += 1;
+      if (asked < 4)
+        throw new FakeApiError(
+          "No Bot has run in this conversation yet.",
+          409,
+          "CONVERSATION_NOT_STARTED",
+        );
+      return token("r1");
+    },
+    { joinSoonMs: [1, 1, 1, 1] },
+  );
+  await tick();
+  watcher.reconnect();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  expect(asked).toBe(4);
+  FakeSocket.opened[0]?.onopen?.();
+  // From the run's start: no last event is named.
+  expect(FakeSocket.opened[0]?.sent[0]?.[4]).toEqual({});
   watcher.stop();
 });

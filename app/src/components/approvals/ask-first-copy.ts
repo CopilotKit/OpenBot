@@ -81,4 +81,4 @@ export const SKIP_APPROVALS_WHERE =
   "To run without asking, choose Skip approvals in a conversation's message box, or on a Bot's Approvals page.";
 
 export const SKIP_APPROVALS_OFF =
-  "An admin has turned off Skip approvals, so your Bots ask you.";
+  "Your organization has Skip approvals turned off, so your Bots ask you. An admin can turn it on.";

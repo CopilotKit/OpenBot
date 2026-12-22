@@ -14,3 +14,7 @@ win: words follow `openbot-copy`, no new token without agreeing it first, no sec
 change to a primitive lands in a pull request of its own.
 
 To update them, run the same command again and change the commit above.
+
+Two more explicitly invoked skills, `state-machine` and `viewport-audit`, are pinned separately at
+`2c72762dbc0c87b787ee4ec3e8c9de2579e57c5a`. Use the project review guide for local fixtures,
+browser setup and review scope. [OpenBot UI review](../../docs/ui-review.md)

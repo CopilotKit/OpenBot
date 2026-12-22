@@ -243,11 +243,13 @@ export const getUpdateApprovalModeResponseMock = (): ApprovalMode => ({
 export const getGetBotApprovalModeResponseMock = (): BotApprovalMode => ({
   skipApprovals: false,
   available: true,
+  unavailableReason: null,
 });
 
 export const getUpdateBotApprovalModeResponseMock = (): BotApprovalMode => ({
   skipApprovals: false,
   available: true,
+  unavailableReason: null,
 });
 
 export const getRunComputerStepResponseMock = (): ComputerStepOutcome => ({

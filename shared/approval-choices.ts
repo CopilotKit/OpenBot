@@ -84,15 +84,37 @@ export const APPROVAL_CHOICES: Readonly<
   },
 };
 
+/** Whether an approval is for turning Skip approvals on (`manage_approval_rules`, `skip_approvals`). */
+function turnsOnSkipApprovals(action?: {
+  toolRef: string;
+  args?: unknown;
+}): boolean {
+  if (action?.toolRef !== "openbot-settings/manage_approval_rules")
+    return false;
+  const args = action.args as
+    | { action?: unknown; skip?: { on?: unknown } | null }
+    | null
+    | undefined;
+  return args?.action === "skip_approvals" && args.skip?.on === true;
+}
+
 /**
- * An answer's words on one card. On a card for a link the Bot found, where the server names its
+ * An answer's words on one card. Allowing Skip approvals once is the end of being asked, so that card
+ * says how long it lasts, never "You're asked again next time". On a card for a link the Bot found, where the server names its
  * website (`policy.site`), "Allow for this conversation" is that website's, so it says so: Cowork's
  * "Allow all for this website" (claude.com/docs/cowork/guide/web-links.md).
  */
 export function choiceWords(
   choice: ApprovalChoice,
   site?: string,
+  action?: { toolRef: string; args?: unknown },
 ): ApprovalChoiceWords {
+  if (choice === "allow_once" && turnsOnSkipApprovals(action))
+    return {
+      ...APPROVAL_CHOICES.allow_once,
+      description:
+        "Skip approvals turns on, and stays on until you turn it off.",
+    };
   const host = site?.trim();
   if (choice === "allow_conversation" && host)
     return {
