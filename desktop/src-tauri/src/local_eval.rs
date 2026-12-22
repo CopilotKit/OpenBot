@@ -10089,7 +10089,10 @@ printf '%s' '{completed}'
 
         let variables = cli_environment(&[("HOME", &home), ("NODE_EXTRA_CA_CERTS", ca)], &owned);
 
-        assert_eq!(variables.get("NODE_USE_SYSTEM_CA"), Some(&Some("1".to_string())));
+        assert_eq!(
+            variables.get("NODE_USE_SYSTEM_CA"),
+            Some(&Some("1".to_string()))
+        );
         assert_eq!(
             variables.get("NODE_EXTRA_CA_CERTS"),
             Some(&Some(ca.to_string_lossy().into_owned()))
