@@ -1124,6 +1124,7 @@ export * from "./conversationPresencePage";
 export * from "./conversationPresent";
 export * from "./conversationResponse";
 export * from "./conversationRun";
+export * from "./conversationRunFailure";
 export * from "./conversationRunNotFoundResponse";
 export * from "./conversationRunResponse";
 export * from "./conversationStep";
