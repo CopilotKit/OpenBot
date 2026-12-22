@@ -64,9 +64,9 @@ import {
 import {
   type Scv1Carried,
   Scv1Carry,
-  scv1Choice,
   Scv1MoveRun,
   type Scv1Pending,
+  scv1Choice,
   scv1Pending,
 } from "./Scv1Move";
 import { Lockup, Sections, SetupRail } from "./Sections";
@@ -965,6 +965,16 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
             () => false,
           )
         ) {
+          // Up, with a move from the earlier OpenBot not finished: that goes on first.
+          const unfinishedMove = await scv1Pending();
+          if (!active) return;
+          if (unfinishedMove) {
+            setScv1(unfinishedMove);
+            setNativeAccountRoot(found);
+            setStep("connect");
+            setNativeLaunch({ at: "ready" });
+            return;
+          }
           // Already up from a previous window: show it, rather than a screen about it.
           try {
             await handOver();
@@ -2129,7 +2139,12 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
     );
   }
 
-  if (nativeAccount && step === "connect" && nativeLaunch?.at === "ready" && scv1)
+  if (
+    nativeAccount &&
+    step === "connect" &&
+    nativeLaunch?.at === "ready" &&
+    scv1
+  )
     return (
       <Scv1MoveRun
         root={scv1.root}

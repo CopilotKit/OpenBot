@@ -25,7 +25,7 @@ the next launch.
 
 use crate::{native_host, Problem, Shell};
 use openbot_desktop_lib::move_to_cloud::{self as moving};
-use openbot_desktop_lib::scv1_move::{self, Journal, Step};
+use openbot_desktop_lib::scv1_move::{self, Journal, Next, Step};
 use openbot_desktop_lib::{
     env as openbot_env, local_eval_state, own_podman, preparation, stack, uninstall, upgrade,
 };
@@ -176,10 +176,25 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
     let scv1 = PathBuf::from(root);
     let (native, folder) = native_places(&app)?;
     let mut journal = Journal::for_source(&folder, &scv1);
-    if !journal.has(Step::Moved) {
+    if journal.next() == Next::Nothing {
+        return Ok(Done {
+            notes: Vec::new(),
+            left_behind: journal.left_behind,
+            removed_bytes: None,
+        });
+    }
+    if journal.next() == Next::Move {
         let session = scv1_export_session(&app, &scv1).await;
         let restored = restore_native_selection(&app, &native);
-        let session = session?;
+        let session = match session {
+            Ok(session) => session,
+            Err(problem) => {
+                // Whatever of scv1 the session got as far as starting goes down again.
+                let stopping = scv1.clone();
+                let _ = tauri::async_runtime::spawn_blocking(move || stop_scv1(&stopping)).await;
+                return Err(problem);
+            }
+        };
         restored?;
         let handle = app.clone();
         let source = scv1.clone();

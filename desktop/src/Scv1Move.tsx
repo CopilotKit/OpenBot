@@ -132,6 +132,7 @@ export function Scv1MoveRun({
   const done = useRef(onDone);
   done.current = onDone;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` runs it again on Retry.
   useEffect(() => {
     let alive = true;
     setProblem(null);
@@ -153,7 +154,6 @@ export function Scv1MoveRun({
       alive = false;
       stop.then((unlisten) => unlisten());
     };
-    // `attempt` runs it again on Retry.
   }, [root, attempt]);
 
   const engine = problem?.kind === ENGINE_KIND;

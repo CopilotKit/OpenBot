@@ -69,6 +69,17 @@ pub enum Step {
     Removed,
 }
 
+/// What a launch does about a move, from its journal (`Journal::next`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Next {
+    /// Start scv1, move, check, remove: again from the top, which a repeated import makes safe.
+    Move,
+    /// Moved and checked; the removal was cut short. Remove what is left, nothing more.
+    RemoveOnly,
+    /// Done, or the person chose Start fresh.
+    Nothing,
+}
+
 /// How far the move from `source` got. Kept in `Journal::folder`, written whole or not at all.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -95,8 +106,8 @@ journal in `folder` says this one already moved and was removed, or the person c
 pub fn pending(candidates: &[PathBuf], folder: &Path) -> Option<Found> {
     let found = find(candidates)?;
     let journal = Journal::read(folder);
-    let settled = journal.source.as_deref() == Some(found.root.as_path())
-        && (journal.started_fresh || journal.has(Step::Removed));
+    let settled =
+        journal.source.as_deref() == Some(found.root.as_path()) && journal.next() == Next::Nothing;
     (!settled).then_some(found)
 }
 
@@ -134,6 +145,17 @@ impl Journal {
 
     pub fn has(&self, step: Step) -> bool {
         self.done.contains(&step)
+    }
+
+    /// What a launch that finds this journal does next.
+    pub fn next(&self) -> Next {
+        if self.started_fresh || self.has(Step::Removed) {
+            Next::Nothing
+        } else if self.has(Step::Moved) {
+            Next::RemoveOnly
+        } else {
+            Next::Move
+        }
     }
 
     /// `step` done, kept in `folder` before anything goes on.
@@ -190,11 +212,16 @@ pub fn carry_credentials(scv1: &Path, native: &Path) -> Result<Vec<String>, Prob
     )
 }
 
+/// A read from a credential store, as `vault::recall` reads it.
+pub type Recall<'a> = &'a mut dyn FnMut(&Path, &str) -> Result<Option<String>, Problem>;
+/// A write to a credential store, as `vault::remember` writes it.
+pub type Remember<'a> = &'a mut dyn FnMut(&Path, &str, &str) -> Result<(), Problem>;
+
 pub fn carry_credentials_with(
     scv1: &Path,
     native: &Path,
-    recall: &mut dyn FnMut(&Path, &str) -> Result<Option<String>, Problem>,
-    remember: &mut dyn FnMut(&Path, &str, &str) -> Result<(), Problem>,
+    recall: Recall<'_>,
+    remember: Remember<'_>,
 ) -> Result<Vec<String>, Problem> {
     let mut carried = Vec::new();
     for name in AI_SECRETS {
@@ -330,7 +357,7 @@ mod tests {
             })
         );
         // A fresh computer, and a folder the move already removed: nothing to move.
-        assert_eq!(find(&[native.clone()]), None);
+        assert_eq!(find(std::slice::from_ref(&native)), None);
         std::fs::remove_dir_all(&installed).unwrap();
         assert_eq!(find(&[installed, native]), None);
     }
@@ -449,6 +476,32 @@ mod tests {
         let other = Journal::for_source(&folder, Path::new("/Users/a/Elsewhere"));
         assert!(other.done.is_empty());
         let _ = std::fs::remove_dir_all(folder.parent().unwrap().parent().unwrap());
+    }
+
+    /// A launch after a move cut short: before the check, the whole move again; after it, only the
+    /// removal; once removed, or after Start fresh, nothing.
+    #[test]
+    fn a_relaunch_resumes_where_the_move_stopped() {
+        let folder = temp_root("scv1-resume");
+        let source = PathBuf::from("/Users/a/OpenBot");
+        let mut journal = Journal::for_source(&folder, &source);
+        journal.record(&folder, Step::Licence).unwrap();
+        journal.record(&folder, Step::Credentials).unwrap();
+        assert_eq!(Journal::for_source(&folder, &source).next(), Next::Move);
+        journal.record(&folder, Step::Moved).unwrap();
+        assert_eq!(
+            Journal::for_source(&folder, &source).next(),
+            Next::RemoveOnly
+        );
+        journal.record(&folder, Step::Removed).unwrap();
+        assert_eq!(Journal::for_source(&folder, &source).next(), Next::Nothing);
+        let fresh = Journal {
+            source: Some(source.clone()),
+            started_fresh: true,
+            ..Journal::default()
+        };
+        assert_eq!(fresh.next(), Next::Nothing);
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     /// Found at each launch until it moved and was removed, or the person chose Start fresh.
