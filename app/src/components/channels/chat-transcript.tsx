@@ -198,6 +198,7 @@ import {
   replyRemarkPluginsFor,
   SentFilesContext,
 } from "@/lib/markdown";
+import { messageTime, messageTimeInFull } from "@/lib/message-time";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { ownStepBody } from "@/lib/plugins/own-step-words";
 import {
@@ -247,6 +248,7 @@ import {
   RENDER_UI_TOOL,
   type SentAttachment,
   toVisibleChatItems,
+  type VisibleChatItem,
 } from "./chat-messages";
 import { splitChatOrigin } from "./chat-origin";
 import { ChatReportAction } from "./chat-report-action";
@@ -1894,6 +1896,7 @@ function ReplyActions({
   newestReply,
   settled,
   threadId,
+  writtenAt,
 }: {
   /** The reply's words, as `replyCopies` joins them. */
   copy: string;
@@ -1902,22 +1905,61 @@ function ReplyActions({
   newestReply: boolean;
   settled: boolean;
   threadId: string | undefined;
+  /** When the reply was written (`useWrittenAt`), beside its Copy. */
+  writtenAt?: Date;
 }) {
   return (
     <div
       aria-hidden={settled ? undefined : true}
-      className={cn("mt-3", !settled && "invisible", !newestReply && ON_HOVER)}
+      className={cn(
+        "mt-3 flex items-center gap-2.5",
+        !settled && "invisible",
+        !newestReply && ON_HOVER,
+      )}
       data-reply-actions=""
       inert={!settled}
     >
       <ReplyToolbar messageId={messageId} text={copy} threadId={threadId} />
+      {writtenAt ? <WrittenAt at={writtenAt} /> : null}
     </div>
+  );
+}
+
+/**
+ * When a message was written: the history store's time when it has one (`createdAt`, which
+ * Intelligence gives every stored message from 16 Dec 2026), or, for a message that arrived while
+ * the conversation was open, the moment it first drew here. A message from a store that gives no
+ * time shows none rather than a guess.
+ */
+function useWrittenAt(createdAt: string | undefined, live: boolean) {
+  const [arrived] = useState(() => (live ? new Date() : undefined));
+  return createdAt ? new Date(createdAt) : arrived;
+}
+
+/**
+ * A message's time, beside its Copy, shown on hover as T3 Code shows one: "2:34 PM" today, the day
+ * too before that, the whole date in its tooltip. On hover of its own even under the newest reply,
+ * whose Copy always shows, so a conversation is not a column of times.
+ */
+function WrittenAt({ at }: { at: Date }) {
+  return (
+    <time
+      className={cn(
+        "whitespace-nowrap text-muted-foreground text-xs",
+        ON_HOVER,
+      )}
+      dateTime={at.toISOString()}
+      title={messageTimeInFull(at)}
+    >
+      {messageTime(at)}
+    </time>
   );
 }
 
 const TranscriptMessage = memo(function TranscriptMessage({
   commandLabels = "",
   copy,
+  createdAt,
   newestReply = false,
   role,
   slackNames = NO_SLACK_NAMES,
@@ -1935,6 +1977,8 @@ const TranscriptMessage = memo(function TranscriptMessage({
    * them. See `replyCopies`.
    */
   copy?: string;
+  /** When the message was written, as the history store says. See `useWrittenAt`. */
+  createdAt?: string;
   /**
    * This is the conversation's latest reply: its Copy is always shown. An earlier reply's shows on
    * hover, so a long conversation isn't a column of Copy buttons (Atai, 2026-11-25).
@@ -1957,6 +2001,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
   const isUser = role === "user";
   const live = useArrivedLive();
   const [mode] = useState(() => messageMode(live, streaming));
+  const writtenAt = useWrittenAt(createdAt, live);
   // A person's message arrives whole; only a Bot's reply is paced.
   const revealed = usePacedReveal(text, {
     live: live && !isUser,
@@ -2147,9 +2192,13 @@ const TranscriptMessage = memo(function TranscriptMessage({
           {isUser && said.trim() !== "" ? (
             <div
               // As wide as its button and pushed right: the SDK's toolbar fills what it is given.
-              className={cn("mt-1 ml-auto w-fit", ON_HOVER)}
+              className={cn(
+                "mt-1 ml-auto flex w-fit items-center gap-2.5",
+                ON_HOVER,
+              )}
               data-slot="own-message-copy"
             >
+              {writtenAt ? <WrittenAt at={writtenAt} /> : null}
               <ReplyToolbar messageId={messageId} text={said} />
             </div>
           ) : null}
@@ -2173,6 +2222,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
               newestReply={newestReply}
               settled={settled}
               threadId={threadId}
+              writtenAt={writtenAt}
             />
           ) : null}
           {isUser && threadId ? (
@@ -3901,6 +3951,17 @@ export function ChatTranscript({
   );
   // The latest reply's Copy stays shown; earlier ones show on hover (`TranscriptMessage`).
   const newestReply = [...replies.keys()].at(-1);
+  /*
+   * When a reply whose actions are drawn away from it (under a line of steps, or a card) was written,
+   * by the history store's time, so its time stays beside its Copy wherever that is drawn.
+   */
+  const storedTime = (id: string) => {
+    const said = items.find(
+      (one): one is Extract<VisibleChatItem, { kind: "text" }> =>
+        one.kind === "text" && one.id === id,
+    );
+    return said?.createdAt ? new Date(said.createdAt) : undefined;
+  };
   // A reply whose turn ends on a line of steps has its actions under that line, not its words.
   const actionsAfter = actionsAfterSteps(items, replies, folds);
   // And one whose turn ends on a card after its words has them under the card (`actionsAfterCards`).
@@ -4649,6 +4710,7 @@ export function ChatTranscript({
         threadId={threadId}
         messageId={item.id}
         copy={actionsMoved.has(item.id) ? undefined : replies.get(item.id)}
+        createdAt={item.createdAt}
         newestReply={item.id === newestReply}
         settled={!busy || index < turnStart}
         commandLabels={commandLabels}
@@ -4760,6 +4822,7 @@ export function ChatTranscript({
               newestReply={replyEnded === newestReply}
               settled={!busy || index < turnStart}
               threadId={threadId}
+              writtenAt={storedTime(replyEnded)}
             />
           ) : null}
         </MessageScrollerItem>
@@ -4815,6 +4878,7 @@ export function ChatTranscript({
               newestReply={cardEnded === newestReply}
               settled={!busy || index < turnStart}
               threadId={threadId}
+              writtenAt={storedTime(cardEnded)}
             />
           </SpeakerIndent>
         ) : null}

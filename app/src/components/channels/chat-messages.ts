@@ -30,7 +30,17 @@ import { isEmptyCanvasSurface } from "./drawn-answers";
  */
 
 export type VisibleChatItem =
-  | { kind: "text"; id: string; role: "user" | "assistant"; text: string }
+  | {
+      kind: "text";
+      id: string;
+      role: "user" | "assistant";
+      text: string;
+      /**
+       * When the message was written, as the history store says (`createdAt`, an ISO time). Absent
+       * on a message still arriving, and on history from a store that does not say.
+       */
+      createdAt?: string;
+    }
   | {
       kind: "tool";
       id: string;
@@ -517,6 +527,20 @@ function isToolResult(
   return message.role === "tool" && "toolCallId" in message;
 }
 
+/**
+ * The time a stored message says it was written, when it says one that reads as a date.
+ *
+ * Not part of AG-UI's message: the history store adds it to each message it hands back, and the
+ * reader keeps the stored object whole (`readableTurns` in `lib/copilot/thread-messages.ts`), so it
+ * arrives here as an extra field. Checked rather than trusted, like everything else on a turn.
+ */
+function writtenAt(message: Readonly<Message>): { createdAt?: string } {
+  const createdAt: unknown = (message as { createdAt?: unknown }).createdAt;
+  return typeof createdAt === "string" && Number.isFinite(Date.parse(createdAt))
+    ? { createdAt }
+    : {};
+}
+
 export function toVisibleChatItems(
   messages: ReadonlyArray<Readonly<Message>>,
   /**
@@ -607,7 +631,13 @@ export function toVisibleChatItems(
           message.content,
         );
         if (text)
-          items.push({ kind: "text", id: message.id, role: "assistant", text });
+          items.push({
+            kind: "text",
+            id: message.id,
+            role: "assistant",
+            text,
+            ...writtenAt(message),
+          });
         if (attachments.length > 0)
           items.push({
             kind: "files",
@@ -751,7 +781,14 @@ export function toVisibleChatItems(
         attachments,
       });
     }
-    if (text) items.push({ kind: "text", id: message.id, role: "user", text });
+    if (text)
+      items.push({
+        kind: "text",
+        id: message.id,
+        role: "user",
+        text,
+        ...writtenAt(message),
+      });
     return items;
   }
 }
