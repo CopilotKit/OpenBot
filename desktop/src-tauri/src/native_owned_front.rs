@@ -44,7 +44,8 @@ type Body = UnsyncBoxBody<Bytes, hyper::Error>;
 enum Upstream {
     Public,
     Protected,
-    ComputerSocket(HeaderValue),
+    /// A socket's handshake, with its key.
+    Socket(HeaderValue),
     /// A request to the artifacts host: named to the server by that host, with no credential.
     Artifacts,
 }
@@ -349,11 +350,10 @@ async fn handle(
     {
         return refuse(StatusCode::FORBIDDEN);
     }
+    // Every socket the page opens goes to the server, as Regular's window reaches it directly: an
+    // artifact's events, a conversation's, voice, the Computer's screen and terminal.
     if request.headers().contains_key(header::UPGRADE) {
-        if is_computer_socket_path(front, request.uri()) {
-            return computer_socket(front, &run, request, permit).await;
-        }
-        return refuse(StatusCode::NOT_IMPLEMENTED);
+        return socket(front, &run, request, permit).await;
     }
     let protected =
         path == "/api" || path.starts_with("/api/") || path.starts_with("/.well-known/");
@@ -367,7 +367,11 @@ async fn handle(
         return refuse(StatusCode::BAD_GATEWAY);
     };
     let (mut parts, body) = response.into_parts();
+    let set_cookies = server_set_cookies(front, &parts.headers);
     strip_headers(&mut parts.headers, false);
+    for cookie in set_cookies {
+        parts.headers.append(header::SET_COOKIE, cookie);
+    }
     if let Some(location) = parts.headers.get(header::LOCATION) {
         let Ok(location) = location.to_str() else {
             return refuse(StatusCode::BAD_GATEWAY);
@@ -423,28 +427,6 @@ async fn handle_artifacts(front: &Front, request: Request<Incoming>) -> Response
     Response::from_parts(parts, stream_body(body))
 }
 
-fn is_computer_socket_path(front: &Front, uri: &Uri) -> bool {
-    let path = uri.path();
-    let Some((org, computer)) = path
-        .strip_prefix("/api/v2/organizations/")
-        .and_then(|path| path.split_once("/computers/"))
-    else {
-        return false;
-    };
-    let Some(computer) = computer
-        .strip_suffix("/terminal")
-        .or_else(|| computer.strip_suffix("/screen"))
-    else {
-        return false;
-    };
-    !org.is_empty()
-        && !org.contains('/')
-        && !computer.is_empty()
-        && !computer.contains('/')
-        && uri.query().is_none()
-        && front.origin.join(path).is_ok_and(|url| url.path() == path)
-}
-
 fn one_header(headers: &HeaderMap, name: HeaderName) -> Option<&HeaderValue> {
     let all = headers.get_all(name);
     let mut values = all.iter();
@@ -463,7 +445,19 @@ fn websocket_upgrade(headers: &HeaderMap) -> bool {
             .any(|token| token.trim().eq_ignore_ascii_case("upgrade"))
 }
 
-async fn computer_socket(
+/// The subprotocols a socket's handshake offers, as one list.
+fn offered_protocols(headers: &HeaderMap) -> Vec<String> {
+    headers
+        .get_all(header::SEC_WEBSOCKET_PROTOCOL)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(|token| token.trim().to_owned())
+        .filter(|token| !token.is_empty())
+        .collect()
+}
+
+async fn socket(
     front: &Front,
     run: &Run,
     mut request: Request<Incoming>,
@@ -488,36 +482,67 @@ async fn computer_socket(
         || !websocket_upgrade(headers)
         || one_header(headers, header::SEC_WEBSOCKET_VERSION)
             != Some(&HeaderValue::from_static("13"))
-        || headers.contains_key(header::SEC_WEBSOCKET_PROTOCOL)
     {
         return refuse(StatusCode::BAD_REQUEST);
     }
+    let offered = offered_protocols(headers);
 
-    // The stock browser Computer sockets carry no subprotocol. Send a fresh handshake so only the
-    // chosen route, exact Origin and handshake key cross to the BFF with its own credential.
-    let upstream = Request::get(request.uri().clone())
+    // A fresh handshake, so only the route, the exact Origin, the subprotocols offered, the
+    // server's own cookies and the handshake key cross to the server with its own credential.
+    let mut upstream = Request::get(request.uri().clone())
         .header(header::ORIGIN, origin)
         .body(full(Bytes::new()))
         .unwrap();
+    if !offered.is_empty() {
+        let Ok(protocols) = HeaderValue::from_str(&offered.join(", ")) else {
+            return refuse(StatusCode::BAD_REQUEST);
+        };
+        upstream
+            .headers_mut()
+            .insert(header::SEC_WEBSOCKET_PROTOCOL, protocols);
+    }
+    for cookie in headers.get_all(header::COOKIE) {
+        upstream
+            .headers_mut()
+            .append(header::COOKIE, cookie.clone());
+    }
     let key = key.clone();
     let mut digest = ring::digest::Context::new(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY);
     digest.update(key.as_bytes());
     digest.update(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
     let accept = HeaderValue::from_str(&STANDARD.encode(digest.finish().as_ref())).unwrap();
     let exchange = async {
-        let mut response = send(front, run, upstream, Upstream::ComputerSocket(key))
+        let mut response = send(front, run, upstream, Upstream::Socket(key))
             .await
             .map_err(|_| StatusCode::BAD_GATEWAY)?;
         let status = response.status();
         if status.is_client_error() || status.is_server_error() {
             return Err(status);
         }
+        // The server picks one of the subprotocols offered, or none.
+        let chosen = match response
+            .headers()
+            .get_all(header::SEC_WEBSOCKET_PROTOCOL)
+            .iter()
+            .count()
+        {
+            0 => None,
+            1 => response
+                .headers()
+                .get(header::SEC_WEBSOCKET_PROTOCOL)
+                .filter(|value| {
+                    value
+                        .to_str()
+                        .is_ok_and(|value| offered.iter().any(|offer| offer == value))
+                })
+                .cloned()
+                .map(Some)
+                .ok_or(StatusCode::BAD_GATEWAY)?,
+            _ => return Err(StatusCode::BAD_GATEWAY),
+        };
         if status != StatusCode::SWITCHING_PROTOCOLS
             || !websocket_upgrade(response.headers())
             || one_header(response.headers(), header::SEC_WEBSOCKET_ACCEPT) != Some(&accept)
-            || response
-                .headers()
-                .contains_key(header::SEC_WEBSOCKET_PROTOCOL)
             || response
                 .headers()
                 .contains_key(header::SEC_WEBSOCKET_EXTENSIONS)
@@ -526,13 +551,14 @@ async fn computer_socket(
         }
         hyper::upgrade::on(&mut response)
             .await
+            .map(|upgraded| (upgraded, chosen))
             .map_err(|_| StatusCode::BAD_GATEWAY)
     };
     let mut stopped = run.stopped.subscribe();
     if run.require_active().is_err() {
         return refuse(StatusCode::SERVICE_UNAVAILABLE);
     }
-    let upstream = tokio::select! {
+    let (upstream, chosen) = tokio::select! {
         biased;
         _ = stopped.changed() => return refuse(StatusCode::SERVICE_UNAVAILABLE),
         result = tokio::time::timeout(CONNECT_TIMEOUT, exchange) => match result {
@@ -565,6 +591,9 @@ async fn computer_socket(
     headers.insert(header::CONNECTION, HeaderValue::from_static("upgrade"));
     headers.insert(header::UPGRADE, HeaderValue::from_static("websocket"));
     headers.insert(header::SEC_WEBSOCKET_ACCEPT, accept);
+    if let Some(chosen) = chosen {
+        headers.insert(header::SEC_WEBSOCKET_PROTOCOL, chosen);
+    }
     response
 }
 
@@ -638,7 +667,7 @@ async fn send(
                 .await.map_err(io::Error::other)?;
             let mut stopped = run.stopped.subscribe();
             run.require_active()?;
-            let upgrading = matches!(upstream, Upstream::ComputerSocket(_));
+            let upgrading = matches!(upstream, Upstream::Socket(_));
             tokio::spawn(async move {
                 tokio::select! {
                     biased;
@@ -653,7 +682,15 @@ async fn send(
                 }
             });
             let headers = request.headers_mut();
+            // The server's own cookies go on to it, as from Regular's window; the artifacts host
+            // gets none (it is another origin, with no session).
+            let cookies = (!matches!(upstream, Upstream::Artifacts))
+                .then(|| server_cookies(front, headers))
+                .flatten();
             strip_headers(headers, true);
+            if let Some(cookies) = cookies {
+                headers.insert(header::COOKIE, cookies);
+            }
             let host = if matches!(upstream, Upstream::Artifacts) {
                 &front.artifacts
             } else {
@@ -661,12 +698,12 @@ async fn send(
             };
             headers.insert(header::HOST, host.clone());
             headers.insert(header::CONNECTION, HeaderValue::from_static("close"));
-            if matches!(upstream, Upstream::Protected | Upstream::ComputerSocket(_)) {
+            if matches!(upstream, Upstream::Protected | Upstream::Socket(_)) {
                 let mut token = HeaderValue::from_str(&run.install_token).map_err(io::Error::other)?;
                 token.set_sensitive(true);
                 headers.insert(INSTALL_HEADER, token);
             }
-            if let Upstream::ComputerSocket(key) = upstream {
+            if let Upstream::Socket(key) = upstream {
                 headers.insert(header::CONNECTION, HeaderValue::from_static("upgrade"));
                 headers.insert(header::UPGRADE, HeaderValue::from_static("websocket"));
                 headers.insert(header::SEC_WEBSOCKET_KEY, key);
@@ -718,6 +755,54 @@ fn has_session(front: &Front, run: &Run, headers: &HeaderMap) -> bool {
         .lock()
         .unwrap()
         .is_some_and(|(valid, _)| valid == digest)
+}
+
+/// The install's own cookies, as Regular's server names them (`request-trust.ts` INSTALL_COOKIE,
+/// `install-entry.ts` INSTALL_ENTERED_COOKIE). The front stands in for them: the install token
+/// never reaches the window, and nothing but the front's entry sets them.
+const INSTALL_COOKIES: [&str; 2] = ["openbot_install", "openbot_install_entered"];
+
+/// Whether a cookie of this name is the server's own, to pass between it and the window: neither
+/// the front's session nor the install's.
+fn server_cookie(front: &Front, name: &str) -> bool {
+    let name = name.trim();
+    !name.is_empty() && name != front.cookie_name && !INSTALL_COOKIES.contains(&name)
+}
+
+/// The window's cookies the server gets, as one `Cookie` header: all but the front's session and
+/// the install's.
+fn server_cookies(front: &Front, headers: &HeaderMap) -> Option<HeaderValue> {
+    let kept: Vec<&str> = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .map(str::trim)
+        .filter(|pair| {
+            pair.split_once('=')
+                .is_some_and(|(name, _)| server_cookie(front, name))
+        })
+        .collect();
+    (!kept.is_empty())
+        .then(|| HeaderValue::from_str(&kept.join("; ")).ok())
+        .flatten()
+}
+
+/// The cookies the server sets that reach the window: all but one naming the front's session or
+/// the install's.
+fn server_set_cookies(front: &Front, headers: &HeaderMap) -> Vec<HeaderValue> {
+    headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter(|value| {
+            value
+                .to_str()
+                .ok()
+                .and_then(|value| value.split_once('='))
+                .is_some_and(|(name, _)| server_cookie(front, name))
+        })
+        .cloned()
+        .collect()
 }
 
 fn local_destination(value: &str) -> bool {
@@ -860,7 +945,37 @@ mod tests {
                     }
                 }
                 let line = String::from_utf8_lossy(&request);
-                let answer = if line.starts_with(&format!("POST {CODES_PATH} ")) {
+                let named = |name: &str| {
+                    line.lines()
+                        .find_map(|header| {
+                            let (key, value) = header.split_once(':')?;
+                            key.eq_ignore_ascii_case(name)
+                                .then(|| value.trim().to_owned())
+                        })
+                        .unwrap_or_default()
+                };
+                // A socket the server serves (an artifact's events): the handshake, then held open.
+                if line.starts_with("GET /api/v2/organizations/default/artifacts/")
+                    && named("upgrade").eq_ignore_ascii_case("websocket")
+                {
+                    let mut digest =
+                        ring::digest::Context::new(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY);
+                    digest.update(named("sec-websocket-key").as_bytes());
+                    digest.update(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+                    let accept = STANDARD.encode(digest.finish().as_ref());
+                    let _ = stream.write_all(format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n").as_bytes());
+                    std::thread::sleep(Duration::from_secs(2));
+                    return;
+                }
+                let answer = if line.starts_with("GET /api/set-cookie ") {
+                    "HTTP/1.1 200 OK\r\nSet-Cookie: server_pref=blue; Path=/\r\nSet-Cookie: openbot_install=leaked; Path=/; HttpOnly\r\nSet-Cookie: openbot_install_entered=1; Path=/\r\nContent-Length: 2\r\n\r\n{}".into()
+                } else if line.starts_with("GET /api/echo-cookie ") {
+                    let cookie = named("cookie");
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{cookie}",
+                        cookie.len()
+                    )
+                } else if line.starts_with(&format!("POST {CODES_PATH} ")) {
                     let body = format!(r#"{{"code":"{}"}}"#, URL_SAFE_NO_PAD.encode([7u8; 32]));
                     format!(
                         "HTTP/1.1 201 Created\r\nContent-Length: {}\r\n\r\n{body}",
@@ -1120,6 +1235,148 @@ mod tests {
         assert_eq!(after_eight_hours, 200);
         assert_eq!(stopped, 503);
         assert_eq!(restarted, (403, 403));
+    }
+
+    /**
+    FOUND COMPARING THE NATIVE FRONT WITH REGULAR (Dec 21). The front answered 501 to every socket
+    but the Computer's, so an artifact's live events, a conversation's events and voice never
+    connected (the artifact viewer's fallback probe reached the server as a plain GET: 400 "This
+    address is a WebSocket"). It also dropped every cookie both ways. Regular's window reaches its
+    server directly, sockets and cookies and all. Now the front passes both, as Regular does, except
+    the install's own cookies: the install token never reaches the window, and the front's session
+    never reaches the server.
+    */
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn sockets_and_server_cookies_pass_the_front_as_regular_and_the_install_cookie_never_does() {
+        use crate::native_vnext_process::Launch;
+        use std::io::{Read, Write};
+        use std::os::unix::fs::DirBuilderExt;
+        let root = std::env::temp_dir().join(format!(
+            "openbot-native-front-{}",
+            URL_SAFE_NO_PAD.encode(rand::random::<[u8; 9]>())
+        ));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&root)
+            .unwrap();
+        let root = root.canonicalize().unwrap();
+        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let module = module_path!().split_once("::").unwrap().1;
+        let child = OwnedChild::launch(Launch {
+            executable: &std::env::current_exe().unwrap().canonicalize().unwrap(),
+            directory: &root,
+            args: &[
+                "--exact".into(),
+                format!("{module}::fixture_serves_a_page").into(),
+            ],
+            env: &[(PAGE_FIXTURE_PORT.into(), port.to_string().into())],
+            port,
+            health_path: "/health",
+            timeout: Duration::from_secs(10),
+            log: None,
+        })
+        .unwrap();
+        let child = Arc::new(Mutex::new(child));
+        let front = NativeOwnedFront::reserve().unwrap();
+        front
+            .attach(child.clone(), "fixture-install-token")
+            .unwrap();
+        let entry = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(front.issue_entry("/"))
+            .unwrap();
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(30))
+            .build()
+            .unwrap();
+        let entered = client.get(entry).send().unwrap();
+        assert_eq!(entered.status(), 303);
+        let session = entered
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .map(|value| {
+                value
+                    .to_str()
+                    .unwrap()
+                    .split(';')
+                    .next()
+                    .unwrap()
+                    .to_owned()
+            })
+            .find(|cookie| cookie.starts_with("openbot_native_"))
+            .unwrap();
+        let origin = front.origin().to_owned();
+
+        // An artifact's events socket, as the page opens it: the session's cookie and its Origin.
+        let mut socket =
+            std::net::TcpStream::connect(origin.trim_start_matches("http://")).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let key = STANDARD.encode(rand::random::<[u8; 16]>());
+        write!(
+            socket,
+            "GET /api/v2/organizations/default/artifacts/a1/events?client=web HTTP/1.1\r\nHost: {}\r\nOrigin: {origin}\r\nCookie: {session}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n",
+            origin.trim_start_matches("http://")
+        )
+        .unwrap();
+        let mut answer = [0; 1024];
+        let read = socket.read(&mut answer).unwrap_or(0);
+        let socket_status = String::from_utf8_lossy(&answer[..read])
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+
+        // A cookie the server sets reaches the window; the install's cookies never do.
+        let set = client
+            .get(format!("{origin}/api/set-cookie"))
+            .header(header::COOKIE, &session)
+            .send()
+            .unwrap();
+        let set_cookies: Vec<String> = set
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .map(|value| {
+                value
+                    .to_str()
+                    .unwrap()
+                    .split(';')
+                    .next()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        // And back: the server sees its own cookie, never the front's session or an install cookie.
+        let echoed = client
+            .get(format!("{origin}/api/echo-cookie"))
+            .header(
+                header::COOKIE,
+                format!("{session}; server_pref=blue; openbot_install=forged; openbot_install_entered=1"),
+            )
+            .send()
+            .unwrap()
+            .text()
+            .unwrap();
+        println!(
+            "native front: artifact events socket {socket_status:?}; server set {set_cookies:?}; server saw cookie {echoed:?}"
+        );
+        drop(socket);
+        front.detach();
+        child.lock().unwrap().stop().unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(socket_status, "HTTP/1.1 101 Switching Protocols");
+        assert_eq!(set_cookies, ["server_pref=blue"]);
+        assert_eq!(echoed, "server_pref=blue");
     }
 
     /// The artifacts host is a port of its own on 127.0.0.1, never the app's origin, and answers

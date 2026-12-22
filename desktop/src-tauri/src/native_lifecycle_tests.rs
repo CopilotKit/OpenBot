@@ -1195,15 +1195,14 @@ fn prove_native_terminal(
         computer_socket_refusal(origin, TERMINAL, Some(&foreign), Some(cookie)),
         403
     );
-    assert_eq!(
-        computer_socket_refusal(
-            origin,
-            &format!("{computer}/control"),
-            Some(origin),
-            Some(cookie)
-        ),
-        501
-    );
+    // A socket to an address that is not one: the front passes it on, as Regular's window reaches
+    // its server, and the server refuses it.
+    assert!((400..500).contains(&computer_socket_refusal(
+        origin,
+        &format!("{computer}/control"),
+        Some(origin),
+        Some(cookie)
+    )));
     let ask = |verb: &str, body: serde_json::Value| {
         let response = client
             .post(origin.join(&format!("{computer}/control/{verb}")).unwrap())
