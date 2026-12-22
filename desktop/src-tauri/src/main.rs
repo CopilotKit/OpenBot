@@ -107,6 +107,8 @@ mod native_operator_license_ipc_tests;
 mod native_parts_bin_tests;
 #[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
 mod native_preflight_tests;
+#[cfg(all(test, target_os = "macos", target_arch = "aarch64"))]
+mod scv1_licence_tests;
 #[cfg(test)]
 mod test_support;
 
