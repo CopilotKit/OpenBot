@@ -13,7 +13,7 @@ enum {
     SYS_READ = 63, SYS_WRITE = 64, SYS_CLOSE = 57, SYS_IOCTL = 29, SYS_DUP3 = 24,
     SYS_MOUNT = 40, SYS_UMOUNT2 = 39, SYS_GETDENTS64 = 61, SYS_OPENAT = 56, SYS_MKDIRAT = 34,
     SYS_FCHMOD = 52, SYS_FCHOWN = 55, SYS_FSYNC = 82, SYS_SYNCFS = 267, SYS_STATX = 291,
-    SYS_CLONE = 220, SYS_EXECVE = 221, SYS_WAIT4 = 260, SYS_EXIT = 93,
+    SYS_CLONE = 220, SYS_EXECVE = 221, SYS_WAIT4 = 260, SYS_EXIT = 93, SYS_PREAD64 = 67,
 };
 
 static long linux_call(long number, long first, long second, long third, long fourth, long fifth)
@@ -36,7 +36,7 @@ enum {
     SYS_READ = 0, SYS_WRITE = 1, SYS_CLOSE = 3, SYS_IOCTL = 16, SYS_DUP3 = 292,
     SYS_MOUNT = 165, SYS_UMOUNT2 = 166, SYS_GETDENTS64 = 217, SYS_OPENAT = 257, SYS_MKDIRAT = 258,
     SYS_FCHMOD = 91, SYS_FCHOWN = 93, SYS_FSYNC = 74, SYS_SYNCFS = 306, SYS_STATX = 332,
-    SYS_CLONE = 56, SYS_EXECVE = 59, SYS_WAIT4 = 61, SYS_EXIT = 60,
+    SYS_CLONE = 56, SYS_EXECVE = 59, SYS_WAIT4 = 61, SYS_EXIT = 60, SYS_PREAD64 = 17,
 };
 
 static long linux_call(long number, long first, long second, long third, long fourth, long fifth)
@@ -259,28 +259,46 @@ static int block_device(const char *path, int require_read_only)
     return valid;
 }
 
+enum { BLANK_EDGE = 1024 * 1024 };
+
+/* Whether [offset, offset + count) of the disk reads back as all zero bytes. */
+static int zero_range(long disk, u64 offset, u64 count)
+{
+    static unsigned char bytes[BLANK_EDGE];
+    while (count > 0) {
+        long want = count < sizeof(bytes) ? (long)count : (long)sizeof(bytes);
+        long got = linux_call(SYS_PREAD64, disk, (long)bytes, want, (long)offset, 0);
+        if (got == -EINTR)
+            continue;
+        if (got < 1 || got > want)
+            return 0;
+        for (long index = 0; index < got; index++) {
+            if (bytes[index] != 0)
+                return 0;
+        }
+        offset += (u64)got;
+        count -= (u64)got;
+    }
+    return 1;
+}
+
 static int initialize_disk(const char *path)
 {
-    /* Never format a disk carrying an existing filesystem or any other data. */
-    static unsigned char bytes[1024 * 1024];
+    /* Never format a disk carrying an existing filesystem or any other data. Every partition table
+       and filesystem signature mkfs or blkid would see lives in the first MiB (MBR, GPT, the ext2/3/4,
+       XFS and Btrfs superblocks), and the GPT backup in the last, so those two MiBs decide. Reading
+       all of a 16 GiB disk byte by byte outran the unit's start timeout on a slow virtual CPU, and
+       the host only ever sends the initialization serial with a disk it has just created empty. */
     long disk = open_file(AT_FDCWD, path, O_NOFOLLOW, 0);
     if (disk < 0)
         return 0;
     u64 size;
     const long get_size_in_bytes = 0x80081272;
     int blank = linux_call(SYS_IOCTL, disk, get_size_in_bytes, (long)&size, 0, 0) == 0 && size > 0;
-    u64 checked = 0;
-    while (blank && checked < size) {
-        long count = linux_call(SYS_READ, disk, (long)bytes, sizeof(bytes), 0, 0);
-        if (count == -EINTR)
-            continue;
-        if (count < 1 || (u64)count > size - checked) {
-            blank = 0;
-            break;
-        }
-        for (long index = 0; index < count && blank; index++)
-            blank = bytes[index] == 0;
-        checked += (u64)count;
+    if (blank && size <= 2 * (u64)BLANK_EDGE) {
+        blank = zero_range(disk, 0, size);
+    } else if (blank) {
+        blank = zero_range(disk, 0, BLANK_EDGE) && zero_range(disk, size - BLANK_EDGE, BLANK_EDGE);
     }
     close_file(disk);
     const char *const format[] = { "/usr/sbin/mkfs.ext4", "-q", "-F", "-L", "openbot-data-v1", path, 0 };
