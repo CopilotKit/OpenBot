@@ -185,7 +185,7 @@ export const ListApprovalsResponse = zod.object({
                       listApprovalsResponseApprovalsItemActionPolicySourceMin,
                     )
                     .describe(
-                      "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
+                      "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool), link (a web address that reached the conversation from fetched content rather than from the person) or skip_approvals (it ran without asking, because the person turned on Skip approvals).",
                     ),
                   reason: zod.string(),
                   kind: zod
@@ -425,7 +425,7 @@ export const DecideApprovalResponse = zod
               .string()
               .min(decideApprovalResponseActionPolicySourceMin)
               .describe(
-                "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
+                "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool), link (a web address that reached the conversation from fetched content rather than from the person) or skip_approvals (it ran without asking, because the person turned on Skip approvals).",
               ),
             reason: zod.string(),
             kind: zod
@@ -1788,7 +1788,7 @@ export const SetToolPermissionResponse = zod
   .describe("One app action a person set a permission for.");
 
 /**
- * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
+ * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say, and whether it skips approvals. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
  * @summary Read how a conversation asks
  */
 export const getApprovalModePathOrganizationIdMin = 1;
@@ -1834,8 +1834,287 @@ export const GetApprovalModeResponse = zod
       .describe(
         "True for the conversation of a task started from a check-in, where every change asks first whatever the person's rules say.",
       ),
+    skipApprovals: zod
+      .object({
+        on: zod
+          .boolean()
+          .describe(
+            "Whether it is in force now, after the organization's switch. In a conversation with several Bots, true when any of them skips.",
+          ),
+        setBy: zod
+          .union([
+            zod
+              .string()
+              .describe(
+                "Where Skip approvals was turned on. See ConversationSkipApprovals.",
+              ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            "Where it was turned on: conversation, or bot for the person's setting for the Bot. Null while it is off. An app reads a value it doesn't know as conversation.",
+          ),
+        available: zod
+          .boolean()
+          .describe("Whether the person may turn it on here."),
+        unavailableReason: zod
+          .union([
+            zod
+              .string()
+              .describe(
+                "Why Skip approvals can't be turned on. See ConversationSkipApprovals.",
+              ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            "Why it can't be turned on here: organization (an administrator turned it off, or hasn't turned it on), shared (a shared conversation) or task (a task started from a check-in). Null while it can. An app reads a value it doesn't know as organization.",
+          ),
+      })
+      .describe("Skip approvals in one of a person's conversations.")
+      .optional()
+      .describe(
+        "Whether the person's Bots run here without asking. Missing from a server without Skip approvals; an app then offers no choice of it.",
+      ),
   })
   .describe("How one conversation asks.");
+
+/**
+ * Say whether the person's Bots run without asking in one of their conversations, or null to follow what the person set for the Bot. While it is on, sending, posting, sharing and every other change goes ahead with no card and no safety check. Deleting, payments, sign-in details and security settings still ask, as do a tool set to always ask, a rule that asks, a kind the organization closed and a change OpenBot asks about every time. A blocked tool stays blocked. The subagents a Bot starts there follow it. It holds from the next step, one already running included. Turning it on where the organization turned it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals; a shared conversation, and a task started from a check-in, refuse it with 400. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.
+ * @summary Turn Skip approvals on or off for a conversation
+ */
+export const updateApprovalModePathOrganizationIdMin = 1;
+
+export const updateApprovalModePathPersonIdMin = 1;
+export const updateApprovalModePathPersonIdMax = 200;
+
+export const updateApprovalModePathPersonIdRegExp = new RegExp("\\S");
+export const updateApprovalModePathConversationIdMin = 1;
+export const updateApprovalModePathConversationIdMax = 200;
+
+export const updateApprovalModePathConversationIdRegExp = new RegExp("\\S");
+
+export const UpdateApprovalModeParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(updateApprovalModePathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(updateApprovalModePathPersonIdMin)
+    .max(updateApprovalModePathPersonIdMax)
+    .regex(updateApprovalModePathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+  conversationId: zod
+    .string()
+    .min(updateApprovalModePathConversationIdMin)
+    .max(updateApprovalModePathConversationIdMax)
+    .regex(updateApprovalModePathConversationIdRegExp)
+    .describe(
+      "The conversation, by the thread its messages are in: the threadId an approval's action names.",
+    ),
+});
+
+export const updateApprovalModeHeaderIdempotencyKeyMin = 1;
+export const updateApprovalModeHeaderIdempotencyKeyMax = 128;
+
+export const UpdateApprovalModeHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(updateApprovalModeHeaderIdempotencyKeyMin)
+    .max(updateApprovalModeHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const UpdateApprovalModeBody = zod.object({
+  skipApprovals: zod
+    .boolean()
+    .nullable()
+    .describe(
+      "True to run without asking in this conversation, false to ask here whatever the Bot's setting says, or null to follow the Bot's setting.",
+    ),
+});
+
+export const UpdateApprovalModeResponse = zod
+  .object({
+    asksEveryStep: zod
+      .boolean()
+      .describe(
+        "True for the conversation of a task started from a check-in, where every change asks first whatever the person's rules say.",
+      ),
+    skipApprovals: zod
+      .object({
+        on: zod
+          .boolean()
+          .describe(
+            "Whether it is in force now, after the organization's switch. In a conversation with several Bots, true when any of them skips.",
+          ),
+        setBy: zod
+          .union([
+            zod
+              .string()
+              .describe(
+                "Where Skip approvals was turned on. See ConversationSkipApprovals.",
+              ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            "Where it was turned on: conversation, or bot for the person's setting for the Bot. Null while it is off. An app reads a value it doesn't know as conversation.",
+          ),
+        available: zod
+          .boolean()
+          .describe("Whether the person may turn it on here."),
+        unavailableReason: zod
+          .union([
+            zod
+              .string()
+              .describe(
+                "Why Skip approvals can't be turned on. See ConversationSkipApprovals.",
+              ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            "Why it can't be turned on here: organization (an administrator turned it off, or hasn't turned it on), shared (a shared conversation) or task (a task started from a check-in). Null while it can. An app reads a value it doesn't know as organization.",
+          ),
+      })
+      .describe("Skip approvals in one of a person's conversations.")
+      .optional()
+      .describe(
+        "Whether the person's Bots run here without asking. Missing from a server without Skip approvals; an app then offers no choice of it.",
+      ),
+  })
+  .describe("How one conversation asks.");
+
+/**
+ * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting: somebody else who uses the same Bot has theirs. Only the person themselves may read it.
+ * @summary Read how a Bot asks a person
+ */
+export const getBotApprovalModePathOrganizationIdMin = 1;
+
+export const getBotApprovalModePathPersonIdMin = 1;
+export const getBotApprovalModePathPersonIdMax = 200;
+
+export const getBotApprovalModePathPersonIdRegExp = new RegExp("\\S");
+export const getBotApprovalModePathBotIdMin = 1;
+
+export const getBotApprovalModePathBotIdRegExp = new RegExp("\\S");
+
+export const GetBotApprovalModeParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(getBotApprovalModePathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(getBotApprovalModePathPersonIdMin)
+    .max(getBotApprovalModePathPersonIdMax)
+    .regex(getBotApprovalModePathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+  botId: zod
+    .string()
+    .min(getBotApprovalModePathBotIdMin)
+    .regex(getBotApprovalModePathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const GetBotApprovalModeResponse = zod
+  .object({
+    skipApprovals: zod
+      .boolean()
+      .describe(
+        "What the person chose for the Bot: true to run without asking in their own conversations with it. Kept while the organization has it off, when it does nothing.",
+      ),
+    available: zod
+      .boolean()
+      .describe(
+        "Whether the organization lets members skip approvals. False means the Bot asks, whatever skipApprovals says.",
+      ),
+  })
+  .describe("How one Bot asks one person.");
+
+/**
+ * Say whether one Bot runs without asking in the person's own conversations with it, as updateApprovalMode says for one conversation. A conversation with a choice of its own keeps it. It reaches only conversations the person has with the Bot in an OpenBot app: never a shared conversation, a routine, a proactive check, a task, a chat app such as Slack, or anybody else's work with the Bot. Turning it on where the organization turned it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.
+ * @summary Turn Skip approvals on or off for a Bot
+ */
+export const updateBotApprovalModePathOrganizationIdMin = 1;
+
+export const updateBotApprovalModePathPersonIdMin = 1;
+export const updateBotApprovalModePathPersonIdMax = 200;
+
+export const updateBotApprovalModePathPersonIdRegExp = new RegExp("\\S");
+export const updateBotApprovalModePathBotIdMin = 1;
+
+export const updateBotApprovalModePathBotIdRegExp = new RegExp("\\S");
+
+export const UpdateBotApprovalModeParams = zod.object({
+  organizationId: zod
+    .string()
+    .min(updateBotApprovalModePathOrganizationIdMin)
+    .describe(
+      "The organization, by its id or its slug. One the caller is not a member of answers as one that does not exist, `default` included.",
+    ),
+  personId: zod
+    .string()
+    .min(updateBotApprovalModePathPersonIdMin)
+    .max(updateBotApprovalModePathPersonIdMax)
+    .regex(updateBotApprovalModePathPersonIdRegExp)
+    .describe(
+      "The person: me for the caller, or a person's id. A person's own things (their instructions, preferences, API keys, sessions and linked accounts) answer only the person themselves, by either.",
+    ),
+  botId: zod
+    .string()
+    .min(updateBotApprovalModePathBotIdMin)
+    .regex(updateBotApprovalModePathBotIdRegExp)
+    .describe("The Bot's id."),
+});
+
+export const updateBotApprovalModeHeaderIdempotencyKeyMin = 1;
+export const updateBotApprovalModeHeaderIdempotencyKeyMax = 128;
+
+export const UpdateBotApprovalModeHeader = zod.object({
+  "Idempotency-Key": zod
+    .string()
+    .min(updateBotApprovalModeHeaderIdempotencyKeyMin)
+    .max(updateBotApprovalModeHeaderIdempotencyKeyMax)
+    .describe(
+      "Generated by the caller for each write it means to make once. Reuse the same key and the same request for 24 hours after an uncertain response; the same key with a different request is a conflict.",
+    ),
+});
+
+export const UpdateBotApprovalModeBody = zod.object({
+  skipApprovals: zod
+    .boolean()
+    .describe(
+      "True to run without asking in the person's own conversations with the Bot.",
+    ),
+});
+
+export const UpdateBotApprovalModeResponse = zod
+  .object({
+    skipApprovals: zod
+      .boolean()
+      .describe(
+        "What the person chose for the Bot: true to run without asking in their own conversations with it. Kept while the organization has it off, when it does nothing.",
+      ),
+    available: zod
+      .boolean()
+      .describe(
+        "Whether the organization lets members skip approvals. False means the Bot asks, whatever skipApprovals says.",
+      ),
+  })
+  .describe("How one Bot asks one person.");
 
 /**
  * Run one computer action a Bot called from the person's open conversation, through the same approval rules every other action goes through. The body names the Bot and carries the conversation with the unanswered call in it, or, where the deployment answer says computerStepsByReference, names only the run and the call: the server then reads the conversation from what it kept of that run as it ended, so a step in a long conversation sends a few hundred bytes, not the whole conversation, however often it is asked again. A step sent that way that the server kept nothing of (a run another server carried, or one that ended before it kept runs) is answered 409 with the code COMPUTER_STEP_CONVERSATION_NEEDED and nothing is done: send it again with the whole conversation. The answer says what came of it: done, with what the computer answered; waiting, when the person must approve it first, and then the decision runs it once and carries the conversation on; held, when the computer is held for a person, with what to tell them; or taken, when the server already ran, or is running, this step (the same tool call in the same conversation), so it is not run a second time, with the first run's result once it has one. Only computer tools may be called this way, and the call must match an unanswered one in the conversation. Only the person themselves may take a step.
@@ -2233,7 +2512,7 @@ export const ListConversationApprovalsResponse = zod.object({
                       listConversationApprovalsResponseApprovalsItemActionPolicySourceMin,
                     )
                     .describe(
-                      "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).",
+                      "Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool), link (a web address that reached the conversation from fetched content rather than from the person) or skip_approvals (it ran without asking, because the person turned on Skip approvals).",
                     ),
                   reason: zod.string(),
                   kind: zod

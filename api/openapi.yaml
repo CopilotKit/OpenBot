@@ -18042,7 +18042,7 @@ paths:
         - Approvals
       operationId: getApprovalMode
       summary: Read how a conversation asks
-      description: Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
+      description: Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say, and whether it skips approvals. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
       security:
         - webSession: []
         - appOAuth:
@@ -18071,6 +18071,165 @@ paths:
           $ref: '#/components/responses/ApprovalsOwnOnly'
         '404':
           $ref: '#/components/responses/OrganizationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Approvals
+      operationId: updateApprovalMode
+      summary: Turn Skip approvals on or off for a conversation
+      description: Say whether the person's Bots run without asking in one of their conversations, or null to follow what the person set for the Bot. While it is on, sending, posting, sharing and every other change goes ahead with no card and no safety check. Deleting, payments, sign-in details and security settings still ask, as do a tool set to always ask, a rule that asks, a kind the organization closed and a change OpenBot asks about every time. A blocked tool stays blocked. The subagents a Bot starts there follow it. It holds from the next step, one already running included. Turning it on where the organization turned it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals; a shared conversation, and a task started from a check-in, refuse it with 400. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.
+      security:
+        - webSession: []
+        - appOAuth:
+            - approvals:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateApprovalModeRequest'
+            examples:
+              turnOn:
+                value:
+                  skipApprovals: true
+              turnOff:
+                value:
+                  skipApprovals: false
+      responses:
+        '200':
+          description: How the conversation asks, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalMode'
+              examples:
+                skipping:
+                  $ref: '#/components/examples/ApprovalModeSkippingExample'
+        '400':
+          $ref: '#/components/responses/ApprovalRefused'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsForbidden'
+        '404':
+          $ref: '#/components/responses/ConversationNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+  /api/v2/organizations/{organizationId}/people/{personId}/bot-approval-modes/{botId}:
+    parameters:
+      - $ref: '#/components/parameters/OrganizationId'
+      - $ref: '#/components/parameters/PersonId'
+      - $ref: '#/components/parameters/BotId'
+    get:
+      tags:
+        - Approvals
+      operationId: getBotApprovalMode
+      summary: Read how a Bot asks a person
+      description: 'Say whether one Bot runs without asking in the person''s own conversations with it. It is the person''s own setting: somebody else who uses the same Bot has theirs. Only the person themselves may read it.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - approvals:read
+        - apiKey: []
+      responses:
+        '200':
+          description: How the Bot asks this person.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotApprovalMode'
+              examples:
+                asks:
+                  $ref: '#/components/examples/BotApprovalModeExample'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsOwnOnly'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+    patch:
+      tags:
+        - Approvals
+      operationId: updateBotApprovalMode
+      summary: Turn Skip approvals on or off for a Bot
+      description: 'Say whether one Bot runs without asking in the person''s own conversations with it, as updateApprovalMode says for one conversation. A conversation with a choice of its own keeps it. It reaches only conversations the person has with the Bot in an OpenBot app: never a shared conversation, a routine, a proactive check, a task, a chat app such as Slack, or anybody else''s work with the Bot. Turning it on where the organization turned it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.'
+      security:
+        - webSession: []
+        - appOAuth:
+            - approvals:write
+        - apiKey: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBotApprovalModeRequest'
+            examples:
+              turnOn:
+                value:
+                  skipApprovals: true
+              turnOff:
+                value:
+                  skipApprovals: false
+      responses:
+        '200':
+          description: How the Bot asks this person, as saved.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/PrivateNoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotApprovalMode'
+              examples:
+                asks:
+                  $ref: '#/components/examples/BotApprovalModeExample'
+        '400':
+          $ref: '#/components/responses/ApprovalRefused'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/ApprovalsForbidden'
+        '404':
+          $ref: '#/components/responses/BotNotFound'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -46328,7 +46487,7 @@ components:
         source:
           type: string
           minLength: 1
-          description: 'Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool) or link (a web address that reached the conversation from fetched content rather than from the person).'
+          description: 'Which layer decided: safety, team_rule, personal_rule, auto_review, default, person_declined, conversation, task, auto_mode (the safety check of auto mode), tool_permission (what the person or an administrator set for the tool), link (a web address that reached the conversation from fetched content rather than from the person) or skip_approvals (it ran without asking, because the person turned on Skip approvals).'
         reason:
           type: string
         kind:
@@ -55654,6 +55813,42 @@ components:
       properties:
         level:
           $ref: '#/components/schemas/ToolPermissionLevel'
+    SkipApprovalsSource:
+      type: string
+      description: Where Skip approvals was turned on. See ConversationSkipApprovals.
+      x-extensible-enum:
+        - conversation
+        - bot
+    SkipApprovalsUnavailableReason:
+      type: string
+      description: Why Skip approvals can't be turned on. See ConversationSkipApprovals.
+      x-extensible-enum:
+        - organization
+        - shared
+        - task
+    ConversationSkipApprovals:
+      type: object
+      description: Skip approvals in one of a person's conversations.
+      required:
+        - 'on'
+        - available
+      properties:
+        'on':
+          type: boolean
+          description: Whether it is in force now, after the organization's switch. In a conversation with several Bots, true when any of them skips.
+        setBy:
+          description: 'Where it was turned on: conversation, or bot for the person''s setting for the Bot. Null while it is off. An app reads a value it doesn''t know as conversation.'
+          oneOf:
+            - $ref: '#/components/schemas/SkipApprovalsSource'
+            - type: 'null'
+        available:
+          type: boolean
+          description: Whether the person may turn it on here.
+        unavailableReason:
+          description: 'Why it can''t be turned on here: organization (an administrator turned it off, or hasn''t turned it on), shared (a shared conversation) or task (a task started from a check-in). Null while it can. An app reads a value it doesn''t know as organization.'
+          oneOf:
+            - $ref: '#/components/schemas/SkipApprovalsUnavailableReason'
+            - type: 'null'
     ApprovalMode:
       type: object
       description: How one conversation asks.
@@ -55663,6 +55858,43 @@ components:
         asksEveryStep:
           type: boolean
           description: True for the conversation of a task started from a check-in, where every change asks first whatever the person's rules say.
+        skipApprovals:
+          description: Whether the person's Bots run here without asking. Missing from a server without Skip approvals; an app then offers no choice of it.
+          allOf:
+            - $ref: '#/components/schemas/ConversationSkipApprovals'
+    UpdateApprovalModeRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - skipApprovals
+      properties:
+        skipApprovals:
+          type:
+            - boolean
+            - 'null'
+          description: True to run without asking in this conversation, false to ask here whatever the Bot's setting says, or null to follow the Bot's setting.
+    BotApprovalMode:
+      type: object
+      description: How one Bot asks one person.
+      required:
+        - skipApprovals
+        - available
+      properties:
+        skipApprovals:
+          type: boolean
+          description: 'What the person chose for the Bot: true to run without asking in their own conversations with it. Kept while the organization has it off, when it does nothing.'
+        available:
+          type: boolean
+          description: Whether the organization lets members skip approvals. False means the Bot asks, whatever skipApprovals says.
+    UpdateBotApprovalModeRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - skipApprovals
+      properties:
+        skipApprovals:
+          type: boolean
+          description: True to run without asking in the person's own conversations with the Bot.
     ComputerStepConversation:
       type: object
       additionalProperties: false
@@ -55904,6 +56136,12 @@ components:
         autoModeAvailable:
           type: boolean
           description: Whether members may work in auto. False holds everybody to manual, whatever they or defaultMode chose. Missing from a server without approval modes.
+        skipApprovalsAvailable:
+          type: boolean
+          description: 'Whether members may turn on Skip approvals, for a conversation or a Bot: what the administrator set, else OpenBot''s own default: true for one person or a team, false for an organization on an enterprise plan. False stops it for everybody at once, where it is already on too. Missing from a server without Skip approvals.'
+        skipApprovalsAvailableSet:
+          type: boolean
+          description: Whether an administrator set skipApprovalsAvailable. False means it is OpenBot's own default, which a later release may change.
     UpdateApprovalSettingsRequest:
       type: object
       additionalProperties: false
@@ -55926,6 +56164,11 @@ components:
             - type: 'null'
         autoModeAvailable:
           type: boolean
+        skipApprovalsAvailable:
+          type:
+            - boolean
+            - 'null'
+          description: Whether members may turn on Skip approvals, or null to go back to OpenBot's own default.
     OrganizationToolPermission:
       type: object
       description: One app action an administrator set a permission for, for everybody.
@@ -77597,7 +77840,7 @@ components:
                 requestId: req_example
                 traceId: trace_example
     ApprovalsForbidden:
-      description: The caller asked about somebody else's, or an administrator hasn't turned Custom rules on for them, which saving a rule or a preference of their own needs, or they chose auto mode where an administrator turned it off for the organization (capability autoMode).
+      description: The caller asked about somebody else's, or an administrator hasn't turned Custom rules on for them, which saving a rule or a preference of their own needs, or they chose auto mode or Skip approvals where the organization has it off (capability autoMode or skipApprovals).
       headers:
         X-Request-Id:
           $ref: '#/components/headers/RequestId'
@@ -77641,6 +77884,18 @@ components:
                 requestId: req_example
                 traceId: trace_example
                 capability: autoMode
+            skipApprovals:
+              value:
+                type: https://open.bot/errors/capability-required
+                title: An admin hasn't turned this on for you.
+                status: 403
+                detail: Your organization has Skip approvals turned off, so your Bots ask you.
+                code: CAPABILITY_REQUIRED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
+                capability: skipApprovals
     ApprovalNotFound:
       description: The person has no such approval, or the organization does not exist.
       headers:
@@ -87372,6 +87627,25 @@ components:
       summary: An ordinary conversation.
       value:
         asksEveryStep: false
+        skipApprovals:
+          'on': false
+          setBy: null
+          available: true
+          unavailableReason: null
+    ApprovalModeSkippingExample:
+      summary: A conversation where the person turned on Skip approvals.
+      value:
+        asksEveryStep: false
+        skipApprovals:
+          'on': true
+          setBy: conversation
+          available: true
+          unavailableReason: null
+    BotApprovalModeExample:
+      summary: A Bot that asks, in an organization that allows skipping.
+      value:
+        skipApprovals: false
+        available: true
     ComputerStepDoneExample:
       summary: The step ran.
       value:
@@ -87417,6 +87691,8 @@ components:
         defaultMode: auto
         defaultModeSet: false
         autoModeAvailable: true
+        skipApprovalsAvailable: true
+        skipApprovalsAvailableSet: false
     OrganizationToolPermissionPageExample:
       summary: One action blocked for everybody.
       value:

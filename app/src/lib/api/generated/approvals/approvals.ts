@@ -29,11 +29,14 @@ import type {
   ApprovalRuleNotFoundResponse,
   ApprovalsForbiddenResponse,
   ApprovalsOwnOnlyResponse,
+  BotApprovalMode,
+  BotNotFoundResponse,
   ComputerStepConflictResponse,
   ComputerStepOutcome,
   ComputerStepRequest,
   ConversationGrantNotFoundResponse,
   ConversationGrantPage,
+  ConversationNotFoundResponse,
   CreatePersonApprovalRuleHeaders,
   DecideApprovalHeaders,
   DecideApprovalRequest,
@@ -65,8 +68,12 @@ import type {
   ToolPermissionPage,
   UnauthenticatedResponse,
   UnexpectedErrorResponse,
+  UpdateApprovalModeHeaders,
+  UpdateApprovalModeRequest,
   UpdateApprovalPreferencesHeaders,
   UpdateApprovalPreferencesRequest,
+  UpdateBotApprovalModeHeaders,
+  UpdateBotApprovalModeRequest,
   UpdatePersonApprovalRuleHeaders,
 } from "../model";
 
@@ -3274,7 +3281,7 @@ export const getGetApprovalModeUrl = (
 };
 
 /**
- * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
+ * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say, and whether it skips approvals. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
  * @summary Read how a conversation asks
  */
 export const getApprovalMode = async (
@@ -3389,7 +3396,7 @@ export type GetApprovalModeQueryError =
   | UnexpectedErrorResponse;
 
 /**
- * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
+ * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say, and whether it skips approvals. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
  * @summary Read how a conversation asks
  */
 export function useGetApprovalMode<
@@ -3433,7 +3440,7 @@ export function useGetApprovalMode<
   >;
 };
 /**
- * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
+ * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say, and whether it skips approvals. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
  * @summary Read how a conversation asks
  */
 export function useGetApprovalMode<
@@ -3477,7 +3484,7 @@ export function useGetApprovalMode<
   >;
 };
 /**
- * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
+ * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say, and whether it skips approvals. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
  * @summary Read how a conversation asks
  */
 export function useGetApprovalMode<
@@ -3513,7 +3520,7 @@ export function useGetApprovalMode<
   >;
 };
 /**
- * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
+ * Say whether one of the person's conversations asks before every step, which the conversation of a task started from a check-in does, whatever the person's rules say, and whether it skips approvals. A client asks before it sends a Bot's look at a page straight to the computer. Anybody else's conversation, and one that does not exist, reads as one that does not. Only the person themselves may ask.
  * @summary Read how a conversation asks
  */
 export function useGetApprovalMode<
@@ -3569,6 +3576,609 @@ export function useGetApprovalMode<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getUpdateApprovalModeUrl = (
+  organizationId: string,
+  personId: string,
+  conversationId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/approval-modes/${encodeURIComponent(String(conversationId))}`;
+};
+
+/**
+ * Say whether the person's Bots run without asking in one of their conversations, or null to follow what the person set for the Bot. While it is on, sending, posting, sharing and every other change goes ahead with no card and no safety check. Deleting, payments, sign-in details and security settings still ask, as do a tool set to always ask, a rule that asks, a kind the organization closed and a change OpenBot asks about every time. A blocked tool stays blocked. The subagents a Bot starts there follow it. It holds from the next step, one already running included. Turning it on where the organization turned it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals; a shared conversation, and a task started from a check-in, refuse it with 400. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.
+ * @summary Turn Skip approvals on or off for a conversation
+ */
+export const updateApprovalMode = async (
+  organizationId: string,
+  personId: string,
+  conversationId: string,
+  updateApprovalModeRequest: UpdateApprovalModeRequest,
+  headers: UpdateApprovalModeHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<ApprovalMode> => {
+  return apiRequest<ApprovalMode>(
+    getUpdateApprovalModeUrl(organizationId, personId, conversationId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(updateApprovalModeRequest),
+    },
+  );
+};
+
+export const getUpdateApprovalModeMutationKey = () =>
+  ["updateApprovalMode"] as const;
+
+export const getUpdateApprovalModeMutationOptions = <
+  TError =
+    | ApprovalRefusedResponse
+    | UnauthenticatedResponse
+    | ApprovalsForbiddenResponse
+    | ConversationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateApprovalMode>>,
+    TError,
+    UpdateApprovalModeMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateApprovalMode>>,
+  TError,
+  UpdateApprovalModeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateApprovalModeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateApprovalMode>>,
+    UpdateApprovalModeMutationVariables
+  > = (props) => {
+    const { organizationId, personId, conversationId, data, headers } =
+      props ?? {};
+
+    return updateApprovalMode(
+      organizationId,
+      personId,
+      conversationId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateApprovalModeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateApprovalMode>>
+>;
+export type UpdateApprovalModeMutationBody = UpdateApprovalModeRequest;
+export type UpdateApprovalModeMutationError =
+  | ApprovalRefusedResponse
+  | UnauthenticatedResponse
+  | ApprovalsForbiddenResponse
+  | ConversationNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateApprovalModeMutationVariables = {
+  organizationId: string;
+  personId: string;
+  conversationId: string;
+  data: UpdateApprovalModeRequest;
+  headers: UpdateApprovalModeHeaders;
+};
+
+/**
+ * Say whether the person's Bots run without asking in one of their conversations, or null to follow what the person set for the Bot. While it is on, sending, posting, sharing and every other change goes ahead with no card and no safety check. Deleting, payments, sign-in details and security settings still ask, as do a tool set to always ask, a rule that asks, a kind the organization closed and a change OpenBot asks about every time. A blocked tool stays blocked. The subagents a Bot starts there follow it. It holds from the next step, one already running included. Turning it on where the organization turned it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals; a shared conversation, and a task started from a check-in, refuse it with 400. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.
+ * @summary Turn Skip approvals on or off for a conversation
+ */
+export const useUpdateApprovalMode = <
+  TError =
+    | ApprovalRefusedResponse
+    | UnauthenticatedResponse
+    | ApprovalsForbiddenResponse
+    | ConversationNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateApprovalMode>>,
+      TError,
+      UpdateApprovalModeMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateApprovalMode>>,
+  TError,
+  UpdateApprovalModeMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUpdateApprovalModeMutationOptions(options),
+    queryClient,
+  );
+};
+export const getGetBotApprovalModeUrl = (
+  organizationId: string,
+  personId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/bot-approval-modes/${encodeURIComponent(String(botId))}`;
+};
+
+/**
+ * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting: somebody else who uses the same Bot has theirs. Only the person themselves may read it.
+ * @summary Read how a Bot asks a person
+ */
+export const getBotApprovalMode = async (
+  organizationId: string,
+  personId: string,
+  botId: string,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotApprovalMode> => {
+  return apiRequest<BotApprovalMode>(
+    getGetBotApprovalModeUrl(organizationId, personId, botId),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetBotApprovalModeQueryKey = (
+  organizationId: string,
+  personId: string,
+  botId: string,
+) => {
+  const queryKey = [
+    `/api/v2/organizations/${organizationId}/people/${personId}/bot-approval-modes/${botId}`,
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBotApprovalMode>>,
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse
+  >;
+};
+
+export const getGetBotApprovalModeQueryOptions = <
+  TData = Awaited<ReturnType<typeof getBotApprovalMode>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotApprovalMode>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetBotApprovalModeQueryKey(organizationId, personId, botId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getBotApprovalMode>>
+  > = ({ signal }) =>
+    getBotApprovalMode(organizationId, personId, botId, {
+      signal,
+      ...requestOptions,
+    });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      organizationId !== null &&
+      organizationId !== undefined &&
+      personId !== null &&
+      personId !== undefined &&
+      botId !== null &&
+      botId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getBotApprovalMode>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotApprovalMode>>,
+      TError
+    >;
+  };
+};
+
+export type GetBotApprovalModeQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getBotApprovalMode>>
+>;
+export type GetBotApprovalModeQueryError =
+  | InvalidRequestResponse
+  | UnauthenticatedResponse
+  | ApprovalsOwnOnlyResponse
+  | BotNotFoundResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+
+/**
+ * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting: somebody else who uses the same Bot has theirs. Only the person themselves may read it.
+ * @summary Read how a Bot asks a person
+ */
+export function useGetBotApprovalMode<
+  TData = Awaited<ReturnType<typeof getBotApprovalMode>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  botId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotApprovalMode>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBotApprovalMode>>,
+          TError,
+          Awaited<ReturnType<typeof getBotApprovalMode>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotApprovalMode>>,
+    TError
+  >;
+};
+/**
+ * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting: somebody else who uses the same Bot has theirs. Only the person themselves may read it.
+ * @summary Read how a Bot asks a person
+ */
+export function useGetBotApprovalMode<
+  TData = Awaited<ReturnType<typeof getBotApprovalMode>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotApprovalMode>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBotApprovalMode>>,
+          TError,
+          Awaited<ReturnType<typeof getBotApprovalMode>>
+        >,
+        "initialData"
+      >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotApprovalMode>>,
+    TError
+  >;
+};
+/**
+ * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting: somebody else who uses the same Bot has theirs. Only the person themselves may read it.
+ * @summary Read how a Bot asks a person
+ */
+export function useGetBotApprovalMode<
+  TData = Awaited<ReturnType<typeof getBotApprovalMode>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotApprovalMode>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotApprovalMode>>,
+    TError
+  >;
+};
+/**
+ * Say whether one Bot runs without asking in the person's own conversations with it. It is the person's own setting: somebody else who uses the same Bot has theirs. Only the person themselves may read it.
+ * @summary Read how a Bot asks a person
+ */
+export function useGetBotApprovalMode<
+  TData = Awaited<ReturnType<typeof getBotApprovalMode>>,
+  TError =
+    | InvalidRequestResponse
+    | UnauthenticatedResponse
+    | ApprovalsOwnOnlyResponse
+    | BotNotFoundResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+>(
+  organizationId: string,
+  personId: string,
+  botId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getBotApprovalMode>>,
+        TError,
+        TData
+      >
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<
+    QueryKey,
+    Awaited<ReturnType<typeof getBotApprovalMode>>,
+    TError
+  >;
+} {
+  const queryOptions = getGetBotApprovalModeQueryOptions(
+    organizationId,
+    personId,
+    botId,
+    options,
+  );
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<
+    TData,
+    TError
+  > & {
+    queryKey: DataTag<
+      QueryKey,
+      Awaited<ReturnType<typeof getBotApprovalMode>>,
+      TError
+    >;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getUpdateBotApprovalModeUrl = (
+  organizationId: string,
+  personId: string,
+  botId: string,
+) => {
+  return `/api/v2/organizations/${encodeURIComponent(String(organizationId))}/people/${encodeURIComponent(String(personId))}/bot-approval-modes/${encodeURIComponent(String(botId))}`;
+};
+
+/**
+ * Say whether one Bot runs without asking in the person's own conversations with it, as updateApprovalMode says for one conversation. A conversation with a choice of its own keeps it. It reaches only conversations the person has with the Bot in an OpenBot app: never a shared conversation, a routine, a proactive check, a task, a chat app such as Slack, or anybody else's work with the Bot. Turning it on where the organization turned it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.
+ * @summary Turn Skip approvals on or off for a Bot
+ */
+export const updateBotApprovalMode = async (
+  organizationId: string,
+  personId: string,
+  botId: string,
+  updateBotApprovalModeRequest: UpdateBotApprovalModeRequest,
+  headers: UpdateBotApprovalModeHeaders,
+  options?: Parameters<typeof apiRequest>[1],
+): Promise<BotApprovalMode> => {
+  return apiRequest<BotApprovalMode>(
+    getUpdateBotApprovalModeUrl(organizationId, personId, botId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: getHeaders(
+        { "Content-Type": "application/json" },
+        headers,
+        options?.headers,
+      ),
+      body: JSON.stringify(updateBotApprovalModeRequest),
+    },
+  );
+};
+
+export const getUpdateBotApprovalModeMutationKey = () =>
+  ["updateBotApprovalMode"] as const;
+
+export const getUpdateBotApprovalModeMutationOptions = <
+  TError =
+    | ApprovalRefusedResponse
+    | UnauthenticatedResponse
+    | ApprovalsForbiddenResponse
+    | BotNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateBotApprovalMode>>,
+    TError,
+    UpdateBotApprovalModeMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiRequest>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateBotApprovalMode>>,
+  TError,
+  UpdateBotApprovalModeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateBotApprovalModeMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateBotApprovalMode>>,
+    UpdateBotApprovalModeMutationVariables
+  > = (props) => {
+    const { organizationId, personId, botId, data, headers } = props ?? {};
+
+    return updateBotApprovalMode(
+      organizationId,
+      personId,
+      botId,
+      data,
+      headers,
+      requestOptions,
+    );
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateBotApprovalModeMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateBotApprovalMode>>
+>;
+export type UpdateBotApprovalModeMutationBody = UpdateBotApprovalModeRequest;
+export type UpdateBotApprovalModeMutationError =
+  | ApprovalRefusedResponse
+  | UnauthenticatedResponse
+  | ApprovalsForbiddenResponse
+  | BotNotFoundResponse
+  | IdempotencyConflictResponse
+  | TooManyRequestsResponse
+  | ServerErrorResponse
+  | UnexpectedErrorResponse;
+export type UpdateBotApprovalModeMutationVariables = {
+  organizationId: string;
+  personId: string;
+  botId: string;
+  data: UpdateBotApprovalModeRequest;
+  headers: UpdateBotApprovalModeHeaders;
+};
+
+/**
+ * Say whether one Bot runs without asking in the person's own conversations with it, as updateApprovalMode says for one conversation. A conversation with a choice of its own keeps it. It reaches only conversations the person has with the Bot in an OpenBot app: never a shared conversation, a routine, a proactive check, a task, a chat app such as Slack, or anybody else's work with the Bot. Turning it on where the organization turned it off is refused with 403 CAPABILITY_REQUIRED, capability skipApprovals. Turning it off always works. Recorded on the audit trail. Only the person themselves may change it.
+ * @summary Turn Skip approvals on or off for a Bot
+ */
+export const useUpdateBotApprovalMode = <
+  TError =
+    | ApprovalRefusedResponse
+    | UnauthenticatedResponse
+    | ApprovalsForbiddenResponse
+    | BotNotFoundResponse
+    | IdempotencyConflictResponse
+    | TooManyRequestsResponse
+    | ServerErrorResponse
+    | UnexpectedErrorResponse,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateBotApprovalMode>>,
+      TError,
+      UpdateBotApprovalModeMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiRequest>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateBotApprovalMode>>,
+  TError,
+  UpdateBotApprovalModeMutationVariables,
+  TContext
+> => {
+  return useMutation(
+    getUpdateBotApprovalModeMutationOptions(options),
+    queryClient,
+  );
+};
 export const getRunComputerStepUrl = (
   organizationId: string,
   personId: string,

@@ -30,6 +30,8 @@ export const getGetApprovalSettingsResponseMock = (): ApprovalSettings => ({
   defaultMode: "auto",
   defaultModeSet: false,
   autoModeAvailable: true,
+  skipApprovalsAvailable: true,
+  skipApprovalsAvailableSet: false,
 });
 
 export const getUpdateApprovalSettingsResponseMock = (): ApprovalSettings => ({
@@ -40,6 +42,8 @@ export const getUpdateApprovalSettingsResponseMock = (): ApprovalSettings => ({
   defaultMode: "auto",
   defaultModeSet: false,
   autoModeAvailable: true,
+  skipApprovalsAvailable: true,
+  skipApprovalsAvailableSet: false,
 });
 
 export const getListOrganizationToolPermissionsResponseMock =

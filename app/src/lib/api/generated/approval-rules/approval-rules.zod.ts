@@ -103,6 +103,18 @@ export const GetApprovalSettingsResponse = zod
       .describe(
         "Whether members may work in auto. False holds everybody to manual, whatever they or defaultMode chose. Missing from a server without approval modes.",
       ),
+    skipApprovalsAvailable: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether members may turn on Skip approvals, for a conversation or a Bot: what the administrator set, else OpenBot's own default: true for one person or a team, false for an organization on an enterprise plan. False stops it for everybody at once, where it is already on too. Missing from a server without Skip approvals.",
+      ),
+    skipApprovalsAvailableSet: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an administrator set skipApprovalsAvailable. False means it is OpenBot's own default, which a later release may change.",
+      ),
   })
   .describe("What the organization decides about asking, for everybody.");
 
@@ -207,6 +219,12 @@ export const UpdateApprovalSettingsBody = zod.object({
       "The mode for members who haven't chosen one, or null to go back to OpenBot's own default.",
     ),
   autoModeAvailable: zod.boolean().optional(),
+  skipApprovalsAvailable: zod
+    .boolean()
+    .nullish()
+    .describe(
+      "Whether members may turn on Skip approvals, or null to go back to OpenBot's own default.",
+    ),
 });
 
 export const UpdateApprovalSettingsResponse = zod
@@ -293,6 +311,18 @@ export const UpdateApprovalSettingsResponse = zod
       .optional()
       .describe(
         "Whether members may work in auto. False holds everybody to manual, whatever they or defaultMode chose. Missing from a server without approval modes.",
+      ),
+    skipApprovalsAvailable: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether members may turn on Skip approvals, for a conversation or a Bot: what the administrator set, else OpenBot's own default: true for one person or a team, false for an organization on an enterprise plan. False stops it for everybody at once, where it is already on too. Missing from a server without Skip approvals.",
+      ),
+    skipApprovalsAvailableSet: zod
+      .boolean()
+      .optional()
+      .describe(
+        "Whether an administrator set skipApprovalsAvailable. False means it is OpenBot's own default, which a later release may change.",
       ),
   })
   .describe("What the organization decides about asking, for everybody.");
