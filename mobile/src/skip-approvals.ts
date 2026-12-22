@@ -1,7 +1,7 @@
 /**
  * Skip approvals in one of the person's conversations: whether their Bots act there without asking, and the change of
  * it (getApprovalMode, updateApprovalMode). The server says whether it may be on at all: never in a shared
- * conversation or a task from proactivity, nor where an admin turned it off.
+ * conversation or a task from proactivity, nor where the organization has it off.
  *
  * The screen says what the server last said and never what was only asked for: a conversation must not read as asking
  * again while a Bot there still acts without it. The read is under `approvals`, so it is read again when the person
