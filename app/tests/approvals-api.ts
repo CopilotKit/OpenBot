@@ -50,6 +50,88 @@ export const conversationGrantPath = (id: string) =>
 export const approvalModePath = (threadId: string) =>
   `${ME}/approval-modes/${segment(threadId)}`;
 
+/** Whether one Bot skips approvals in the person's own conversations with it. */
+export const botApprovalModePath = (botId: string) =>
+  `${ME}/bot-approval-modes/${segment(botId)}`;
+
+/**
+ * Skip approvals as the server keeps it, for a test that turns it on and off: the organization's
+ * switch, the person's choice for each Bot, and for each conversation, which wins over its Bot's.
+ */
+export class SkipApprovalsServer {
+  /** The organization's switch. Undefined is a server without Skip approvals. */
+  available: boolean | undefined = true;
+  bots = new Map<string, boolean>();
+  conversations = new Map<string, boolean>();
+  /** Every change asked for, in order. */
+  written: { path: string; skipApprovals: unknown }[] = [];
+  /** The next change is refused with this sentence, when set. */
+  refuse: string | null = null;
+
+  constructor(
+    /** The Bot each conversation is with, by its thread. */
+    private readonly botOf: (threadId: string) => string | undefined,
+  ) {}
+
+  /** What the organization's approval settings say about it. */
+  team() {
+    return this.available === undefined
+      ? {}
+      : {
+          skipApprovalsAvailable: this.available,
+          skipApprovalsAvailableSet: false,
+        };
+  }
+
+  private conversation(threadId: string) {
+    const own = this.conversations.get(threadId);
+    const bot = this.bots.get(this.botOf(threadId) ?? "") === true;
+    const on = this.available === true && (own ?? bot);
+    return {
+      asksEveryStep: false,
+      ...(this.available === undefined
+        ? {}
+        : {
+            skipApprovals: {
+              on,
+              setBy: on ? (own === undefined ? "bot" : "conversation") : null,
+              available: this.available,
+              unavailableReason: this.available ? null : "organization",
+            },
+          }),
+    };
+  }
+
+  /** The answer to a read or a change of either, or undefined when the request is neither. */
+  answer(method: string, input: unknown, sent?: string | null) {
+    const path = pathOf(input);
+    const [, kind, encoded] =
+      /\/people\/me\/(approval-modes|bot-approval-modes)\/([^/]+)$/.exec(
+        path,
+      ) ?? [];
+    if (!kind || encoded === undefined) return undefined;
+    const id = decodeURIComponent(encoded);
+    const ofBot = kind === "bot-approval-modes";
+    // A server without it has no such routes, but for the conversation's read, which is older.
+    if (this.available === undefined && (ofBot || method !== "GET"))
+      return problemResponse(404, "Not found.");
+    if (method === "PATCH") {
+      const { skipApprovals } = JSON.parse(sent ?? "{}");
+      this.written.push({ path, skipApprovals });
+      if (this.refuse) return problemResponse(400, this.refuse);
+      const kept = ofBot ? this.bots : this.conversations;
+      if (skipApprovals === null) kept.delete(id);
+      else kept.set(id, skipApprovals === true);
+    }
+    return ofBot
+      ? served(contract.GetBotApprovalModeResponse, {
+          skipApprovals: this.bots.get(id) === true,
+          available: this.available === true,
+        })
+      : served(contract.GetApprovalModeResponse, this.conversation(id));
+  }
+}
+
 /** The inbox a test describes: the screens' one object, any part of which it may leave out. */
 export type TestInbox = {
   enabled?: boolean;

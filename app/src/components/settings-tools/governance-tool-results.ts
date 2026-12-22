@@ -63,7 +63,11 @@ export type ApprovalRulesResult = {
     defaultMode: "manual" | "auto" | null;
     /** Whether members may use Auto. Null from a server without approval modes. */
     autoModeAvailable: boolean | null;
+    /** Whether members may skip approvals. Null from a server without it. */
+    skipApprovalsAvailable: boolean | null;
   } | null;
+  /** Whether approvals are skipped in this conversation. Null when the result doesn't say. */
+  skipping: boolean | null;
   /**
    * What the person set for single app actions (list_tool_permissions), or the one set
    * (set_tool_permission). Empty from an older server.
@@ -507,8 +511,17 @@ function approvalRulesOf(parsed: Loose): ApprovalRulesResult {
             typeof settings.autoModeAvailable === "boolean"
               ? settings.autoModeAvailable
               : null,
+          skipApprovalsAvailable:
+            typeof settings.skipApprovalsAvailable === "boolean"
+              ? settings.skipApprovalsAvailable
+              : null,
         }
       : null,
+    skipping:
+      isObject(parsed.skipApprovals) &&
+      typeof parsed.skipApprovals.on === "boolean"
+        ? parsed.skipApprovals.on
+        : null,
     toolPermissions: rows(parsed.toolPermissions, (row) =>
       typeof row.tool === "string"
         ? {

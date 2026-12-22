@@ -147,6 +147,42 @@ export function TeamApprovalSettings() {
                   </ItemActions>
                 </Item>
                 <Separator />
+                {settings.skipApprovalsAvailable === undefined ? null : (
+                  <>
+                    <Item size="sm">
+                      <ItemContent>
+                        <ItemTitle id="skip-approvals-available-title">
+                          Let members use Skip approvals
+                        </ItemTitle>
+                        <ItemDescription
+                          className="line-clamp-none"
+                          id="skip-approvals-available-description"
+                        >
+                          For one conversation or one Bot, Bots send, post,
+                          share, and change things without asking, and nothing
+                          checks them first. Deleting, paying, sign-in details,
+                          and security settings still ask. Turning this off
+                          stops it everywhere right away.
+                          {settings.skipApprovalsAvailableSet === false
+                            ? " Until you choose, it's OpenBot's default for your plan: on, or off on an enterprise plan."
+                            : ""}
+                        </ItemDescription>
+                      </ItemContent>
+                      <ItemActions>
+                        <Switch
+                          aria-describedby="skip-approvals-available-description"
+                          aria-labelledby="skip-approvals-available-title"
+                          checked={settings.skipApprovalsAvailable}
+                          disabled={team.isPending}
+                          onCheckedChange={(skipApprovalsAvailable) =>
+                            team.mutate({ skipApprovalsAvailable })
+                          }
+                        />
+                      </ItemActions>
+                    </Item>
+                    <Separator />
+                  </>
+                )}
                 <Item size="sm">
                   <ItemContent>
                     <ItemTitle>Default mode for members</ItemTitle>

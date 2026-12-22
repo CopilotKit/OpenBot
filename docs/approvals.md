@@ -24,8 +24,9 @@ up follows your settings like any other change.
 
 A task started from something proactivity found asks before every change, whatever the above says.
 
-Around these sit two settings of your own: your [approval mode](#approval-mode-manual-or-auto),
-which decides who gives the go-ahead for what would ask, and [what you set for one
+Around these sit three settings of your own: your [approval mode](#approval-mode-manual-or-auto),
+which decides who gives the go-ahead for what would ask, [Skip approvals](#skip-approvals), which
+lets one conversation or one Bot go on without asking, and [what you set for one
 action](#one-action-at-a-time), which holds for every one of your Bots.
 
 ## Approval mode: Manual or Auto
@@ -60,6 +61,58 @@ admin turned Auto off, and choosing Auto is refused.
 
 A Bot can read and change these for you: `update_my_settings` (`approvals.mode`) for your own mode,
 and, for an admin, `manage_approval_rules` with `settings` (`defaultMode`, `autoModeAvailable`).
+
+## Skip approvals
+
+**Skip approvals** lets your Bots work without stopping to ask you, in one conversation or for one
+Bot. Bots send, post, share and change things without asking, and nothing checks them first, so use
+it for work you would have allowed anyway.
+
+**For one conversation:** open the shield menu in the message box, beside the model, and choose
+**Skip approvals**. You can choose it before the first message too. The same menu goes back to your
+own approval mode.
+
+**For one Bot:** open the Bot, then **Approvals**, and turn on **Skip approvals**. It holds in your
+own conversations with that Bot, and nobody else's. What you choose in a conversation wins over the
+Bot's setting there.
+
+**While it is on, the conversation says so.** A line above the message box says **Skip approvals is
+on**, with **Turn off**. The line can't be hidden. Turning it off there turns it off for that
+conversation, from the Bot's next action.
+
+**What still asks you:**
+
+- deleting, and paying;
+- passwords, sign-in details and security settings;
+- an action you or an admin set to **Always ask**, a rule that asks, and a kind an admin closed;
+- what Auto-review flags, where your organization requires Auto-review;
+- OpenBot's own changes that ask every time, such as a Bot admin change.
+
+An action set to **Blocked** stays blocked. Commands on your own computer keep their own setting,
+**Commands on your computer**.
+
+**Where it applies:**
+
+| Where | What happens |
+| --- | --- |
+| The agents and your own Bots a Bot hands work to in that conversation | They skip approvals too. |
+| Work handed to another person's Bot | Asks. |
+| A shared conversation | Asks. It can't be turned on there. |
+| Routines, goals, and tasks from proactivity | Ask as before. |
+| Slack, Teams and text messages | Ask as before. |
+
+**You can ask a Bot for it:** "skip approvals in this conversation". The Bot can't take that from
+your words alone. It shows one card, with before and after, and it is on once you allow it. Turning
+it on closes the approval cards already waiting that it covers, and the Bot tries those steps again.
+A Bot uses `manage_approval_rules` (`skip_approvals`) for this, and never in a routine.
+
+**Admins** turn it off for everybody with **Let members use Skip approvals** in **Admin →
+Approvals**. It stops everywhere right away, also where it is on. Until an admin chooses, it is
+available to one person and to teams, and off on an enterprise plan. A Bot changes it for an admin
+with `manage_approval_rules` and `settings` (`skipApprovalsAvailable`).
+
+The audit trail shows each action run this way as **Allowed: approvals were skipped**, with who
+turned it on and whether it was for the conversation or the Bot.
 
 ## One action at a time
 
@@ -97,8 +150,8 @@ after on a card first. For an admin, `scope: "organization"` lists and sets them
 always asks on a card first.
 
 On the audit trail, a decision made this way says so: **Allowed by auto mode**, **Held back by auto
-mode**, **Always allowed for this action**, **Blocked for this action**, or **Asked a person first:
-set to always ask**.
+mode**, **Always allowed for this action**, **Blocked for this action**, **Asked a person first:
+set to always ask**, or **Allowed: approvals were skipped**.
 
 ## Answering a card
 

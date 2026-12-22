@@ -41,3 +41,14 @@ export const MODE_LABELS = {
   manual: "Manual",
   auto: "Auto",
 } as const;
+
+/**
+ * The third choice, for one conversation or one Bot: Bots there act without asking. Named in
+ * OpenBot's own word, approvals, as Claude Cowork's "Skip all approvals" is; without "all", because
+ * some things still ask.
+ */
+export const SKIP_APPROVALS_TITLE = "Skip approvals";
+
+/** What still asks while approvals are skipped (the server's rule, in one line). */
+export const SKIP_APPROVALS_STILL_ASKS =
+  "Deleting, paying, sign-in details, security settings, and anything set to always ask still ask you.";
