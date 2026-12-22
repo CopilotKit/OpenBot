@@ -24,7 +24,7 @@ export interface Licence {
    * @nullable
    */
   warnFrom?: string | null;
-  /** Whether this licence requires OpenBot to report to OpenBot by CopilotKit (check-ins, health, usage and token counts, and bug reports, never conversations or files), so none of it can be turned off. True on a trial. */
+  /** Whether this licence requires OpenBot to report to OpenBot by CopilotKit (check-ins, health, usage and token counts, and bug reports, never conversations or files), so none of it can be turned off. True on a trial, and once that trial becomes a paid licence, until OpenBot next starts. */
   sharingRequired: boolean;
   /** Whether requestLicenceExtension takes a request here. True on a trial and on a paid licence, before and after it ends. */
   canRequestMoreTime: boolean;
