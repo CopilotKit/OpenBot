@@ -1,6 +1,9 @@
 # UI review and Biome checks for OpenBot
 
-Draft for review · Web app (`app/src`) · Based on `017906b68`
+Web app (`app/src`) · Based on `017906b68`
+
+The review guide and pilot are implemented. Findings and promotion decisions are recorded in the
+pilot report. [Review guide](../docs/ui-review.md) · [Pilot report](ui-lint-pilot-results.md)
 
 ## Decision
 

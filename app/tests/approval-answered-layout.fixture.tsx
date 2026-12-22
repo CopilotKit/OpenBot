@@ -19,27 +19,34 @@ setCurrentOrganization("default");
  * across a reload, as the server does.
  */
 
+type Scenario = { label: string; messages: Message[] };
+
 function Page() {
-  const [messages, setMessages] = useState<Message[] | null>(null);
+  const [scenarios, setScenarios] = useState<Scenario[]>([]);
   useEffect(() => {
     void fetch("/conversation.json")
       .then((answer) => answer.json())
-      .then((loaded: Message[]) => setMessages(loaded));
+      .then((loaded: Scenario[]) => setScenarios(loaded));
   }, []);
   return (
     <main className="bg-background text-foreground">
       <QueryClientProvider client={queryClient}>
         <CopilotKitProvider runtimeUrl="/api/copilotkit">
           <ComputerTools />
-          <section aria-label="Conversation" className="flex flex-col">
-            {messages ? (
+          {scenarios.map(({ label, messages }) => (
+            <section
+              key={label}
+              aria-label={label}
+              className="flex min-w-0 flex-col"
+            >
+              {scenarios.length > 1 ? <h2>{label}</h2> : null}
               <ChatTranscript
                 busy={false}
                 messages={messages}
                 restoring={false}
               />
-            ) : null}
-          </section>
+            </section>
+          ))}
         </CopilotKitProvider>
       </QueryClientProvider>
     </main>
