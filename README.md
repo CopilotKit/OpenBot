@@ -113,7 +113,7 @@ Computer execution is pluggable: use the default Kubernetes setup or connect a c
 | Where you run it | CopilotKit Intelligence license |
 | --- | --- |
 | **Your laptop, for personal use and experimentation** | Requires a free local Intelligence license. Desktop setup handles this for you. |
-| **Kubernetes evaluation** | Requires a free Intelligence trial license. [Request a trial](https://dashboard.operations.copilotkit.ai/early-access/openbot?platform=business&ref=github&utm_source=github&utm_medium=readme&utm_campaign=openbot-early-access). |
+| **Kubernetes evaluation** | Requires a free Intelligence trial license, which lasts 30 days. [Get a trial key](https://open.bot/resources/enterprise-agent-guide) by following the install guide. |
 | **Kubernetes / production** | Requires a production Intelligence license beyond evaluation. OpenBot for Business includes Intelligence for use with OpenBot. [Plans and pricing](https://open.bot/pricing). |
 
 **Fully local is an option.** Run OpenBot, Intelligence, and a compatible model locally. A cloud model or connected online app still sends requests to that service. Initial downloads, account sign-in, and local license renewal need internet access.
@@ -129,7 +129,7 @@ Deploy OpenBot on **AWS EKS, Azure AKS, Google GKE, or your own Kubernetes clust
 | **`openbot-bundle`** | OpenBot and CopilotKit Intelligence together, on one PostgreSQL server. Nobody signs in to Intelligence: the chart makes OpenBot's organization, project and key in it. The quickest way to try OpenBot on a cluster, and the evaluation below. |
 | **`openbot`** | OpenBot alone, pointed at an Intelligence that already runs, managed or self-hosted: its two addresses in `config.intelligence.apiUrl` and `config.intelligence.gatewayWsUrl`, and a project key. |
 
-For a first evaluation, you need a cluster with a **default StorageClass**, `kubectl`, Helm, a **trial or production license**, and a model key. The install requests about 3.15 vCPU while it runs, plus about 0.4 vCPU while its install Jobs run; on EKS that is three t3.large nodes, not two. The commands below use an OpenAI key. For Anthropic, a model router, your own database, or OpenBot against an Intelligence you already run, use the Helm guide that comes with each chart (`helm show readme` on the chart).
+For a first evaluation, you need a cluster with a **default StorageClass**, `kubectl`, Helm, a **trial or production license** (the [install guide](https://open.bot/resources/enterprise-agent-guide), Step 3, gets you a 30-day trial key on the spot), and a model key. The install requests about 3.15 vCPU while it runs, plus about 0.4 vCPU while its install Jobs run; on EKS that is three t3.large nodes, not two. The commands below use an OpenAI key. For Anthropic, a model router, your own database, or OpenBot against an Intelligence you already run, use the Helm guide that comes with each chart (`helm show readme` on the chart).
 
 > **Setting up with an AI assistant?** Give it this README and the Helm guide (`helm show readme` on the chart below). The guide covers cloud-specific values, storage, secrets, sign-in, networking, upgrades, and troubleshooting. Use the evaluation below only through a local port-forward; configure sign-in and TLS before sharing a deployment.
 
@@ -158,7 +158,7 @@ For a first evaluation, you need a cluster with a **default StorageClass**, `kub
 
    On arm64 nodes, add `--set intelligence.embeddings.enabled=false`. The OpenBot image runs on amd64 and arm64, but the embeddings server Intelligence runs for Memory is amd64 only. Without it, Memory recalls by keyword.
 
-   From the release after v1.1.2, the chart also installs CopilotKit's management agent into `openbot-system`, which connects a team-licensed install to CopilotKit by default (see [CopilotKit management](#copilotkit-management-on-by-default)). To leave it out, add `--set openbot.management.enabled=false`.
+   From the release after v1.1.2, the chart also installs CopilotKit's management agent into `openbot-system`, which connects a team-licensed install to CopilotKit by default (see [CopilotKit management](#copilotkit-management-on-by-default)). On a trial license it stays on. With a paid license, add `--set openbot.management.enabled=false` to leave it out.
 
 3. **Open your evaluation.**
 
@@ -179,9 +179,11 @@ For a team deployment, follow the Helm guide (`helm show readme` on the chart) t
 
 From the release after v1.1.2, both charts install a management agent into the namespace `openbot-system` (`management.enabled`). With a team licence, the OpenBot server asks to connect the install to CopilotKit's management service by itself. On a server that asks for approval, an admin of the licence's organization approves it once at CopilotKit's approval page (Admin → Managed updates shows the code); 1.2.16 and earlier connect with the licence alone. It never connects on OpenBot Desktop, on the personal edition, on OpenBot Cloud, or without a team licence.
 
-- **What it sends.** A heartbeat every minute over mutual TLS: OpenBot's version, chart and image digests, the last database migration, pod readiness counts, and upgrade state. No conversations, messages, files, prompts, names, secrets or logs.
+- **What it sends.** The license key itself (it names the organization and a contact email) and the install's host name and address, to connect. Then a check-in every minute: versions, which parts are running and healthy, and upgrade state. And the results of commands CopilotKit sends. Never conversations, files, prompts or secrets.
+- **What a trial also sends.** Health metrics, and usage as counts only: people, organizations, Bots and runs, and tokens per organization id, provider and model. A paid install sends these only if you also install the separate agent for managed upgrades.
+- **Bug reports are separate.** When a person presses Report a bug, CopilotKit gets what they wrote and any files they chose to attach.
 - **What it does.** It can restart a workload and write a support bundle to a volume in your cluster, on commands CopilotKit signs. It upgrades nothing until you set managed upgrades up, and then only in a maintenance window, after a verified backup.
-- **How to turn it off.** Set `management.enabled=false` (`openbot.management.enabled=false` on `openbot-bundle`), or have an admin press Disconnect on Admin → Managed updates. Connect there turns it back on.
+- **How to turn it off.** On a trial license you can't: a trial always shares all of the above. With a paid license, set `management.enabled=false` (`openbot.management.enabled=false` on `openbot-bundle`), or have an admin press Disconnect on Admin → Managed updates. Connect there turns it back on.
 
 [CopilotKit management on Kubernetes](docs/managed-upgrades.md) lists every field that leaves your cluster and how to set up managed upgrades.
 

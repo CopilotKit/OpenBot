@@ -207,8 +207,14 @@ What the cluster needs first:
 - For `openbot-bundle`, a CopilotKit license for its self-hosted Intelligence. They run,
   themselves:
 
-  npx --yes copilotkit@latest login
+  npx --yes copilotkit@latest login --mode openbot
   npx --yes copilotkit@latest license --print
+
+  An organization with no plan gets a 30-day trial key there, once. If their terminal can't reach
+  CopilotKit, Step 3 of https://open.bot/resources/enterprise-agent-guide.md gets the key in a
+  browser. Before they sign in, show them that page's "What a trial shares with CopilotKit": a
+  trial always reports its health and usage counts, never conversations, files, prompts or
+  secrets, and only a paid license can turn that off.
 
   For `openbot` on managed Intelligence, the runtime key instead, which they print themselves with
   `npx --yes copilotkit@latest project select` after the login. The license is then optional.
