@@ -10,6 +10,7 @@ import {
   PAGE_LIBRARY_SOURCES,
 } from "@openbot/shared/bot-page-sources";
 import { type ComponentProps, createContext, useContext, useMemo } from "react";
+import { FRAME_FOCUS_SCRIPT } from "@/lib/frame-focus";
 import { parseHTMLDocument } from "@/lib/trusted-types";
 import {
   cssWithoutOutsideLoads,
@@ -49,6 +50,9 @@ import {
  * a stylesheet stays only from the CDNs above. Nothing in it can run code that would make a call:
  * no `on…` handler, no `javascript:` link, no frame or plug-in inside it, no `<base>` to move its
  * addresses elsewhere. (`innerHTML` runs no `<script>`.)
+ *
+ * THEN THE FOCUS RULE (`frame-focus.ts`), before any script of the page: it takes the keyboard only
+ * when the person gives it, so it can't take the cursor out of the message box.
  *
  * NO SHOW IMAGE HERE. A button inside the frame would be the Bot's own page: its script can press
  * it, or call whatever the button calls, so it can't stand for the person's click. Claude's frames
@@ -119,7 +123,8 @@ function serialize(page: Document): string {
 }
 
 /**
- * The whole interface's markup as its frame draws it: the policy first in its head. The head is
+ * The whole interface's markup as its frame draws it: the policy first in its head, then the focus
+ * rule. The head is
  * written with no attributes, since the sandbox library finds where to put its own script by the
  * text `<head>`.
  */
@@ -135,7 +140,9 @@ export function framedMarkup(
   const policy = page.createElement("meta");
   policy.httpEquiv = "Content-Security-Policy";
   policy.content = framePolicy(origins, libraries);
-  page.head.prepend(policy);
+  const focus = page.createElement("script");
+  focus.textContent = FRAME_FOCUS_SCRIPT;
+  page.head.prepend(policy, focus);
   return serialize(page);
 }
 
