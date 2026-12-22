@@ -162,7 +162,7 @@ export function WorkspacePreview({
                 </ul>
               ) : (
                 <EmptyConnection icon={IconApps}>
-                  Your first connector
+                  First connector
                 </EmptyConnection>
               )}
             </div>
