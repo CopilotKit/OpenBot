@@ -121,8 +121,7 @@ use openbot_desktop_lib::{
     provider, pull_metrics, quiet, recorder_external, recorder_host, recorder_install,
     security_floor,
     setup_cause::SetupCause,
-    stack, superseded_images, telemetry, tray, troubleshooting, uninstall, update_ready, upgrade,
-    windows as win,
+    stack, telemetry, tray, troubleshooting, uninstall, update_ready, upgrade, windows as win,
 };
 
 const QUIT_CLEANUP_NOTICE_FILE: &str = ".openbot-quit-cleanup-notice";
@@ -652,6 +651,15 @@ async fn wake_engine(app: tauri::AppHandle, root: String) -> Result<(), Problem>
     if native_preflight(&app, Some(&stack::root_from(&root)))?.is_some() {
         return Ok(());
     }
+    #[cfg(openbot_native)]
+    return Err(regular_removed());
+    #[cfg(not(openbot_native))]
+    wake_regular_engine(app, root).await
+}
+
+/// [`wake_engine`] for a Regular installation (scv1).
+#[cfg(not(openbot_native))]
+async fn wake_regular_engine(app: tauri::AppHandle, root: String) -> Result<(), Problem> {
     let root = stack::root_from(&root);
     let shell_app = app.clone();
     let up = tauri::async_runtime::spawn_blocking(move || {
@@ -700,6 +708,7 @@ running OpenBot leaves this session holding them, and the window's Retry then sk
 if they ran: the back end's check said "docker_unavailable" at once, and only Quit and a relaunch
 started the machine. Docker Desktop quit under a running OpenBot is the same.
 */
+#[cfg(not(openbot_native))]
 fn own_containers_up(shell: &Shell, answers: impl FnOnce(&engine::Address) -> bool) -> bool {
     let held = shell
         .containers
@@ -713,6 +722,7 @@ fn own_containers_up(shell: &Shell, answers: impl FnOnce(&engine::Address) -> bo
 /// The engine woken, then healed, then OpenBot's own machine made ready for the back end, in that
 /// order: the machine has to be up before it can be prepared, and the window asks the CLI to set up,
 /// update or start the back end only after all three.
+#[cfg(not(openbot_native))]
 async fn engine_then_machine(
     wake: impl AsyncFnOnce() -> Result<(), Problem>,
     heal: impl AsyncFnOnce() -> Result<(), Problem>,
@@ -734,6 +744,7 @@ whatever runs in it: run only at Start, after the back end had started, it stopp
 cluster on a live Windows run, and OpenBot then couldn't reach its backend. Anything else the
 machine needs before the back end goes after the network, which it may need.
 */
+#[cfg(not(openbot_native))]
 async fn machine_before_back_end<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     saved: Option<engine::Engine>,
@@ -884,6 +895,7 @@ said it couldn't run on this computer, with no way on. Now the machine is made a
 setup's own engine step, with setup's rows. Never on a Mac, where the installation may have run on
 a rootful machine of the person's.
 */
+#[cfg(not(openbot_native))]
 fn our_machine_is_gone(
     saved: Option<engine::Engine>,
     own_machine_only: bool,
@@ -901,6 +913,7 @@ The back end's own check reaches the engine through that API and says only "dock
 and setup then waited on it. Setup and Start heal it in their own check (`engine_new_enough`); this
 is the same for a relaunch, and for Retry after it, which runs this again. Said on the machine's row.
 */
+#[cfg(not(openbot_native))]
 async fn heal_installation_engine<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     saved: Option<engine::Engine>,
@@ -1774,6 +1787,15 @@ fn pass_the_launch_on(identifier: &str) {
 /// nothing was waiting for it.
 #[tauri::command]
 fn allow_pause_podman() -> bool {
+    // A native build pauses no Podman: nothing ever waits for this.
+    #[cfg(openbot_native)]
+    return false;
+    #[cfg(not(openbot_native))]
+    allow_pause_regular_podman()
+}
+
+#[cfg(not(openbot_native))]
+fn allow_pause_regular_podman() -> bool {
     let waiting = own_machine::allow_pause();
     log::info!(
         "[engine] the go-ahead to pause the person's Podman{}",
@@ -1914,6 +1936,15 @@ fn on_podman_at_stop(shell: &Shell, root: &Path) -> bool {
 /// False when nothing was waiting for it.
 #[tauri::command]
 fn allow_podman_install() -> bool {
+    // A native build installs no Podman: nothing ever waits for this.
+    #[cfg(openbot_native)]
+    return false;
+    #[cfg(not(openbot_native))]
+    allow_regular_podman_install()
+}
+
+#[cfg(not(openbot_native))]
+fn allow_regular_podman_install() -> bool {
     let waiting = install::allow_podman_install();
     log::info!(
         "[install] go-ahead (Continue or Try again) to install Podman{}",
@@ -2091,6 +2122,17 @@ fn native_host<R: tauri::Runtime>(
         Ok(host) => Ok(host.as_ref()),
         Err(problem) => Err(problem.clone()),
     }
+}
+
+/**
+What a native build (`cfg(openbot_native)`, see `build.rs`) answers where Regular (scv1) would
+start, install or update: OpenBot Self-Contained replaced it. Such a build reaches scv1's code only
+through the move from it (`desktop_scv1_move`). Its parts policy always yields a native host, so
+this is never reached in practice.
+*/
+#[cfg(openbot_native)]
+fn regular_removed() -> Problem {
+    Problem::refusal("This OpenBot runs OpenBot Self-Contained only.")
 }
 
 /// Whether this build runs the legacy container engine. A native build has its own stop
@@ -2626,11 +2668,13 @@ fn require_update_root(shell: &Shell, root: &Path) -> Result<(), Problem> {
 /// Said while an upgrade the app stopped part way waits for its previous version to go back, on
 /// the screen a failed Start leaves, whose Retry runs Start again: `upgrade_due` sends it to
 /// `upgrade_and_start`, which puts the previous version back first.
+#[cfg(not(openbot_native))]
 const UPGRADE_INTERRUPTED: &str =
     "OpenBot's last update did not finish. Choose Retry to put the previous version back.";
 
 /// The same, on the installation screen a failed Install or Repair leaves, whose button installs
 /// again, which puts the previous version back first (`put_back_interrupted_upgrade`).
+#[cfg(not(openbot_native))]
 const UPGRADE_INTERRUPTED_INSTALL: &str =
     "OpenBot's last update did not finish. Choose Retry installation to put the previous version back.";
 
@@ -2811,6 +2855,19 @@ impl upgrade::Steps for DesktopSteps {
 /// it is.
 #[tauri::command]
 async fn upgrade_due(root: String) -> Option<upgrade::Move> {
+    // A native build updates its own parts (`native_lifecycle`), never Regular's release.
+    #[cfg(openbot_native)]
+    {
+        let _ = root;
+        None
+    }
+    #[cfg(not(openbot_native))]
+    regular_upgrade_due(root)
+}
+
+/// [`upgrade_due`] of a Regular installation (scv1).
+#[cfg(not(openbot_native))]
+fn regular_upgrade_due(root: String) -> Option<upgrade::Move> {
     let root = stack::root_from(&root);
     let own = upgrade::own();
     if upgrade::interrupted(&root) {
@@ -2836,6 +2893,25 @@ async fn upgrade_and_start(
     harness: Option<harness::HarnessChoice>,
 ) -> Result<upgrade::Outcome, Problem> {
     desktop_connected::local_only(&app)?;
+    #[cfg(openbot_native)]
+    {
+        let _ = (root, api_url, gateway_ws_url, model, harness);
+        Err(regular_removed())
+    }
+    #[cfg(not(openbot_native))]
+    upgrade_regular_and_start(app, root, api_url, gateway_ws_url, model, harness).await
+}
+
+/// [`upgrade_and_start`] of a Regular installation (scv1).
+#[cfg(not(openbot_native))]
+async fn upgrade_regular_and_start(
+    app: tauri::AppHandle,
+    root: String,
+    api_url: String,
+    gateway_ws_url: String,
+    model: ChosenModel,
+    harness: Option<harness::HarnessChoice>,
+) -> Result<upgrade::Outcome, Problem> {
     let asked = std::time::Instant::now();
     log::info!("[update] asked to update the installation in {root} and start it");
     let selected = stack::root_from(&root);
@@ -2868,6 +2944,7 @@ async fn upgrade_and_start(
     ran
 }
 
+#[cfg(not(openbot_native))]
 async fn upgrade_and_start_now(
     app: tauri::AppHandle,
     root: String,
@@ -3102,6 +3179,7 @@ async fn upgrade_and_start_now(
 
 /// Put back an upgrade the app stopped part way, before Install changes anything. No start: Install
 /// goes on to prepare the version that is back.
+#[cfg(not(openbot_native))]
 async fn put_back_interrupted_upgrade(app: &tauri::AppHandle, root: &Path) -> Result<(), Problem> {
     if !upgrade::interrupted(root) {
         return Ok(());
@@ -4824,6 +4902,16 @@ async fn prepare_engine(app: tauri::AppHandle) -> Result<EngineProbe, Problem> {
     if let Some(preflight) = native_preflight(&app, None)? {
         return Ok(EngineProbe::Native(preflight));
     }
+    #[cfg(openbot_native)]
+    return Err(regular_removed());
+    #[cfg(not(openbot_native))]
+    prepare_regular_engine(&app).await
+}
+
+/// Regular's engine (scv1), made ready for its install. Not in a native build.
+#[cfg(not(openbot_native))]
+async fn prepare_regular_engine(app: &tauri::AppHandle) -> Result<EngineProbe, Problem> {
+    let app = app.clone();
     let asked = std::time::Instant::now();
     let saved = {
         let shell = app.state::<Shell>();
@@ -4850,6 +4938,19 @@ fn start_early_downloads<R: tauri::Runtime>(
     {
         return Ok(());
     }
+    // A native build downloads its parts in Prepare (`native_lifecycle`), never Regular's images.
+    #[cfg(openbot_native)]
+    return Err(regular_removed());
+    #[cfg(not(openbot_native))]
+    {
+        start_regular_downloads(app, root);
+        Ok(())
+    }
+}
+
+/// Regular's early downloads (scv1): its engine and images.
+#[cfg(not(openbot_native))]
+fn start_regular_downloads<R: tauri::Runtime>(app: tauri::AppHandle<R>, root: String) {
     let telemetry_app = app.clone();
     early_downloads::start(
         stack::root_from(&root),
@@ -4862,12 +4963,15 @@ fn start_early_downloads<R: tauri::Runtime>(
             }),
         },
     );
-    Ok(())
 }
 
-/// Where the early downloads are now, for a window that opens after they started.
+/// Where the early downloads are now, for a window that opens after they started. A native build
+/// has none.
 #[tauri::command]
 fn early_downloads_now() -> early_downloads::Summary {
+    #[cfg(openbot_native)]
+    return early_downloads::Summary::default();
+    #[cfg(not(openbot_native))]
     early_downloads::summary()
 }
 
@@ -4880,6 +4984,9 @@ async fn early_downloads_measured<R: tauri::Runtime>(
     if native_preflight(&app, None)?.is_some() {
         return Ok(early_downloads::Summary::default());
     }
+    #[cfg(openbot_native)]
+    return Ok(early_downloads::Summary::default());
+    #[cfg(not(openbot_native))]
     Ok(tauri::async_runtime::spawn_blocking(|| {
         early_downloads::measured(std::time::Duration::from_secs(30))
     })
@@ -4898,6 +5005,16 @@ machine's drive again every few seconds and send `setup:downloads`.
 #[tauri::command]
 async fn move_engine_here(app: tauri::AppHandle) -> Result<(), Problem> {
     desktop_connected::local_only(&app)?;
+    // A native build runs no Podman machine to move.
+    #[cfg(openbot_native)]
+    return Err(regular_removed());
+    #[cfg(not(openbot_native))]
+    move_regular_engine_here().await
+}
+
+/// [`move_engine_here`] for Regular's Podman machine (scv1).
+#[cfg(not(openbot_native))]
+async fn move_regular_engine_here() -> Result<(), Problem> {
     if !cfg!(target_os = "windows") {
         return Err(Problem::plain("OpenBot moves its storage only on Windows."));
     }
@@ -4958,6 +5075,7 @@ async fn move_engine_here(app: tauri::AppHandle) -> Result<(), Problem> {
 }
 
 /// `result` of the step `step` of the engine move, said in the log.
+#[cfg(not(openbot_native))]
 fn logged_move_step(step: &str, result: Result<(), String>) -> Result<(), String> {
     match &result {
         Ok(()) => log::info!("[engine move] {step}: done"),
@@ -4973,6 +5091,7 @@ A machine that did not stop is not moved, so it still runs where it was. A faile
 the machine again where it was, and the result is the move's error, with the start's error after it
 when the start fails too. After a good move, the result is the start's.
 */
+#[cfg(not(openbot_native))]
 fn move_steps(
     stop: impl FnOnce() -> Result<(), String>,
     shutdown_and_move: impl FnOnce() -> Result<(), String>,
@@ -4992,6 +5111,7 @@ fn move_steps(
 
 /// The window's sentence when the engine move fails. `to` is the drive the disk was moving to, and
 /// `now_on` the drive it is on after the failure.
+#[cfg(not(openbot_native))]
 fn move_engine_failed_line(to: Option<&str>, now_on: Option<&str>) -> String {
     match (to, now_on) {
         (Some(to), Some(now_on)) if to == now_on => {
@@ -5015,6 +5135,20 @@ const HOLDING_FOR_ROOM: &str =
 /// Complete all local software acquisition before either authentication screen is available.
 #[tauri::command]
 async fn prepare_installation(
+    app: tauri::AppHandle,
+    root: String,
+    harness: Option<harness::HarnessChoice>,
+) -> Result<Option<harness::HarnessChoice>, Problem> {
+    #[cfg(openbot_native)]
+    return prepare_installation_for(&app, &root, harness, |_| async { Err(regular_removed()) })
+        .await;
+    #[cfg(not(openbot_native))]
+    prepare_regular_installation(app, root, harness).await
+}
+
+/// Regular's install (scv1). Not in a native build.
+#[cfg(not(openbot_native))]
+async fn prepare_regular_installation(
     app: tauri::AppHandle,
     root: String,
     harness: Option<harness::HarnessChoice>,
@@ -6483,6 +6617,25 @@ async fn start_stack<R: tauri::Runtime>(
         )))]
         return Err(native_lifecycle::enrollment_blocker(host, &root));
     }
+    #[cfg(openbot_native)]
+    {
+        let _ = (api_url, gateway_ws_url);
+        Err(regular_removed())
+    }
+    #[cfg(not(openbot_native))]
+    start_regular(app, root, api_url, gateway_ws_url, model, harness).await
+}
+
+/// Regular's Start (scv1): Docker or Podman Compose. Not in a native build (`regular_removed`).
+#[cfg(not(openbot_native))]
+async fn start_regular<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    root: String,
+    api_url: String,
+    gateway_ws_url: String,
+    model: ChosenModel,
+    harness: Option<harness::HarnessChoice>,
+) -> Result<(), Problem> {
     let asked = std::time::Instant::now();
     // The choices, never the values: which provider and how, not the key or the address.
     log::info!(
@@ -6515,6 +6668,7 @@ async fn start_stack<R: tauri::Runtime>(
     started
 }
 
+#[cfg(not(openbot_native))]
 async fn start_stack_now<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     root: String,
@@ -6563,6 +6717,7 @@ In the background, on its own thread: nothing waits on it and nothing is said ab
 that cannot go yet stays for the next Start. On the engine this Start ran on, which is the one the
 installation's images are in.
 */
+#[cfg(not(openbot_native))]
 fn remove_superseded_images<R: tauri::Runtime>(app: &tauri::AppHandle<R>, root: &Path) {
     let Some(address) = app
         .state::<Shell>()
@@ -6577,7 +6732,7 @@ fn remove_superseded_images<R: tauri::Runtime>(app: &tauri::AppHandle<R>, root: 
     };
     let root = root.to_path_buf();
     std::thread::spawn(move || {
-        superseded_images::remove(&address, &root);
+        openbot_desktop_lib::superseded_images::remove(&address, &root);
     });
 }
 
@@ -14424,6 +14579,13 @@ async fn local_eval_room() -> Option<local_eval::Shortfall> {
 /// it isn't a Podman machine on a Mac, or a bigger one isn't the answer.
 #[tauri::command]
 async fn podman_machine_plan(short: machine_size::Short) -> Option<machine_size::Plan> {
+    // A native build runs no Podman machine to resize.
+    #[cfg(openbot_native)]
+    {
+        let _ = short;
+        None
+    }
+    #[cfg(not(openbot_native))]
     tauri::async_runtime::spawn_blocking(move || machine_size::plan_here(&short))
         .await
         .ok()
@@ -14446,6 +14608,21 @@ struct ResizeStopped {
 /// A failure is said plainly; Podman's own words are in the log.
 #[tauri::command]
 async fn resize_podman_machine(cpus: u64, memory_mib: u64) -> Result<(), ResizeStopped> {
+    // A native build runs no Podman machine to resize.
+    #[cfg(openbot_native)]
+    {
+        let _ = (cpus, memory_mib);
+        Err(ResizeStopped {
+            said: regular_removed().said,
+            resized: false,
+        })
+    }
+    #[cfg(not(openbot_native))]
+    resize_regular_podman_machine(cpus, memory_mib).await
+}
+
+#[cfg(not(openbot_native))]
+async fn resize_regular_podman_machine(cpus: u64, memory_mib: u64) -> Result<(), ResizeStopped> {
     let resized = tauri::async_runtime::spawn_blocking(move || {
         machine_size::resize_here(machine_size::Size { cpus, memory_mib })
     })

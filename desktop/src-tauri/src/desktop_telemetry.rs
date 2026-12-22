@@ -303,6 +303,7 @@ fn context(version: &str) -> Option<telemetry::Context> {
 /// was handed the identity as it stood; a link that changes it reaches the runtime at the next
 /// Start. The handshake yields to required CLI work and is bounded by the CLI's own budget (two
 /// calls of eight seconds each, plus termination grace), so it holds nothing up after it either.
+#[cfg(not(openbot_native))]
 pub fn link_account_after_start<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let app = app.clone();
     spawn_link(move || link_account_background(&app));
@@ -635,6 +636,7 @@ pub fn record<R: tauri::Runtime>(app: &tauri::AppHandle<R>, event: telemetry::Ev
 
 /// OpenBot started on this computer: `activated` as ever, then, the one time it is kept,
 /// `setup_finished` `this_computer` (`Telemetry::record_activated`).
+#[cfg(not(openbot_native))]
 pub fn activated<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     saved_then_sent(app, |emitter| emitter.record_activated());
 }
@@ -1653,6 +1655,7 @@ pub fn observe_launch<R: tauri::Runtime>(app: &tauri::AppHandle<R>, installed: O
 
 /// The installation is on this app's release, moved there or already there
 /// (`Telemetry::installation_settled`).
+#[cfg(not(openbot_native))]
 pub fn installation_settled<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if let Some(state) = app.try_state::<DesktopTelemetry>() {
         state.emitter.installation_settled();
@@ -1663,6 +1666,7 @@ pub fn installation_settled<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 /// (`upgrade::Ran::Kept` and `Back`, and an upgrade the app stopped part way put back).
 /// `failed_step` is the step of the move that failed (`upgrade::Ran::failed_step`), `None` for one
 /// the app stopped part way; `container`, for a move that failed at its start, the most telling.
+#[cfg(not(openbot_native))]
 pub fn update_restored<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     from: &str,
@@ -1687,6 +1691,7 @@ pub fn update_restored<R: tauri::Runtime>(
 
 /// A Start's move from release `from` to `to` failed after `took`, and `from` could not be put back
 /// (`upgrade::Ran::Stuck`).
+#[cfg(not(openbot_native))]
 pub fn update_not_restored<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     from: &str,
