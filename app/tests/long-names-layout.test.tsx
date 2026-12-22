@@ -5,7 +5,7 @@ import type { Browser, BrowserType, Page } from "playwright-core";
 import { compile } from "tailwindcss";
 import type { Bot, Team } from "@/lib/api/generated/model";
 import type { ApprovalRuleTranslation } from "@/lib/approval-rules/translate";
-import { ME_PATH, meResponse } from "./accounts-api";
+import { answerAccountMenu, ME_PATH, meResponse } from "./accounts-api";
 import {
   DEPLOYMENT_PATH,
   deploymentResponse,
@@ -18,11 +18,11 @@ import {
   appAccessRequestsResponse,
 } from "./bot-grants-api";
 import { answerBotsList, BOTS_PATH, botResponse } from "./bots-api";
+import { browserBuild } from "./browser-bundle";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { marksPlugin } from "./marks-plugin";
 import { still } from "./page-still";
 import { test } from "./renderer-crash";
-import { browserBuild } from "./browser-bundle";
 
 /**
  * A name a person chose, as long as OpenBot lets it be, in a header or a select, in a real browser:
@@ -239,7 +239,8 @@ function answer(method: string, url: URL, body: string): Response | undefined {
   }
   return (
     approvalInboxResponse(url.href, INBOX) ??
-    answerBotsList(url.href, { method }, { visible: BOTS, hidden: [] })
+    answerBotsList(url.href, { method }, { visible: BOTS, hidden: [] }) ??
+    answerAccountMenu(method, path)
   );
 }
 
@@ -532,10 +533,11 @@ async function measured(page: Page, names: string[]) {
       "a, button, [data-slot=select-value]",
     )) {
       if (!drawn(element)) continue;
-      // Words hidden for a screen reader only (a dialog's "Close") are a pixel wide on purpose.
+      // Decorative art can spill beyond its own box. Screen-reader-only words are a pixel wide.
       const texts = [element, ...element.querySelectorAll("*")].filter(
         (one) =>
           one.childNodes.length > 0 &&
+          !one.closest("[aria-hidden=true]") &&
           one.getBoundingClientRect().width > 1 &&
           spills(one),
       );

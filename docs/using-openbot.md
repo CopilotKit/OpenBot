@@ -258,7 +258,7 @@ this the same way for every Bot, built in or connected.
   conversation and makes the next turn decline too.
 - It tries your message once more by itself. Where the model's provider recommends another model
   for that kind of request (Anthropic does for Claude), it tries that model, and a note above the
-  answer says so: "Claude Opus 5.5 couldn't answer this, so Claude Opus 4.8 answered instead."
+  answer says so: "Claude Opus 5.6 couldn't answer this, so Claude Opus 4.8 answered instead."
 - On a Bot whose model OpenBot runs, the conversation then stays on that model, as Claude Code
   stays on it for the session, and the model picker shows it. To go back, pick a model in the
   picker, the one that declined included. A Bot you connected runs its own model, so OpenBot tries
@@ -367,11 +367,11 @@ goes in the Vault: you add it with its app. A Bot never sees any of them, and no
 into a conversation.
 
 - **An API key or token for an app listed under Browse apps** goes on that app's own tile: open
-  **Apps**, press **Browse apps**, find the app, press its tile, which says **Connect**, and enter
-  its key when it asks for one.
+  **Plugins → Apps**, press **Browse apps**, find the app, press its tile, which says **Connect**,
+  and enter its key when it asks for one.
 - **An API key or token for any other service**, such as Luma's, goes in **Add custom MCP**. Open
-  **Apps**, press **Add custom MCP**, type a **Name** and the **Server address** the service gives
-  for its MCP server, and paste the key into **Key**. If the service reads its key from a header of
+  **Plugins → Apps**, open **Add app**, choose **Add custom MCP**, type a **Name** and the **Server
+  address** the service gives for its MCP server, and paste the key into **Key**. If the service reads its key from a header of
   its own, such as `x-api-key`, type that header in **Key header**. In the team edition only an admin
   can give a server a key, because every Bot in the organization would use it, so ask an admin. A
   service with no MCP server has no place for its key in OpenBot yet.
@@ -597,6 +597,10 @@ passkey. The Bot can also ask you to take over itself. Either way the conversati
 3. Press **Hand back**. The Bot carries on.
 
 Press **Cancel request** if you don't want to. The Bot is told nobody took over.
+
+A passkey on your own device can't be used in the Bot's browser. The site is told that no passkey was
+given, as when you cancel the passkey window in your own browser, so sign in another way if the site
+offers one, such as a password or a code.
 
 The card stays in the conversation until you answer it, on a phone too, and after you leave and come
 back. The Computer beside the conversation shows the same request: answer it in either place and

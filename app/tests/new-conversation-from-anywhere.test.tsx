@@ -3,14 +3,15 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
+import { steadyBox } from "../../tests/support/steady-box";
+import { endWaitsAfterAll } from "../../tests/support/wait-until";
+import { browserBuild } from "./browser-bundle";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { still } from "./page-still";
-import { test } from "./renderer-crash";
 import { addStyle } from "./page-style";
-import { endWaitsAfterAll } from "../../tests/support/wait-until";
-import { expectSettled } from "../../tests/support/settled-read";
-import { browserBuild } from "./browser-bundle";
+import { test } from "./renderer-crash";
 
 /**
  * New conversation opens a new conversation from every page on the strip.
@@ -196,9 +197,9 @@ const PAGES = [
   { from: "/bots", name: "Bots", heading: "Bots" },
   { from: "/routines", name: "Routines", heading: "Routines" },
   { from: "/memory", name: "Memory", heading: "Memory" },
-  { from: "/skills", name: "Skills", heading: "Skills" },
+  { from: "/skills", name: "Skills", heading: "Plugins" },
   { from: "/artifacts", name: "Artifacts", heading: "Artifacts" },
-  { from: "/connections", name: "Apps", heading: "Apps" },
+  { from: "/connections", name: "Apps", heading: "Plugins" },
 ] as const;
 
 describe.concurrent.skipIf(!asked)("New conversation from every page", () => {
@@ -302,3 +303,65 @@ describe.concurrent.skipIf(!asked)("New conversation from every page", () => {
     }, 60_000);
   }
 });
+
+test.skipIf(!asked)(
+  "the Plugins toolbar stays steady without replaying the page entrance when switching tabs",
+  async () => {
+    const page = await open("/skills");
+    try {
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      const heading = page.getByRole("heading", { name: "Plugins", level: 1 });
+      const skillsSearch = page.getByRole("searchbox", {
+        name: "Search skills",
+      });
+      const appsSearch = page.getByRole("searchbox", { name: "Search apps" });
+      const tabs = page.getByRole("tablist", { name: "Plugins" });
+      const apps = page.getByRole("tab", { name: "Apps", exact: true });
+      const measure = async (search: typeof skillsSearch) => {
+        await heading.waitFor();
+        await style(page);
+        return {
+          heading: await steadyBox(heading),
+          search: await steadyBox(search),
+          tabs: await steadyBox(tabs),
+          gutter: await heading.evaluate((element) => {
+            for (
+              let ancestor = element.parentElement;
+              ancestor;
+              ancestor = ancestor.parentElement
+            ) {
+              const css = getComputedStyle(ancestor);
+              if (css.overflowY === "auto") return css.scrollbarGutter;
+            }
+            return null;
+          }),
+        };
+      };
+
+      await skillsSearch.fill("notion");
+      const skills = await measure(skillsSearch);
+      const arrival = await page.locator(".page-arrival").elementHandle();
+      await apps.click();
+      await page.getByRole("tab", { name: "Apps", selected: true }).waitFor();
+      expect(await arrival.evaluate((element) => element.isConnected)).toBe(
+        true,
+      );
+      await expectSettled(() => appsSearch.inputValue()).toBe("");
+      await appsSearch.fill("notion");
+      expect(skills.heading).not.toBeNull();
+      expect(skills.search).not.toBeNull();
+      expect(skills.gutter).toBe("stable both-edges");
+      expect(skills.tabs?.x ?? 0).toBeGreaterThan(skills.heading?.x ?? 0);
+      expect(await measure(appsSearch)).toEqual(skills);
+
+      await tabs.getByRole("tab", { name: "Skills", exact: true }).click();
+      await tabs.getByRole("tab", { name: "Skills", selected: true }).waitFor();
+      expect(await arrival.evaluate((element) => element.isConnected)).toBe(
+        true,
+      );
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);

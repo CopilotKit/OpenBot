@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { LinkOptions } from "@tanstack/react-router";
 import type * as React from "react";
 import {
+  IconBolt,
   IconBrain,
   IconBuildingBank,
   IconBulb,
@@ -369,6 +370,30 @@ export function withSupportAccess(
   );
 }
 
+const BOTS_ENTRY: AdminEntry = {
+  title: "Bots",
+  description: "Manage the Bots in this organization.",
+  icon: IconBolt,
+  linkOptions: { to: "/bot-admin" },
+};
+
+export function withBotAdministration(
+  sections: readonly AdminSection[],
+  offered: boolean,
+): readonly AdminSection[] {
+  if (!offered) return sections;
+  return sections.map((section) =>
+    section.title === "Organization"
+      ? {
+          ...section,
+          items: section.items.flatMap((item) =>
+            pathOf(item) === "/admin/teams" ? [item, BOTS_ENTRY] : [item],
+          ),
+        }
+      : section,
+  );
+}
+
 /**
  * The sections the rail and the overview draw. Management is left out while its answer is loading
  * or failed, and wherever the server answers that it doesn't apply. Identity providers is left out
@@ -383,14 +408,12 @@ export function useAdminSections(): readonly AdminSection[] {
   const management = useQuery({ ...managementQueryOptions(), enabled: asks });
   const learning = useLearningOffered();
   const botAdmin = useBotAdmin();
-  return withSupportAccess(
-    adminSections(
-      asks && management.data?.applies === true,
-      capabilities.data?.hostedSignIn === true,
-      capabilities.data?.tokenUsage === true,
-      learning,
-      capabilities.data?.organizationInstructions === true,
-    ),
-    botAdmin,
+  const sections = adminSections(
+    asks && management.data?.applies === true,
+    capabilities.data?.hostedSignIn === true,
+    capabilities.data?.tokenUsage === true,
+    learning,
+    capabilities.data?.organizationInstructions === true,
   );
+  return withBotAdministration(withSupportAccess(sections, botAdmin), botAdmin);
 }

@@ -245,6 +245,10 @@ def test_the_models_that_write_progress_updates_by_the_names_they_arrive_under()
     for model in [
         "claude-opus-5-5",
         "claude-sonnet-5-5",
+        "claude-opus-5-6",
+        "claude-sonnet-5-6",
+        "claude-opus-5-6[1m]",
+        "anthropic/claude-sonnet-5.6",
         "claude-fable-5",
         "claude-fable-5-1",
         "claude-fable-5-2",
@@ -273,3 +277,13 @@ def test_the_models_that_write_progress_updates_by_the_names_they_arrive_under()
         None,
     ]:
         assert not writes_progress_updates(model), model
+
+
+def test_each_newer_claude_model_the_lock_offers_writes_updates_when_the_one_before_it_does():
+    # Opus 5.6 and Sonnet 5.6 (21 Dec 2026) kept 5.5's progress updates, and the rule named 5.5
+    # alone: checked against every Claude model the shipped lock offers on this harness.
+    from claude_line_contract import claude_verified, newer_models_missed
+
+    verified = claude_verified("agent-claude-sdk")
+    assert "claude-opus-5-6" in verified
+    assert newer_models_missed(verified, {"writes progress updates": writes_progress_updates}) == []
