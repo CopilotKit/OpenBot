@@ -1233,7 +1233,7 @@ test("a Bot started from the Business Intelligence template is made with its nam
     view.getByText("From the Business Intelligence template"),
   ).toBeTruthy();
   expect(view.getByTestId("new-bot-template").textContent).toContain(
-    "Give it the app that holds your data. It comes with the skill /explain-figure.",
+    "Give it the connector that holds your data. It comes with the skill /explain-figure.",
   );
   // Their data app is on the form, ticked, as for any new Bot.
   expect(
