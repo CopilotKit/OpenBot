@@ -4,8 +4,9 @@
 Desktop talks to this agent over the virtio-serial port openbot-vnext.host-share, one JSON object
 per line (protocol version 1). For each `run` request Desktop hot-plugs a second port that carries a
 9P2000.L share of exactly one granted folder. The agent mounts that port at /approved in a fresh
-mount namespace (read-only unless the operation may write), runs the script as the unprivileged
-sandbox user with no network under `timeout`, unmounts, and only then answers.
+mount namespace (read-only unless the operation may write), hides the rest of the guest's data
+there (see HIDDEN), runs the script as the unprivileged sandbox user with no network under
+`timeout`, unmounts, and only then answers.
 
 `host-share-agent.py op` is the per-operation helper. The agent starts one for each operation, so
 each operation has its own mount namespace, and the mount ends with it.
@@ -34,6 +35,11 @@ SANDBOX_USER = "openbot-share"
 MAX_CONCURRENT = 4
 MAX_FRAME = 16 * 1024 * 1024
 PORT_WAIT = 10.0
+SEND_STALL = 60.0
+# What the sandboxed script must not see: the Computer's data disk and stock trees (its workspace
+# and browser profiles), other services' sockets and state, home folders, and the shared temp
+# folders. Each gets an empty read-only tmpfs in the helper's mount namespace.
+HIDDEN = ("/run", "/opt", "/home", "/root", "/srv", "/mnt", "/media", "/var", "/dev/shm")
 ID_PATTERN = re.compile(r"\A[A-Za-z0-9._-]{1,128}\Z")
 PORT_PATTERN = re.compile(r"\Aopenbot-vnext\.share\.[0-9]{1,12}\Z")
 KINDS = {"list", "read", "write", "run", "other"}
@@ -132,6 +138,14 @@ def operation(request_fd, status_fd):
               f"size=128m,mode=700,uid={user.pw_uid},gid={user.pw_gid}")
         mount("tmpfs", "/tmp", "tmpfs", MS_NOSUID | MS_NODEV | MS_NOEXEC,
               f"size=64m,mode=700,uid={user.pw_uid},gid={user.pw_gid}")
+        try:
+            for target in HIDDEN:
+                if os.path.isdir(target) and not os.path.islink(target):
+                    mount("tmpfs", target, "tmpfs", MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC, "size=4k,mode=755")
+        except OSError as error:
+            # Never run the script with the rest of the guest in view.
+            report({"error": "spawn_failed", "message": str(error)})
+            return
         procs = os.path.join(request["cgroup"], "cgroup.procs")
         seconds = max(1, math.ceil(request["timeout_ms"] / 1000))
 
@@ -258,10 +272,29 @@ class Agent:
             fd = self.fd
             if fd is None:
                 return
+            # The port is non-blocking (for the read loop), so a write returns EAGAIN whenever the
+            # host has not yet taken what is queued. Wait until the port takes more and keep going:
+            # a frame cut short would also corrupt the frame after it.
+            poller = select.poll()
+            poller.register(fd, select.POLLOUT)
+            view = memoryview(line)
+            stalled = 0.0
             try:
-                view = memoryview(line)
                 while view:
-                    view = view[os.write(fd, view):]
+                    try:
+                        view = view[os.write(fd, view):]
+                        stalled = 0.0
+                    except BlockingIOError:
+                        events = poller.poll(1000)
+                        if any(mask & (select.POLLERR | select.POLLHUP) for _, mask in events):
+                            log(f"write failed: host side closed with {len(view)} of {len(line)} bytes unsent")
+                            return
+                        if not events:
+                            stalled += 1.0
+                            if stalled >= SEND_STALL:
+                                log(f"write failed: host took nothing for {SEND_STALL:.0f} s, "
+                                    f"{len(view)} of {len(line)} bytes unsent")
+                                return
             except OSError as error:
                 log(f"write failed: {error}")
 
@@ -276,17 +309,21 @@ class Agent:
         while not os.path.exists(CONTROL):
             # exact-wait: this guest's own device node, which no other client waits on
             time.sleep(0.5)
+        fd = os.open(CONTROL, os.O_RDWR | os.O_CLOEXEC | os.O_NONBLOCK)
         with self.write_lock:
-            self.fd = os.open(CONTROL, os.O_RDWR | os.O_CLOEXEC | os.O_NONBLOCK)
+            self.fd = fd
         log("control port open")
         self.hello()
+        return fd
 
     def serve(self):
-        self.open_control()
+        # Only this loop opens and closes the control port, so it keeps the fd it opened; self.fd
+        # is the copy send() uses, None while the port is closed.
+        fd = self.open_control()
         buffer = b""
         discarding = False
         poller = select.poll()
-        poller.register(self.fd, select.POLLIN)
+        poller.register(fd, select.POLLIN)
         while True:
             events = poller.poll(1000)
             if not events:
@@ -295,19 +332,19 @@ class Agent:
             chunk = b""
             if mask & select.POLLIN:
                 try:
-                    chunk = os.read(self.fd, 65536)
+                    chunk = os.read(fd, 65536)
                 except BlockingIOError:
                     continue
             if not chunk:
                 # The host side went away. Re-open the port and greet again when it is back.
-                poller.unregister(self.fd)
+                poller.unregister(fd)
                 with self.write_lock:
-                    os.close(self.fd)
+                    os.close(fd)
                     self.fd = None
                 # exact-wait: this guest's own control port, re-opened by its one agent
                 time.sleep(0.5)
-                self.open_control()
-                poller.register(self.fd, select.POLLIN)
+                fd = self.open_control()
+                poller.register(fd, select.POLLIN)
                 buffer, discarding = b"", False
                 continue
             buffer += chunk
