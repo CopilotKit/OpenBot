@@ -169,6 +169,8 @@ own account (or an administrator connects a Shared connector's account). Two thi
 worth reading before pressing **Connect** in the directory, which adds the connector and goes straight on
 to the person's own sign-in.
 
+<a id="connect-asks-for-the-whole-app-and-each-action-can-still-be-approved-alone"></a>
+
 ### Connect asks for the whole connector, and each action can still be approved alone
 
 **Connect works as it does on Composio.** It asks Arcade for one consent covering every scope the
