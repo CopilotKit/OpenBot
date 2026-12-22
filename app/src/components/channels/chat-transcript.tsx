@@ -1912,7 +1912,7 @@ function ReplyActions({
     <div
       aria-hidden={settled ? undefined : true}
       className={cn(
-        "mt-3 flex items-center gap-1.5",
+        "mt-3 flex items-center gap-2.5",
         !settled && "invisible",
         !newestReply && ON_HOVER,
       )}
@@ -2193,7 +2193,7 @@ const TranscriptMessage = memo(function TranscriptMessage({
             <div
               // As wide as its button and pushed right: the SDK's toolbar fills what it is given.
               className={cn(
-                "mt-1 ml-auto flex w-fit items-center gap-1.5",
+                "mt-1 ml-auto flex w-fit items-center gap-2.5",
                 ON_HOVER,
               )}
               data-slot="own-message-copy"
