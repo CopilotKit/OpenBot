@@ -996,6 +996,30 @@ function LocalSetup({ address, choose }: { address: string; choose: boolean }) {
           return;
         }
         /*
+         * Not running, with a move from the earlier OpenBot begun at an earlier launch (quit or
+         * killed part-way): straight back into it, before any setup screen. Its licence and AI were
+         * carried already, so the carry only names the connection again; the AI step then starts
+         * on it, and the move screen runs the move again, with Retry or Start fresh if it fails.
+         */
+        const resumedMove = await scv1Pending();
+        if (!active) return;
+        if (resumedMove?.resumes) {
+          const carried = await invoke<Scv1Carried>("scv1_move_carry", {
+            root: resumedMove.root,
+          }).catch((error) => {
+            console.warn("scv1_move_carry", error);
+            return null;
+          });
+          if (!active) return;
+          if (carried && scv1Choice(carried)) {
+            setScv1(resumedMove);
+            setScv1Carried(carried);
+            setNativeAccountRoot(found);
+            setStep("model");
+            return;
+          }
+        }
+        /*
          * Set up and started here before, and able to start again: the move to OpenBot Cloud, when
          * it is due, is asked now, before anything starts or updates. Whether this launch then
          * starts OpenBot by itself is decided below as ever, and waits for the answer (`localAuto`).
