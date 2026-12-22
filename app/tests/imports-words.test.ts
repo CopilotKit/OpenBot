@@ -4,6 +4,7 @@ import { reminderSaid } from "@/components/imports/import-reminder";
 import { partsToSend, unfinishedImportOf } from "@/lib/imports/upload";
 import {
   countSaid,
+  errorSaid,
   importedLine,
   progressPercent,
   progressSaid,
@@ -115,6 +116,27 @@ describe("an import's own words", () => {
       }),
     ).toBe("OpenBot can't read this file.");
     expect(statusSaid({ ...WAITING, status: "rechecking" })).toBe("Importing");
+  });
+
+  test("a failed import never shows the server's raw validation output", () => {
+    // A Claude export holding a message with no content, as the server said it.
+    const raw =
+      'A conversation\'s history couldn\'t be imported ([ { "code": "invalid_union", ' +
+      '"errors": [ [ { "expected": "string", "code": "invalid_type", "path": [], ' +
+      '"message": "Invalid input: expected string, received undefined" } ], ' +
+      '[ { "expected": "array", "code": "invalid_type", "path": [], "message": ' +
+      '"Invalid input: expected array, received undefined" } ] ], "path": ' +
+      '[ "content" ], "message": "Invalid input" } ]). Try again.';
+    expect(statusSaid({ ...WAITING, status: "failed", error: raw })).toBe(
+      "A conversation's history couldn't be imported. Try again.",
+    );
+    // An error that is only a payload falls back to the row's own words.
+    expect(errorSaid('[{"code":"invalid_union"}]')).toBeUndefined();
+    expect(errorSaid(undefined)).toBeUndefined();
+    // A plain sentence is said as it is.
+    expect(errorSaid("OpenBot can't read this file.")).toBe(
+      "OpenBot can't read this file.",
+    );
   });
 });
 
