@@ -1097,7 +1097,10 @@ const certificates = z
  * How an enrollment was started. `approval`: an admin pressed Connect on the admin screen.
  * `licence`: the server asked by itself, where its chart installs the agent, on start and every hour.
  * Either way an admin of the licence's organization approves it on the enrollment page, by its code
- * or from the page's list of the organization's waiting installs: a licence alone approves nothing.
+ * or from the page's list of the organization's waiting installs: a paid licence alone approves
+ * nothing. A running trial is the one exception. A person accepted its terms, which say it reports to
+ * CopilotKit, before its key was made, so its request is approved as it arrives, with nobody pressing
+ * anything. Where that acceptance isn't on record, it waits like any other.
  * A `licence` request waits longer for that (`expiresIn`), and a newer one from the same `instanceId`
  * replaces its own older one that nobody approved.
  */
