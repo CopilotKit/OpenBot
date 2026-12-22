@@ -184,6 +184,7 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "computer.restore_finished": "Finish restoring the computer",
   "computer.suspended": "Turn off an idle computer",
   "computer.resumed": "Start a computer again",
+  "computer.watched": "Watch the computer",
   "computer.replaced": "Replace a broken computer",
   "computer.network_refused": "Reach a site from the computer",
   "computer.terminal_command": "Run a command in the terminal",
