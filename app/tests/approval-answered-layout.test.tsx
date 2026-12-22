@@ -318,12 +318,10 @@ async function open(
     if (path === "/conversation.json")
       return route.fulfill({
         contentType: "application/json",
-        body: JSON.stringify(
-          review?.scenarios ?? [
-            { label: "Conversation", messages: server.messages },
-          ],
-        ),
+        body: JSON.stringify(server.messages),
       });
+    if (review && path === "/approval-scenarios.json")
+      return route.fulfill({ json: review.scenarios });
     const font = join(inter, path.split("/").pop() ?? "");
     if (path.startsWith("/files/") && existsSync(font))
       return route.fulfill({ path: font });
@@ -391,7 +389,7 @@ async function open(
       body: `<!doctype html><html lang="en" class="${theme}"${review?.skin ? ` data-skin="${review.skin}"` : ""} style="color-scheme: ${theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body><div id="root"></div><script type="module" src="/answered.js"></script></body></html>`,
     });
   });
-  await page.goto(`${ORIGIN}/`);
+  await page.goto(`${ORIGIN}/${review ? "approval-review" : ""}`);
   return page;
 }
 
