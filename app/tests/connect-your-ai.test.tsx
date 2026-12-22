@@ -1309,8 +1309,9 @@ describe.skipIf(!asked)("The first task's move", () => {
       const page = await openTask(engine, WIDE);
       try {
         await phaseIs(page, "0");
-        // Styled once the Bot is drawn: the page is styled from the classes on it at that moment.
-        await page.locator("[data-first-task-who]").waitFor();
+        // Styled once the Bot is drawn, by its copy in the middle (the Bot itself is unseen there
+        // until it travels): the page is styled from the classes on it at that moment.
+        await page.locator("[data-first-task-who-middle]").waitFor();
         await style(page);
         const frames = await page.evaluate(async () => {
           const root = document.querySelector("[data-first-task-phase]");
@@ -1350,8 +1351,9 @@ describe.skipIf(!asked)("The first task's move", () => {
         const page = await openTask(engine, window);
         try {
           await phaseIs(page, "0");
-          // Styled once the Bot is drawn: the page is styled from the classes on it at that moment.
-          await page.locator("[data-first-task-who]").waitFor();
+          // Styled once the Bot is drawn, by its copy in the middle (the Bot itself is unseen there
+          // until it travels): the page is styled from the classes on it at that moment.
+          await page.locator("[data-first-task-who-middle]").waitFor();
           await style(page);
           await page.evaluate(
             () =>
@@ -1471,8 +1473,9 @@ describe.skipIf(!asked)("The first task's move", () => {
       const page = await openTask(engine, WIDE);
       try {
         await phaseIs(page, "0");
-        // Styled once the Bot is drawn: the page is styled from the classes on it at that moment.
-        await page.locator("[data-first-task-who]").waitFor();
+        // Styled once the Bot is drawn, by its copy in the middle (the Bot itself is unseen there
+        // until it travels): the page is styled from the classes on it at that moment.
+        await page.locator("[data-first-task-who-middle]").waitFor();
         await style(page);
         await page.setViewportSize({ width: 1000, height: 900 });
         await page.evaluate(
