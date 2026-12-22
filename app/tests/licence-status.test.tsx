@@ -1,0 +1,470 @@
+/**
+ * The license of an OpenBot a company runs itself, told to its admins: the bar at the top of OpenBot,
+ * Admin's License page, and asking for more time from either. The components, their queries and their
+ * mutation are the real ones, and the server is the API spec's own mock (`licence.msw.ts`), so every
+ * request goes through the generated client. OpenBot Desktop's own license keeps its tests in
+ * licence-banner.test.tsx.
+ *
+ * What stopped a customer's trial was nobody being told: a license ended, OpenBot was restarted, and
+ * it didn't start. So the matrix here is about who is told, and from when: a trial every day, a paid
+ * license from 30 days out, either once it has ended, and a kind this app has never heard of as paid.
+ * And who is never told, or asked about: a member, OpenBot Cloud, a server without the field.
+ */
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { setupServer } from "msw/node";
+import { useAdminSections } from "@/components/admin/admin-sections";
+import { LicenceBanner } from "@/components/layout/licence-banner";
+import type { Licence } from "@/lib/api/generated/model";
+import { setCurrentOrganization } from "@/lib/organizations/current";
+import { queryClient } from "@/query-client";
+import { LicensePage } from "@/routes/_authed/admin/license";
+import { personBody } from "./accounts-api";
+import { settleReactWork } from "./settle-react-work";
+
+const NOW = new Date(2026, 11, 22, 12).getTime();
+const DAY = 24 * 60 * 60 * 1000;
+const API = "*/api/v2/organizations/:organizationId";
+
+/** What the server answers, changed by each test. */
+let role: "admin" | "member";
+/** The deployment's `licenceStatus`; undefined is a server older than the field. */
+let licenceStatus: boolean | undefined;
+let licence: Licence;
+let personId: string;
+/** What the extension request is answered with; undefined is sent. */
+let refusal: { status: number; code: string; detail: string } | undefined;
+let reads: number;
+let requests: { body: unknown; key: string | null }[];
+
+function endsIn(
+  days: number,
+  kind = "trial",
+  over: Partial<Licence> = {},
+): Licence {
+  return {
+    kind,
+    expiresAt: new Date(NOW + days * DAY).toISOString(),
+    daysLeft: Math.max(0, Math.floor(days)),
+    sharingRequired: kind === "trial",
+    canRequestMoreTime: kind !== "evaluation",
+    ...over,
+  } as Licence;
+}
+
+const server = setupServer(
+  http.get(`${API}/people/me`, () =>
+    HttpResponse.json({
+      person: personBody({
+        id: personId,
+        name: "Priya Nair",
+        email: "priya.nair@northwind.example",
+        role,
+      }),
+      openbotVersion: "v1.3.3",
+    }),
+  ),
+  http.get(`${API}/deployment`, () =>
+    HttpResponse.json({
+      generativeUi: true,
+      selfHostBanner: false,
+      localEvaluation: false,
+      edition: "team",
+      authProviders: [],
+      ...(licenceStatus === undefined ? {} : { licenceStatus }),
+    }),
+  ),
+  http.get(`${API}/licence`, () => {
+    reads += 1;
+    return HttpResponse.json(licence);
+  }),
+  http.post(`${API}/licence/extension-requests`, async ({ request }) => {
+    requests.push({
+      body: await request.json(),
+      key: request.headers.get("Idempotency-Key"),
+    });
+    return refusal
+      ? HttpResponse.json(
+          {
+            type: "about:blank",
+            title: "Refused",
+            category: "unavailable",
+            retryable: false,
+            requestId: "req_1",
+            ...refusal,
+          },
+          {
+            status: refusal.status,
+            headers: { "content-type": "application/problem+json" },
+          },
+        )
+      : HttpResponse.json({ status: "sent" });
+  }),
+  http.all("*", () => HttpResponse.json({ status: 404 }, { status: 404 })),
+);
+
+beforeAll(() => {
+  GlobalRegistrator.register({ url: "http://openbot.invalid/" });
+  server.listen({ onUnhandledRequest: "error" });
+});
+beforeEach(() => {
+  setCurrentOrganization("default");
+  setSystemTime(new Date(NOW));
+  role = "admin";
+  licenceStatus = true;
+  licence = endsIn(12.5);
+  personId = "priya";
+  refusal = undefined;
+  reads = 0;
+  requests = [];
+  localStorage.clear();
+});
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  setSystemTime();
+});
+afterAll(async () => {
+  await settleReactWork();
+  server.close();
+  await GlobalRegistrator.unregister();
+});
+
+/** Admin's pages the sidebar and the overview list, by where each goes. */
+function AdminList() {
+  return (
+    <ul data-testid="admin">
+      {useAdminSections().flatMap((section) =>
+        section.items.map((item) => (
+          <li key={item.title}>{(item.linkOptions as { to: string }).to}</li>
+        )),
+      )}
+    </ul>
+  );
+}
+
+function show(path = "/") {
+  const root = createRootRoute({ component: () => <Outlet /> });
+  const router = createRouter({
+    history: createMemoryHistory({ initialEntries: [path] }),
+    routeTree: root.addChildren([
+      createRoute({
+        getParentRoute: () => root,
+        path: "/",
+        component: () => (
+          <>
+            <LicenceBanner />
+            <AdminList />
+          </>
+        ),
+      }),
+      createRoute({
+        getParentRoute: () => root,
+        path: "/admin/license",
+        component: LicensePage,
+      }),
+    ]),
+  });
+  const view = render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  return { ...view, router };
+}
+
+const bar = { name: "OpenBot license" } as const;
+type View = ReturnType<typeof show>;
+
+async function settled(view: View) {
+  await view.findByTestId("admin");
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+}
+
+describe("who the bar tells, and from when", () => {
+  test.each([
+    ["a trial with 29 days left", endsIn(29.5), "29 days left"],
+    ["a trial on its last day", endsIn(0.5), "Less than a day left"],
+    ["a paid license 30 days out", endsIn(30.5, "paid"), "30 days left"],
+    ["a paid license 1 day out", endsIn(1.5, "paid"), "1 day left"],
+    ["a paid license on its last day", endsIn(0.5, "paid"), "Less than a day"],
+    // The API's list of kinds is open: a newer server's reads as paid, so its end is still said.
+    ["a kind this app doesn't know", endsIn(30.5, "site"), "30 days left"],
+  ])("%s", async (_what, answer, left) => {
+    licence = answer;
+    const view = show();
+    const shown = await view.findByRole("complementary", bar);
+    const day = new Date(answer.expiresAt as string);
+    // The exact day, with its year, and how long that is.
+    // Its spaces don't break, so the day is never split from its month.
+    const said = shown.textContent?.replace(/\s/g, " ");
+    expect(said).toContain(` ${day.getDate()}, ${day.getFullYear()}`);
+    expect(said).toContain(left);
+    expect(
+      within(shown).getByRole("button", { name: "Ask for more time" }),
+    ).toBeTruthy();
+    expect(
+      within(shown)
+        .getByRole("link", { name: "Put in a new key" })
+        .getAttribute("href"),
+    ).toBe("/admin/license");
+  });
+
+  test.each([
+    ["a trial", endsIn(-3)],
+    ["a paid license", endsIn(-3, "paid")],
+    ["a kind this app doesn't know", endsIn(-3, "site")],
+  ])("%s that has ended says what a restart does", async (_what, answer) => {
+    licence = answer;
+    const view = show();
+    const shown = await view.findByRole("complementary", bar);
+    expect(shown.textContent).toContain("ended on");
+    expect(shown.textContent).toContain("next restart");
+    expect(
+      within(shown).getByRole("button", { name: "Ask for more time" }),
+    ).toBeTruthy();
+  });
+
+  test("a license that ends while the page is open is said to have ended, by the page's own clock", async () => {
+    licence = endsIn(-1 / 24, "trial", { daysLeft: 0 });
+    const view = show();
+    const shown = await view.findByRole("complementary", bar);
+    expect(shown.textContent).toContain("ended on");
+  });
+
+  test.each([
+    ["a paid license 31 days out", endsIn(31.5, "paid")],
+    ["an evaluation, which OpenBot Desktop renews", endsIn(5, "evaluation")],
+    [
+      "no license",
+      endsIn(0, "none", {
+        expiresAt: null,
+        daysLeft: null,
+        canRequestMoreTime: false,
+      }),
+    ],
+  ])("%s says nothing", async (_what, answer) => {
+    licence = answer;
+    const view = show();
+    await settled(view);
+    expect(reads).toBe(1);
+    expect(view.queryByRole("complementary", bar)).toBeNull();
+  });
+
+  test("where more time can't be asked for, the bar has no button for it", async () => {
+    licence = endsIn(5, "trial", { canRequestMoreTime: false });
+    const view = show();
+    const shown = await view.findByRole("complementary", bar);
+    expect(
+      within(shown).queryByRole("button", { name: "Ask for more time" }),
+    ).toBeNull();
+  });
+});
+
+describe("where nobody is told, nothing is asked", () => {
+  test.each([
+    ["a member", { as: "member" }],
+    ["OpenBot Cloud", { says: false }],
+    ["a server older than the field", { says: undefined }],
+    ["another organization", { in: "org_other" }],
+  ] as [string, { as?: "member"; says?: boolean | undefined; in?: string }][])(
+    "%s",
+    async (_who, where) => {
+      if (where.as) role = where.as;
+      if ("says" in where) licenceStatus = where.says;
+      if (where.in) setCurrentOrganization(where.in);
+      const view = show();
+      await settled(view);
+      expect(view.queryByRole("complementary", bar)).toBeNull();
+      // Admin doesn't list the page either.
+      expect(view.getByTestId("admin").textContent).not.toContain(
+        "/admin/license",
+      );
+      cleanup();
+      const page = show("/admin/license");
+      await page.findByText("Not available here");
+      expect(reads).toBe(0);
+    },
+  );
+});
+
+test("closed, it stays closed for the day, for this person only, and is back the next day", async () => {
+  const view = show();
+  const shown = await view.findByRole("complementary", bar);
+  fireEvent.click(within(shown).getByRole("button", { name: "Dismiss" }));
+  await waitFor(() =>
+    expect(view.queryByRole("complementary", bar)).toBeNull(),
+  );
+  const again = async () => {
+    cleanup();
+    queryClient.clear();
+    const next = show();
+    await settled(next);
+    return next.queryByRole("complementary", bar);
+  };
+  expect(await again()).toBeNull();
+  // Another admin on the same computer.
+  personId = "sam";
+  expect(await again()).not.toBeNull();
+  personId = "priya";
+  setSystemTime(new Date(NOW + DAY));
+  expect(await again()).not.toBeNull();
+});
+
+test("Ask for more time sends the message, says it was sent, and the bar says so", async () => {
+  const view = show();
+  fireEvent.click(
+    await view.findByRole("button", { name: "Ask for more time" }),
+  );
+  const dialog = within(await view.findByRole("dialog"));
+  await userEvent
+    .setup({ document })
+    .type(
+      dialog.getByRole("textbox", { name: "Message (optional)" }),
+      "  We're still rolling out to the second office.  ",
+    );
+  fireEvent.click(dialog.getByRole("button", { name: "Send request" }));
+  expect((await dialog.findByRole("status")).textContent).toContain(
+    "priya.nair@northwind.example",
+  );
+  expect(requests).toHaveLength(1);
+  expect(requests[0]?.body).toEqual({
+    message: "We're still rolling out to the second office.",
+  });
+  expect(requests[0]?.key).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  const shown = within(view.getByRole("complementary", bar));
+  expect(shown.getByRole("status")).toBeTruthy();
+  expect(shown.queryByRole("button", { name: "Ask for more time" })).toBeNull();
+});
+
+test("with no message, none is sent", async () => {
+  const view = show("/admin/license");
+  fireEvent.click(
+    await view.findByRole("button", { name: "Ask for more time" }),
+  );
+  const dialog = within(await view.findByRole("dialog"));
+  fireEvent.click(dialog.getByRole("button", { name: "Send request" }));
+  await dialog.findByRole("status");
+  expect(requests[0]?.body).toEqual({});
+});
+
+test.each([
+  {
+    status: 429,
+    code: "RATE_LIMITED",
+    detail:
+      "You've already asked for more time several times. Try again later, or email sales@copilotkit.ai.",
+  },
+  {
+    status: 503,
+    code: "LICENCE_EXTENSION_NOT_SENT",
+    detail:
+      "Couldn't send your request for more time. Try again in a moment, or email sales@copilotkit.ai.",
+  },
+])(
+  "refused with $code, the dialog says the server's sentence as it is and keeps the message",
+  async (answer) => {
+    refusal = answer;
+    const view = show();
+    fireEvent.click(
+      await view.findByRole("button", { name: "Ask for more time" }),
+    );
+    const dialog = within(await view.findByRole("dialog"));
+    const message = dialog.getByRole("textbox", { name: "Message (optional)" });
+    await userEvent.setup({ document }).type(message, "Until March, please.");
+    fireEvent.click(dialog.getByRole("button", { name: "Send request" }));
+    expect((await dialog.findByRole("alert")).textContent).toBe(answer.detail);
+    expect((message as HTMLTextAreaElement).value).toBe("Until March, please.");
+    // Not sent, so the bar still offers it.
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    expect(
+      view.getByRole("button", { name: "Ask for more time" }),
+    ).toBeTruthy();
+  },
+);
+
+describe("Admin's License page", () => {
+  test("is listed in Admin, and says the license, the day it ends and the steps for a new key", async () => {
+    const list = show();
+    await waitFor(() =>
+      expect(list.getByTestId("admin").textContent).toContain("/admin/license"),
+    );
+    cleanup();
+    queryClient.clear();
+    // Far from the end, where the bar says nothing, the page is still here.
+    licence = endsIn(200.5, "paid");
+    const view = show("/admin/license");
+    await view.findByRole("heading", { name: "License", level: 1 });
+    expect(await view.findByText("Paid")).toBeTruthy();
+    expect(view.getByText("200 days left")).toBeTruthy();
+    // Each command as the guide has it, with a copy button.
+    expect(
+      view.getByRole("button", { name: "Copy the key command" }),
+    ).toBeTruthy();
+    expect(
+      view.getByRole("button", { name: "Copy the upgrade command" }),
+    ).toBeTruthy();
+    expect(view.container.textContent).toContain(
+      "npx --yes copilotkit@latest license --print",
+    );
+    // The same key from a browser, and the guide's own section, whose steps these are.
+    expect(
+      view
+        .getByRole("link", { name: "the license key page" })
+        .getAttribute("href"),
+    ).toBe("https://dashboard.operations.copilotkit.ai/openbot/license");
+    expect(
+      view
+        .getByRole("link", { name: "these steps in full" })
+        .getAttribute("href"),
+    ).toBe(
+      "https://open.bot/resources/enterprise-agent-guide#when-the-trial-is-ending",
+    );
+    expect(view.container.textContent).toContain(
+      "helm upgrade openbot oci://ghcr.io/copilotkit/charts/openbot-bundle",
+    );
+  });
+
+  test("an evaluation has no request and no key to put in: OpenBot Desktop renews it", async () => {
+    licence = endsIn(5, "evaluation");
+    const view = show("/admin/license");
+    expect(await view.findByText("Evaluation")).toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: "Ask for more time" }),
+    ).toBeNull();
+    expect(
+      view.queryByRole("button", { name: "Copy the key command" }),
+    ).toBeNull();
+  });
+});

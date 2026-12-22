@@ -86,6 +86,10 @@ import {
   learnedSettingsApprovalBodies,
   learnedSettingsToolCards,
 } from "./settings-tool-cards-learned";
+import {
+  licenceSettingsApprovalBodies,
+  licenceSettingsToolCards,
+} from "./settings-tool-cards-licence";
 import { mineSettingsToolCards } from "./settings-tool-cards-mine";
 import { modelSettingsToolCards } from "./settings-tool-cards-model";
 import {
@@ -135,6 +139,7 @@ const CARDS: Readonly<Record<string, SettingsToolCard>> = {
   ...usageSettingsToolCards,
   ...historySyncSettingsToolCards,
   ...bugSettingsToolCards,
+  ...licenceSettingsToolCards,
   ...authoringSettingsToolCards,
   ...githubSettingsToolCards,
   ...proactivityActivitySettingsToolCards,
@@ -171,6 +176,7 @@ const APPROVAL_BODIES: Readonly<Record<string, SettingsApprovalBody>> = {
   ...chiefOfStaffSettingsApprovalBodies,
   ...historySyncSettingsApprovalBodies,
   ...bugSettingsApprovalBodies,
+  ...licenceSettingsApprovalBodies,
   ...authoringSettingsApprovalBodies,
   ...githubSettingsApprovalBodies,
   ...proactivityActivitySettingsApprovalBodies,
