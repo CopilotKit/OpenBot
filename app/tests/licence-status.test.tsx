@@ -6,9 +6,11 @@
  * licence-banner.test.tsx.
  *
  * What stopped a customer's trial was nobody being told: a license ended, OpenBot was restarted, and
- * it didn't start. So the matrix here is about who is told, and from when: a trial every day, a paid
- * license from 30 days out, either once it has ended, and a kind this app has never heard of as paid.
- * And who is never told, or asked about: a member, OpenBot Cloud, a server without the field.
+ * it didn't start. So the matrix here is about who is told, and from when: the server's `warnFrom`,
+ * which knows a key issued for 30 days at a time from one issued for a year, and two weeks before the
+ * end (a trial at once) from a server older than it. Either is still told once it has ended, and a
+ * kind this app has never heard of reads as paid. And who is never told, or asked about: a member,
+ * OpenBot Cloud, a server without the license at all.
  */
 import {
   afterAll,
@@ -64,6 +66,9 @@ let refusal: { status: number; code: string; detail: string } | undefined;
 let reads: number;
 let requests: { body: unknown; key: string | null }[];
 
+const at = (days: number) => new Date(NOW + days * DAY).toISOString();
+
+/** A license that ends in this many days, and that the server says to warn of since yesterday. */
 function endsIn(
   days: number,
   kind = "trial",
@@ -71,13 +76,22 @@ function endsIn(
 ): Licence {
   return {
     kind,
-    expiresAt: new Date(NOW + days * DAY).toISOString(),
+    expiresAt: at(days),
     daysLeft: Math.max(0, Math.floor(days)),
+    warnFrom: at(-1),
     sharingRequired: kind === "trial",
     canRequestMoreTime: kind !== "evaluation",
     ...over,
   } as Licence;
 }
+
+/** The same from a server older than `warnFrom`, which leaves it out. */
+function unsaid(days: number, kind = "trial"): Licence {
+  const { warnFrom: _, ...older } = endsIn(days, kind);
+  return older;
+}
+
+const MINUTE = 1 / (24 * 60);
 
 const server = setupServer(
   http.get(`${API}/people/me`, () =>
@@ -213,11 +227,29 @@ describe("who the bar tells, and from when", () => {
   test.each([
     ["a trial with 29 days left", endsIn(29.5), "29 days left"],
     ["a trial on its last day", endsIn(0.5), "Less than a day left"],
-    ["a paid license 30 days out", endsIn(30.5, "paid"), "30 days left"],
+    [
+      "a paid key issued for 30 days, with 10 left",
+      endsIn(10.5, "paid", { warnFrom: at(-3.5) }),
+      "10 days left",
+    ],
+    [
+      "a paid license issued for a year, with 29 days left",
+      endsIn(29.5, "paid", { warnFrom: at(-0.5) }),
+      "29 days left",
+    ],
+    [
+      "a paid license at the very moment to warn from",
+      endsIn(14, "paid", { warnFrom: at(0) }),
+      "14 days left",
+    ],
     ["a paid license 1 day out", endsIn(1.5, "paid"), "1 day left"],
     ["a paid license on its last day", endsIn(0.5, "paid"), "Less than a day"],
     // The API's list of kinds is open: a newer server's reads as paid, so its end is still said.
-    ["a kind this app doesn't know", endsIn(30.5, "site"), "30 days left"],
+    ["a kind this app doesn't know", endsIn(20.5, "site"), "20 days left"],
+    // A server older than `warnFrom`: a trial at once, anything else from two weeks before.
+    ["an older server's trial", unsaid(29.5), "29 days left"],
+    ["an older server's paid license", unsaid(14, "paid"), "14 days left"],
+    ["an older server's unknown kind", unsaid(13.5, "site"), "13 days left"],
   ])("%s", async (_what, answer, left) => {
     licence = answer;
     const view = show();
@@ -242,6 +274,7 @@ describe("who the bar tells, and from when", () => {
     ["a trial", endsIn(-3)],
     ["a paid license", endsIn(-3, "paid")],
     ["a kind this app doesn't know", endsIn(-3, "site")],
+    ["an older server's paid license", unsaid(-3, "paid")],
   ])("%s that has ended says what a restart does", async (_what, answer) => {
     licence = answer;
     const view = show();
@@ -261,13 +294,29 @@ describe("who the bar tells, and from when", () => {
   });
 
   test.each([
-    ["a paid license 31 days out", endsIn(31.5, "paid")],
+    // Issued for 30 days and renewed with 15 left: counted from 30 days before, it was never quiet.
+    [
+      "a paid key issued for 30 days, with 20 left",
+      endsIn(20.5, "paid", { warnFrom: at(6.5) }),
+    ],
+    [
+      "a paid license a minute before the moment to warn from",
+      endsIn(14, "paid", { warnFrom: at(MINUTE) }),
+    ],
+    ["a paid license never to warn of", endsIn(5, "paid", { warnFrom: null })],
+    ["a trial never to warn of", endsIn(5, "trial", { warnFrom: null })],
+    [
+      "an older server's paid license a minute more than two weeks out",
+      unsaid(14 + MINUTE, "paid"),
+    ],
     ["an evaluation, which OpenBot Desktop renews", endsIn(5, "evaluation")],
+    ["an older server's evaluation", unsaid(5, "evaluation")],
     [
       "no license",
       endsIn(0, "none", {
         expiresAt: null,
         daysLeft: null,
+        warnFrom: null,
         canRequestMoreTime: false,
       }),
     ],

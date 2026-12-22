@@ -828,8 +828,9 @@ its own (below).
 
 **See when it ends.** Open **Admin settings**, then **License**. It says whether you're on a trial or
 a paid license, the day it ends and how many days are left. A bar at the top of OpenBot says the same:
-every day on a trial, and from 30 days before the end on a paid license. Close the bar with its **×**
-and it stays closed for the rest of the day, for you only.
+every day on a trial, and on a paid license from two weeks before the end, or from 30 days before
+where it was issued for more than 90 days. A paid license that's renewed before then never shows it.
+Close the bar with its **×** and it stays closed for the rest of the day, for you only.
 
 **What happens at the end.** OpenBot keeps running. It won't start again after its next restart until
 a new key is in, so put one in before then. Nothing is lost if you're late.

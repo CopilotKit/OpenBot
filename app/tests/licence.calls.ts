@@ -54,6 +54,7 @@ const read = (
     kind: "trial",
     expiresAt: TRIAL_ENDS,
     daysLeft: 13,
+    warnFrom: "2026-12-05T17:00:00.000Z",
     ended: false,
     canAskForMoreTime: true,
     screens: [{ label: "License", path: "/admin/license" }],
@@ -95,8 +96,10 @@ export const LICENCE_CALLS: LicenceCall[] = [
   },
   read("call-license-paid", "We have a paid license now. When does it end?", {
     kind: "paid",
-    expiresAt: "2027-09-30T00:00:00.000Z",
-    daysLeft: 281,
+    // A key issued for 30 days at a time: 20 days left is nothing to warn of.
+    expiresAt: "2027-01-11T17:00:00.000Z",
+    daysLeft: 20,
+    warnFrom: "2026-12-28T17:00:00.000Z",
   }),
   read("call-license-ended", "Is our license still good?", {
     expiresAt: "2026-12-19T09:00:00.000Z",

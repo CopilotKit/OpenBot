@@ -36,15 +36,24 @@ const TRIAL: Licence = {
   kind: "trial",
   expiresAt: "2027-01-04T17:00:00.000Z",
   daysLeft: 13,
+  warnFrom: "2026-12-05T17:00:00.000Z",
   sharingRequired: true,
   canRequestMoreTime: true,
 };
-const PAID: Licence = {
+/** A paid key issued for 30 days, as they are: warned of from two weeks before its end. */
+const PAID_10_DAYS: Licence = {
   ...TRIAL,
   kind: "paid",
-  expiresAt: "2027-01-14T17:00:00.000Z",
-  daysLeft: 23,
+  expiresAt: "2027-01-01T17:00:00.000Z",
+  daysLeft: 10,
+  warnFrom: "2026-12-18T17:00:00.000Z",
   sharingRequired: false,
+};
+const PAID_20_DAYS: Licence = {
+  ...PAID_10_DAYS,
+  expiresAt: "2027-01-11T17:00:00.000Z",
+  daysLeft: 20,
+  warnFrom: "2026-12-28T17:00:00.000Z",
 };
 const ENDED: Licence = {
   ...TRIAL,
@@ -347,6 +356,15 @@ describe.skipIf(!asked)("The license, for an admin", () => {
             cards.map((card) => card.getAttribute("data-state")),
           );
         expect(states).toEqual(["done", "done", "refused", "done", "done"]);
+        // A trial's kind stands out, and a paid key's with 20 of its 30 days left doesn't.
+        const badge = (kind: string) =>
+          page
+            .locator("[data-settings-card]")
+            .getByText(kind, { exact: true })
+            .first()
+            .getAttribute("class");
+        expect(await badge("Trial")).toContain("warning");
+        expect(await badge("Paid")).not.toContain("warning");
         for (const link of await page
           .getByRole("link", { name: "Open License" })
           .all())
@@ -371,7 +389,7 @@ describe.skipIf(!asked)("The license, for an admin", () => {
           };
           for (const [label, licence] of [
             ["trial", TRIAL],
-            ["paid", PAID],
+            ["paid-10-days", PAID_10_DAYS],
             ["ended", ENDED],
           ] as const) {
             const page = await open(browser(), "/", licence, { scheme, width });
@@ -404,6 +422,28 @@ describe.skipIf(!asked)("The license, for an admin", () => {
             }
           }
 
+          // A 30-day paid key with 20 days left: nothing over the conversation, and License says when.
+          const quiet = await open(browser(), "/", PAID_20_DAYS, {
+            scheme,
+            width,
+          });
+          try {
+            const read = quiet.waitForResponse((response) =>
+              response.url().endsWith("/licence"),
+            );
+            await quiet.reload();
+            await read;
+            await quiet
+              .getByRole("link", { name: "Open License" })
+              .first()
+              .waitFor();
+            await dress(quiet);
+            expect(await bar(quiet).count()).toBe(0);
+            await save(quiet, "bar-paid-20-days");
+          } finally {
+            await quiet.context().close();
+          }
+
           // The conversation whole: a window tall enough for every card.
           const chat = await open(browser(), "/", TRIAL, {
             scheme,
@@ -427,6 +467,7 @@ describe.skipIf(!asked)("The license, for an admin", () => {
           for (const [label, licence] of [
             ["trial", TRIAL],
             ["ended", ENDED],
+            ["paid-20-days", PAID_20_DAYS],
           ] as const) {
             const page = await open(browser(), "/admin/license", licence, {
               scheme,

@@ -40,9 +40,14 @@ const text = (value: unknown): string | null =>
 
 /** The license an answer or a change carries, as the page reads the API's. */
 function standingOf(value: unknown, now: number) {
-  const { kind, expiresAt } = record(value);
+  const { kind, expiresAt, warnFrom } = record(value);
   return licenceStanding(
-    { kind: text(kind) ?? "paid", expiresAt: text(expiresAt) },
+    {
+      kind: text(kind) ?? "paid",
+      expiresAt: text(expiresAt),
+      // Null is "never", and left out is a server that doesn't say: two different things.
+      ...(warnFrom === undefined ? {} : { warnFrom: text(warnFrom) }),
+    },
     now,
   );
 }
@@ -54,7 +59,7 @@ export function GetLicenseCard({
 }: SettingsToolCardProps) {
   const now = useNow(60_000);
   const standing = state === "done" ? standingOf(output, now) : null;
-  const soon = standing !== null && licenceToWarnOf(standing);
+  const soon = standing !== null && licenceToWarnOf(standing, now);
   return (
     <SettingsReadCard
       caption={

@@ -163,8 +163,8 @@ export function LicenceBanner() {
 
 /**
  * The end of a self-hosted OpenBot's license, for its admins: a trial's every day, a paid license's
- * from 30 days before, and either once it has ended, with what that means. With Ask for more time, and
- * Put in a new key to the steps on Admin's License page.
+ * from when the server says to warn of it (`warnFrom`), and either once it has ended, with what that
+ * means. With Ask for more time, and Put in a new key to the steps on Admin's License page.
  *
  * GitLab, Grafana and Mattermost warn their admins in the product the same way, before the end and
  * after it, and only them. Closing it lasts for the day, for this person: Mattermost's can be closed
@@ -182,7 +182,7 @@ function ServerLicenceBanner() {
   const [, drawAgain] = useReducer((presses: number) => presses + 1, 0);
   const standing = asks ? licenceStanding(licence.data, now) : null;
 
-  if (!user || !standing || !licenceToWarnOf(standing)) return null;
+  if (!user || !standing || !licenceToWarnOf(standing, now)) return null;
   if (didToday("closed", user.id, now)) return null;
   const asked = didToday("asked", user.id, now);
 

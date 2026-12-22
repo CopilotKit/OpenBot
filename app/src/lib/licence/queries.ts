@@ -57,8 +57,8 @@ export function licenceQueryOptions() {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** A paid license's end is said from this many days before it. A trial's is said every day. */
-export const PAID_WARN_DAYS = 30;
+/** Where the server doesn't say from when to warn, a paid license's end is said from this many days before. */
+const UNSAID_WARN_DAYS = 14;
 
 export type LicenceStanding = {
   /** A kind this app doesn't know reads as paid, so its end is still said in time. */
@@ -67,32 +67,58 @@ export type LicenceStanding = {
   /** Whole days left, rounded down: 0 on the last day and after the end. */
   daysLeft: number;
   ended: boolean;
+  /** From when to say that it ends; null for never. */
+  warnFrom: number | null;
 };
 
 /** Where the license stands at `now`, by this page's clock; null where there is none, or no end. */
 export function licenceStanding(
-  licence: Pick<Licence, "kind" | "expiresAt"> | null | undefined,
+  licence: Pick<Licence, "kind" | "expiresAt" | "warnFrom"> | null | undefined,
   now: number,
 ): LicenceStanding | null {
   if (!licence || licence.kind === "none" || !licence.expiresAt) return null;
   const endsAt = Date.parse(licence.expiresAt);
   if (!Number.isFinite(endsAt)) return null;
+  const kind =
+    licence.kind === "trial" || licence.kind === "evaluation"
+      ? licence.kind
+      : "paid";
   return {
-    kind:
-      licence.kind === "trial" || licence.kind === "evaluation"
-        ? licence.kind
-        : "paid",
+    kind,
     endsAt,
+    warnFrom: warnFromOf(licence.warnFrom, kind, endsAt),
     daysLeft: Math.max(0, Math.floor((endsAt - now) / DAY_MS)),
     ended: endsAt <= now,
   };
 }
 
 /**
- * Whether the bar at the top says it: a trial every day, a paid license from 30 days before the end,
- * and either once it has ended. Never an evaluation, which OpenBot Desktop renews itself.
+ * From when to say the license ends: when the server says (`warnFrom`), which knows how long it was
+ * issued for. A paid license can be issued for 30 days at a time and renewed, so a number of days
+ * counted here could be all of its life. A server older than the field leaves it out: then a trial at
+ * once, and anything else from two weeks before, as the API describes.
  */
-export function licenceToWarnOf(standing: LicenceStanding | null): boolean {
+function warnFromOf(
+  said: string | null | undefined,
+  kind: LicenceStanding["kind"],
+  endsAt: number,
+): number | null {
+  if (said === null) return null;
+  const from = said === undefined ? Number.NaN : Date.parse(said);
+  if (Number.isFinite(from)) return from;
+  return kind === "trial"
+    ? Number.NEGATIVE_INFINITY
+    : endsAt - UNSAID_WARN_DAYS * DAY_MS;
+}
+
+/**
+ * Whether the bar at the top says it at `now`: from `warnFrom` on, and still once it has ended. Never
+ * an evaluation, which OpenBot Desktop renews itself and has its own bar for.
+ */
+export function licenceToWarnOf(
+  standing: LicenceStanding | null,
+  now: number,
+): boolean {
   if (!standing || standing.kind === "evaluation") return false;
-  return standing.kind === "trial" || standing.daysLeft <= PAID_WARN_DAYS;
+  return standing.warnFrom !== null && standing.warnFrom <= now;
 }
