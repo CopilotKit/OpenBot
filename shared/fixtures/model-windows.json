@@ -116,8 +116,14 @@
       "trigger": "most"
     },
     {
-      "name": "Gemini 3.6 Flash, not read on Google's own page",
+      "name": "Gemini 3.6 Flash behind a router",
       "model": "google/gemini-3.6-flash",
+      "window": 1048576,
+      "trigger": "most"
+    },
+    {
+      "name": "Gemini 3.7 Flash, not read on Google's own page",
+      "model": "google/gemini-3.7-flash",
       "window": null,
       "trigger": 100000
     },
