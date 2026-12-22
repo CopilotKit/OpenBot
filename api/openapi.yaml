@@ -80400,7 +80400,7 @@ components:
                 type: https://open.bot/errors/learning-not-enabled
                 title: Learning isn't licensed.
                 status: 403
-                detail: The backend's licence doesn't include Learning.
+                detail: The backend's license doesn't include Learning.
                 code: LEARNING_NOT_ENABLED
                 category: permission
                 retryable: false
@@ -81211,7 +81211,7 @@ components:
                 type: https://open.bot/errors/management-refused
                 title: The managed updates service refused this OpenBot.
                 status: 409
-                detail: The licence in COPILOTKIT_LICENSE_TOKEN wasn't accepted. Check it, or contact OpenBot by CopilotKit.
+                detail: The license in COPILOTKIT_LICENSE_TOKEN wasn't accepted. Check it, or contact OpenBot by CopilotKit.
                 code: MANAGEMENT_REFUSED
                 category: conflict
                 retryable: false

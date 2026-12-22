@@ -10,7 +10,7 @@ export const SHARED_ON_A_TRIAL: readonly {
   {
     title: "Connection",
     description:
-      "The licence key itself, which names your organization and a contact email, and this install's host name and address.",
+      "The license key itself, which names your organization and a contact email, and this install's host name and address.",
   },
   {
     title: "Check-in every minute",

@@ -251,7 +251,7 @@ const COPILOTKIT = /(?<!OpenBot\s+by\s+)(?<![\w/.-])CopilotKit(?![\w/-])/;
 const COPILOTKIT_ALLOWED: { file: string; text: string; why: string }[] = [
   {
     file: "app/src/routes/_authed/admin/management.tsx",
-    text: "CopilotKit sees this install's licence, address and versions",
+    text: "CopilotKit sees this install's license, address and versions",
     why: "managed updates: the company that receives what the install reports and upgrades it, said before Connect (the glossary's named exception)",
   },
   {
@@ -271,7 +271,7 @@ const COPILOTKIT_ALLOWED: { file: string; text: string; why: string }[] = [
   },
   {
     file: "app/src/routes/_authed/admin/management.tsx",
-    text: "CopilotKit account your licence is under",
+    text: "CopilotKit account your license is under",
     why: "managed updates: the account's own name, the glossary's named exception like GitHub's and Slack's own words",
   },
   {

@@ -76,18 +76,18 @@ const DESCRIPTION = MANAGEMENT_SENTENCE;
  * sentence's part alone; the one that runs upgrades sends the rest (docs/managed-upgrades.md).
  */
 const CONSENT =
-  "CopilotKit sees this install's licence, address and versions, and which parts are healthy. Once upgrades are set up, it also gets health metrics and usage counts, and upgrades OpenBot during a maintenance window. It never gets conversations or files.";
+  "CopilotKit sees this install's license, address and versions, and which parts are healthy. Once upgrades are set up, it also gets health metrics and usage counts, and upgrades OpenBot during a maintenance window. It never gets conversations or files.";
 /** Who sets the window and its default (the service's DEFAULT_WINDOW, set per install by its operators). */
 const WINDOW_AGREED =
   "The window is agreed with CopilotKit; the default is Tuesdays, 14:00 to 18:00 UTC.";
 /** Where to ask for managed updates: CopilotKit's own contact page, linked from copilotkit.ai. */
 const CONTACT_URL = "https://www.copilotkit.ai/contact-us";
-const NOT_ENTITLED = "Your licence doesn't include managed updates.";
+const NOT_ENTITLED = "Your license doesn't include managed updates.";
 const APPROVE_STEP =
-  "Open the approval page and sign in to CopilotKit as an admin of the organization your licence belongs to. Check the code matches, then approve it. This page moves on by itself.";
+  "Open the approval page and sign in to CopilotKit as an admin of the organization your license belongs to. Check the code matches, then approve it. This page moves on by itself.";
 /** Where OpenBot's chart installs the agent: approving is the only step, with no command to run. */
 const APPROVE_ONLY_STEP =
-  "Open the approval page and sign in to CopilotKit as an admin of the organization your licence belongs to. Check the code matches, then approve it. OpenBot then connects by itself, with nothing to install.";
+  "Open the approval page and sign in to CopilotKit as an admin of the organization your license belongs to. Check the code matches, then approve it. OpenBot then connects by itself, with nothing to install.";
 const INSTALL_STEP =
   "Run this command where kubectl reaches OpenBot's cluster. It holds nothing secret. This page updates itself when the agent reports in.";
 /** Where OpenBot's chart installs the agent and the last try failed: it tries again by itself. */
@@ -103,9 +103,11 @@ const CONNECTING_APPROVED =
 const TURNED_OFF =
   "Managed updates are off, so OpenBot doesn't connect by itself. Connect to turn them back on.";
 const UPGRADES_NOT_SET_UP = "Needs a one-time setup in the cluster.";
+/** A trial keeps the agent OpenBot's chart installs, and upgrades need one in a release of its own. */
+const UPGRADES_ON_A_TRIAL = "Needs a paid license.";
 
 const APPROVE_FLOW =
-  "To connect, you approve a code with the CopilotKit account your licence is under, then install the management agent with one Helm command.";
+  "To connect, you approve a code with the CopilotKit account your license is under, then install the management agent with one Helm command.";
 
 type Confirming = "disconnect" | "stop-approved" | "stop-connecting";
 
@@ -289,7 +291,7 @@ export function ManagementPage() {
         />
       ) : notEntitled ? (
         // No Connect: it would fail the same way until the licence includes managed updates.
-        <PageEmpty icon={IconLock} title="Not in your licence">
+        <PageEmpty icon={IconLock} title="Not in your license">
           {NOT_ENTITLED} To add them, get in touch at{" "}
           <a
             className="underline underline-offset-2"
@@ -386,7 +388,7 @@ function RequiredOnATrial() {
   return (
     <>
       <PageSection
-        description="On a trial licence, OpenBot always shares this with CopilotKit, and a paid licence can turn it off."
+        description="On a trial license, OpenBot always shares this with CopilotKit, and a paid license can turn it off."
         title="Required on a trial"
       >
         <PageRows>
@@ -575,7 +577,10 @@ function Connected({
             value: status.upgrades === "on" ? "On" : "Not set up",
             icon: IconTool,
             description:
-              status.upgrades === "not-set-up" ? (
+              status.upgrades !==
+              "not-set-up" ? undefined : !disconnectButton ? (
+                UPGRADES_ON_A_TRIAL
+              ) : (
                 <>
                   {UPGRADES_NOT_SET_UP}{" "}
                   <a
@@ -587,7 +592,7 @@ function Connected({
                     How to set up upgrades
                   </a>
                 </>
-              ) : undefined,
+              ),
           },
         ]
       : []),

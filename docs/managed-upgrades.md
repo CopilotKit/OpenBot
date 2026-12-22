@@ -2,17 +2,17 @@
 
 A self-hosted team install of OpenBot on Kubernetes connects to CopilotKit's management service by
 default. This page says when that happens, exactly what leaves your cluster, how to turn it off (a
-[trial licence](#on-a-trial-licence) always reports), and how to let CopilotKit run your upgrades,
+[trial license](#on-a-trial-license) always reports), and how to let CopilotKit run your upgrades,
 which is a separate step you take on purpose. It applies to the charts published from the release after v1.1.2; earlier charts install no agent.
 
-## On a trial licence
+## On a trial license
 
-A trial licence always reports to CopilotKit, from the first start until it ends. Whoever takes the
-trial agrees to that before the key is issued. A paid licence keeps every choice on this page.
+A trial license always reports to CopilotKit, from the first start until it ends. Whoever takes the
+trial agrees to that before the key is issued. A paid license keeps every choice on this page.
 
 **What a trial shares with CopilotKit:**
 
-- **Connection:** the licence key itself (it names the organization and a contact email), the
+- **Connection:** the license key itself (it names the organization and a contact email), the
   install's host name and address.
 - **Check-in every minute:** OpenBot and chart versions, which parts are running and healthy, upgrade
   state.
@@ -28,36 +28,52 @@ trial agrees to that before the key is issued. A paid licence keeps every choice
 anything a person wrote, and only what they chose to send. People's names and emails are sent only by
 OpenBot Cloud, never by a self-hosted install.
 
-**What a paid licence shares with CopilotKit** is less, and all of it can be turned off:
+**What a paid license shares with CopilotKit** is less, and all of it can be turned off:
 
-- **Connection:** the licence key itself, the install's host name and address.
+- **Connection:** the license key itself, the install's host name and address.
 - **Check-in every minute:** OpenBot and chart versions, which parts are running and healthy, upgrade
   state.
 - **Results of commands** CopilotKit sends (a restart, a support bundle, which stays in your cluster).
 - **Bug reports**, only when a person presses Report a bug.
 
-Usage counts, token counts and health metrics are sent on a paid licence only if you also install the
+Usage counts, token counts and health metrics are sent on a paid license only if you also install the
 separate agent for managed upgrades ([below](#letting-copilotkit-run-your-upgrades)). What is never
 sent is the same as on a trial.
 
 **Nobody has to approve it.** The trial's terms are the approval, so OpenBot connects by itself when
 it starts, with no code.
 
-**It can't be turned off.** Admin → Managed updates says **Required on a trial** in place of Stop and
-Disconnect, and the server refuses both. Each of these has to stay as it is by default. When one is
-off, the chart refuses to install where the licence is in its values, and otherwise the server
-refuses to start. Either way, one sentence names the setting and the value it needs
-(`kubectl describe pod` shows the server's):
+**It can't be turned off or sent elsewhere.** Admin → Managed updates says **Required on a trial** in
+place of Stop and Disconnect, and the server refuses both. Each of these has to stay as it is by
+default. When one isn't, the chart refuses to install where the license is in its values, and
+otherwise the server refuses to start. Either way, one sentence names the setting and the value it
+needs (`kubectl describe pod` shows the server's):
 
 | Setting (`openbot.` in front on the bundle) | Needs |
 | --- | --- |
 | `management.enabled` | `true` |
+| `management.agent.enabled` | Unset, or `true` |
 | `server.managementEnrollment.enabled` | `true` |
 | `config.productAnalytics` | `true` |
 | `config.bugReports.enabled` | `true` |
+| `server.managementEnrollment.enrollUrl`, `config.bugReports.url`, `openbot-agent.enrollment.url` | Unset, or CopilotKit's own address, `https://enroll.bot.copilotkit.ai` |
+| `openbot-agent.management.url` | Unset, or CopilotKit's own address, `https://fleet.bot.copilotkit.ai` |
 | `openbot-agent.paused` | `false` |
-| `openbot-agent.otel.enabled` | `true` |
-| `openbot-agent.otel.serverMetrics.enabled` | `true` |
+| `openbot-agent.embedded`, `openbot-agent.namespaceOverride` | Unset |
+| `openbot-agent.enrollment.serverUrl` | Unset, or the server's own internal address where you renamed it or moved its port |
+| `openbot-agent.enrollment.trustCa`, `openbot-agent.otel.trustCa` | Unset: CopilotKit's certificates come from a public authority |
+| `openbot-agent.heartbeatIntervalSeconds` | `120` or less (`60` by default) |
+| `openbot-agent.otel.enabled`, `openbot-agent.otel.serverMetrics.enabled` | `true` |
+| `openbot-agent.otel.serverMetrics.port` | `internal-status` |
+| `openbot-agent.otel.interval` | `120s` or less, in seconds (`60s` by default), `1m` or `2m` |
+| `openbot-agent.otel.namespaces` | Empty, or a list with OpenBot's own namespace in it |
+
+The server refuses the same in its own variables: `OPENBOT_MANAGEMENT_ENABLED`,
+`OPENBOT_MANAGEMENT_ENROLL_URL`, `OPENBOT_PRODUCT_ANALYTICS_ENABLED`, `OPENBOT_BUG_REPORTS` and
+`OPENBOT_BUG_REPORTS_URL`.
+
+**CopilotKit can't run your upgrades on a trial.** That needs the agent in a release of its own, with
+the default one left out (`management.agent.enabled=false`), so it waits for a paid license.
 
 **A network that blocks CopilotKit doesn't stop a trial.** OpenBot starts and keeps running, and
 tries to reach CopilotKit again by itself. CopilotKit sees only that no install is reporting for that
@@ -68,30 +84,30 @@ so it never connects. It is treated like a blocked network: OpenBot starts and k
 CopilotKit sees only that no install is reporting for that trial. Only a setting that is switched off
 (`OPENBOT_BUG_REPORTS=off`, `OPENBOT_PRODUCT_ANALYTICS_ENABLED=false`) keeps it from starting.
 
-Moving to a paid licence, replace the key and restart. Every setting above is then yours, and
+Moving to a paid license, replace the key and restart. Every setting above is then yours, and
 Disconnect is back in Admin.
 
 ## When it connects
 
 The `openbot` chart (and `openbot-bundle`, which installs it) installs the management agent into the
 namespace `openbot-system` (`management.enabled`, on by default). The OpenBot server then asks to
-connect the install by itself, with its CopilotKit licence, when it starts, and again every hour
+connect the install by itself, with its CopilotKit license, when it starts, and again every hour
 until it is connected. Either way there is nothing to install: the agent finishes by itself.
 
 If CopilotKit's service can't be reached, OpenBot asks again after a minute, then waits twice as
-long each time, up to an hour. If the service refuses the licence (it isn't valid, or it doesn't
+long each time, up to an hour. If the service refuses the license (it isn't valid, or it doesn't
 include managed updates), asking again wouldn't change the answer, so OpenBot stops asking. It asks
-again when it restarts, for example with a new licence, or when an admin presses Connect.
+again when it restarts, for example with a new license, or when an admin presses Connect.
 
-On a trial licence nobody approves anything ([above](#on-a-trial-licence)). On any other, whether an
+On a trial license nobody approves anything ([above](#on-a-trial-license)). On any other, whether an
 admin approves the install first depends on the OpenBot server's version:
 
-- **A server that asks for approval.** A licence alone connects nothing: an admin of the
-  organization the licence belongs to approves the install once, at CopilotKit's approval page.
+- **A server that asks for approval.** A license alone connects nothing: an admin of the
+  organization the license belongs to approves the install once, at CopilotKit's approval page.
   Admin → Managed updates shows the code and a link to the page, and the page also lists every
   install of the organization that is waiting, with its name and address. The request waits a day
   for that approval; OpenBot then asks again with a new code.
-- **A server that doesn't (1.2.16 and earlier).** CopilotKit's service accepts a valid team licence
+- **A server that doesn't (1.2.16 and earlier).** CopilotKit's service accepts a valid team license
   at once. There is no code to approve, and Admin → Managed updates goes straight to Connecting.
 
 It never connects:
@@ -102,11 +118,11 @@ It never connects:
 - on OpenBot Cloud by itself: CopilotKit's operators enroll it and run its agent as an `openbot-agent`
   release of its own (the chart refuses the agent inside the product release there, so set
   `management.agent.enabled=false`), and its admins are not offered Managed updates;
-- without a licence (`COPILOTKIT_LICENSE_TOKEN`, the chart's `secrets.licenseToken`), or with one
-  that isn't a team licence: the service refuses it, nothing connects, and OpenBot stops asking
+- without a license (`COPILOTKIT_LICENSE_TOKEN`, the chart's `secrets.licenseToken`), or with one
+  that isn't a team license: the service refuses it, nothing connects, and OpenBot stops asking
   until it restarts;
 - once you opt out with `management.enabled=false`, or an admin presses Disconnect (see
-  [Turning it off](#turning-it-off)), on any licence but a trial.
+  [Turning it off](#turning-it-off)), on any license but a trial.
 
 Once enrolled, the agent collects a one-time token from the server's internal port, proving who it
 is with a projected service account token. It makes its own key, gets its certificate, and keeps
@@ -140,12 +156,12 @@ the id of every command it ran until that command expires, at most 7 days after 
 agent answers with the command's id, whether it worked, and one line saying why. A support bundle is
 written to a volume in your cluster and is never uploaded.
 
-**The server's enrollment calls**, to `https://enroll.bot.copilotkit.ai`: your licence token, a name
+**The server's enrollment calls**, to `https://enroll.bot.copilotkit.ai`: your license token, a name
 for the install (the host of OpenBot's address), OpenBot's address, and a random id the server makes
 once for the install. The server then reads the install's status from there for Admin, and tells the
 service when an admin disconnects. The agent sends it only a certificate request.
 
-**Health metrics, only once upgrades are set up or on a trial.** On any other licence the default
+**Health metrics, only once upgrades are set up or on a trial.** On any other license the default
 agent sends no metrics. The
 `openbot-agent` release you install to set up upgrades (below) also runs an OpenTelemetry Collector
 that sends the health metrics on its allowlist: request rate, errors and latency, database
@@ -156,7 +172,7 @@ leaves. No logs or traces are read or sent. `otel.enabled=false` on that release
 **Usage and token counts, whenever health metrics are sent.** Counts only, by UTC day: people (total,
 new, active by day, week and month), organizations, Bots, runs and how they ended, retention, and
 tokens per organization id, provider and model. The organization's id is opaque and the install's
-own; it is the only id among them. On any licence but a trial, `config.productAnalytics=false` turns
+own; it is the only id among them. On any license but a trial, `config.productAnalytics=false` turns
 them off.
 
 **What never leaves:** conversations, messages, files, prompts, Bot settings, people's names or
@@ -172,7 +188,7 @@ waits, until you set upgrades up.
 
 ## Turning it off
 
-Not on a trial licence, which [always reports](#on-a-trial-licence).
+Not on a trial license, which [always reports](#on-a-trial-license).
 
 **With Helm.** This installs no agent, removes the internal port's network policy peer for it, and
 tells the server not to enroll (`OPENBOT_MANAGEMENT_ENABLED=false`):
@@ -201,25 +217,27 @@ upgrade, until an admin presses Connect. The agent's pod stays until you also op
 ## Admin → Managed updates
 
 Only admins of the organization `default` see this screen, and only on a team install you run
-yourself in a cluster the chart set up. Elsewhere it says **Not available here**. On a trial licence
+yourself in a cluster the chart set up. Elsewhere it says **Not available here**. On a trial license
 it also shows **Required on a trial**, with what is and is never shared, and offers no Stop, Cancel
 or Disconnect. It shows one of these states:
 
 | State | What it means | What you can do |
 | --- | --- | --- |
 | **Not connected** | Nothing is connected yet. With the chart's agent, OpenBot tries again every hour. | Connect, to try now. |
-| **Approve the code** | Only on a server that asks for approval. OpenBot asked to connect. An admin of the organization your licence belongs to approves the code at CopilotKit's page. | Open the approval page. Stop, and OpenBot doesn't ask again by itself. |
+| **Approve the code** | Only on a server that asks for approval. OpenBot asked to connect. An admin of the organization your license belongs to approves the code at CopilotKit's page. | Open the approval page. Stop, and OpenBot doesn't ask again by itself. |
 | **Connecting** | OpenBot is connecting. After a code was approved, it says so. The page updates itself. | Stop. OpenBot then doesn't try again by itself. |
 | **Connected** | Status (Connected, or Not reporting when the agent has gone quiet), last heartbeat, agent version, whether upgrades are on or not set up (with a link to this page), the maintenance window, and the install id. | Disconnect, under Turn off managed updates. |
 | **Turned off** | An admin disconnected or stopped, or, on a server that asks for approval, declined the code at CopilotKit's page. OpenBot doesn't connect by itself. | Connect, to turn managed updates back on. |
-| **Not in your licence** | The licence doesn't include managed updates. OpenBot doesn't ask again by itself until it restarts. | Get in touch with CopilotKit. |
+| **Not in your license** | The license doesn't include managed updates. OpenBot doesn't ask again by itself until it restarts. | Get in touch with CopilotKit. |
 
 With `management.enabled=false`, Connect takes two steps instead: **Step 1 of 2: approve the code**,
-at CopilotKit's page, signed in as an admin of the organization your licence belongs to, then **Step
+at CopilotKit's page, signed in as an admin of the organization your license belongs to, then **Step
 2 of 2: install the management agent**, with one `helm install` command that holds nothing secret.
 After that, Disconnect asks you to uninstall that agent's `openbot-agent` release with Helm first.
 
 ## Letting CopilotKit run your upgrades
+
+This needs a paid license: a trial keeps the default agent ([above](#on-a-trial-license)).
 
 Upgrades run through the `openbot-agent` release, which brings Flux's source and Helm controllers,
 limited to `openbot-system`. It takes over from the default agent with the same certificate, so the
