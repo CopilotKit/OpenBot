@@ -121,7 +121,8 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "app_access.cancelled": "Cancel a request for a connector",
   "app_access.approved": "Approve a request for a connector",
   "app_access.dismissed": "Dismiss a request for a connector",
-  "app_access.superseded": "Close a request for a connector nobody needs to answer",
+  "app_access.superseded":
+    "Close a request for a connector nobody needs to answer",
   "app_access.refused": "Ask for a connector",
   // A Bot's owner switching an app on or off for their own Bot: nothing is shared with anybody.
   "app_access.owner_granted": "Give a Bot a connector",
@@ -241,7 +242,8 @@ export const AUDIT_EVENT_WORDS: Readonly<Record<string, string>> = {
   "bot_admin.routine_drafted": "Draft a Bot's routine",
   "bot_admin.routine_changed": "Change a Bot's routine",
   "bot_admin.routine_tested": "Test a Bot's routine",
-  "bot_admin.routine_trigger_made": "Start a Bot's routine from a connector event",
+  "bot_admin.routine_trigger_made":
+    "Start a Bot's routine from a connector event",
   // A Bot's monthly spend limit, set, changed or removed by an admin.
   "bot.spend_limit_changed": "Change a Bot's spend limit",
   // Bot Admin sharing: a Bot's Share conversations and Share learning, and one person's or team's level.
