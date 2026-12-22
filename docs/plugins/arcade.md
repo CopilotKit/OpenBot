@@ -1,6 +1,6 @@
 # Arcade
 
-Arcade is a broker, the same kind of thing Composio is: it holds people's accounts at other connectors —
+Arcade is a broker, the same kind of thing Composio is: it holds people's accounts at other services —
 Gmail, Google Calendar, GitHub, Asana and more — and publishes each connector's actions as tools this
 deployment can call on somebody's behalf. A Bot with a brokered action granted reaches the connector **as
 the person asking**, so two people asking the same question get the answers their own accounts can

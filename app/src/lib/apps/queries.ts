@@ -65,7 +65,7 @@ export function appToolsQueryOptions(appId: string, search = "") {
           ...(search ? { search } : {}),
           ...(pageParam ? { cursor: pageParam as string } : {}),
         },
-        { signal, fallback: "Couldn't load this app's tools." },
+        { signal, fallback: "Couldn't load this connector's tools." },
       );
       return {
         tools: page.tools,
@@ -91,7 +91,7 @@ export function appSetupQueryOptions() {
     queryFn: ({ signal }): Promise<AppSetup> =>
       getAppSetup(organizationId(), {
         signal,
-        fallback: "Couldn't load how apps are set up",
+        fallback: "Couldn't load how connectors are set up",
       }),
     // A deployment setting: it changes only when an admin changes the server's configuration.
     staleTime: 5 * 60_000,
@@ -112,7 +112,7 @@ export function appsQueryOptions() {
           { limit: PAGE, ...(cursor ? { cursor } : {}) },
           {
             signal,
-            fallback: "Couldn't load your apps. Try again in a moment.",
+            fallback: "Couldn't load your connectors. Try again in a moment.",
           },
         );
         return { items: page.apps, nextCursor: page.nextCursor };
@@ -148,7 +148,7 @@ export function catalogueQueryOptions() {
           { source: "catalogue", limit: PAGE, ...(cursor ? { cursor } : {}) },
           {
             signal,
-            fallback: "Couldn't load your apps. Try again in a moment.",
+            fallback: "Couldn't load your connectors. Try again in a moment.",
           },
         );
         return { items: page.entries, nextCursor: page.nextCursor };

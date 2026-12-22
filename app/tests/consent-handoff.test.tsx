@@ -451,7 +451,7 @@ describe.skipIf(!asked)("a sign-in through Composio", () => {
       ).toBe(1);
       const text = (await step.textContent()) ?? "";
       expect(text).toContain(
-        "OpenBot uses Composio to connect to your account.",
+        "OpenBot connects to your account through Composio, the service that holds your connections for OpenBot.",
       );
       expect(text).toContain(
         "Next, Google will ask you to allow Composio to access your Google Account.",

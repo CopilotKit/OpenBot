@@ -1620,6 +1620,7 @@ test("an app with nothing to check a key against says that about the app", () =>
   expect(
     view.getByText(/At the time, Gmail had no safe way to check a key/),
   ).toBeTruthy();
+  expect(view.getByText(/about the connector, not your key/)).toBeTruthy();
   expect(view.queryByRole("button", { name: "Re-check" })).toBeNull();
   // The one thing this state must never read as: a verdict on the key.
   expect(view.queryByText(/rejected/)).toBeNull();

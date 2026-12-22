@@ -381,6 +381,6 @@ export const RULE_ATTRIBUTES: { name: string; meaning: string }[] = [
   {
     name: "context.mcp.server, .tool, .effect",
     meaning:
-      "For a connected connector's tool: which connector, which tool, and read or write.",
+      "For a connector's tool: which connector, which tool, and read or write.",
   },
 ];

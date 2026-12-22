@@ -201,7 +201,7 @@ itself when the screen behind it changes something.
 2. `Button size="sm"` for a control inside a row or a dialog footer; `lg` for a page's own actions;
    `icon-sm` for a control floating over artwork.
    The page's main add action is one filled button, in the header or in the page's sticky toolbar
-   where one exists (Apps). In the header it is `PageAddButton` in `PageShell`'s `action`: a plus
+   where one exists (Connectors). In the header it is `PageAddButton` in `PageShell`'s `action`: a plus
    and a short label ("New Bot", "Add fact"). The same add in an empty state is `outline`. Row
    actions can still be filled.
 3. `Item variant` — pick **one for the whole screen**. `muted` is a fill with no border; `outline` is

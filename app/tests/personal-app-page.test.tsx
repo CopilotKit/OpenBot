@@ -358,6 +358,7 @@ describe("Gmail's page in the personal edition", () => {
     ).toBeTruthy();
     const text = view.container.textContent ?? "";
     expect(text).not.toContain("documents");
+    expect(text).not.toMatch(/\bapps?\b/i);
     expect(text).not.toContain("Composio");
   });
 

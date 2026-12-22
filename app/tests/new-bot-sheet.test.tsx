@@ -905,6 +905,11 @@ test("personal: the sheet lists every app that is turned on, with nothing to unt
     "Routinese.g. “every weekday at 9, send me…”Open Routines",
   ]);
   expect(
+    view.getByText(
+      "Enabled connectors are available to every Bot. Manage them in Connectors in the sidebar.",
+    ),
+  ).toBeTruthy();
+  expect(
     within(list)
       .getByRole("link", { name: "Open Routines" })
       .getAttribute("href"),

@@ -80,7 +80,7 @@ export function lookWakeSentence(
   if (look.kind === "event_check")
     return wake.event
       ? `Checked ${eventPhrase(wake.event)}.`
-      : "Checked an event in one of your apps.";
+      : "Checked an event in one of your connectors.";
   switch (wake.source) {
     case "schedule":
       return "Looked on its schedule.";
@@ -91,7 +91,7 @@ export function lookWakeSentence(
     case "event":
       return wake.event
         ? `Looked for ${eventPhrase(wake.event)}.`
-        : "Looked for an event in one of your apps.";
+        : "Looked for an event in one of your connectors.";
     case "bot_report": {
       const names = (wake.fromBots ?? []).map((bot) => bot.name);
       return names.length > 0
@@ -208,7 +208,7 @@ export function wakeUsageTitle(wake: string): string {
     case "brief":
       return "Woken for the morning brief";
     case "event":
-      return "Woken by app events";
+      return "Woken by connector events";
     case "bot_report":
       return "Woken by Bots' reports";
     case "in_flight":

@@ -139,7 +139,7 @@ until the server has read the sentence and the answers pass the form's own rules
 **The Bot.** There is no Bot picker. The box is Home's message box (`Composer`) with only its `@`
 menu and no `/` skills; `@` lists your Bots, one per sentence, as a chip, and the sentence sent to
 the read is the words without the chip. A sentence with no @ goes to your default Bot, as it does
-on Home (`pickBotFor`, in the connector, with no request and no model), and the line then names the Bot
+on Home (`pickBotFor`, in the app, with no request and no model), and the line then names the Bot
 that took it.
 
 **The read.** The box sends the Bot, the sentence (at most 2,000 characters) and the browser's time
@@ -156,7 +156,7 @@ back, in `outcome`:
 - `notRoutine`: the sentence isn't a request for one.
 
 A repeated request with the same `Idempotency-Key` and body returns the first reading without asking
-the model again. A web session, an API key, or a connector with `routines:read` may call it.
+the model again. A web session, an API key, or an app with `routines:read` may call it.
 
 **What it makes.** A ready reading goes through `planRoutine` and `createFromPlanMutationOptions`,
 the two calls New routine makes, so the same rules decide what kind of thing it is:
@@ -379,7 +379,7 @@ because the clock had already moved on before that firing was attempted. A serve
 loses more than that: every occurrence whose stamp ages past the grace window while nothing can
 carry it out is skipped, not just the one that was in flight.
 
-OpenBot Desktop is different, because its server runs only while the computer is awake and the connector
+OpenBot Desktop is different, because its server runs only while the computer is awake and the app
 is open. There, a routine whose time passed while the computer slept or the app was closed runs once
 as soon as it is back, for the most recent time it missed, as Claude Code Desktop's scheduled tasks and
 the Mac's own do. Its next run is counted from then, so a week away is one run, not one per missed
@@ -511,8 +511,8 @@ A routine can run each time one of the Bot's connectors sends an event, in place
 Gmail gets a new email, summarize it."
 
 1. On **Routines & triggers**, press **More triggers**, beside **Create**.
-2. Under **From connected connectors**, choose the connector. Only connectors this Bot can use are listed; a connector that
-   is off for the Bot can't start anything. **Connect another connector** opens the Bot's Connectors.
+2. Under **From connected services**, choose the connector. Only connectors this Bot can use are listed; a connector that
+   is off for the Bot can't start anything. **Manage this Bot's connectors** opens the Bot's Connectors.
 3. Choose the event, such as **New email**. A connector you haven't connected yourself lists its events
    with a note to connect it under Connectors first, and they can't be chosen until you do.
 

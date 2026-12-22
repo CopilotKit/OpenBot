@@ -85,7 +85,7 @@ way to read a skill.
 
 ### 5. It reads the sheet through a connector
 
-An **connector** is a service the Bot uses as you: Google Sheets, Gmail, Notion. You connect a connector once,
+A **connector** is a service the Bot uses as you: Google Sheets, Gmail, Notion. You connect it once,
 on the Connectors page.
 The Bot never sees your sign-in. A service that gives you an API key gets it with its connector, on the
 Connectors page: see [Where keys go](using-openbot.md#where-keys-go).
@@ -319,12 +319,12 @@ on the Connectors page: see [Where keys go](using-openbot.md#where-keys-go).
 ### Fill a sign-in from 1Password
 
 When a Bot asks you to sign in to a site, the sign-in form can fill your login from 1Password
-instead. Only OpenBot Desktop offers this. It uses the 1Password connector on your computer, and it starts
+instead. Only OpenBot Desktop offers this. It uses the 1Password app on your computer, and it starts
 on Macs with Apple silicon running macOS 12 or later.
 
 This is off by default. OpenBot Desktop shows **Fill from 1Password** only when the environment
-variable `OPENBOT_DESKTOP_ONEPASSWORD` is `1` or `true` for the connector. A connector you open from Finder or
-the Dock does not read your shell's variables. To turn it on for that connector, run this command in
+variable `OPENBOT_DESKTOP_ONEPASSWORD` is `1` or `true` for the app. An app you open from Finder or
+the Dock does not read your shell's variables. To turn it on for that app, run this command in
 Terminal, then quit OpenBot Desktop and open it again:
 
 ```sh
@@ -332,9 +332,9 @@ launchctl setenv OPENBOT_DESKTOP_ONEPASSWORD 1
 ```
 
 The setting lasts until you log out or restart your Mac. To turn it off, run
-`launchctl unsetenv OPENBOT_DESKTOP_ONEPASSWORD` and open the connector again. OpenBot Desktop reads the
+`launchctl unsetenv OPENBOT_DESKTOP_ONEPASSWORD` and open the app again. OpenBot Desktop reads the
 variable once, when it starts. While it is off, the sign-in form does not offer 1Password, the
-1Password helper never starts, and the menu has no 1Password item. When you run the connector from a
+1Password helper never starts, and the menu has no 1Password item. When you run the app from a
 terminal, `OPENBOT_DESKTOP_ONEPASSWORD=1` before the command is enough.
 
 Before the first fill, open 1Password and turn on Settings → Developer → Integrate with 1Password
@@ -424,7 +424,7 @@ Credentials as separate places.
 2. One question has one answer. Two pages never answer the same question at the same scope.
 3. The order is fixed: Conversations, Routines, Memory, Skills, Connectors, Computer, Approvals, Activity.
    A list may leave one out. It never reorders them or adds a row with nothing to set.
-4. One word per thing, in the connector, in the docs and in the copy glossary.
+4. One word per thing, in the app, in the docs and in the copy glossary.
 
 ## Open decisions
 

@@ -21,7 +21,7 @@ Setting it up takes three hands, and none of them can do another's:
 | An administrator | Approves or dismisses that request — approving does the change            | `/admin/plugins/composio-<slug>`                                  |
 
 The administrator rows above are for an organization whose connectors are locked down. While its connectors are
-open, which is the default (**Giving Bots access to connectors** on Admin's Connectors page), anybody may connect a connector from
+open, which is the default (**Giving Bots access to connectors** on Admin's Connectors page), anybody may add a connector from
 the directory at `/connections/browse/composio`, which adds it for everyone, and a Bot's owner may
 give it to their own Bot. Locked down, a member asks an administrator for it instead.
 
@@ -44,11 +44,11 @@ reachable from another's.
 
 ### Automatic project setup
 
-In OpenBot Desktop, once you sign in to CopilotKit, OpenBot connects this installation's connectors.
-The CopilotKit CLI bundled with the connector uses its own sign-in to create or reuse the installation's
-isolated Composio project. The connector saves the project key in protected local storage and supplies it
+In OpenBot Desktop, once you sign in to CopilotKit, OpenBot sets up this installation's connectors.
+The CopilotKit CLI bundled with the app uses its own sign-in to create or reuse the installation's
+isolated Composio project. The app saves the project key in protected local storage and supplies it
 to the server when you start or restart OpenBot. No terminal or key copying is needed. If it fails,
-the Account step offers Connect connectors to try again or Continue to go on without them, and every Start tries
+the Account step offers Set up connectors to try again or Continue to go on without them, and every Start tries
 again by itself; OpenBot starts with connectors unavailable until it succeeds. An installation that
 signed in with an earlier release gets its key on its next Start. A `COMPOSIO_API_KEY` you put in
 `.env` or the environment always wins over a provisioned key, and OpenBot never moves or removes
@@ -297,7 +297,7 @@ distinguishing them: a link is minted, the person leaves for a page at Composio,
 to a page this deployment chose. Nobody types anything and nobody registers anything.
 
 They differ only in the object created at enable time. A managed connector gets
-`use_composio_managed_auth` and rides on the developer connector Composio registered with the vendor. A
+`use_composio_managed_auth` and rides on the developer app Composio registered with the vendor. A
 self-registering connector gets `use_custom_auth` with `DCR_OAUTH` **and no credentials at all**, because
 there are none to hold: the client is registered with the vendor at the moment somebody consents.
 The 86 connectors in that row need credentials from nobody — not from Composio, not from whoever runs this
@@ -503,7 +503,7 @@ variables or neither: one alone is no client, and the connector stays hidden. A 
 plain key still asks for the key. Where the variables are missing, the refusal for such a connector names
 them, and an enable that finds them gone is refused rather than creating a config with no client.
 
-Such a connector connects only as one [shared account](#shared-apps). The person connecting types only
+Such a connector connects only as one [shared account](#shared-connectors). The person connecting types only
 what the connection names, such as Shopify's store subdomain, and the credential is the deployment's
 client, so a personal account would give anyone who can see the connector the organization's full
 access. **Connect** refuses a personal account, and the Connections page and the connector's page under Connectors
@@ -570,13 +570,13 @@ already holds, **Connect** goes nowhere: it opens a form and asks for it. The re
 is about the trip; the section above is about the form.
 
 **The address they come back to is built here, and a caller has no say in it.** It is this
-deployment's connector address plus one of a few known pages, so what a request can choose is which
+deployment's app address plus one of a few known pages, so what a request can choose is which
 page and never which site: an address taken from a body or a query would be an open redirect with a
 consent screen in front of it, which is the same reason this deployment's own OAuth flow narrows its
 `returnTo` to a name. One page is for OpenBot Desktop, whose window opens the consent screen in
 the person's browser: it comes back to `/desktop-return`, which records the account and brings the
 Desktop window forward, rather than leaving OpenBot open in a browser tab. OpenBot Mobile and an
-OpenBot embedded in another app's page have return pages of their own the same way. The connector address
+OpenBot embedded in another app's page have return pages of their own the same way. The app address
 is `OPENBOT_APP_URL`, else the first of `TRUSTED_ORIGINS`, else `OPENBOT_PUBLIC_URL`, else the auth
 base URL. A deployment with none of those has no absolute address to hand over (the consent screen
 is on Composio's origin, so a relative one resolves against theirs), and **Connect** refuses there
@@ -644,7 +644,7 @@ page and a card in a conversation say the same thing a call would find:
 | `owner_grantable`      | Enabled, this Bot holds none of its actions, and the person looking owns the Bot and the connector lets owners give it | **Give** the connector to the Bot, connecting first where needed |
 
 Two answers sit beside the state. `cannotConnect` is set for a connector the directory lists that this
-deployment can't connect at all. Most are connectors whose company lets people sign in only through connectors
+deployment can't connect at all. Most are connectors whose company lets people sign in only through apps
 registered with it, and Composio holds no such registration for them, so the sentence says that is
 the company's rule and that OpenBot has to be registered with it first. Its state stays `disabled`,
 but the card shows that sentence and no button, for an admin as much as anybody, there is nothing
@@ -748,7 +748,7 @@ The authorization config keeps Composio's default scopes. Narrowing them properl
 choosing scopes before anybody has been granted anything, which is backwards, so it is not done
 pre-emptively. Stated plainly:
 
-> **The vendor-side grant is as wide as Composio's own connector asks for, and this deployment's grants
+> **The vendor-side grant is as wide as Composio's own app asks for, and this deployment's grants
 > are the entire narrowing.**
 
 This page is where that is stated. The connector's own screen does not repeat it — worth knowing, because

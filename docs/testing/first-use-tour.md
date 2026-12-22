@@ -14,7 +14,7 @@ unchanged. The conversation introduction is unchanged. The tour is a separate co
 ## Automated and browser checks
 
 Development base: `a1dfffcd227bfa4450f06e09395200d8a1f9b912`, with the starter-tour change.
-Host: macOS Apple silicon. Bun 1.4.2. Connector build uses CopilotKit React Core 1.85.0.
+Host: macOS Apple silicon. Bun 1.4.2. App build uses CopilotKit React Core 1.85.0.
 
 - PostgreSQL integration tests exercise simultaneous claims from separate connections, preservation
   of other preferences, account isolation and explicit cleanup of an empty failed conversation.
@@ -26,7 +26,7 @@ Host: macOS Apple silicon. Bun 1.4.2. Connector build uses CopilotKit React Core
   Bot and first request, a second suggestion in the same conversation, later conversations without
   the tour, retry after a failed model save, pending in-conversation model saves and a single
   transcript error on failed turns. The model responses are fixtures.
-- The production connector bundle was opened in Chrome on macOS at 1280x800 and 900x700 with HTTP
+- The production app bundle was opened in Chrome on macOS at 1280x800 and 900x700 with HTTP
   fixtures. All five suggestions were visible at the time, there was no horizontal overflow or page error,
   and there is no dismiss control. This is a UI check, not a desktop workflow pass.
 
@@ -34,7 +34,7 @@ Host: macOS Apple silicon. Bun 1.4.2. Connector build uses CopilotKit React Core
 
 No native installer was installed during these development checks. No flow below is
 marked working from rendering, automated fixtures, or previous checklist results. Run the actual
-candidate from a fresh installation and an upgraded account. Record the installer version, connector
+candidate from a fresh installation and an upgraded account. Record the installer version, app
 commit, backend release/image and OS for each result; the desktop shell can run a different backend.
 
 | Suggestion | Result that proves useful work | Mac candidate | Windows x64 candidate |

@@ -9930,7 +9930,7 @@ consent that exists only at Arcade is recorded, with no new consent, when the pe
 under Connections or presses Connect. A call Arcade refuses shows the Reconnect card, and Reconnect
 asks for the whole app again with no Disconnect first. The connection is cleared only when Arcade
 holds nothing for the app, so actions already approved keep working. See
-[Arcade](docs/plugins/arcade.md#connect-asks-for-the-whole-app-and-each-action-can-still-be-approved-alone).
+[Arcade](docs/plugins/arcade.md#connect-asks-for-the-whole-connector-and-each-action-can-still-be-approved-alone).
 
 ### First run takes three clicks at most, and Settings → Setup says what is missing
 

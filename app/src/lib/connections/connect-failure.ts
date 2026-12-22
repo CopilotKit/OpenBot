@@ -31,7 +31,7 @@ const REFUSED: ReadonlyMap<string, Words> = new Map([
   [
     "access_denied",
     (app) =>
-      `${app} said no, so nothing was saved. If you didn't cancel the sign-in, ${app} only lets in connectors it has approved, and OpenBot isn't one of them yet. Ask ${app}'s owner to allow OpenBot.`,
+      `${app} said no, so nothing was saved. If you didn't cancel the sign-in, ${app} only lets in apps it has approved, and OpenBot isn't one of them yet. Ask ${app}'s owner to allow OpenBot.`,
   ],
   [
     "invalid_scope",

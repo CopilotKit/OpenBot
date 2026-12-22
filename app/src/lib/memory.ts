@@ -230,7 +230,7 @@ export const availableMemorySourcesQueryOptions = (botId: string) =>
           organizationId(),
           botId,
           params,
-          { signal, fallback: "Could not load connected connector actions" },
+          { signal, fallback: "Could not load connector actions" },
         );
         return { items: page.tools, nextCursor: page.nextCursor };
       }),

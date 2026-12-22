@@ -1226,7 +1226,7 @@ test("Settings: each Bot opens its Proactivity tab, says where it reports, and i
       "Chief of Staff12 looks this week.",
       "Support2 looks this week.",
       "Woken by its schedule11 looks this week.",
-      "Woken by app events3 looks this week.",
+      "Woken by connector events3 looks this week.",
     ]),
   );
 });

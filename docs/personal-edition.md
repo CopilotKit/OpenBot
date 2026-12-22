@@ -25,7 +25,7 @@ because the Personal Assistant runs inside the server on the model in
 
 Your own browser, the one **Teach a Bot** records in, runs on that one computer and shows in the
 page, as in OpenBot Desktop (see [OpenBot Desktop](#openbot-desktop)). The server
-and the computer run from the published OpenBot images; the connector runs from the checkout.
+and the computer run from the published OpenBot images; the app runs from the checkout.
 
 ## OpenBot Desktop
 
@@ -69,7 +69,7 @@ earlier version wrote.
 
 The Recorder reaches OpenBot only at an https address or at this machine's loopback, so the browser
 in the computer's container is handed `http://127.0.0.1:<port>`, which in there is the container.
-The desktop writes `COMPUTER_LOOPBACK_RELAYS` (`<port>=<host>:<port>`, comma-separated): the connector's
+The desktop writes `COMPUTER_LOOPBACK_RELAYS` (`<port>=<host>:<port>`, comma-separated): the app's
 and the server's ports to the server's container, and a local Intelligence gateway's port to
 `host.docker.internal`. The computer listens on those ports at its own loopback and passes each
 connection on. Unset, it relays nothing.
@@ -162,7 +162,7 @@ profile sits beside your Bots' profiles, which already hold the sites you signed
 Where `OPENBOT_BROWSER_URL` is set, which neither `scripts/start.sh` nor the desktop does, your
 browser runs there instead.
 
-## What the connector shows
+## What the app shows
 
 The main menu is **Bots**, **Routines**, **Skills**, **Artifacts** and **Connectors**. Under your name are
 **OpenBot for Business** and **Settings**, and Admin is reached from Settings, by the **Admin** side

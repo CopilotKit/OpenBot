@@ -178,6 +178,9 @@ async function connectionsListed() {
     "Folders on this computer",
   ]);
   expect(card.getByText("Gmail")).toBeTruthy();
+  expect(
+    card.getByText(/^Reconnect .+ in Connectors in the sidebar\.$/),
+  ).toBeTruthy();
   // The apps added for Dana that she hasn't connected, as Apps lists them: Not connected, Connect.
   for (const [id, name] of [
     ["google-drive", "Google Drive"],

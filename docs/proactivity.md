@@ -287,12 +287,12 @@ the approvals and questions waiting on you, and your tasks. Each says which Bots
 - **Done**: what was finished today.
 
 **Click an item to open it**, here, in the **Needs you** panel and in your morning brief alike. It
-opens where you answer it or work on it: its conversation, or the page in the connector it came from (an
+opens where you answer it or work on it: its conversation, or the page in the service it came from (an
 email opens in Gmail, in a new tab).
 
 **Something a Bot found opens on a page of its own.** It reads as a conversation with the Bot: its
 message says what it found, the line under the title says which Bot raised it, what found it (the
-thing its check-in watches, or your Chief of Staff's look), when, and **Open in** the connector it came
+thing its check-in watches, or your Chief of Staff's look), when, and **Open in** the service it came
 from. Under the message are the replies the Bot suggests, such as "Draft a reply saying yes", and a
 box to write your own. Opening it changes nothing. Your first reply, a suggestion pressed or words
 typed, starts a conversation with that Bot for this one thing, and it leaves **Needs you**: the Bot
@@ -351,7 +351,7 @@ its **Open**, to go where you answer it, as on **All tasks**. Open the conversat
 brief shows what has been done since.
 
 **On OpenBot Desktop, when your computer was asleep or the app was closed.** OpenBot Desktop works
-only while your computer is awake and the connector is open. If your brief's time passed while it wasn't,
+only while your computer is awake and the app is open. If your brief's time passed while it wasn't,
 your brief comes once as soon as it is back, whatever the time, like Claude's and the Mac's own
 scheduled tasks. A few missed days bring one brief, not one for each day. On OpenBot Cloud and a
 server your organization runs, a brief more than an hour late is skipped, and the next workday's comes

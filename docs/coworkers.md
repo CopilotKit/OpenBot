@@ -132,7 +132,7 @@ person who hasn't connected the connector is asked to connect it. They can also 
 a framework engine (LangGraph and the rest) and an AG-UI Bot somebody connected follow the same rule
 and show the same card. A Shared connector still uses the organization's one shared account, with an
 administrator approving who may use it through each Bot. See
-[Composio → Shared connectors](plugins/composio.md#shared-apps).
+[Composio → Shared connectors](plugins/composio.md#shared-connectors).
 
 The server says this per connector on each Bot (`teammatesUse` on the Bot's connectors: `own`), whether or not
 the Bot is published yet, and the Bot's **Sharing** page names those connectors to its owner and to an
@@ -235,10 +235,10 @@ Where Bot Admin is offered, an organization's administrators can give a Bot a mo
 US dollars (`/api/v2/organizations/{organizationId}/bots/{botId}/spend-limit`). Its owner and its
 Bot admins read it and can't change it. Spend is estimated as Bot Admin's usage estimates it, over the
 calendar month in UTC. The answer's `state` says where it stands: `near` past 85% (`warnAt`), where
-the connector draws the bar amber, and `reached` at the limit.
+the app draws the bar amber, and `reached` at the limit.
 
 At the limit the Bot starts no new run of its own until the first of next month or until an
-administrator raises the limit, whoever or whatever starts it: a person in the connector, a message from
+administrator raises the limit, whoever or whatever starts it: a person in the app, a message from
 Slack, Teams, email or text, a shared conversation, a voice call, a routine, a trigger, a proactive
 check, another Bot's hand-off or helper, or a Bot connected over AG-UI calling OpenBot's model gateway
 outside a run. Each is refused with `BOT_SPEND_LIMIT_REACHED` (429, with `resetsAt`; 402 from the
@@ -419,7 +419,7 @@ role`, which `ag-ui-langgraph` hands your graph in `state["ag-ui"]["context"]`. 
 without a framework gets no context copy.
 
 **Built with CopilotKit's `CopilotKitMiddleware`?** Add nothing. The middleware writes the AG-UI
-context into your model's system prompt as "Connector Context", so your model is told the role from there,
+context into your model's system prompt as "App Context", so your model is told the role from there,
 once. CopilotKit's LangGraph examples are built this way. Adding the lines below as well would tell
 it twice.
 
