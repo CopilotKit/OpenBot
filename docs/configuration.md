@@ -620,6 +620,31 @@ names its API; the API and the configuration still call the provider `xai`.
 | Privatemode AI | `https://proxyless-api.privatemode.ai/v1` | `glm-latest` | A Privatemode AI API key. |
 | Amazon Bedrock | `https://bedrock-runtime.<region>.amazonaws.com/openai/v1`, in the AWS Region the row asks for. | `global.anthropic.claude-sonnet-5-5`, Claude Sonnet 5.5's global inference profile. | An Amazon Bedrock API key, made on the Bedrock console's [API keys page](https://console.aws.amazon.com/bedrock/home#/api-keys/long-term/create). |
 
+#### A model on your own computer (Ollama, LM Studio)
+
+On OpenBot Desktop, your Bots can run on a model server on the same computer. In Settings, AI
+providers, choose **Any OpenAI-compatible endpoint** and type:
+
+| Server | Address | Model name | Key |
+| ------ | ------- | ---------- | --- |
+| Ollama | `http://localhost:11434/v1` | The name `ollama list` shows, such as `llama3.2:latest` | Leave it empty |
+| LM Studio | `http://localhost:1234/v1` | The model's name in LM Studio | Leave it empty, unless you set one |
+
+Keep the server's own settings as they are: Ollama listens on this computer only
+([Ollama's FAQ](https://docs.ollama.com/faq)), and OpenBot Desktop reaches it there on macOS and
+Windows. `localhost`, `127.0.0.1` and `[::1]` all work, and the address stays as you typed it. If
+OpenBot says it couldn't reach the address, start the model server and press **Connect** again.
+
+- **OpenBot Cloud** runs on another computer, so it refuses `localhost` and every private address
+  ("localhost is on a private network, so OpenBot won't reach it."). That includes OpenBot Desktop
+  while it is connected to OpenBot Cloud. Use an OpenBot that runs on your computer, or give the
+  model server an address the internet reaches, with a key.
+- **Self-hosted OpenBot in a container** dials `localhost` as the container itself. Set
+  `OPENBOT_THIS_MACHINE_CONTAINER_HOST=host.docker.internal` for the Compose file, which gives the
+  server `OPENBOT_THIS_MACHINE_HOST`. With Docker Engine on Linux that name is Docker's bridge
+  address, which a server listening on `127.0.0.1` alone doesn't answer: have Ollama listen there
+  too, with `OLLAMA_HOST=172.17.0.1:11434` (or your bridge's address).
+
 #### Amazon Bedrock
 
 Amazon Bedrock's row asks for two things: the AWS Region your Bots' models run in, and a Bedrock API
@@ -647,8 +672,8 @@ OpenRouter names its models `vendor/model`, as its [model list](https://openrout
 gives them ([OpenRouter quickstart](https://openrouter.ai/docs/quickstart)). A LiteLLM proxy
 answers OpenAI's API under `/v1` on port 4000 ([LiteLLM proxy](https://docs.litellm.ai/docs/proxy/quick_start)),
 and its model names are the ones its config sets. On OpenBot Desktop a proxy on this machine
-(`localhost`) is reached from OpenBot's containers as the machine itself. On OpenBot Cloud a
-private address is refused, so the proxy needs an address the internet reaches.
+(`localhost`) is reached as [a model on your own computer](#a-model-on-your-own-computer-ollama-lm-studio)
+is. On OpenBot Cloud a private address is refused, so the proxy needs an address the internet reaches.
 
 Without the picker, the same gateways are addressed the usual way:
 
@@ -1671,7 +1696,7 @@ The chart sets the server's environment from them. You don't set these by hand:
 | `SUPERVISOR_TOKEN`                   | Bearer token required by the supervisor. The supervisor refuses to start without it.     |
 | `AGENT_COMPUTER_ALLOW_PRIVATE_HOSTS` | Local-only private-host browsing when `true`. A deployment running with `NODE_ENV=production` refuses to start while it is set. Cloud metadata addresses are refused either way. |
 | `AGENT_ENDPOINT_ALLOWED_HOSTS`       | Private addresses an agent may be registered at, comma separated; unset (none) by default. Host, optionally with a port. Exact match; no wildcards. Never-allowed addresses cannot be named. An entry that is a URL or holds a `*` refuses to start. |
-| `OPENBOT_THIS_MACHINE_HOST`          | For a server in a container on the person's own machine: the host name that container reaches the machine by. An agent registered at a loopback address (`localhost`, `127.x`, `[::1]`) is dialled through it; the address as typed is what is checked and stored. OpenBot Desktop sets `host.docker.internal`. Unset (the default) dials addresses as written. A value with a scheme, port or path refuses to start. |
+| `OPENBOT_THIS_MACHINE_HOST`          | For a server in a container on the person's own machine: the host name that container reaches the machine by. An agent, or an AI provider or transcription service, at a loopback address (`localhost`, `127.x`, `[::1]`) is dialled through it; the address as typed is what is checked, stored and shown. OpenBot Desktop sets `host.docker.internal`. Unset (the default) dials addresses as written. A value with a scheme, port or path refuses to start. |
 | `AGENT_COMPUTER_POLICY`              | JSON action policy: `{"mode":"enforce","deny":[...],"allow":[...]}`. `mode` is `enforce` or `dry-run`. Each rule is a Cedar policy (starting `forbid` in `deny`, `permit` in `allow`) or a CEL expression, accepted for 12 months; see [Browser action governance](architecture.md#browser-action-governance). Invalid JSON, an invalid policy, a Cedar rule that doesn't validate against OpenBot's schema, or a Cedar rule in the wrong list refuses to start. |
 | `COMPUTER_RUNTIME`                   | Set to `runsc` to run supervised computers under gVisor.                                  |
 | `COMPUTER_SANDBOX`                   | Set to `on` to enable Chromium's own sandbox where the host permits user namespaces. Which way it went is printed at start-up. Compose's `agent-computer` service does not pass it from `.env`, and the supervisor does not forward it to the computers it creates: in Compose put it in `egress.env` (see below), which reaches the shared computer, and on Helm in `computers.extraEnv`. |
