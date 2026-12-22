@@ -6063,6 +6063,46 @@ fn shared_computer_volumes(engine: &Address, root: &Path) -> Result<(String, Str
     Ok((volume("/workspace")?, volume("/profiles")?))
 }
 
+/**
+The shared computer's `/profiles` (each Bot's browser profile, `<person>~<bot>`), as a tar, for the
+move to scv2 (`scv1_profiles`). The computer is stopped first, as `carry_over_person_computers`
+stops one, so Chromium has flushed its profile and nothing writes to it while it is read; the move
+removes it afterwards. No shared computer: nothing to read, an empty tar.
+*/
+pub fn shared_computer_profiles(engine: &Address, root: &Path) -> Result<Vec<u8>, String> {
+    let listed = compose_command(engine, root, &Secrets::new())
+        .args(["ps", "--all", "--quiet", "agent-computer"])
+        .output()
+        .map_err(|error| format!("could not find the shared computer: {error}"))?;
+    if !listed.status.success() {
+        return Err(command_said(&listed.stderr));
+    }
+    let Some(id) = String::from_utf8_lossy(&listed.stdout)
+        .split_whitespace()
+        .next()
+        .map(str::to_string)
+    else {
+        return Ok(Vec::new());
+    };
+    let stopped = engine
+        .command()
+        .args(["stop", "--time", "30", &id])
+        .output()
+        .map_err(|error| format!("could not stop the shared computer: {error}"))?;
+    if !stopped.status.success() {
+        return Err(command_said(&stopped.stderr));
+    }
+    let copied = engine
+        .command()
+        .args(["cp", &format!("{id}:/profiles"), "-"])
+        .output()
+        .map_err(|error| format!("could not read the browser profiles: {error}"))?;
+    if !copied.status.success() {
+        return Err(command_said(&copied.stderr));
+    }
+    Ok(copied.stdout)
+}
+
 /// What the supervisor allowed a person or Bot id to be, which is what keeps it one path segment.
 fn plain_id(id: &str) -> bool {
     !id.is_empty()

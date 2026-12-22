@@ -26,6 +26,7 @@ the next launch.
 use crate::{native_host, Problem, Shell};
 use openbot_desktop_lib::move_to_cloud::{self as moving};
 use openbot_desktop_lib::scv1_move::{self, Journal, Next, Step};
+use openbot_desktop_lib::scv1_profiles;
 use openbot_desktop_lib::{
     env as openbot_env, local_eval_state, own_podman, preparation, stack, uninstall, upgrade,
 };
@@ -249,6 +250,8 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
 pub(crate) struct Scv1Session {
     server: String,
     install_token: Option<String>,
+    /// scv1's engine, where its shared computer keeps each Bot's browser profile.
+    engine: openbot_desktop_lib::engine::Address,
 }
 
 /**
@@ -374,6 +377,7 @@ pub(crate) async fn scv1_export_session(
         Ok::<_, Problem>(Scv1Session {
             server: format!("http://127.0.0.1:{}", ports.server),
             install_token,
+            engine: up_on,
         })
     })
     .await
@@ -405,12 +409,19 @@ fn move_into_native(
             detail,
         )
     };
-    let mut local = moving::Api::at(
+    let api = moving::Api::at(
         &session.server,
         Box::new(moving::InstallToken(session.install_token)),
         moving::THIS_COMPUTERS_ORGANIZATION,
     )
     .map_err(opened)?;
+    // scv1's released server exports no browser profile: each Bot's sign-ins are read from its
+    // shared computer and added to the bundle (`scv1_profiles`).
+    let engine = session.engine;
+    let profiles_of = scv1.to_path_buf();
+    let mut local = scv1_profiles::WithProfiles::new(api, move || {
+        stack::shared_computer_profiles(&engine, &profiles_of)
+    });
     let mut into = crate::desktop_move::local_api(app)?;
     let mut here = Scv1Here {
         app: app.clone(),

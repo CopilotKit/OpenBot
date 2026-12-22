@@ -80,6 +80,7 @@ pub mod relaunch;
 pub mod release_images;
 pub mod saved_intent;
 pub mod scv1_move;
+pub mod scv1_profiles;
 pub mod security_floor;
 pub mod setup_cause;
 pub mod setup_finished;
