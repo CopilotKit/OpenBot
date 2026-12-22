@@ -20,6 +20,10 @@
 //!
 //! Errors go back as Linux errno values (`Rlerror`), since the client is always a Linux kernel.
 
+// libc's `mode_t` and `statvfs` counts are narrower on macOS than on Linux, so the casts that widen
+// them to the wire's u32 and u64 are needed on one and the same type on the other.
+#![allow(clippy::unnecessary_cast)]
+
 use std::{
     collections::HashMap,
     ffi::{CStr, CString},
