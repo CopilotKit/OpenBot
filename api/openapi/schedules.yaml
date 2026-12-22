@@ -855,7 +855,9 @@ paths:
       description: "Return one of the caller's items, open or not, with its status:
         open, started, hidden (dismissed) or cleared (superseded). For a card
         that shows an item where it was raised, such as in a conversation, and
-        keeps showing what became of it. Somebody else's item is not found."
+        keeps showing what became of it, and for an item's own page, which
+        reads it whole before the person replies. Somebody else's item is not
+        found."
       security:
         - webSession: []
         - appOAuth:
@@ -981,6 +983,10 @@ paths:
               startInConversation:
                 value:
                   startInConversation: true
+              replyFromItemPage:
+                value:
+                  startInConversation: true
+                  reply: Draft a reply saying yes to annual billing
       responses:
         "200":
           description: The item, started, with the task it became or the conversation to
@@ -3390,6 +3396,28 @@ components:
             (that task is on the Tasks list), for an item started before each
             item had a conversation of its own, and once that conversation is
             deleted. A server from before leaves it out."
+        nextSteps:
+          type: array
+          maxItems: 3
+          description: "What the Bot suggested the person reply with, in its order,
+            written when it raised the item: an app offers each as a reply on the
+            item's page. Empty when it wrote none. Absent from a server from
+            before."
+          items:
+            type: string
+            minLength: 1
+            maxLength: 80
+        replyBotId:
+          type: string
+          description: "The Bot a reply or Work on it goes to: the Bot that raised it, or,
+            for a Chief of Staff's item that came from exactly one other Bot,
+            that Bot, which does the work. Absent from a server from before."
+        foundBy:
+          type: string
+          description: "What found it, in words an app shows beside it: Watching
+            {subject} for a check-in that watches something named, Chief of
+            Staff's look for a Chief of Staff's item. Absent when neither, and
+            from a server from before."
     CheckInItemOriginBot:
       type: object
       description: A Bot an item came from.
@@ -3656,6 +3684,20 @@ components:
             `conversation.started` true. Absent or false, the caller is answered
             with the message to send, as before. Ignored where the item becomes
             a task.
+        reply:
+          type: string
+          minLength: 1
+          maxLength: 16000
+          description: "The person's reply, from the item's own page. With
+            startInConversation, the server starts the Bot on it in the item's
+            own conversation, with the item as context and the reply on the
+            turn's origin line (TurnOrigin.reply), and nothing else is sent.
+            For an item already started in its own conversation, nothing is
+            started: the answer names that conversation with started false, and
+            the caller sends the reply there as an ordinary message. Ignored
+            without startInConversation. Sent only where getDeployment says
+            itemConversations: a server from before refuses a field it doesn't
+            know."
     CheckInUsage:
       type: object
       description: How check-ins are going, per Bot. Counts only.
@@ -4872,6 +4914,11 @@ components:
           deliveredAt: null
           resolvedAt: 2026-11-14T10:12:00.000Z
           createdAt: 2026-11-14T09:00:36.000Z
+          nextSteps:
+            - Draft a reply asking for two more weeks
+            - Remind me on Monday
+          replyBotId: agent_9b1c6f0e-7f0e-4c1e-9d55-2f4a8c1b6e21
+          foundBy: Watching my inbox
     OpenCheckInItemFromBotsExample:
       summary: An open item a Chief of Staff raised, naming the Bots it came from.
       value:

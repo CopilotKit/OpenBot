@@ -52,6 +52,16 @@ export const ASK_BEFORE_DESCRIPTION =
   "Choose which changes need a go-ahead. Risky changes means deleting, sending, sharing, posting, and paying. Every change adds routine edits to your apps, websites, and files. Your approval mode decides who answers: you in Manual, OpenBot's safety check in Auto.";
 
 /*
+ * Onboarding's preferences offer Ask before as one switch, on for Every change: a setup step is no
+ * place for the whole row's four sentences and a choice beside them (Guido, 22 Dec 2026). It keeps
+ * the setting's own name, so it never comes back as a second name for it. It says "ask", not
+ * "approve": with Auto on, the safety check answers (above).
+ */
+export const ASK_EVERY_CHANGE_TITLE = "Ask before every change";
+export const ASK_EVERY_CHANGE_DESCRIPTION =
+  "Bots ask before deleting, sending, sharing, posting and paying. Turn this on to have them ask before routine edits to your apps, websites and files too.";
+
+/*
  * Approval mode, as Claude Cowork and Claude Code name theirs: Manual asks on a card, Auto has a
  * safety check decide instead. What auto may decide is what the server lets it lift
  * (approvals/auto-mode.ts `liftable`): sending and posting, and the ordinary changes Ask before or

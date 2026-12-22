@@ -117,6 +117,8 @@ it in the last 30 days.
 Two rows sit at the top of Conversations. **Needs you**, with the number of things that need you,
 opens a sheet over the right side of the page: everything any of your Bots needs from you, each
 saying which Bot and taking its answer there (**Review**, **Answer**, **Work on it**, dismiss).
+Something a Bot found opens on its own page, where your reply starts its conversation (see [Your
+Tasks list](#your-tasks-list)).
 **Esc**, **✕**, a click outside it, or anything in it that takes you somewhere closes it, even when
 that is the conversation you already have open. **Review** takes you to the approval's card in its
 conversation and outlines it, wherever it is in the conversation. A conversation waiting on you also says so in
@@ -279,13 +281,28 @@ Everything your Bots bring you is on one list, **All tasks**, opened from **Need
 Chief of Staff's name: what they raised,
 the approvals and questions waiting on you, and your tasks. Each says which Bots it came from.
 
-- **Needs you**: what waits on you, ranked, **Now** first.
+- **Needs you**: what waits on you, **Now** first, then newest first by when each thing last
+  changed, the time each row shows.
 - **Being handled**: what a Bot is working on, and what it is waiting on.
 - **Done**: what was finished today.
 
 **Click an item to open it**, here, in the **Needs you** panel and in your morning brief alike. It
 opens where you answer it or work on it: its conversation, or the page in the app it came from (an
-email opens in Gmail, in a new tab). A run paused at its limit with no conversation opens on its row
+email opens in Gmail, in a new tab).
+
+**Something a Bot found opens on a page of its own.** It reads as a conversation with the Bot: its
+message says what it found, the line under the title says which Bot raised it, what found it (the
+thing its check-in watches, or your Chief of Staff's look), when, and **Open in** the app it came
+from. Under the message are the replies the Bot suggests, such as "Draft a reply saying yes", and a
+box to write your own. Opening it changes nothing. Your first reply, a suggestion pressed or words
+typed, starts a conversation with that Bot for this one thing, and it leaves **Needs you**: the Bot
+answers your reply with the item in front of it, and the conversation opens with the item and your
+reply at its top. **Dismiss** on the page hides it, as everywhere. For something your Chief of Staff
+brought from one other Bot, you reply to that Bot, which does the work. **Work on it** still starts
+the Bot on it at once, without a reply. A server that runs work as tasks, or one from before this,
+opens a found item where it came from, as before.
+
+A run paused at its limit with no conversation opens on its row
 here, with **Keep going** and **Stop here**. An approval your Chief of Staff asked during one of its
 looks waits in your Chief of Staff's conversation, above the message box, with **Allow once** and
 **Deny**.

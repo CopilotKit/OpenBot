@@ -8,4 +8,10 @@
 export interface WorkOnCheckInItemRequest {
   /** Where the item goes to a conversation of the caller's own with its Bot, start the Bot on it there now, with the item as the Bot's instruction and nothing sent in the caller's name, and answer with `conversation.started` true. Absent or false, the caller is answered with the message to send, as before. Ignored where the item becomes a task. */
   startInConversation?: boolean;
+  /**
+   * The person's reply, from the item's own page. With startInConversation, the server starts the Bot on it in the item's own conversation, with the item as context and the reply on the turn's origin line (TurnOrigin.reply), and nothing else is sent. For an item already started in its own conversation, nothing is started: the answer names that conversation with started false, and the caller sends the reply there as an ordinary message. Ignored without startInConversation. Sent only where getDeployment says itemConversations: a server from before refuses a field it doesn't know.
+   * @minLength 1
+   * @maxLength 16000
+   */
+  reply?: string;
 }
