@@ -157,7 +157,7 @@ behind it: on xAI's row the engine calls the Responses API, stateless, as xAI as
 | `AGENT_STALL_TIMEOUT_MS` | `330000` (5.5 minutes)         | How long a Bot's stream may produce nothing before OpenBot ends that request and carries the turn on once, in milliseconds. Silence, not duration. Never less than `BOT_MODEL_SILENCE_SECONDS` plus 30 seconds (330000 by default): a shorter value, the default included, is raised to that, since a thinking model is silent that long. `0` turns the watch off. A value that is not a whole number of zero or more refuses to start. |
 | `BOT_APP_CALL_SILENCE_SECONDS` | `300`                    | How long a Bot's call to an app may go without a sign of life before OpenBot stops waiting for it and tells the Bot the call failed, in seconds. Progress the app reports and data arriving on the call both count, so a call that keeps showing life runs as long as it needs. A value that is not a whole number from 1 to 86400 refuses to start. |
 | `BOT_APP_CALLS_AT_ONCE` | `6`                              | How many of one run's calls to one app may be out at once, its subagents' calls included. Calls to different apps never wait on each other. A value that is not a whole number of 1 or more refuses to start. |
-| `BOT_MODEL_SILENCE_SECONDS` | `300`                       | How long a model provider may send nothing in the middle of an answer before the model gateway gives up on the call, in seconds. Silence, not duration. A value that is not a whole number from 60 to 86400 refuses to start. |
+| `BOT_MODEL_SILENCE_SECONDS` | `300`                       | How long a model provider may send nothing before the model gateway gives up on the call, in seconds: while a reply has yet to begin (295 by default) and in the middle of one. Silence, not duration. The call is made once more, then the person is told. A value that is not a whole number from 60 to 86400 refuses to start. |
 | `AGENT_TOOL_TOKEN`   | unset; `start.sh` generates one    | The secret a framework Bot presents when it calls a tool back through this server. |
 | `MODEL_GATEWAY_TOKEN` | unset; `scripts/start.sh` and OpenBot Desktop mint one | The token the engines present to the server's model gateway, which adds the AI connection's live key and the provider's prompt-cache marks to each call, so no engine holds a provider key and a long job reads its history back from the cache. Give the server and the engines the same value; `scripts/start.sh` writes it to `.env` and points the engines at the gateway. Unset, each engine uses its own provider keys and caches only what its framework asks for. The gateway refuses it where the deployment may hold more than one organization, since it names none. |
 | `OPENBOT_TOOL_URL`   | `http://127.0.0.1:3001/api/agent-tools/call`; Compose passes `http://host.docker.internal:3001/api/agent-tools/call`, and `scripts/start.sh` passes `http://server:3001/api/agent-tools/call` | Read by the framework Bots (the LangGraph harness and the other Python Bots): where they call a tool back through this server, an app's or one of OpenBot's own they were sent (the page read, a skill, the plan and the rest a built-in Bot holds). Set it when the server is not on that address, as when it runs in a container or on another port. |
@@ -265,6 +265,26 @@ question to the person) happen between a Bot's runs, so they never count. OpenBo
 watched at twice `BOT_MODEL_SILENCE_SECONDS` and a minute more, or this value if it is longer, so a
 model that goes quiet is reported by the model gateway first. `0` switches the watch off and nothing
 is watched. See [If your Bot goes quiet](agent-frameworks.md#if-your-bot-goes-quiet).
+
+**`BOT_MODEL_SILENCE_SECONDS`** is how long OpenBot waits on a model provider that sends nothing. It
+covers two waits:
+
+- **Before the reply begins**, counted from when the call reaches OpenBot. Headers with nothing after
+  them don't count as a beginning. This wait is 295 seconds by default, five less than the setting's
+  300, so that OpenBot ends the call, and can name the provider, before a caller with a five-minute
+  limit of its own hangs up. A value under 295 is used as it is.
+- **In the middle of a reply**, counted from the last byte. This wait is the whole value. Any byte
+  counts, a provider's keep-alive included, so a long answer is never cut for being long.
+
+When either runs out, the call is made once more. If that is silent too, the turn ends and the person
+is told that the model provider didn't respond in time. At the default, that is about ten minutes for
+a provider that never replies.
+
+Raise it for a model that is slow to begin, such as a large one on your own hardware. Above 300, both
+waits are the value you set, for the built-in Bot and for an agent of yours that calls its model
+through OpenBot and waits that long itself. It doesn't help a Bot on the LangGraph (TypeScript)
+engine: its own connection gives up after 300 seconds of silence, whatever this is set to. The
+silence allowed on every Bot's stream rises with it (`AGENT_STALL_TIMEOUT_MS`, above).
 
 **`AGENT_TOOL_TOKEN`** exists because a framework Bot runs its own loop in its own process and still
 may not reach a vendor directly. It calls the deployment that granted the tool, which is where the
