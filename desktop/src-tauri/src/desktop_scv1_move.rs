@@ -183,6 +183,8 @@ pub(crate) async fn scv1_move_run(app: tauri::AppHandle, root: String) -> Result
             removed_bytes: None,
         });
     }
+    // Every engine command from here on is scv1's: its Compose provider and Docker configuration.
+    use_scv1_engine_folders(&scv1);
     if journal.next() == Next::Move {
         let session = scv1_export_session(&app, &scv1).await;
         let restored = restore_native_selection(&app, &native);
@@ -483,6 +485,17 @@ fn remove_scv1(root: &Path) -> Vec<String> {
         &crate::desktop_move::downloads(root),
     ));
     left
+}
+
+/**
+scv1's engine folders, as the scv1 app sets them at launch (`use_engine_folders`): the Compose
+provider it installed under its own folder, its Docker configuration and registry file, and on
+Windows its machine's disk. A native launch never sets them, so without this every `podman compose`
+the move runs finds no provider and stops at "missing a piece".
+*/
+fn use_scv1_engine_folders(root: &Path) {
+    crate::use_engine_folders(root, crate::headless_local_data_dir().as_deref());
+    crate::use_machine_home(root);
 }
 
 /// What `scv1_export_session` started, stopped again: its containers, its local Platform cluster
