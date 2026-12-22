@@ -287,8 +287,11 @@ licence's organization approves it first at CopilotKit's approval page; 1.2.16 a
 with the licence alone. It sends a heartbeat every minute (versions, digests,
 the last migration, pod readiness, upgrade state) and upgrades nothing until you set managed
 upgrades up. `management.enabled=false` (`openbot.management.enabled=false` on the bundle) turns it
-off, and so does Disconnect on Admin → Managed updates. A single container run as above has no
-agent and never connects. See [managed-upgrades.md](managed-upgrades.md) for every field it sends.
+off, and so does Disconnect on Admin → Managed updates. A trial licence connects with no approval,
+always reports, and can't turn it off. A single container run as above has no agent and never
+connects; on a trial licence too it keeps running, and CopilotKit sees only that no install is
+reporting for that trial. See [managed-upgrades.md](managed-upgrades.md) for every field it sends, and
+[what a trial shares](managed-upgrades.md#on-a-trial-licence).
 
 **Azure Container Apps.** Managed ingress with TLS and custom domains. Note the **240-second request
 timeout**: the live screen holds a long connection, so expect it to reconnect. Concurrent WebSockets

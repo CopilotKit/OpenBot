@@ -394,8 +394,8 @@ reports can't be read inside OpenBot.
 
 Bug reporting is on by default. `OPENBOT_BUG_REPORTS=off` turns it off for the whole install
 (on Helm, `config.bugReports.enabled: false`): no app offers Report a bug, and the server refuses
-one. An install with neither a CopilotKit license nor a managed Intelligence project key can't
-send reports, so it is off there.
+one. A [trial licence](managed-upgrades.md#on-a-trial-licence) needs it on. An install with neither a
+CopilotKit license nor a managed Intelligence project key can't send reports, so it is off there.
 
 ## Each person's own AI
 
@@ -1632,16 +1632,16 @@ The chart values:
 
 | Value (`openbot.` prefix on the bundle) | Default | Meaning |
 | --- | --- | --- |
-| `management.enabled` | `true` | Installs the management agent, and the server connects the install by itself with its licence. `false` opts out: no agent, no network policy peer for it, and the server never connects on its own. |
+| `management.enabled` | `true` | Installs the management agent, and the server connects the install by itself with its licence. `false` opts out: no agent, no network policy peer for it, and the server never connects on its own. A [trial licence](managed-upgrades.md#on-a-trial-licence) needs `true`. |
 | `management.agent.enabled` | unset (follows `management.enabled`) | `false` keeps management on with the agent left out of this release, for the `openbot-agent` release, which runs upgrades, to take over. |
-| `server.managementEnrollment.enabled` | `true` | Shows Admin → Managed updates to admins of `default` and turns on the server's internal port, where the agent collects its one-time token. `management.enabled` needs it. `false` (with `management.enabled=false`) hides the screen. |
+| `server.managementEnrollment.enabled` | `true` | Shows Admin → Managed updates to admins of `default` and turns on the server's internal port, where the agent collects its one-time token. `management.enabled` needs it. `false` (with `management.enabled=false`) hides the screen. A trial licence needs `true`. |
 | `server.managementEnrollment.tokenReview` | `false` | Checks the agent's service account token with the TokenReview API, for a cluster that removed the default service account issuer discovery binding. Grants the server's service account `system:auth-delegator`. |
 
 The chart sets the server's environment from them. You don't set these by hand:
 
 | Variable | Meaning |
 | --- | --- |
-| `OPENBOT_MANAGEMENT_ENABLED` | `true` when the chart installs the agent beside this server (`management.enabled`), so the server asks to connect by itself, by its licence, on start and every hour until connected, unless an admin disconnected it. On a server that asks for approval, an admin of the licence's organization approves the code it shows at CopilotKit's page; 1.2.16 and earlier connect with the licence alone. `false` or unset: nothing connects until an admin presses Connect and installs the agent with the Helm command shown. Any other value refuses to start. |
+| `OPENBOT_MANAGEMENT_ENABLED` | `true` when the chart installs the agent beside this server (`management.enabled`), so the server asks to connect by itself, by its licence, on start and every hour until connected, unless an admin disconnected it. On a server that asks for approval, an admin of the licence's organization approves the code it shows at CopilotKit's page (nobody has to on a trial licence); 1.2.16 and earlier connect with the licence alone. `false` or unset: nothing connects until an admin presses Connect and installs the agent with the Helm command shown. Any other value refuses to start. |
 | `OPENBOT_MANAGEMENT_AGENT_SERVER_URL` | The server's internal port as the agent dials it, `http://<release>-server-internal.<namespace>.svc:9464`. Unset, management doesn't apply and Admin doesn't show Managed updates. Needs `RELEASE_STATUS_PORT`, or the server refuses to start. |
 | `OPENBOT_MANAGEMENT_ENROLL_URL` | CopilotKit's enrollment service. Defaults to `https://enroll.bot.copilotkit.ai`. |
 | `COPILOTKIT_LICENSE_TOKEN` | The licence the server connects with. Without one, nothing connects. |

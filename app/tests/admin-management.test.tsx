@@ -34,6 +34,7 @@ import { settleReactWork } from "./settle-react-work";
 const { ManagementPage } = await import("@/routes/_authed/admin/management");
 const { useAdminSections } = await import("@/components/admin/admin-sections");
 const { managementQueryOptions } = await import("@/lib/management/queries");
+const { SHARED_ON_A_TRIAL } = await import("@/lib/management/sharing");
 
 const NativeResponse = globalThis.Response;
 
@@ -93,6 +94,11 @@ let writeAnswer: { status: number; body: unknown } | null;
 let edition: "team" | "personal" = "team";
 /** Whether getDeployment says people sign in through the hosted sign-in (OpenBot Cloud). */
 let hostedSignIn = false;
+/** What getLicence answers; null is a server too old to serve it, which doesn't say licenceStatus. */
+let licence: { status: number; body: unknown } | null = null;
+/** Holds getLicence's answer back until a test lets it go. */
+let licenceHeld: Promise<void> | null = null;
+const LICENCE = "/api/v2/organizations/default/licence";
 /** Every getManagementEnrollment the app made, in any organization. */
 let reads = 0;
 /** getDeployment, answered in whichever organization the app asks it in. */
@@ -105,12 +111,22 @@ function serving() {
   writeAnswer = null;
   edition = "team";
   hostedSignIn = false;
+  licence = null;
+  licenceHeld = null;
   reads = 0;
   global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     const method = init?.method ?? "GET";
     if (DEPLOYMENT.test(path) && method === "GET")
-      return json(200, { edition, hostedSignIn });
+      return json(200, {
+        edition,
+        hostedSignIn,
+        ...(licence ? { licenceStatus: true } : {}),
+      });
+    if (path === LICENCE && method === "GET" && licence) {
+      await licenceHeld;
+      return json(licence.status, licence.body);
+    }
     if (ANY_MANAGEMENT.test(path) && method === "GET") {
       reads += 1;
       if (path !== MANAGEMENT)
@@ -217,10 +233,10 @@ test("where it doesn't apply, the page says so and offers nothing to press", asy
 test("not connected offers Connect, which starts connecting with an Idempotency-Key", async () => {
   const view = await draw(ManagementPage);
   expect(await view.findByText("Not connected")).toBeTruthy();
-  // What CopilotKit gets, and who sets the window, said before Connect: the approval page's words.
-  const before = view.getByText(/CopilotKit sees this install's version/);
+  // What CopilotKit gets, and who sets the window, said before Connect.
+  const before = view.getByText(/CopilotKit sees this install's licence/);
   expect(before.textContent).toContain(
-    "CopilotKit sees this install's version and health, and upgrades it during a maintenance window. The window is agreed with CopilotKit; the default is Tuesdays, 14:00 to 18:00 UTC.",
+    "CopilotKit sees this install's licence, address and versions, and which parts are healthy. Once upgrades are set up, it also gets health metrics and usage counts, and upgrades OpenBot during a maintenance window. It never gets conversations or files. The window is agreed with CopilotKit; the default is Tuesdays, 14:00 to 18:00 UTC.",
   );
   // The approval page signs people in with the CopilotKit account the licence is under.
   expect(before.textContent).toContain(
@@ -615,9 +631,9 @@ test("connecting by itself with no code shown says only that it is connecting, w
   expect(await view.findByText("Connecting")).toBeTruthy();
   // The consent and window sentences come first.
   expect(
-    view.getByText(/CopilotKit sees this install's version/).textContent,
+    view.getByText(/CopilotKit sees this install's licence/).textContent,
   ).toContain(
-    "CopilotKit sees this install's version and health, and upgrades it during a maintenance window. The window is agreed with CopilotKit; the default is Tuesdays, 14:00 to 18:00 UTC.",
+    "CopilotKit sees this install's licence, address and versions, and which parts are healthy. Once upgrades are set up, it also gets health metrics and usage counts, and upgrades OpenBot during a maintenance window. It never gets conversations or files. The window is agreed with CopilotKit; the default is Tuesdays, 14:00 to 18:00 UTC.",
   );
   // No code was shown, so nothing on the page speaks of a code or an approval.
   expect(connectingLine(view).dataset.managementConnecting).toBe("");
@@ -783,7 +799,7 @@ test("turned off offers Connect, which turns managed updates back on", async () 
   const view = await draw(ManagementPage);
   expect(await view.findByText("Turned off")).toBeTruthy();
   expect(view.getByText(/Managed updates are off/).textContent).toBe(
-    "Managed updates are off, so OpenBot doesn't connect by itself. Connect to turn them back on. CopilotKit sees this install's version and health, and upgrades it during a maintenance window. The window is agreed with CopilotKit; the default is Tuesdays, 14:00 to 18:00 UTC.",
+    "Managed updates are off, so OpenBot doesn't connect by itself. Connect to turn them back on. CopilotKit sees this install's licence, address and versions, and which parts are healthy. Once upgrades are set up, it also gets health metrics and usage counts, and upgrades OpenBot during a maintenance window. It never gets conversations or files. The window is agreed with CopilotKit; the default is Tuesdays, 14:00 to 18:00 UTC.",
   );
   fireEvent.click(view.getByRole("button", { name: "Connect" }));
   await waitFor(() => expect(writes).toHaveLength(1));
@@ -946,4 +962,88 @@ test("a server that doesn't say agentInstalledByChart or upgrades gets the appro
   expect(connected.getByText("Disconnect", { selector: "h2,h3" })).toBeTruthy();
   expect(connected.queryByText("Turn off managed updates")).toBeNull();
   expect(connected.queryByRole("alert")).toBeNull();
+});
+
+/*
+ * A trial licence always reports to CopilotKit (docs/managed-upgrades.md, "On a trial licence"): the
+ * page says what is and is never shared, and offers no way to stop, in every state. A paid licence
+ * keeps every choice.
+ */
+function licensed(kind: "trial" | "paid") {
+  licence = {
+    status: 200,
+    body: {
+      kind,
+      expiresAt: new Date(Date.now() + 20 * 86_400_000).toISOString(),
+      daysLeft: 20,
+      sharingRequired: kind === "trial",
+      canRequestMoreTime: kind === "trial",
+    },
+  };
+}
+
+const STOPS = /^(Stop|Cancel|Disconnect)$/;
+const STATES = {
+  connecting: { state: "connecting", agentInstalledByChart: true },
+  "waiting for approval": {
+    ...WAITING_FOR_APPROVAL,
+    agentInstalledByChart: true,
+  },
+  "waiting for the agent": { state: "waiting-for-agent", helmCommand: HELM },
+  "connected with the chart's agent": CHART_CONNECTED,
+  "connected with an agent installed by hand": {
+    ...CHART_CONNECTED,
+    agentInstalledByChart: false,
+  },
+};
+
+for (const [name, body] of Object.entries(STATES)) {
+  test(`on a trial, ${name} says what is shared and offers no way to stop; on a paid licence it offers one`, async () => {
+    licensed("trial");
+    answer = { status: 200, body };
+    const trial = await draw(ManagementPage);
+    expect(await trial.findByText("Required on a trial")).toBeTruthy();
+    for (const row of SHARED_ON_A_TRIAL) {
+      expect(trial.getByText(row.title)).toBeTruthy();
+      expect(trial.getByText(row.description)).toBeTruthy();
+    }
+    expect(trial.getByText("Never shared")).toBeTruthy();
+    expect(trial.queryByRole("button", { name: STOPS })).toBeNull();
+    expect(trial.queryByText("Turn off managed updates")).toBeNull();
+
+    queryClient.clear();
+    cleanup();
+    licensed("paid");
+    const paid = await draw(ManagementPage);
+    expect(await paid.findByRole("button", { name: STOPS })).toBeTruthy();
+    expect(paid.queryByText("Required on a trial")).toBeNull();
+    expect(paid.queryByText("Never shared")).toBeNull();
+  });
+}
+
+test("Disconnect is never drawn before the licence is known, so a trial never sees it", async () => {
+  licensed("trial");
+  let letGo = () => {};
+  licenceHeld = new Promise((resolve) => {
+    letGo = resolve;
+  });
+  answer = { status: 200, body: CHART_CONNECTED };
+  const view = await draw(ManagementPage);
+  await waitFor(() =>
+    expect(queryClient.getQueryState(["management", "status"])?.status).toBe(
+      "success",
+    ),
+  );
+  expect(view.queryByRole("button", { name: STOPS })).toBeNull();
+  letGo();
+  expect(await view.findByText("Required on a trial")).toBeTruthy();
+  expect(view.queryByRole("button", { name: STOPS })).toBeNull();
+});
+
+test("a licence that can't be read leaves the page as it is on a paid one", async () => {
+  licence = problem(404, "NOT_FOUND", "Not found.");
+  answer = { status: 200, body: CHART_CONNECTED };
+  const view = await draw(ManagementPage);
+  expect(await view.findByRole("button", { name: "Disconnect" })).toBeTruthy();
+  expect(view.queryByText("Required on a trial")).toBeNull();
 });

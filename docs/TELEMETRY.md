@@ -8,7 +8,11 @@
 > messages, files, prompts, names, secrets or logs, and by default it upgrades nothing. It never
 > runs on OpenBot Desktop, on the personal edition, on OpenBot Cloud, or without a team licence.
 >
-> To turn it off, set `management.enabled=false` on the `openbot` chart
+> On a trial licence it also sends health metrics, and usage and token counts, and none of it can be
+> turned off: see [what a trial shares](managed-upgrades.md#on-a-trial-licence). A trial connects
+> with nobody approving it.
+>
+> With a paid licence, to turn it off, set `management.enabled=false` on the `openbot` chart
 > (`openbot.management.enabled=false` on `openbot-bundle`), or press Disconnect on Admin → Managed
 > updates. [CopilotKit management on Kubernetes](managed-upgrades.md) lists every field that
 > leaves your cluster.

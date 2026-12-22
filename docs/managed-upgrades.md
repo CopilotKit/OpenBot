@@ -1,9 +1,75 @@
 # CopilotKit management on Kubernetes
 
 A self-hosted team install of OpenBot on Kubernetes connects to CopilotKit's management service by
-default. This page says when that happens, exactly what leaves your cluster, how to turn it off, and
-how to let CopilotKit run your upgrades, which is a separate step you take on purpose. It applies to
-the charts published from the release after v1.1.2; earlier charts install no agent.
+default. This page says when that happens, exactly what leaves your cluster, how to turn it off (a
+[trial licence](#on-a-trial-licence) always reports), and how to let CopilotKit run your upgrades,
+which is a separate step you take on purpose. It applies to the charts published from the release after v1.1.2; earlier charts install no agent.
+
+## On a trial licence
+
+A trial licence always reports to CopilotKit, from the first start until it ends. Whoever takes the
+trial agrees to that before the key is issued. A paid licence keeps every choice on this page.
+
+**What a trial shares with CopilotKit:**
+
+- **Connection:** the licence key itself (it names the organization and a contact email), the
+  install's host name and address.
+- **Check-in every minute:** OpenBot and chart versions, which parts are running and healthy, upgrade
+  state.
+- **Health metrics every minute:** request rates and speed, database connections, pod state. No logs.
+- **Usage, as counts only:** people (total, new, active by day, week and month), organizations, Bots,
+  runs and how they ended, retention.
+- **Token counts** per organization id, provider and model. No cost, no person, no team.
+- **Results of commands** CopilotKit sends (a restart, a support bundle, which stays in your cluster).
+- **Bug reports**, only when a person presses Report a bug: what they wrote, and any files they chose
+  to attach.
+
+**Never sent:** conversations, files, prompts or secrets. A bug report is the only path that carries
+anything a person wrote, and only what they chose to send. People's names and emails are sent only by
+OpenBot Cloud, never by a self-hosted install.
+
+**What a paid licence shares with CopilotKit** is less, and all of it can be turned off:
+
+- **Connection:** the licence key itself, the install's host name and address.
+- **Check-in every minute:** OpenBot and chart versions, which parts are running and healthy, upgrade
+  state.
+- **Results of commands** CopilotKit sends (a restart, a support bundle, which stays in your cluster).
+- **Bug reports**, only when a person presses Report a bug.
+
+Usage counts, token counts and health metrics are sent on a paid licence only if you also install the
+separate agent for managed upgrades ([below](#letting-copilotkit-run-your-upgrades)). What is never
+sent is the same as on a trial.
+
+**Nobody has to approve it.** The trial's terms are the approval, so OpenBot connects by itself when
+it starts, with no code.
+
+**It can't be turned off.** Admin → Managed updates says **Required on a trial** in place of Stop and
+Disconnect, and the server refuses both. Each of these has to stay as it is by default. When one is
+off, the chart refuses to install where the licence is in its values, and otherwise the server
+refuses to start. Either way, one sentence names the setting and the value it needs
+(`kubectl describe pod` shows the server's):
+
+| Setting (`openbot.` in front on the bundle) | Needs |
+| --- | --- |
+| `management.enabled` | `true` |
+| `server.managementEnrollment.enabled` | `true` |
+| `config.productAnalytics` | `true` |
+| `config.bugReports.enabled` | `true` |
+| `openbot-agent.paused` | `false` |
+| `openbot-agent.otel.enabled` | `true` |
+| `openbot-agent.otel.serverMetrics.enabled` | `true` |
+
+**A network that blocks CopilotKit doesn't stop a trial.** OpenBot starts and keeps running, and
+tries to reach CopilotKit again by itself. CopilotKit sees only that no install is reporting for that
+trial, not why.
+
+**A trial outside Kubernetes** (one container run by hand, or Docker Compose) has no management agent,
+so it never connects. It is treated like a blocked network: OpenBot starts and keeps running, and
+CopilotKit sees only that no install is reporting for that trial. Only a setting that is switched off
+(`OPENBOT_BUG_REPORTS=off`, `OPENBOT_PRODUCT_ANALYTICS_ENABLED=false`) keeps it from starting.
+
+Moving to a paid licence, replace the key and restart. Every setting above is then yours, and
+Disconnect is back in Admin.
 
 ## When it connects
 
@@ -17,7 +83,8 @@ long each time, up to an hour. If the service refuses the licence (it isn't vali
 include managed updates), asking again wouldn't change the answer, so OpenBot stops asking. It asks
 again when it restarts, for example with a new licence, or when an admin presses Connect.
 
-Whether an admin approves the install first depends on the OpenBot server's version:
+On a trial licence nobody approves anything ([above](#on-a-trial-licence)). On any other, whether an
+admin approves the install first depends on the OpenBot server's version:
 
 - **A server that asks for approval.** A licence alone connects nothing: an admin of the
   organization the licence belongs to approves the install once, at CopilotKit's approval page.
@@ -39,7 +106,7 @@ It never connects:
   that isn't a team licence: the service refuses it, nothing connects, and OpenBot stops asking
   until it restarts;
 - once you opt out with `management.enabled=false`, or an admin presses Disconnect (see
-  [Turning it off](#turning-it-off)).
+  [Turning it off](#turning-it-off)), on any licence but a trial.
 
 Once enrolled, the agent collects a one-time token from the server's internal port, proving who it
 is with a projected service account token. It makes its own key, gets its certificate, and keeps
@@ -78,12 +145,19 @@ for the install (the host of OpenBot's address), OpenBot's address, and a random
 once for the install. The server then reads the install's status from there for Admin, and tells the
 service when an admin disconnects. The agent sends it only a certificate request.
 
-**Health metrics, only once upgrades are set up.** The default agent sends no metrics. The
+**Health metrics, only once upgrades are set up or on a trial.** On any other licence the default
+agent sends no metrics. The
 `openbot-agent` release you install to set up upgrades (below) also runs an OpenTelemetry Collector
 that sends the health metrics on its allowlist: request rate, errors and latency, database
 reachability and connection pool, pod restarts and readiness, and CPU and memory. Any other metric is
 dropped, and any label that could name a person, an organization or a tenant is removed before it
 leaves. No logs or traces are read or sent. `otel.enabled=false` on that release turns it off.
+
+**Usage and token counts, whenever health metrics are sent.** Counts only, by UTC day: people (total,
+new, active by day, week and month), organizations, Bots, runs and how they ended, retention, and
+tokens per organization id, provider and model. The organization's id is opaque and the install's
+own; it is the only id among them. On any licence but a trial, `config.productAnalytics=false` turns
+them off.
 
 **What never leaves:** conversations, messages, files, prompts, Bot settings, people's names or
 email addresses, secrets, logs and database contents. The agent never reads Secrets in OpenBot's
@@ -97,6 +171,8 @@ is not touched: no CRD, controller or Flux object is created, changed or removed
 waits, until you set upgrades up.
 
 ## Turning it off
+
+Not on a trial licence, which [always reports](#on-a-trial-licence).
 
 **With Helm.** This installs no agent, removes the internal port's network policy peer for it, and
 tells the server not to enroll (`OPENBOT_MANAGEMENT_ENABLED=false`):
@@ -125,8 +201,9 @@ upgrade, until an admin presses Connect. The agent's pod stays until you also op
 ## Admin → Managed updates
 
 Only admins of the organization `default` see this screen, and only on a team install you run
-yourself in a cluster the chart set up. Elsewhere it says **Not available here**. It shows one of
-these states:
+yourself in a cluster the chart set up. Elsewhere it says **Not available here**. On a trial licence
+it also shows **Required on a trial**, with what is and is never shared, and offers no Stop, Cancel
+or Disconnect. It shows one of these states:
 
 | State | What it means | What you can do |
 | --- | --- | --- |
