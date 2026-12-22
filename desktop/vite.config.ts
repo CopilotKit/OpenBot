@@ -21,10 +21,11 @@ export default defineConfig(({ command }) => {
         ),
         process.env,
       ),
-      // Native Self-Contained or Regular, as the shell it is built into (`nativeBuildEnv`).
-      nativeBuildEnv(process.env),
     );
   }
+  // Native Self-Contained or Regular, as the shell it is built into (`nativeBuildEnv`): under
+  // `tauri dev` as under `tauri build`, which name the target to both of their commands.
+  Object.assign(process.env, nativeBuildEnv(process.env));
   return {
     plugins: [react()],
     clearScreen: false,

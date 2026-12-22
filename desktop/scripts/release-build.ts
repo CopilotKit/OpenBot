@@ -26,8 +26,8 @@ export function releaseBuildEnv(
  * Whether the window is a native Self-Contained build's (`VITE_OPENBOT_NATIVE`): only when the
  * build compiles a native parts policy in (OPENBOT_NATIVE_PARTS_POLICY) for a computer native runs
  * on, an Apple silicon Mac or 64-bit Windows. The same test build.rs makes for `cfg(openbot_native)`
- * (`native_only_build`), so the window and the shell agree. `tauri build` names the target to the
- * window's build in TAURI_ENV_TARGET_TRIPLE. Any other build is Regular's, whatever was set before.
+ * (`native_only_build`), so the window and the shell agree. `tauri build` and `tauri dev` name the
+ * target to the window's Vite in TAURI_ENV_TARGET_TRIPLE. Any other build is Regular's, whatever was set before.
  */
 export function nativeBuildEnv(
   environment: Readonly<Record<string, string | undefined>>,
