@@ -187,9 +187,10 @@ test("the scan finds what it is for", () => {
   );
   expect(found).toEqual([
     '"Capabilities" (now: Skills, or Memory)',
-    '"Connections" (now: Apps)',
+    '"Apps" (now: Connectors)',
+    '"Connections" (now: Connectors)',
     '"Goals" (now: Routines)',
-    '"What it can do" (now: Skills, Apps, Approvals)',
+    '"What it can do" (now: Skills, Connectors, Approvals)',
     '"Saved logins" (now: Vault)',
     '"Keys" (now: Vault)',
     '"Passwords" (now: Vault)',

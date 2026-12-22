@@ -177,7 +177,7 @@ connecting your account are the same decision when one person makes both:
   added, connected or not (**Not connected** with **Connect** until you sign in), and your GitHub account. **Browse apps**
   lists the apps you haven't added: **Connect** adds the app and goes straight
   to signing in (an app with no account is just turned on), and **Set up** opens the page of an app
-  that needs a key or an OAuth client typed first. In the **Add app** menu, **Add custom MCP** adds a
+  that needs a key or an OAuth client typed first. In the **Add app** menu, **Add custom MCP connector** adds a
   server by its address. It is under **Your apps** from then on, whatever its state: **Connect** until you sign in to
   it, **Needs attention** if it couldn't be reached ([MCP servers added by URL](plugins/mcp-by-url.md#where-it-shows-up)).
   It asks nothing about who the server is for, since you are the only person. Its page has a
@@ -190,7 +190,7 @@ connecting your account are the same decision when one person makes both:
   making changes** in Settings → Approvals to be asked about every change. See
   [Approvals](approvals.md). An app can't be taken from one Bot; turning it off takes it from all of
   them.
-- A connected tile opens `/connections/<app>`: its tools, your account, and turning it off.
+- A connected tile opens `/connections/<connector>`: its tools, your account, and turning it off.
 - **Vault**, below the grid, opens Settings → Vault, where your saved website logins and API keys
   are.
 - **Routines is always on**, here as in the team edition: every Bot has all of its tools, and it
@@ -278,5 +278,5 @@ conversations are not sent. See [Public-web research](web-research.md#choice-and
 
 Each is turned on once: the server writes down that it turned it on (`personal_default_apps` in
 `enterprise_settings`) and never does it again, so one removed stays off. Starting offline doesn't
-stop the server. An app is turned on without its tools, and the server asks for them again in the
+stop the server. A connector is turned on without its tools, and the server asks for them again in the
 background, and on every start, until the provider answers, so nobody has to press Refresh.

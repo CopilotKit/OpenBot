@@ -1,8 +1,8 @@
 # Arcade
 
-Arcade is a broker, the same kind of thing Composio is: it holds people's accounts at other apps —
-Gmail, Google Calendar, GitHub, Asana and more — and publishes each app's actions as tools this
-deployment can call on somebody's behalf. A Bot with a brokered action granted reaches the app **as
+Arcade is a broker, the same kind of thing Composio is: it holds people's accounts at other connectors —
+Gmail, Google Calendar, GitHub, Asana and more — and publishes each connector's actions as tools this
+deployment can call on somebody's behalf. A Bot with a brokered action granted reaches the connector **as
 the person asking**, so two people asking the same question get the answers their own accounts can
 see. Where Arcade differs from Composio is the part an operator has to set up: **an Arcade project
 needs an OAuth app of your own for every provider, and one manual step in Arcade's dashboard.** This
@@ -35,8 +35,8 @@ Setting it up takes three hands, and none of them can do another's:
 | Whoever deploys  | Sets `ARCADE_API_KEY`                                        | The deployment's environment. There is no screen for it           |
 | Whoever deploys  | Sets `OPENBOT_BROKER_PROVIDER`, only where both keys are set | The deployment's environment                                      |
 | Whoever deploys  | Registers an OAuth app per provider, and sets the verifier   | Arcade's dashboard, below                                         |
-| An administrator | Enables an app and grants its actions to a Bot               | `/admin/plugins/arcade`, then the app's own page, as for Composio |
-| Each person      | Connects their own account to that app                       | `/connections`                                                    |
+| An administrator | Enables a connector and grants its actions to a Bot               | `/admin/plugins/arcade`, then the connector's own page, as for Composio |
+| Each person      | Connects their own account to that connector                       | `/connections`                                                    |
 
 The key is an environment variable and nothing else, as Composio's is. No administrator can turn
 Arcade on from a page; `/admin/plugins/arcade` is where a key that is already set gets used.
@@ -65,7 +65,7 @@ Four refusals protect this, and all four are deliberate:
 
 - **A named provider whose key is not set stops the server at startup.** An operator sees: _OPENBOT_BROKER_PROVIDER=arcade names a provider whose ARCADE_API_KEY is not set to a key. Set ARCADE_API_KEY to this deployment's key, or change or unset OPENBOT_BROKER_PROVIDER._ It does not fall back to a deployment with no broker, because that would send somebody looking for a broken vendor instead of at their own environment. A key that is empty or all whitespace — `ARCADE_API_KEY=` with nothing after it — is no key: that provider counts as unconfigured, and no client is ever built on an empty credential.
 - **Both keys set with the variable unset stops the server at startup.** An operator sees: _COMPOSIO_API_KEY and ARCADE_API_KEY are both set and OPENBOT_BROKER_PROVIDER is unset, so no provider is active and nothing brokered would work. Set OPENBOT_BROKER_PROVIDER to composio or arcade to say which vendor is live, or unset the key of the vendor this deployment is not using._ Nobody wants that state on purpose — the deployment would hold two vendor keys and broker nothing — and wiring no broker silently would surface much later and far away, as brokered features that simply do not work. "Both set" counts only keys that hold something: two blank keys are no keys, and are reported as such rather than as two configured vendors.
-- **Activating a provider is refused while the other one still holds connections.** It is keyed on connection rows, not on keys. The message names the provider being activated and how many connections still belong to the other. Switching by editing the environment would leave accounts nobody can revoke. **There is no one-step migration**; what ends the old provider's connections today is keeping it active (both keys set, `OPENBOT_BROKER_PROVIDER` naming the old provider) and using the ordinary ways a connection ends, each of which revokes at the vendor and deletes the row: each person disconnects their own on `/connections`, an administrator disconnects a Shared app's account, an administrator removes an app (which ends every account connected to it), or a person is offboarded. When the old provider holds no connections, name the new one and restart.
+- **Activating a provider is refused while the other one still holds connections.** It is keyed on connection rows, not on keys. The message names the provider being activated and how many connections still belong to the other. Switching by editing the environment would leave accounts nobody can revoke. **There is no one-step migration**; what ends the old provider's connections today is keeping it active (both keys set, `OPENBOT_BROKER_PROVIDER` naming the old provider) and using the ordinary ways a connection ends, each of which revokes at the vendor and deletes the row: each person disconnects their own on `/connections`, an administrator disconnects a Shared connector's account, an administrator removes a connector (which ends every account connected to it), or a person is offboarded. When the old provider holds no connections, name the new one and restart.
 - **Holding connections at BOTH providers while nothing is active stops the server at startup.** It is the refusal above seen from the other side: with no provider named there is nothing to read one vendor's rows as, and reading them as the other's is the failure this whole section exists to prevent. The message names both vendors and says plainly that **nothing in the deployment can get past this**: with rows at both, activating either provider is refused by the rule above. The only way out is by hand — end one vendor's accounts in that vendor's own dashboard, delete its rows from `brokered_connections`, then name the other provider. The refusal at activation exists so that this state is never reached.
 
 ## Setting up the Arcade project
@@ -107,7 +107,7 @@ Arcade's admin API can create the OAuth provider, so that part can be scripted.
 
 ### The verifier URL
 
-**After somebody finishes an app's consent, Arcade sends their browser to the project's custom user
+**After somebody finishes a connector's consent, Arcade sends their browser to the project's custom user
 verifier, and that has to be this deployment's verify route:**
 
 ```
@@ -392,7 +392,7 @@ all is listed here.
 
 ## See also
 
-- [Composio](composio.md) — the other broker; Personal and Shared apps, approvals and audit work the
+- [Composio](composio.md) — the other broker; Personal and Shared connectors, approvals and audit work the
   same way.
 - [Architecture](../architecture.md) — where plugins, grants, policy and audit sit.
 - [Configuration](../configuration.md) — the deployment's settings.

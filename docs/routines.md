@@ -139,7 +139,7 @@ until the server has read the sentence and the answers pass the form's own rules
 **The Bot.** There is no Bot picker. The box is Home's message box (`Composer`) with only its `@`
 menu and no `/` skills; `@` lists your Bots, one per sentence, as a chip, and the sentence sent to
 the read is the words without the chip. A sentence with no @ goes to your default Bot, as it does
-on Home (`pickBotFor`, in the app, with no request and no model), and the line then names the Bot
+on Home (`pickBotFor`, in the connector, with no request and no model), and the line then names the Bot
 that took it.
 
 **The read.** The box sends the Bot, the sentence (at most 2,000 characters) and the browser's time
@@ -156,7 +156,7 @@ back, in `outcome`:
 - `notRoutine`: the sentence isn't a request for one.
 
 A repeated request with the same `Idempotency-Key` and body returns the first reading without asking
-the model again. A web session, an API key, or an app with `routines:read` may call it.
+the model again. A web session, an API key, or a connector with `routines:read` may call it.
 
 **What it makes.** A ready reading goes through `planRoutine` and `createFromPlanMutationOptions`,
 the two calls New routine makes, so the same rules decide what kind of thing it is:
@@ -199,8 +199,8 @@ own rules are refused in the line; the rules are the form's (`brokenRules`,
 changed. The server refuses, each in a sentence of its own, what a routine can't do: running more
 often than every 15 minutes, a proactive check that looks other than every hour, every 4 hours, twice a day
 or once a day, a web page to watch, something once at a set time ("tomorrow at 9"), a schedule five
-cron fields can't say, an app the Bot can't read, and a proactive check for a Bot that can't read any of
-your apps yet. The last two come with **Connect**, which opens Connections. It never moves a
+cron fields can't say, a connector the Bot can't read, and a proactive check for a Bot that can't read any of
+your connectors yet. The last two come with **Connect**, which opens Connections. It never moves a
 sentence to the nearest thing allowed, because a moved time is a guessed time. The box refuses two
 more before it writes anything: an admin has turned proactivity off ("Your admin turned proactivity
 off, so *Bot* can only act for you."), and the Bot already has a proactive check on that subject
@@ -212,7 +212,7 @@ made. Check the list before sending it again.", clears the sentence, and sends n
 time.
 
 Connections > Routines points to the Routines page, and the New Bot form shows an example beside
-Routines under "Apps it can use".
+Routines under "Connectors it can use".
 
 **Always on.** Every Bot can do this, in every edition. The server adds Routines at startup and gives
 every Bot all of its tools, including the write tools `create_routine`, `update_routine` and
@@ -221,7 +221,7 @@ its tools can't be taken from a Bot: the server answers `403`. A Bot still asks 
 while Ask before is at Every change, and `delete_routine` asks as any delete does, unless the person allowed
 it for the conversation or always (see [Approvals](approvals.md)).
 
-**Goals too.** The same app carries a goal's tools for a conversation: `create_goal`, `list_goals`,
+**Goals too.** The same connector carries a goal's tools for a conversation: `create_goal`, `list_goals`,
 `update_goal`, `run_goal`, `pause_goal`, `resume_goal` and `complete_goal`, beside the trigger tools
 that wake a goal. Asked for a goal, a Bot makes one that reports into the conversation it was asked
 in, or into another the person names, and it shows on the Bot's Routines page. A goal has no schedule of
@@ -237,7 +237,7 @@ the person replaces it on the goal's page. The person sees the trigger before an
 nobody asked for in a conversation asks them every time.
 
 A Bot can also list the GitHub repositories whose events reach the person's goals (Repositories on
-GitHub's page in Apps) with `list_github_event_sources`, and stop one with
+GitHub's page in Connectors) with `list_github_event_sources`, and stop one with
 `disconnect_github_events`, as Remove there does: its webhook secret is retired, and the goals that
 listen for GitHub events stop hearing from it. That can't be undone, so it asks every time, and a
 routine, a goal or a check-in can't do it. Both act as the person, through the same operations those
@@ -329,18 +329,18 @@ Any run, watched or not, also stops when the Bot goes round in circles: OpenBot 
 is repeating itself, and stops the turn if it goes on. See
 [Using OpenBot, "When a Bot goes round in circles"](using-openbot.md#when-a-bot-goes-round-in-circles).
 
-### When a run can't use one of your apps
+### When a run can't use one of your connectors
 
-A run nobody is watching can't stop to ask you to connect an app, so when it reaches an app it can't
-use (not connected yet, or a sign-in that has run out), it does what it can without that app and
+A run nobody is watching can't stop to ask you to connect a connector, so when it reaches a connector it can't
+use (not connected yet, or a sign-in that has run out), it does what it can without that connector and
 finishes. The run then reads **Waiting for you** in the routine's **Runs**, on its row in
 **Routines** and on the Bot's page, with what it needs ("This needs you: reconnect your Gmail") and
 **Open conversation** for the conversation it ran in. It is never shown as succeeded.
 
-It stops waiting by itself. Connect or reconnect the app, from **Apps** or from the card in the
+It stops waiting by itself. Connect or reconnect the connector, from **Connectors** or from the card in the
 conversation, and the run ends with what it couldn't use ("Couldn't use Gmail: its connection needed
-reconnecting."). The routine's next run ends it the same way, and runs with the app if it is
-connected by then. An app only an admin can give, or actions the Bot wasn't given, wait for the next
+reconnecting."). The routine's next run ends it the same way, and runs with the connector if it is
+connected by then. A connector only an admin can give, or actions the Bot wasn't given, wait for the next
 run.
 
 ### When its conversation was deleted
@@ -379,7 +379,7 @@ because the clock had already moved on before that firing was attempted. A serve
 loses more than that: every occurrence whose stamp ages past the grace window while nothing can
 carry it out is skipped, not just the one that was in flight.
 
-OpenBot Desktop is different, because its server runs only while the computer is awake and the app
+OpenBot Desktop is different, because its server runs only while the computer is awake and the connector
 is open. There, a routine whose time passed while the computer slept or the app was closed runs once
 as soon as it is back, for the most recent time it missed, as Claude Code Desktop's scheduled tasks and
 the Mac's own do. Its next run is counted from then, so a week away is one run, not one per missed
@@ -441,7 +441,7 @@ stays with its Bot, and reports into the person's conversation with that Bot ins
 
 Where Bot Admin is on, a Bot's page has a **Routines & triggers** tab. It lists everything that
 starts that Bot on its own, whoever set it up: routines, goals, proactive checks, a goal's triggers
-(a webhook, a GitHub event, an app event) and the events that wake a proactive check. Only the Bot's
+(a webhook, a GitHub event, a connector event) and the events that wake a proactive check. Only the Bot's
 owner, its Bot admins and organization admins see it.
 
 Each row says:
@@ -474,7 +474,7 @@ routine needs, such as the hour, nothing is made and the line under the box says
 they don't describe something to do on a schedule, it says so.
 
 An open routine shows **Runs** (when), **Then** (what it does), **Bot** (it runs as this Bot, with
-its instructions, skills and apps), and **Posts in**, with **Change**. Change offers three places
+its instructions, skills and connectors), and **Posts in**, with **Change**. Change offers three places
 for each run's answer:
 
 - **Same conversation every run**: one conversation with you, which every run adds to.
@@ -486,7 +486,7 @@ for each run's answer:
 
 **Test** runs the routine now, as you, with your own accounts. Its output goes only to you, in a
 conversation of your own, and nothing is posted where its runs post. Before it runs, a warning says
-so: anything it writes to an app (an email sent, a record changed) really happens. Choose
+so: anything it writes to a connector (an email sent, a record changed) really happens. Choose
 **Simulate writes** to have each write count as done for the test without being sent, or **Run for
 real**. When the test ends, a green panel says what it started with, the condition's answer, that
 the preview went only to you, and how many writes were simulated, with a link to the test
@@ -505,16 +505,16 @@ read one, change where it posts, test it, and read a test's result. Drafting, ch
 ask on the approval card every time, offering only Allow once and Deny. Someone who isn't allowed to
 manage the Bot's routines is told so at once, and no card asks.
 
-### Start a routine when something happens in an app (Bot Admin)
+### Start a routine when something happens in a connector (Bot Admin)
 
-A routine can run each time one of the Bot's apps sends an event, in place of a schedule: "When
+A routine can run each time one of the Bot's connectors sends an event, in place of a schedule: "When
 Gmail gets a new email, summarize it."
 
 1. On **Routines & triggers**, press **More triggers**, beside **Create**.
-2. Under **From connected apps**, choose the app. Only apps this Bot can use are listed; an app that
-   is off for the Bot can't start anything. **Connect another app** opens the Bot's Apps.
-3. Choose the event, such as **New email**. An app you haven't connected yourself lists its events
-   with a note to connect it under Apps first, and they can't be chosen until you do.
+2. Under **From connected connectors**, choose the connector. Only connectors this Bot can use are listed; a connector that
+   is off for the Bot can't start anything. **Connect another connector** opens the Bot's Connectors.
+3. Choose the event, such as **New email**. A connector you haven't connected yourself lists its events
+   with a note to connect it under Connectors first, and they can't be chosen until you do.
 
 The routine is made at once, paused, at the top of the list and open, with the note "New trigger from
 Gmail. Test it, then turn it on." Its kind reads "Trigger · Gmail". **When** says what starts it
@@ -523,31 +523,31 @@ event: by default it summarizes the event and says what, if anything, needs doin
 starts a new conversation for each event, titled from the event. **Change** offers the same choices
 as any routine, including **One conversation per event**.
 
-**Test** runs it now on your newest real item of that kind from the app, such as your newest email,
+**Test** runs it now on your newest real item of that kind from the connector, such as your newest email,
 and the result says which item it used ("Used your newest Gmail item: …"). If there is nothing in
-the app to test with, the warning says what to do instead. Switch it on with its switch when it does
+the connector to test with, the warning says what to do instead. Switch it on with its switch when it does
 what you want.
 
 How it runs:
 
-- It listens on the account of the person who set it up, and runs as them, with their own app
+- It listens on the account of the person who set it up, and runs as them, with their own connector
   account. Nobody else's account is ever read.
 - Each event starts one run. The same event never starts two, and only events that arrive after it
   is switched on count: nothing from before.
 - A person's routines take at most 30 events an hour and 720 a day. An event over that, or one that
-  arrives when the app is no longer on for the Bot, is a skipped run. The run history marks it
+  arrives when the connector is no longer on for the Bot, is a skipped run. The run history marks it
   Skipped and says why.
 - It has no next run. Everywhere it is shown (the Routines page and the routine's own page, the
   Bot's activity, the phone, and the Bot's own list of your routines) it says the event that starts
   it, with no time zone, and "When an event arrives" where a scheduled routine says its next run.
 
-A Bot can set one up when asked, with `build_bot_routine`: list the events the Bot's apps can send,
+A Bot can set one up when asked, with `build_bot_routine`: list the events the Bot's connectors can send,
 and make a trigger from one of them. Making one asks on the approval card every time, showing the
 routine, paused, and what starts it.
 
 ### Run it only for some events: Only if (Bot Admin)
 
-A routine an app event starts can have a condition, so it runs only for the events that meet it:
+A routine a connector event starts can have a condition, so it runs only for the events that meet it:
 "Only if the subject contains redline". Each event is checked before its run starts; one that doesn't
 meet it is a skipped run, and nothing else happens: no conversation, nothing the Bot reads.
 

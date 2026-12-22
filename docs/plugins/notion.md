@@ -30,7 +30,7 @@ There is deliberately no endpoint for an administrator to connect an account on 
 At `/admin/plugins/notion`, press **Connect**. That adds the connector for everyone in the
 organization and goes straight on to Notion's consent screen for your own account (step 2). Once
 added, the **On for everyone** switch on the same page turns it off for the whole organization,
-along with every Bot's access to its tools. While the organization's apps are open, a member can
+along with every Bot's access to its tools. While the organization's connectors are open, a member can
 add it the same way from Connections. There is no client to register
 and no secret to paste: this deployment introduces itself to Notion on first connect, over RFC 7591
 dynamic client registration. The prerequisite is a public URL the redirect URI can be derived from —

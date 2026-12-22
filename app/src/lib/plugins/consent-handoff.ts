@@ -152,14 +152,14 @@ export function consentHandoffWords(handoff: {
           : "your account";
   const next = signIn ?? `${app}'s sign-in page`;
   const paragraphs = [
-    "OpenBot connects to your apps through Composio, the service that holds those connections for OpenBot.",
+    "OpenBot connects to your connectors through Composio, the service that holds those connections for OpenBot.",
     `Next, ${next} will ask you to allow Composio to access ${account}. That's expected. Allowing it lets your Bots use ${app}.`,
   ];
   if (signIn === "Slack")
     paragraphs.push(
-      "Slack may also say “App not approved by Slack”. That's Slack's note about Composio's app, and it's expected.",
+      "Slack may also say “Connector not approved by Slack”. That's Slack's note about Composio's connector, and it's expected.",
     );
-  paragraphs.push(`You can disconnect ${app} any time in Apps.`);
+  paragraphs.push(`You can disconnect ${app} any time in Connectors.`);
   return {
     heading: `Connecting ${app}`,
     paragraphs,

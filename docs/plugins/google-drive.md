@@ -12,7 +12,7 @@ Program; the REST API underneath has been generally available since 2015, so thi
 The tool names match Google's MCP server exactly, so a later swap back to it would keep every grant.
 
 This built-in connector is no longer listed in either edition: a person finds Google Drive in the
-broker's directory (Composio or Arcade) instead, so the same app isn't listed twice. An install that
+broker's directory (Composio or Arcade) instead, so the same connector isn't listed twice. An install that
 already added this connector keeps it listed and working, and this page is for those.
 
 Setting it up takes two people, and neither can do the other's half:
@@ -37,7 +37,7 @@ credential is otherwise good is most often this API not being enabled on the pro
 ### 2. Configure the OAuth consent screen
 
 - Scope: `https://www.googleapis.com/auth/drive.readonly`.
-- While the app is in **Testing**, only accounts listed as test users can consent. Everyone who will
+- While the connector is in **Testing**, only accounts listed as test users can consent. Everyone who will
   connect needs to be on that list, or their consent fails with an access-denied error that says
   nothing about test users.
 
@@ -50,7 +50,7 @@ Type **Web application**. Under **Authorized redirect URIs**, add this deploymen
 ```
 
 Locally that is `http://localhost:3001/api/plugins/oauth/callback` — port 3001, the API, not 3010,
-the app. The callback lands on the API and redirects back to the app afterwards.
+the connector. The callback lands on the API and redirects back to the connector afterwards.
 
 It has to match character for character: scheme, host, port, path, no trailing slash. OpenBot shows
 the exact string to paste under the **Connection** section of the plugin page, built from
@@ -129,7 +129,7 @@ still leaves each tool ungranted.
 
 Google is comparing the `redirect_uri` OpenBot sent against the list on the OAuth client, as exact
 strings. Compare the value shown under **Connection** on the plugin page with what is registered,
-character for character. Common mismatches: `127.0.0.1` against `localhost`, the app's port instead
+character for character. Common mismatches: `127.0.0.1` against `localhost`, the connector's port instead
 of the API's, `https` against `http`, a trailing slash.
 
 The client the error is about is the one whose ID is in the URL. A deployment with more than one

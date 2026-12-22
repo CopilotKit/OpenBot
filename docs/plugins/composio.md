@@ -1,11 +1,11 @@
 # Composio
 
-Composio is a broker. It holds people's accounts for a few hundred apps — Slack, Linear, Gmail,
-HubSpot and the long tail behind them — and publishes each app's actions as tools this deployment
+Composio is a broker. It holds people's accounts for a few hundred connectors — Slack, Linear, Gmail,
+HubSpot and the long tail behind them — and publishes each connector's actions as tools this deployment
 can call on somebody's behalf. There is no OAuth client to register, no secret to paste and no
 redirect URI to match character for character, because the account does not live here: the person
 consents to Composio, and Composio holds what comes back. A Bot with a brokered action granted
-reaches the app **as the person asking**, the same as every other per-person connector here, so two
+reaches the connector **as the person asking**, the same as every other per-person connector here, so two
 people asking the same question get the answers their own accounts can see.
 
 Setting it up takes three hands, and none of them can do another's:
@@ -13,15 +13,15 @@ Setting it up takes three hands, and none of them can do another's:
 | Who              | Does                                                                       | Where                                                             |
 | ---------------- | -------------------------------------------------------------------------- | ----------------------------------------------------------------- |
 | Whoever deploys  | Runs automatic setup or supplies `COMPOSIO_API_KEY`                         | The deployment's environment, or `secrets.composioApiKey` in the Helm chart. There is no screen for it |
-| An administrator | Enables an app                                                             | `/admin/plugins/composio`                                         |
+| An administrator | Enables a connector                                                             | `/admin/plugins/composio`                                         |
 | An administrator | Grants its actions to a Bot                                                | `/admin/plugins/composio-<slug>`, then that page's per-Bot screen |
-| Each person      | Connects their own account to that app                                     | `/connections`                                    |
-| An administrator | Chooses Personal or Shared for an app, and connects a Shared app's account | `/admin/plugins/composio-<slug>`                                  |
-| Each person      | Asks for access to an app a Bot needs and only an administrator can fix    | The Bot's page, or the card in a conversation                     |
+| Each person      | Connects their own account to that connector                                     | `/connections`                                    |
+| An administrator | Chooses Personal or Shared for a connector, and connects a Shared connector's account | `/admin/plugins/composio-<slug>`                                  |
+| Each person      | Asks for access to a connector a Bot needs and only an administrator can fix    | The Bot's page, or the card in a conversation                     |
 | An administrator | Approves or dismisses that request — approving does the change            | `/admin/plugins/composio-<slug>`                                  |
 
-The administrator rows above are for an organization whose apps are locked down. While its apps are
-open, which is the default (**Giving apps** on Admin's Apps page), anybody may connect an app from
+The administrator rows above are for an organization whose connectors are locked down. While its connectors are
+open, which is the default (**Giving connectors** on Admin's Connectors page), anybody may connect a connector from
 the directory at `/connections/browse/composio`, which adds it for everyone, and a Bot's owner may
 give it to their own Bot. Locked down, a member asks an administrator for it instead.
 
@@ -30,36 +30,36 @@ and nothing else. No administrator, however permissioned, can turn Composio on f
 `/admin/plugins/composio` is where a key that is already set gets used rather than where one is set.
 
 There is deliberately no way for an administrator to connect an account **as somebody else**. A
-Shared app is a different thing: its account belongs to the deployment, not to any person, the audit
-trail says so on every call, and an administrator connects it as the team, from the app's own page.
+Shared connector is a different thing: its account belongs to the deployment, not to any person, the audit
+trail says so on every call, and an administrator connects it as the team, from the connector's own page.
 
 ## The key
 
 `COMPOSIO_API_KEY` is one key for the whole deployment, and it is optional. It is the only Composio
-setting most deployments need: nothing is set per person, and the one setting per app is the client
-an app on a server-to-server grant needs (see [the 56 that are not
+setting most deployments need: nothing is set per person, and the one setting per connector is the client
+a connector on a server-to-server grant needs (see [the 56 that are not
 offered](#the-56-that-are-not-offered)). One key does not mean one shared account:
 Composio keeps people apart by a user id sent with every call, so one person's connections are never
 reachable from another's.
 
 ### Automatic project setup
 
-In OpenBot Desktop, once you sign in to CopilotKit, OpenBot connects this installation's apps.
+In OpenBot Desktop, once you sign in to CopilotKit, OpenBot connects this installation's connectors.
 The CopilotKit CLI bundled with the app uses its own sign-in to create or reuse the installation's
 isolated Composio project. The app saves the project key in protected local storage and supplies it
 to the server when you start or restart OpenBot. No terminal or key copying is needed. If it fails,
-the Account step offers Connect apps to try again or Continue to go on without them, and every Start tries
-again by itself; OpenBot starts with apps unavailable until it succeeds. An installation that
+the Account step offers Connect connectors to try again or Continue to go on without them, and every Start tries
+again by itself; OpenBot starts with connectors unavailable until it succeeds. An installation that
 signed in with an earlier release gets its key on its next Start. A `COMPOSIO_API_KEY` you put in
 `.env` or the environment always wins over a provisioned key, and OpenBot never moves or removes
-it. Individual apps still require their own account consent after an administrator enables them.
+it. Individual connectors still require their own account consent after an administrator enables them.
 See [Desktop install](../desktop-install.md#apps-through-composio) for where each part lives.
 
 The source-checkout flow below requires a compatible published CopilotKit CLI.
 
 After `npx --yes copilotkit@latest login`, `bash scripts/start.sh` provisions Composio before
 starting services. This step is best-effort, like Learning setup. If it cannot complete,
-`start.sh` prints the helper's reason and starts OpenBot with apps unavailable. To prepare only
+`start.sh` prints the helper's reason and starts OpenBot with connectors unavailable. To prepare only
 this connection, or to retry, run:
 
 ```sh

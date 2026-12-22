@@ -24,7 +24,7 @@ Package-provided Bots are public and ownerless. A Bot a person makes is owned by
 ## Start from a template
 
 The Bots page's **Templates** tab lists templates a new Bot can start from (`shared/bot-templates.ts`):
-each with what it does, what it still needs from you (such as your calendar and email apps), what to
+each with what it does, what it still needs from you (such as your calendar and email connectors), what to
 ask it, and the skills it brings. **Use template** opens New Bot filled in from it, and **Create Bot**
 makes an ordinary Bot: private to you, with the template's instructions as its role, and the
 template's skills saved as your own and offered on it. Nothing remembers which template a Bot came
@@ -35,7 +35,7 @@ for you, and a card shows the template and the Bot it will make, its name, instr
 before anything is made. The Bot is made exactly as Create Bot makes it. A skill under the template's
 name that is somebody else's stays as it is, and the template's goes under the next free name, such
 as `/week-ahead-2`; a second Bot from the same template shares the skills the first one saved. Give
-the new Bot the apps it needs on its page afterwards.
+the new Bot the connectors it needs on its page afterwards.
 
 ## Standing role
 
@@ -469,7 +469,7 @@ and, in the team edition, in Admin:
 
 - browser and file actions go through the computer gateway policy;
 - components are published deployment-wide and can be withheld per Bot;
-- app and MCP tools are granted per Bot by administrators, or by a Bot's owner for an app an administrator opened to owners;
+- connector and MCP tools are granted per Bot by administrators, or by a Bot's owner for a connector an administrator opened to owners;
 - personal skills can be attached only to Bots the author owns;
 - deployment skills are managed by administrators.
 
