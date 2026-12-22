@@ -78,6 +78,11 @@ for the install (the host of OpenBot's address), OpenBot's address, and a random
 once for the install. The server then reads the install's status from there for Admin, and tells the
 service when an admin disconnects. The agent sends it only a certificate request.
 
+**The licence's renewal**, to the same address: once connected, the server asks each hour (every few
+minutes in the licence's last day) whether its licence was renewed, with the licence token and the
+credential it got when it was connected. It takes the renewal by itself, with no restart. An install
+that isn't connected never asks: put its new licence in by hand.
+
 **Health metrics, only once upgrades are set up.** The default agent sends no metrics. The
 `openbot-agent` release you install to set up upgrades (below) also runs an OpenTelemetry Collector
 that sends the health metrics on its allowlist: request rate, errors and latency, database

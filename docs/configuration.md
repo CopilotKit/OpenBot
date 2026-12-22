@@ -60,7 +60,8 @@ The server starts only with a CopilotKit license or an Intelligence project key,
 before anything else loads. With `COPILOTKIT_LICENSE_TOKEN` set, the license is verified offline
 against CopilotKit's public keys: one that is not valid, or has expired, refuses to start and never
 falls back to the key, and a demo license (`local_evaluation`) is accepted only inside the local
-cluster the CopilotKit CLI makes. With it unset, the project key is the entitlement: the server asks
+cluster the CopilotKit CLI makes. A connected OpenBot starts on the newest renewal it was given of that
+same license ([deployment.md](deployment.md)). With it unset, the project key is the entitlement: the server asks
 the Intelligence at `INTELLIGENCE_API_URL` whether it accepts the key, and refuses to start when it
 does not, when that address never answers, or when there is neither a license nor a key. Each
 refusal is one sentence naming the variable to fix.

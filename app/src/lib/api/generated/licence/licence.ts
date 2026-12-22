@@ -99,7 +99,7 @@ export const getGetLicenceUrl = (organizationId: string) => {
 };
 
 /**
- * Return the kind of CopilotKit licence this OpenBot started on, the day it ends and the days left, so its administrators can renew it in time: an OpenBot whose licence has ended keeps running, and doesn't start again until the licence is replaced. All of it is read from the signed licence itself, never the licence key, and nothing is asked of anybody outside this OpenBot. A renewed licence is read when OpenBot next starts.
+ * Return the kind of CopilotKit licence this OpenBot runs on, the day it ends and the days left, so its administrators can renew it in time: an OpenBot whose licence has ended keeps running, and doesn't start again until the licence is replaced. All of it is read from the signed licence itself, never the licence key, and nothing is asked of anybody outside this OpenBot. An OpenBot connected to CopilotKit takes a renewed licence by itself, and expiresAt, daysLeft and warnFrom follow it without a restart, once everything a Bot needs to answer runs on it. Any other reads a new licence when it next starts.
  *
  * Only an administrator can read it. A licence is for the whole OpenBot, so it is answered in the organization `default`. Where there is no licence to tell of (OpenBot Cloud, an OpenBot that runs on a project key instead, and any organization but `default`) kind is none, which a client reads as nothing to show. getDeployment's licenceStatus says beforehand whether there is one.
  * @summary Read the licence this OpenBot runs on, and when it ends
@@ -181,7 +181,7 @@ export type GetLicenceQueryError =
   | UnexpectedErrorResponse;
 
 /**
- * Return the kind of CopilotKit licence this OpenBot started on, the day it ends and the days left, so its administrators can renew it in time: an OpenBot whose licence has ended keeps running, and doesn't start again until the licence is replaced. All of it is read from the signed licence itself, never the licence key, and nothing is asked of anybody outside this OpenBot. A renewed licence is read when OpenBot next starts.
+ * Return the kind of CopilotKit licence this OpenBot runs on, the day it ends and the days left, so its administrators can renew it in time: an OpenBot whose licence has ended keeps running, and doesn't start again until the licence is replaced. All of it is read from the signed licence itself, never the licence key, and nothing is asked of anybody outside this OpenBot. An OpenBot connected to CopilotKit takes a renewed licence by itself, and expiresAt, daysLeft and warnFrom follow it without a restart, once everything a Bot needs to answer runs on it. Any other reads a new licence when it next starts.
  *
  * Only an administrator can read it. A licence is for the whole OpenBot, so it is answered in the organization `default`. Where there is no licence to tell of (OpenBot Cloud, an OpenBot that runs on a project key instead, and any organization but `default`) kind is none, which a client reads as nothing to show. getDeployment's licenceStatus says beforehand whether there is one.
  * @summary Read the licence this OpenBot runs on, and when it ends
@@ -216,7 +216,7 @@ export function useGetLicence<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLicence>>, TError>;
 };
 /**
- * Return the kind of CopilotKit licence this OpenBot started on, the day it ends and the days left, so its administrators can renew it in time: an OpenBot whose licence has ended keeps running, and doesn't start again until the licence is replaced. All of it is read from the signed licence itself, never the licence key, and nothing is asked of anybody outside this OpenBot. A renewed licence is read when OpenBot next starts.
+ * Return the kind of CopilotKit licence this OpenBot runs on, the day it ends and the days left, so its administrators can renew it in time: an OpenBot whose licence has ended keeps running, and doesn't start again until the licence is replaced. All of it is read from the signed licence itself, never the licence key, and nothing is asked of anybody outside this OpenBot. An OpenBot connected to CopilotKit takes a renewed licence by itself, and expiresAt, daysLeft and warnFrom follow it without a restart, once everything a Bot needs to answer runs on it. Any other reads a new licence when it next starts.
  *
  * Only an administrator can read it. A licence is for the whole OpenBot, so it is answered in the organization `default`. Where there is no licence to tell of (OpenBot Cloud, an OpenBot that runs on a project key instead, and any organization but `default`) kind is none, which a client reads as nothing to show. getDeployment's licenceStatus says beforehand whether there is one.
  * @summary Read the licence this OpenBot runs on, and when it ends
@@ -251,7 +251,7 @@ export function useGetLicence<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLicence>>, TError>;
 };
 /**
- * Return the kind of CopilotKit licence this OpenBot started on, the day it ends and the days left, so its administrators can renew it in time: an OpenBot whose licence has ended keeps running, and doesn't start again until the licence is replaced. All of it is read from the signed licence itself, never the licence key, and nothing is asked of anybody outside this OpenBot. A renewed licence is read when OpenBot next starts.
+ * Return the kind of CopilotKit licence this OpenBot runs on, the day it ends and the days left, so its administrators can renew it in time: an OpenBot whose licence has ended keeps running, and doesn't start again until the licence is replaced. All of it is read from the signed licence itself, never the licence key, and nothing is asked of anybody outside this OpenBot. An OpenBot connected to CopilotKit takes a renewed licence by itself, and expiresAt, daysLeft and warnFrom follow it without a restart, once everything a Bot needs to answer runs on it. Any other reads a new licence when it next starts.
  *
  * Only an administrator can read it. A licence is for the whole OpenBot, so it is answered in the organization `default`. Where there is no licence to tell of (OpenBot Cloud, an OpenBot that runs on a project key instead, and any organization but `default`) kind is none, which a client reads as nothing to show. getDeployment's licenceStatus says beforehand whether there is one.
  * @summary Read the licence this OpenBot runs on, and when it ends
@@ -278,7 +278,7 @@ export function useGetLicence<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getLicence>>, TError>;
 };
 /**
- * Return the kind of CopilotKit licence this OpenBot started on, the day it ends and the days left, so its administrators can renew it in time: an OpenBot whose licence has ended keeps running, and doesn't start again until the licence is replaced. All of it is read from the signed licence itself, never the licence key, and nothing is asked of anybody outside this OpenBot. A renewed licence is read when OpenBot next starts.
+ * Return the kind of CopilotKit licence this OpenBot runs on, the day it ends and the days left, so its administrators can renew it in time: an OpenBot whose licence has ended keeps running, and doesn't start again until the licence is replaced. All of it is read from the signed licence itself, never the licence key, and nothing is asked of anybody outside this OpenBot. An OpenBot connected to CopilotKit takes a renewed licence by itself, and expiresAt, daysLeft and warnFrom follow it without a restart, once everything a Bot needs to answer runs on it. Any other reads a new licence when it next starts.
  *
  * Only an administrator can read it. A licence is for the whole OpenBot, so it is answered in the organization `default`. Where there is no licence to tell of (OpenBot Cloud, an OpenBot that runs on a project key instead, and any organization but `default`) kind is none, which a client reads as nothing to show. getDeployment's licenceStatus says beforehand whether there is one.
  * @summary Read the licence this OpenBot runs on, and when it ends

@@ -832,13 +832,20 @@ every day on a trial, and on a paid license from two weeks before the end, or fr
 where it was issued for more than 90 days. A paid license that's renewed before then never shows it.
 Close the bar with its **×** and it stays closed for the rest of the day, for you only.
 
-**What happens at the end.** OpenBot keeps running. It won't start again after its next restart until
-a new key is in, so put one in before then. Nothing is lost if you're late.
+**It renews by itself where OpenBot is connected.** If **Admin settings**, then **Managed updates**, says
+this OpenBot is connected to CopilotKit, a renewed license or more time on a trial arrives by itself,
+usually within the hour. The new end date shows on the License page with no restart, and there's no key
+to put in. An OpenBot that isn't connected keeps the key it has: put the new one in by hand, as below.
+
+**What happens at the end.** If no renewal came, OpenBot keeps running, but Bots can stop answering,
+and it won't start again after its next restart until a new key is in. So put one in before then.
+Nothing is lost if you're late.
 
 **Ask for more time.** Press **Ask for more time** in the bar or on the License page, add a message if
 you want to, and press **Send request**. It sends your name and email address to OpenBot by
-CopilotKit, which answers you by email. Your license stays as it is until you put in the new key. If
-the request can't be sent, OpenBot says who to write to instead.
+CopilotKit, which answers you by email. If you're given more time, a connected OpenBot picks it up by
+itself; otherwise your license stays as it is until you put in the new key. If the request can't be
+sent, OpenBot says who to write to instead.
 
 **Put in a new key.** The License page has the steps, with each command to copy:
 
