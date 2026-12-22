@@ -286,7 +286,9 @@ describe.skipIf(!asked)("telling an admin about requests for apps", () => {
               name: "Only approved connectors",
             });
             await allowlist.scrollIntoViewIfNeeded();
-            expect(await allowlist.getAttribute("aria-checked")).toBe("false");
+            await expectSettled(() =>
+              allowlist.getAttribute("aria-checked"),
+            ).toBe("false");
             expect(await fits(policy)).toEqual({
               inside: true,
               sideways: false,
