@@ -53,7 +53,7 @@ A current Intelligence lets a project's runtime key create a container in its ow
 | `bun scripts/setup-learning.ts` | CLI login (managed) or browser sign-in (self-hosted) | As above, interactively; self-hosted opens a browser. |
 | Server, at start and from Admin | The runtime key on a current Intelligence; otherwise `INTELLIGENCE_SERVICE_TOKEN` + `INTELLIGENCE_PROJECT_ID` (local evaluation installs), or a CLI login on the same machine | Creates it once at start if it is missing. **Admin → Automatic learning** shows **Create the openbot container** when one of these is present, to try again. |
 | Helm | `config.learning.setup.cliLoginSecret` or `serviceTokenSecret` + `projectId` | A Job per release revision runs the server image's `openbot learning-setup` command and exits; the server assigns the container on its next check. The CLI login is used by that Job only. |
-| Desktop connector | The local Intelligence's runtime key | The server creates `openbot` at start, as on any current Intelligence (above). |
+| Desktop app | The local Intelligence's runtime key | The server creates `openbot` at start, as on any current Intelligence (above). |
 
 With none of them, and a runtime key that cannot create it (Intelligence 0.15.1 and earlier), the `learning-auto-assign` log line and the Admin page name the exact steps for your Intelligence: for managed, sign in with the CLI and run the helper (or give the chart a CLI login); for self-hosted, run the helper and sign in, or set a service token on a local evaluation install. Creating a container with ID `openbot` in Intelligence by hand works everywhere.
 

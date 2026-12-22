@@ -188,7 +188,7 @@ export function directoryAppsQueryOptions(search: string) {
           {
             signal,
             fallback:
-              "Couldn't load the apps you can connect. Try again in a moment.",
+              "Couldn't load the connectors you can connect. Try again in a moment.",
           },
         );
         return { items: page.entries, nextCursor: page.nextCursor };
@@ -233,7 +233,7 @@ async function directoryPage(
     {
       signal,
       fallback:
-        "Couldn't load the apps you can connect. Try again in a moment.",
+        "Couldn't load the connectors you can connect. Try again in a moment.",
     },
   );
   return {
