@@ -16639,6 +16639,64 @@ paths:
           $ref: '#/components/responses/ServerError'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /api/v2/attribution/first-touch:
+    post:
+      tags:
+        - Product events
+      operationId: recordFirstTouch
+      summary: Record which visit to OpenBot's website brought a new OpenBot Desktop installation
+      description: 'Tell OpenBot Cloud which visit to OpenBot''s website brought a new OpenBot Desktop installation, so the installation''s later sign-in to OpenBot Cloud can be counted for the campaign that brought it. On its first launch, while the person shares usage data, OpenBot Desktop opens the website''s welcome page once with the installation''s random usage-data id. The page sends that id here, with the first visit it kept, only after the person accepts attribution on the website (no choice yet counts as no): without that it sends nothing, and with attribution accepted and no visit kept it sends the id alone, so an installation is counted even when the website kept no visit for it (which does not mean no campaign brought it). Nobody is signed in, so the report names nobody: OpenBot attaches no person and no organization to it. When the installation''s first sign-in to OpenBot Cloud reports the same id (recordDesktopInstallation), OpenBot joins the two once and says so with its product telemetry, whichever arrives second: OpenBot Desktop reports the installation only when the person signs in, never when a launch resumes a saved sign-in, so OpenBot Cloud keeps that sign-in for 30 days and a report that arrives after it joins at once. The first report for an installation is the one kept: a later one is accepted and changes nothing. A report that never joins is deleted after 30 days; one that joined is then cut down to the installation id, when it joined and the account''s id, and kept until the account is deleted, so a report or a sign-in after that never counts the installation again. OpenBot Cloud only, with its product telemetry on: anywhere else, and on OpenBot Cloud with telemetry off, a valid report is accepted and dropped. It is best effort: the page sends it once with keepalive, waits on nothing, and shows nothing whatever the answer. Only the website''s own origin may send it from a browser: a browser on any other site is refused with 403, and the answer carries CORS headers for the website alone. A body over 4 KiB (4,096 bytes of UTF-8 JSON) is refused with 413; the website fits what it kept under that before it sends. OpenBot limits how many it takes from one address and in all, per server, and answers 429 past either. The Idempotency-Key is required as on every write, and the answer is never kept.'
+      security: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 'Made by the page for each report, 1 to 128 characters, as on every write. Nothing is kept under it: the answer is never replayed, and the same key with another body is no conflict. A report is told from another by its installation, and the first report for an installation is the one kept, so one sent twice changes nothing while the first is kept: 30 days, or, once it joined, until the account is deleted. One sent after an unjoined report was deleted is kept as a new one.'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FirstTouchReport'
+            examples:
+              fromACampaign:
+                $ref: '#/components/examples/FirstTouchFromACampaign'
+              noVisitRecorded:
+                $ref: '#/components/examples/FirstTouchNoVisitRecorded'
+      responses:
+        '204':
+          description: The report is accepted, including where it is dropped and where an earlier report for the installation is kept.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/FirstTouchOriginRefused'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          description: 'More reports than this server takes: ten a minute from one address, or 300 a minute from every address together. Nobody is signed in, so the limits are by address and per server, and reports from other addresses can fill the second. Try again after the seconds Retry-After gives.'
+          headers:
+            Retry-After:
+              description: Whole seconds to wait before trying again.
+              schema:
+                type: integer
+                minimum: 0
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/ServerError'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
   /api/v2/organizations/{organizationId}/teams:
     parameters:
       - $ref: '#/components/parameters/OrganizationId'
@@ -54853,6 +54911,120 @@ components:
           format: uuid
           pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
           description: The random (version 4) UUID OpenBot Desktop sends its usage data under at the sign-in; Desktop's own events carry it as their `deployment_id`. Desktop makes a new one when usage data is turned off and on again, or when the account it is tied to changes or signs out. Any other UUID version is refused.
+    FirstTouch:
+      type: object
+      description: 'The first visit to OpenBot''s website that a campaign brought, or the first visit at all when no campaign did: its campaign tags, ad click ids, the page it landed on and the site it came from, each as the visit''s address or referrer said it. A field the visit did not have is left out, never sent empty.'
+      additionalProperties: false
+      properties:
+        utmSource:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: ^[^\x00-\x1F\x7F-\x9F]+$
+          description: 'The visit''s `utm_source` as the visit sent it, case, spaces and punctuation kept: at most 150 characters, with no control characters (the website trims it, removes them and cuts it).'
+        utmMedium:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: ^[^\x00-\x1F\x7F-\x9F]+$
+          description: 'The visit''s `utm_medium` as the visit sent it, case, spaces and punctuation kept: at most 150 characters, with no control characters (the website trims it, removes them and cuts it).'
+        utmCampaign:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: ^[^\x00-\x1F\x7F-\x9F]+$
+          description: 'The visit''s `utm_campaign` as the visit sent it, case, spaces and punctuation kept: at most 150 characters, with no control characters (the website trims it, removes them and cuts it).'
+        utmTerm:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: ^[^\x00-\x1F\x7F-\x9F]+$
+          description: 'The visit''s `utm_term` as the visit sent it, case, spaces and punctuation kept: at most 150 characters, with no control characters (the website trims it, removes them and cuts it).'
+        utmContent:
+          type: string
+          minLength: 1
+          maxLength: 150
+          pattern: ^[^\x00-\x1F\x7F-\x9F]+$
+          description: 'The visit''s `utm_content` as the visit sent it, case, spaces and punctuation kept: at most 150 characters, with no control characters (the website trims it, removes them and cuts it).'
+        gclid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: 'Google Ads'' click id, `gclid`, as the visit''s address had it: at most 256 letters, digits and `._~-` (the website keeps no other).'
+        gbraid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: 'Google Ads'' app click id, `gbraid`, as the visit''s address had it: at most 256 letters, digits and `._~-` (the website keeps no other).'
+        wbraid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: 'Google Ads'' web click id, `wbraid`, as the visit''s address had it: at most 256 letters, digits and `._~-` (the website keeps no other).'
+        fbclid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: 'Meta''s click id, `fbclid`, as the visit''s address had it: at most 256 letters, digits and `._~-` (the website keeps no other).'
+        liFatId:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: 'LinkedIn''s click id, `li_fat_id`, as the visit''s address had it: at most 256 letters, digits and `._~-` (the website keeps no other).'
+        rdtCid:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: ^[A-Za-z0-9._~-]+$
+          description: 'Reddit''s click id, `rdt_cid`, as the visit''s address had it: at most 256 letters, digits and `._~-` (the website keeps no other).'
+        landingPath:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: ^/(?:[A-Za-z0-9._~!$&'()*+,;=:/-]|%(?!40)[0-9A-Fa-f]{2})*$
+          description: 'The path of the page the visit landed on, starting with `/`, without its query or fragment: at most 256 characters of a URL path''s own, never an `@` (plain or as `%40`), so no address rides in it (the website keeps no other).'
+        referrerHost:
+          type: string
+          minLength: 1
+          maxLength: 253
+          pattern: ^[A-Za-z0-9.-]+$
+          description: 'The host name of the site the visit came from, if any: letters, digits, `.` and `-` only, never a path, port or address.'
+        firstSeenAt:
+          type: string
+          format: date-time
+          description: When the website first saw the visit.
+    FirstTouchReport:
+      type: object
+      description: A new OpenBot Desktop installation and the first visit to OpenBot's website that brought it, as the website kept it with the person's consent. Names nothing about the computer or the person.
+      additionalProperties: false
+      required:
+        - installationId
+      properties:
+        installationId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+          description: 'The random (version 4) UUID OpenBot Desktop sends its usage data under, as it opened the welcome page with it: the same id its first sign-in to OpenBot Cloud reports (recordDesktopInstallation). Any other UUID version is refused.'
+        downloadId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+          description: The random (version 4) UUID the website made when the person clicked to download OpenBot Desktop, if it kept one.
+        downloadedAt:
+          type: string
+          format: date-time
+          description: When the website saw that download click, if it kept one.
+        hutk:
+          type: string
+          pattern: ^[0-9a-fA-F]{32}$
+          description: 'Accepted and ignored: never kept and never forwarded. A link to the welcome page can name any installation, so a visitor token sent from a browser could tie one person''s visits to someone else''s. Kept in the schema so a page that sends it is not refused.'
+        firstTouch:
+          $ref: '#/components/schemas/FirstTouch'
     TeamSource:
       type: string
       description: 'Where a team comes from. openbot is a team made here. directory is a group of the company''s directory, kept in step with it: its name and its people are the directory''s and can''t be changed here.'
@@ -77094,6 +77266,27 @@ components:
                 retryable: false
                 requestId: req_example
                 traceId: trace_example
+    FirstTouchOriginRefused:
+      description: The request came from a browser on a site other than OpenBot's website (PERMISSION_DENIED). Nothing in it was read or kept. A request with no Origin (no browser) is not refused for this.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            anotherSite:
+              value:
+                type: https://open.bot/errors/permission-denied
+                title: Permission denied.
+                status: 403
+                detail: Only OpenBot's website may send this from a browser.
+                code: PERMISSION_DENIED
+                category: permission
+                retryable: false
+                requestId: req_example
+                traceId: trace_example
     InvalidTeam:
       description: The name, the description or the parent is missing or malformed, the parent is not a team that can hold this one, or the Idempotency-Key is malformed.
       headers:
@@ -86954,6 +87147,22 @@ components:
             detail: Backups keep a copy for up to 35 days, then it's deleted.
     DesktopInstallationSignedIn:
       summary: The caller signed in to OpenBot Cloud from OpenBot Desktop.
+      value:
+        installationId: 3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88
+    FirstTouchFromACampaign:
+      summary: A new installation a campaign brought, downloaded from the website.
+      value:
+        installationId: 3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88
+        downloadId: 9b1d4c2e-6f3a-4e8b-b7c5-2a9e1f0d3c47
+        downloadedAt: '2026-12-14T10:02:11Z'
+        firstTouch:
+          utmSource: newsletter
+          utmMedium: email
+          utmCampaign: launch
+          landingPath: /
+          firstSeenAt: '2026-12-14T10:00:05Z'
+    FirstTouchNoVisitRecorded:
+      summary: 'A new installation the website kept no visit for (attribution accepted, nothing recorded): the id alone. An ad may still have brought it.'
       value:
         installationId: 3f2c9a64-8e1b-4c7d-9a35-0b6e2d4f1c88
     TeamPageLast:
