@@ -214,9 +214,17 @@ describe.skipIf(!asked)("Managed updates in a browser", () => {
                   page,
                   `${licence}-${state}-${engine}-${theme}-${width}`,
                 );
-                await expectSettled(() => page.getByText("Required on a trial").count()).toBe(licence === "trial" ? 1 : 0);
-                await expectSettled(() => page.getByText("Shared until OpenBot restarts").count()).toBe(licence === "turned-paid" ? 1 : 0);
-                await expectSettled(() => page.getByRole("button", { name: /^(Stop|Cancel|Disconnect)$/ }).count()).toBe(licence === "paid" && state !== "not-connected" ? 1 : 0);
+                await expectSettled(() =>
+                  page.getByText("Required on a trial").count(),
+                ).toBe(licence === "trial" ? 1 : 0);
+                await expectSettled(() =>
+                  page.getByText("Shared until OpenBot restarts").count(),
+                ).toBe(licence === "turned-paid" ? 1 : 0);
+                await expectSettled(() =>
+                  page
+                    .getByRole("button", { name: /^(Stop|Cancel|Disconnect)$/ })
+                    .count(),
+                ).toBe(licence === "paid" && state !== "not-connected" ? 1 : 0);
                 expect(await fits(page.locator("main").first())).toEqual({
                   inside: true,
                   sideways: false,

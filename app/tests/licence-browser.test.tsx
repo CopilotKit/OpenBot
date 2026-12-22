@@ -370,8 +370,8 @@ describe.skipIf(!asked)("The license, for an admin", () => {
           .getByRole("link", { name: "Open License" })
           .all())
           await expectSettled(() => link.getAttribute("href")).toBe(
-              "/admin/license",
-            );
+            "/admin/license",
+          );
       } finally {
         await page.context().close();
       }
