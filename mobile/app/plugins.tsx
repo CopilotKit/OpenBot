@@ -139,8 +139,7 @@ export default function PluginsScreen() {
           </Rows>
         ) : null}
         <Text variant="caption" tone="muted" className="px-1 leading-4">
-          To connect an account or change which tools this Bot can use, open
-          OpenBot on your computer.
+          Add or remove tools for this Bot in OpenBot on your computer.
         </Text>
       </Section>
     </ScrollScreen>
