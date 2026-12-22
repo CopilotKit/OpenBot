@@ -15,6 +15,7 @@ import {
   getGetArtifactResponseMock,
   getGetArtifactVersionResponseMock,
 } from "@/lib/api/generated/artifacts/artifacts.msw";
+import { appVite } from "./app-vite";
 import { ownBrowsersAsked } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { setDefaultTimeout, test } from "./renderer-crash";
@@ -47,7 +48,6 @@ setDefaultTimeout(30_000);
 // Opens its own browsers, so it runs where Chromium is selected (browser-engines.ts).
 const asked = ownBrowsersAsked();
 const shots = process.env.OPENBOT_APP_SHOTS;
-const APP = join(import.meta.dir, "..");
 const ORGANIZATION = "/api/v2/organizations/default";
 
 const DIAGRAMS = {
@@ -79,19 +79,9 @@ beforeAll(async () => {
   if (!dist) {
     made = mkdtempSync(join(tmpdir(), "openbot-tt-build-"));
     dist = made;
-    const build = Bun.spawn(
-      [
-        "bun",
-        "--bun",
-        "node_modules/vite/bin/vite.js",
-        "build",
-        "--outDir",
-        dist,
-        "--emptyOutDir",
-        "--logLevel",
-        "error",
-      ],
-      { cwd: APP, stdout: "inherit", stderr: "inherit" },
+    const build = appVite(
+      ["build", "--outDir", dist, "--emptyOutDir", "--logLevel", "error"],
+      { stdout: "inherit", stderr: "inherit" },
     );
     if ((await build.exited) !== 0) throw new Error("vite build failed");
   }

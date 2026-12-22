@@ -1,9 +1,6 @@
 import { useRouterState } from "@tanstack/react-router";
 import type { JSX, ReactNode } from "react";
-import {
-  INSET_BESIDE_PANEL,
-  SectionPanel,
-} from "@/components/layout/section-panel";
+import { SectionPanel } from "@/components/layout/section-panel";
 import { SidebarShell } from "@/components/layout/sidebar-shell";
 import { Strip } from "@/components/layout/strip";
 import {
@@ -19,13 +16,14 @@ import {
   beforeCapabilities,
   navigationFor,
   onTheStrip,
+  sidebarNavigation,
 } from "@/lib/navigation";
 import {
   CONVERSATIONS,
   type SectionId,
-  type SectionRoute,
   sectionForPath,
   sectionHasPanel,
+  sectionRoutesFor,
 } from "@/lib/sections";
 import { cn } from "@/lib/utils";
 import { useSkinId } from "@/skins/store";
@@ -43,11 +41,9 @@ const FRAMELESS = ["/onboarding", "/terms", "/sign-in", "/admin", "/settings"];
  * `/memory` that is no section yet opens on Conversations here as it does there. No question is
  * asked of the server. A skeleton is drawn while those questions run.
  */
-const SECTION_ROUTES: readonly SectionRoute[] = beforeCapabilities(
-  navigationFor(undefined),
-)
-  .filter(onTheStrip)
-  .map((item) => ({ id: item.id, to: item.to }));
+const NAVIGATION = beforeCapabilities(navigationFor(undefined));
+const SECTION_ROUTES = sectionRoutesFor(NAVIGATION);
+const STRIP_DESTINATIONS = sidebarNavigation(NAVIGATION).filter(onTheStrip);
 
 const PANEL_TITLES: Partial<Record<SectionId, string>> = {
   [CONVERSATIONS]: "Conversations",
@@ -166,19 +162,21 @@ export function FrameSkeleton({
   const panel = sectionHasPanel(section);
   return (
     <SidebarShell
-      className={cn("h-svh overflow-hidden", className)}
+      className={cn("app-frame h-svh overflow-hidden", className)}
       panel={{ available: panel, reveal: () => {} }}
     >
       {/* The classes are `AppSidebar`'s (app-sidebar.tsx), which needs the person's sections. */}
       <Sidebar
         aria-hidden="true"
-        className={cn("overflow-hidden", sidebarClassName)}
+        className={cn(
+          "overflow-hidden border-sidebar-border in-data-[desktop-titlebar=overlay]:pt-2",
+          sidebarClassName,
+        )}
         collapsible="icon"
-        variant="inset"
       >
         <div className="flex h-full min-h-0 flex-row" data-desktop-drag="">
           <Strip footer={<RoundMark />} header={<RoundMark />}>
-            {[CONVERSATIONS, ...SECTION_ROUTES.map(({ id }) => id)].map(
+            {[CONVERSATIONS, ...STRIP_DESTINATIONS.map(({ id }) => id)].map(
               (id) => (
                 <StripRow key={id} />
               ),
@@ -205,11 +203,7 @@ export function FrameSkeleton({
       </Sidebar>
       <SidebarInset
         aria-busy={busy ? "true" : undefined}
-        className={cn(
-          "min-h-0 overflow-hidden",
-          INSET_BESIDE_PANEL,
-          insetClassName,
-        )}
+        className={cn("min-h-0 overflow-hidden", insetClassName)}
       >
         {children}
       </SidebarInset>

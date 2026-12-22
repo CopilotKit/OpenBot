@@ -622,7 +622,7 @@
         "lifetime_field": "cache_control.ttl",
         "min_cacheable_tokens": [
           {
-            "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5",
+            "model": "(fable|mythos)-5|opus-5|sonnet-5-[56]|sonnet-5\\.[56]|haiku-5",
             "tokens": 512
           },
           { "model": "opus-4-7|opus-4\\.7|mythos-preview", "tokens": 2048 },
@@ -714,7 +714,7 @@
         ]
       },
       "sources": [
-        "platform.claude.com/docs/en/build-with-claude/prompt-caching: up to 4 breakpoints, 20-block lookback, 5-minute or 1-hour life, minimums 512/1,024/2,048/4,096 by model, automatic top-level cache_control (read 2026-12-11)",
+        "platform.claude.com/docs/en/build-with-claude/prompt-caching: up to 4 breakpoints, 20-block lookback, 5-minute or 1-hour life, minimums 512/1,024/2,048/4,096 by model, automatic top-level cache_control (read 2026-12-11); Claude Opus 5.6 and Sonnet 5.6 at 512, as Opus and Sonnet 5.5 (read 2026-12-21)",
         "platform.claude.com/docs/en/build-with-claude/prompt-caching, what invalidates the cache: changing tool definitions invalidates the whole cache, and changing tool_choice invalidates the messages cache; so a step with tools off keeps both as the step before and refuses any call (tools.off_step) (read 2026-12-12)",
         "platform.claude.com/docs/en/build-with-claude/thinking: pass every thinking block back unmodified with its signature; on Opus/Sonnet/Haiku 5.5 any change before a block fails the prefix check (read 2026-12-11)",
         "platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool: defer_loading, deferred tools excluded from the cached prefix (read 2026-12-11)",
@@ -767,7 +767,7 @@
         "lifetime_field": "cache_control.ttl",
         "min_cacheable_tokens": [
           {
-            "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5",
+            "model": "(fable|mythos)-5|opus-5|sonnet-5-[56]|sonnet-5\\.[56]|haiku-5",
             "tokens": 512
           },
           { "model": "opus-4-[567]|opus-4\\.[567]|haiku-4", "tokens": 4096 },
@@ -1419,7 +1419,7 @@
         "long_lifetime_seconds": null,
         "min_cacheable_tokens": [
           {
-            "model": "(fable|mythos)-5|opus-5|sonnet-5-5|sonnet-5\\.5|haiku-5",
+            "model": "(fable|mythos)-5|opus-5|sonnet-5-[56]|sonnet-5\\.[56]|haiku-5",
             "tokens": 512
           },
           { "model": ".*", "tokens": 1024 }

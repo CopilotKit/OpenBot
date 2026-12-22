@@ -64,10 +64,9 @@ export type Palette = Record<Token, string>;
 /*
  * Three surfaces, darkest to lightest: the frame (the sidebar, which the window edge shares), the
  * panel the page sits in, and the white cards on it. Each mode's grays are worked out from one base,
- * the sidebar's color, with one contrast level, the way Linear builds its themes (the color
- * sandbox, 2026-12-10: light base #e0e1e6, dark base #09090a, contrast 50). Here the panel is
- * 1.25:1 from the sidebar, on a cool hue (272) with the faintest tint; the panel itself is neutral,
- * since a tint under a 10% warning fill turns its orange gray. Text and the main action are a
+ * the sidebar's color, the way Linear builds its themes. In light the sidebar is a cool off-white
+ * (272) with a faint tint. Its subtle step from the neutral panel is enough when the rail and the
+ * section panel share that color. Text and the main action are a
  * near-black, so buttons stay black and white. Focus and the selected sidebar row are Linear's
  * indigo, #5e6ad2.
  */
@@ -122,7 +121,7 @@ const light: Palette = {
   "chart-4": "oklch(0.5 0.2 18)",
   "chart-5": "oklch(0.6 0.2 286)",
   "empty-pattern-color": "oklch(0.746 0.1268 275.2)",
-  sidebar: "oklch(0.911 0.006 272)",
+  sidebar: "oklch(0.96 0.004 272)",
   "sidebar-foreground": "oklch(0.179 0.0108 272)",
   "sidebar-primary": "oklch(0.179 0.0108 272)",
   "sidebar-primary-foreground": "oklch(1 0 0)",

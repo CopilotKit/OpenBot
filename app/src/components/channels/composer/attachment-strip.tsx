@@ -1,7 +1,8 @@
 import { motion, useReducedMotion } from "motion/react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { IconPhoto, IconX } from "@/components/icons";
 
+import { Button } from "@/components/ui/button";
 import { Progress, ProgressValue } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useUploadPercent } from "@/lib/channels/upload-progress";
@@ -116,71 +117,36 @@ export function AttachmentStrip({
           />
         ))}
         {files.map((file) => (
-          /*
-           * The same height as a thumbnail, so a message carrying one of each reads as one row of
-           * attachments rather than as two things that happened to land next to each other.
-           */
-          <Staged className={FILE_TILE} key={file.id}>
-            {/*
-             * `shrink-0` because the tile's height is fixed and the text below it is not. A third
-             * line, which is exactly what the truncation warning adds, takes the extra out of the
-             * only child that can give: this icon. It renders visibly smaller on precisely the
-             * tiles that carry the warning, which is the wrong moment to look broken.
-             */}
-            <FileTypeIcon
-              className="size-5 shrink-0 text-muted-foreground"
-              mimeType={file.mimeType}
-            />
-            <div className="min-w-0">
-              <p className="truncate font-medium text-xs" title={file.name}>
-                {file.name}
-              </p>
-              {file.loading ? (
-                <UploadingLine file={file.uploadingFile} name={file.name} />
-              ) : file.size === undefined ? null : (
-                /*
-                 * ON THE SIZE LINE, NOT UNDER IT, AND THAT IS A LAYOUT CONSTRAINT RATHER THAN A
-                 * PREFERENCE. The tile's height is fixed so that a file and a thumbnail read as
-                 * one row. A third line does not fit: with three lines the two in-flow children
-                 * need 68px (a 20px icon and three 16px lines) inside a 62px box. Something
-                 * has to give, and the only choices are the icon shrinking to 17px or the text
-                 * spilling past the border. Folding the warning onto this line keeps two.
-                 *
-                 * `truncate` is the guarantee, not the wording: `formatBytes` is unbounded, so a
-                 * large enough file would wrap this line and put the third one back. The short
-                 * phrasing is what keeps it from ellipsizing at any realistic size; `title`
-                 * carries the sentence that actually explains it.
-                 */
-                <p
-                  className="truncate text-muted-foreground text-xs"
+          <FilePreview
+            icon={<FileTypeIcon className="size-4" mimeType={file.mimeType} />}
+            key={file.id}
+            name={file.name}
+            metadata={
+              !file.loading && file.size !== undefined ? (
+                <span
                   title={
-                    file.mayTruncate === true
+                    file.mayTruncate
                       ? "The Bot reads only the first 120,000 characters of this file."
                       : undefined
                   }
                 >
                   {formatBytes(file.size)}
-                  {file.mayTruncate === true ? " · may be cut" : null}
-                </p>
-              )}
-            </div>
-            {/*
-             * A PASTE'S TILE IS A BUTTON THAT PUTS IT BACK IN THE BOX, as ChatGPT's "Show in text
-             * field" does. Over the whole tile, under Remove (which comes after it), so the tile is
-             * the press and Remove still removes. Only once it is uploaded: before then there is
-             * nothing settled to take back.
-             */}
-            {file.pasted && onEdit && !file.loading ? (
-              <button
-                aria-label={`Edit ${file.name} in the message box`}
-                className="absolute inset-0 cursor-pointer rounded-md outline-none transition-colors hover:bg-foreground/5 focus-visible:ring-3 focus-visible:ring-ring/50"
-                onClick={() => onEdit(file.id)}
-                title="Edit in the message box"
-                type="button"
-              />
-            ) : null}
-            <RemoveButton name={file.name} onRemove={() => onRemove(file.id)} />
-          </Staged>
+                  {file.mayTruncate ? " · may be cut" : null}
+                </span>
+              ) : undefined
+            }
+            uploading={
+              file.loading ? (
+                <UploadingLine file={file.uploadingFile} name={file.name} />
+              ) : undefined
+            }
+            onEdit={
+              file.pasted && onEdit && !file.loading
+                ? () => onEdit(file.id)
+                : undefined
+            }
+            onRemove={() => onRemove(file.id)}
+          />
         ))}
       </ul>
     </Collapse>
@@ -194,9 +160,6 @@ export function AttachmentStrip({
  * The bar is a progressbar named for the file, with its value, for a screen reader; never a live
  * region, so eight files going up don't speak over each other. A file sent in one request has no
  * progress to tell (`useUploadPercent` is nothing for it) and keeps the line as it was.
- *
- * Two lines and the bar still fit the tile's fixed height: a 20px icon, the name's 16px line, and
- * this one's 16px with 4px and the 4px bar under it, 60px of the 62px inside.
  */
 function UploadingLine({ file, name }: { file?: File; name: string }) {
   const percent = useUploadPercent(file);
@@ -233,9 +196,61 @@ function PictureProgress({ file, name }: { file?: File; name: string }) {
  */
 const TRACK_ON_MUTED = "*:data-[slot=progress-track]:bg-border";
 
-/** A file's tile: the height of a thumbnail, so a row of both reads as one row. */
-const FILE_TILE =
-  "flex h-20 w-40 flex-col justify-between rounded-md border border-border bg-muted p-2";
+/** A compact file preview. Upload progress gets its own line while it is needed. */
+function FilePreview({
+  icon,
+  name,
+  metadata,
+  uploading,
+  onEdit,
+  onRemove,
+}: {
+  icon: ReactNode;
+  name: string;
+  metadata?: ReactNode;
+  uploading?: ReactNode;
+  onEdit?: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <Staged className="max-w-full min-w-0 rounded-md border border-border bg-muted/50">
+      <div className="flex min-w-0 items-center gap-2 py-0.5 pr-0.5 pl-2">
+        <span aria-hidden className="shrink-0 text-muted-foreground">
+          {icon}
+        </span>
+        <span className="min-w-0 truncate font-medium text-xs" title={name}>
+          {name}
+        </span>
+        {metadata ? (
+          <span className="max-w-36 shrink-0 truncate text-muted-foreground text-xs">
+            {metadata}
+          </span>
+        ) : null}
+        {/* A finished paste may go back into the editor. Remove has its own button above it. */}
+        {onEdit ? (
+          <button
+            aria-label={`Edit ${name} in the message box`}
+            className="absolute inset-0 cursor-pointer rounded-md outline-none transition-colors hover:bg-foreground/5 focus-visible:ring-3 focus-visible:ring-ring/50"
+            onClick={onEdit}
+            title="Edit in the message box"
+            type="button"
+          />
+        ) : null}
+        <Button
+          aria-label={`Remove ${name}`}
+          className="relative text-muted-foreground"
+          onClick={onRemove}
+          size="icon-xs"
+          type="button"
+          variant="ghost"
+        >
+          <IconX />
+        </Button>
+      </div>
+      {uploading ? <div className="px-2 pb-1.5">{uploading}</div> : null}
+    </Staged>
+  );
+}
 
 /**
  * One picture on the composer: its thumbnail, or, when the browser cannot draw it, the file's tile.
@@ -261,20 +276,16 @@ function StagedPicture({
   if (failedUrl === image.url && !image.loading && image.url !== "") {
     const kind = image.mimeType ? kindLabel(image.mimeType, name) : "Image";
     return (
-      <Staged className={FILE_TILE}>
-        <IconPhoto className="size-5 shrink-0 text-muted-foreground" />
-        <div className="min-w-0">
-          <p className="truncate font-medium text-xs" title={name}>
-            {name}
-          </p>
-          <p className="truncate text-muted-foreground text-xs">
-            {image.size === undefined
-              ? kind
-              : `${kind} · ${formatBytes(image.size)}`}
-          </p>
-        </div>
-        <RemoveButton name={name} onRemove={onRemove} />
-      </Staged>
+      <FilePreview
+        icon={<IconPhoto className="size-4" />}
+        metadata={
+          image.size === undefined
+            ? kind
+            : `${kind} · ${formatBytes(image.size)}`
+        }
+        name={name}
+        onRemove={onRemove}
+      />
     );
   }
 

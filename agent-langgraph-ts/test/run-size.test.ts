@@ -234,9 +234,18 @@ test("Two of the largest runs it takes run at once to their end; a third meanwhi
     }
     assert.equal(engine.exited(), undefined, engine.stderr());
     assert.ok(await healthy(engine.base));
-    // Once they ended, it takes another.
-    const after = await post(engine.base, runOf(size, "after"));
-    assert.equal(after.status, 200);
+    /*
+     * Once they ended, it takes another at once, as large as any it takes. FOUND IN CI, 20 Dec 2026:
+     * what the two left behind still read as heap in use, and a run of their size was refused 503 as
+     * if the heap were full. It is garbage, not memory the engine holds (see `processHeap`).
+     */
+    const largest = runOf(
+      mostBytes - Buffer.byteLength(runOf(0, "after")),
+      "after",
+    );
+    assert.ok(Buffer.byteLength(largest) <= mostBytes);
+    const after = await post(engine.base, largest);
+    assert.equal(after.status, 200, engine.stderr());
     await after.text();
     assert.equal(engine.exited(), undefined, engine.stderr());
   } finally {

@@ -90,9 +90,10 @@ test("the gate decides with release-ci-gate.ts, and runs only what no passing ru
   const checkout = steps.find((step) =>
     step.uses?.startsWith("actions/checkout@"),
   );
-  // The history it compares trees along, without the file contents it does not read.
+  // The history it compares trees along, whole: never a partial clone, which would fetch the
+  // files the decision reads one at a time (scripts/no-partial-clones.test.ts).
   expect(checkout?.with?.["fetch-depth"]).toBe(0);
-  expect(checkout?.with?.filter).toBe("blob:none");
+  expect(checkout?.with?.filter).toBeUndefined();
   const after = steps.slice(steps.indexOf(decide as Step) + 1);
   const named = (name: string) => {
     const step = after.find((each) => each.name === name);

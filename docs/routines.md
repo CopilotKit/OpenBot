@@ -87,6 +87,18 @@ with **Open conversation** beside it for the conversation it ran in. A goal's pa
 **Runs**. Or ask any of your Bots "how did
 my morning routine go?"; it reads the same runs with `list_routines`.
 
+## What each run starts from
+
+Each run of a routine starts fresh, from the routine's instruction. Its Bot is sent what you said in
+the conversation it posts in, and its answers to you, but never the runs before it: no earlier
+run's steps, results or answers. So a routine that runs every fifteen minutes costs the same on its
+hundredth run as on its first, and never fills its conversation until the model can't take it. The
+conversation still shows every run. Anything every run should know (what to skip, where to post)
+belongs in the instruction, or in what you tell the Bot in that conversation.
+
+This is how Claude Code's scheduled tasks, Cursor's automations and ChatGPT's standalone scheduled
+tasks run: each run is a new session.
+
 Routine runs are not on your Chief of Staff's lists: **Made** lists the artifacts your Bots made for
 you, and **Done** on **All tasks** is what on that list was finished today. Both link here.
 
