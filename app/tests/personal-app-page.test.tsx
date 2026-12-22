@@ -527,7 +527,9 @@ describe("turning an app off from its own page", () => {
     expect(writes.filter((write) => write.startsWith("DELETE"))).toEqual([
       `DELETE ${appPath("composio-exa")}`,
     ]);
-    expect(view.queryByText("Not an app")).toBeNull();
+    expect(
+      view.queryByRole("heading", { name: "Connector unavailable" }),
+    ).toBeNull();
   });
 
   test("a catalogue app stays on its page, off, with Connect to turn it back on", async () => {
@@ -545,7 +547,9 @@ describe("turning an app off from its own page", () => {
       await view.findByRole("button", { name: "Connect Notion" }),
     ).toBeTruthy();
     expect(router.state.location.pathname).toBe("/connections/notion");
-    expect(view.queryByText("Not an app")).toBeNull();
+    expect(
+      view.queryByRole("heading", { name: "Connector unavailable" }),
+    ).toBeNull();
   });
 
   test("disconnecting your account leaves the app on, on its page, with Connect", async () => {

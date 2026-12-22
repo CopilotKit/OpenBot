@@ -189,10 +189,10 @@ function draw(page: React.ReactNode) {
 const lines = (root: HTMLElement) =>
   [...root.querySelectorAll('[data-slot="own-accounts"]')] as HTMLElement[];
 
-/** The app's row under "Apps it can use" (Your apps above it has a row for it too). */
+/** The app's row under "Connectors it can use" (Your apps above it has a row for it too). */
 const appRow = async (view: ReturnType<typeof draw>, key: string) => {
   const heading = await view.findByText(
-    "Apps it can use",
+    "Connectors it can use",
     {},
     { timeout: 4000 },
   );

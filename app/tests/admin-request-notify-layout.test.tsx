@@ -259,6 +259,9 @@ describe.skipIf(!asked)("telling an admin about requests for apps", () => {
           try {
             const row = page.locator('[data-request="req_notion"]');
             await row.waitFor({ timeout: 15_000 });
+            await page
+              .getByRole("heading", { name: "Connectors", level: 1 })
+              .waitFor();
             await style(page);
             await shoot(page, `apps-marked-${where}`);
             await expectSettled(() => row.getAttribute("data-marked")).toBe(
@@ -273,6 +276,22 @@ describe.skipIf(!asked)("telling an admin about requests for apps", () => {
             const box = await row.boundingBox();
             expect(box && box.y >= 0 && box.y < 900).toBe(true);
             expect(await fits(row)).toEqual({ inside: true, sideways: false });
+            const policy = page.locator("section", {
+              has: page.getByRole("heading", {
+                name: "Approved connectors",
+                exact: true,
+              }),
+            });
+            const allowlist = policy.getByRole("switch", {
+              name: "Only approved connectors",
+            });
+            await allowlist.scrollIntoViewIfNeeded();
+            expect(await allowlist.getAttribute("aria-checked")).toBe("false");
+            expect(await fits(policy)).toEqual({
+              inside: true,
+              sideways: false,
+            });
+            await shoot(page, `approved-connectors-${where}`);
           } finally {
             await page.close();
           }

@@ -263,8 +263,8 @@ test("Admin's Apps shows how many requests are waiting, and says so to a screen 
   );
   // The count's words are in the link, so a screen reader reads them with its name.
   const apps = await waitFor(() => {
-    const link = view.getByRole("link", { name: /^Apps/ });
-    expect(link.textContent).toBe("Apps, 3 requests waiting");
+    const link = view.getByRole("link", { name: /^Connectors/ });
+    expect(link.textContent).toBe("Connectors, 3 requests waiting");
     return link;
   });
   expect(apps.getAttribute("href")).toBe("/admin/plugins");
@@ -283,9 +283,9 @@ test("with nothing waiting, Admin's Apps has no count", async () => {
       <AdminSidebar />
     </SidebarProvider>,
   );
-  const apps = await view.findByRole("link", { name: /^Apps/ });
+  const apps = await view.findByRole("link", { name: /^Connectors/ });
   await settleReactWork();
-  expect(apps.textContent).toBe("Apps");
+  expect(apps.textContent).toBe("Connectors");
   expect(view.container.querySelector("[data-sidebar=menu-badge]")).toBeNull();
 });
 

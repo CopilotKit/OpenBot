@@ -162,12 +162,17 @@ describe("Admin, Apps, Add custom MCP", () => {
     expect(view.getByText("Nothing connected yet")).toBeTruthy();
 
     const user = userEvent.setup({ document });
-    await user.click(view.getByRole("button", { name: "Add custom MCP" }));
+    await user.click(
+      view.getByRole("button", { name: "Add custom MCP connector" }),
+    );
 
     // Connections' own form, with its way back named for Apps.
-    await view.findByRole("heading", { name: "Add custom MCP", level: 1 });
+    await view.findByRole("heading", {
+      name: "Add custom MCP connector",
+      level: 1,
+    });
     expect(router.state.location.pathname).toBe("/admin/plugins/new");
-    expect(view.getByRole("button", { name: "Apps" })).toBeTruthy();
+    expect(view.getByRole("button", { name: "Connectors" })).toBeTruthy();
     expect(
       view.getByRole("button", { name: "Cancel" }).getAttribute("href"),
     ).toBe("/admin/plugins");
@@ -177,7 +182,9 @@ describe("Admin, Apps, Add custom MCP", () => {
       view.getByLabelText("Server address"),
       "https://mcp.figma.com/mcp",
     );
-    await user.click(view.getByRole("button", { name: "Add custom MCP" }));
+    await user.click(
+      view.getByRole("button", { name: "Add custom MCP connector" }),
+    );
 
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/admin/plugins"),
@@ -208,7 +215,9 @@ describe("Admin, Apps, Add custom MCP", () => {
   test("a member is offered no Add custom MCP on Apps", async () => {
     const { view } = draw("member");
     await view.findByRole("heading", { name: "Connected" });
-    expect(view.queryByRole("button", { name: "Add custom MCP" })).toBeNull();
-    expect(view.queryByText("Add custom MCP")).toBeNull();
+    expect(
+      view.queryByRole("button", { name: "Add custom MCP connector" }),
+    ).toBeNull();
+    expect(view.queryByText("Add custom MCP connector")).toBeNull();
   });
 });

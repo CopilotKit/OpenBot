@@ -552,7 +552,7 @@ export function useBrokeredAccount(input: {
         }
         report({
           message:
-            "This app connects with a key, not a sign-in page, so nothing was connected. Open this app again from Apps and press Connect.",
+            "This connector needs a key. Open it from Connectors in the sidebar and choose Connect.",
         });
         return;
       }
@@ -724,7 +724,7 @@ export function useBrokeredAccount(input: {
       if (start === null) {
         report({
           message:
-            "This app connects with a key, not a sign-in page, so nothing was connected. Open this app again from Apps and press Connect.",
+            "This connector needs a key. Open it from Connectors in the sidebar and choose Connect.",
         });
         return;
       }
@@ -1030,7 +1030,7 @@ function accountSentence(input: {
        * today.
        */
       if (account.probe === null) {
-        return `Connected with your key. It hasn't been checked with ${vendorNameOf(title)}. At the time, ${vendorNameOf(title)} had no safe way to check a key. That's about the app, not your key.`;
+        return `Connected with your key. It hasn't been checked with ${vendorNameOf(title)}. At the time, ${vendorNameOf(title)} had no safe way to check a key.`;
       }
       /*
        * AND NOTHING HAS SAID WHICH, which is no longer the page load: the connections read carries
@@ -1703,7 +1703,7 @@ export function BrokeredAccountRow({
               </>
             ) : account.requestingFields ? (
               <p className="text-muted-foreground text-sm">
-                Checking what the app needs…
+                Checking what the connector needs…
               </p>
             ) : (
               /*
@@ -1715,7 +1715,8 @@ export function BrokeredAccountRow({
                * on a second open and not only on a first.
                */
               <p className="text-muted-foreground text-sm">
-                Couldn't find out what this app needs. Close this and try again.
+                Couldn't find out what this connector needs. Close this and try
+                again.
               </p>
             )}
             {/*

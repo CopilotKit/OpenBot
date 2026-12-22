@@ -261,19 +261,21 @@ test("a failed plugin read reports the failure instead of claiming the app is no
   const view = renderScreen(failingQueryClient());
 
   expect(
-    await view.findByText("Couldn't load apps. Try again in a moment."),
+    await view.findByText("Couldn't load connectors. Try again in a moment."),
   ).toBeTruthy();
 
   // The whole point: an app that may be enabled, with grants on it right now, must never be
   // reported as absent on the evidence of a request that never came back.
-  expect(view.queryByText("No app with that name is turned on.")).toBeNull();
+  expect(
+    view.queryByText("No connector with that name is turned on."),
+  ).toBeNull();
   expect(view.queryByText("Nothing to give a Bot here.")).toBeNull();
 });
 
 test("a failed plugin read draws no switches, so nothing reads as a Bot holding nothing", async () => {
   const view = renderScreen(failingQueryClient());
 
-  await view.findByText("Couldn't load apps. Try again in a moment.");
+  await view.findByText("Couldn't load connectors. Try again in a moment.");
 
   expect(view.container.querySelectorAll('[role="switch"]').length).toBe(0);
   expect(view.queryByText("Turn on every read-only action")).toBeNull();
@@ -292,10 +294,10 @@ test("an answer that genuinely lacks the app still says the app is not enabled",
   await waitForFailedRefetch(queryClient);
 
   expect(
-    await view.findByText("No app with that name is turned on."),
+    await view.findByText("No connector with that name is turned on."),
   ).toBeTruthy();
   expect(
-    view.queryByText("Couldn't load plugins. Try again in a moment."),
+    view.queryByText("Couldn't load connectors. Try again in a moment."),
   ).toBeNull();
 });
 
@@ -316,9 +318,11 @@ test("a failed REFETCH keeps the grant list it already had, not the error", asyn
 
   expect(await view.findByText("List channels")).toBeTruthy();
   expect(
-    view.queryByText("Couldn't load plugins. Try again in a moment."),
+    view.queryByText("Couldn't load connectors. Try again in a moment."),
   ).toBeNull();
-  expect(view.queryByText("No app with that name is turned on.")).toBeNull();
+  expect(
+    view.queryByText("No connector with that name is turned on."),
+  ).toBeNull();
 });
 
 /*
