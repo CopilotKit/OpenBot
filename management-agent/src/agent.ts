@@ -93,9 +93,12 @@ import {
 import {
   collectHeartbeat,
   internalIdentity,
+  type ProductWorkloads,
   productTarget,
   readIdentity,
 } from "./status";
+import { heldIntervalMs, heldManagementUrl } from "./trial";
+import type { UsageReporter } from "./usage";
 import { upgradeAllowedNow } from "./window";
 
 const PHASE_STATE: Record<PromotionJournal["phase"], UpgradeState> = {
@@ -183,7 +186,11 @@ export class ManagementAgent {
   private keysRefusal: string | null = null;
   /** Renews the install's client certificate before it expires (certificate-renewal.ts). */
   renewal?: CertificateRenewal;
+  /** Reports for an install on a trial licence, where this agent is the one that does (usage.ts). */
+  usage?: UsageReporter;
   private stateLock: Promise<unknown> = Promise.resolve();
+  /** What the server last said of itself. Kept while it doesn't answer: a trial stays one. */
+  private identity: ReleaseIdentity | null = null;
   /** The release whose last attempt was undone, and when. */
   private lastFailure: { digest: string; at: number; error: string } | null =
     null;
@@ -213,6 +220,27 @@ export class ManagementAgent {
 
   private get config() {
     return this.agent.config;
+  }
+
+  /** On a trial the heartbeats go to CopilotKit, whatever address this agent was given (trial.ts). */
+  private heard(identity: ReleaseIdentity) {
+    this.identity = identity;
+    const url = heldManagementUrl(identity, this.config.managementUrl);
+    if (this.client.holdTo(url))
+      this.log(
+        url
+          ? "this OpenBot is on a trial license, so the agent reports to CopilotKit's own address"
+          : "this OpenBot is no longer on a trial license, so the agent reports to the address it was given",
+        { managementUrl: url ?? this.config.managementUrl },
+      );
+  }
+
+  /** Until the next heartbeat, before jitter: the config's interval, or a trial's if that is sooner. */
+  intervalMs() {
+    const configured = heartbeatIntervalMs(this.config);
+    return this.identity
+      ? heldIntervalMs(this.identity, configured)
+      : configured;
   }
 
   /** Read-modify-write of the state ConfigMap, one at a time. */
@@ -327,6 +355,7 @@ export class ManagementAgent {
     // The agent's own upgrade carries on across the restart it causes: before the heartbeat, so it
     // reports upgrading rather than a journal that blocks.
     this.resumeAgentUpgrade(view.journal);
+    const read: { workloads?: ProductWorkloads } = {};
     const heartbeat = await collectHeartbeat({
       config: this.config,
       kube: this.kube,
@@ -334,6 +363,10 @@ export class ManagementAgent {
       helmRelease: view.flux?.helmRelease ?? null,
       upgrade: this.upgradeStatus(view),
       acceptedVersion: view.state.accepted?.version ?? null,
+      onWorkloads: (workloads) => {
+        read.workloads = workloads;
+      },
+      onIdentity: (identity) => this.heard(identity),
     });
     // Before the heartbeat, so the heartbeat already goes with a renewed certificate. Never in the
     // heartbeat's way: the certificate it renews from is still valid.
@@ -344,6 +377,9 @@ export class ManagementAgent {
       // Only an agent that moves its own release asks for the release's agent chart.
       this.agent.selfUpgrade?.config.chartVersion ?? null,
     );
+    // Only once the service has answered, so one that can't be reached costs nothing more. Not waited
+    // for: a report never holds up a heartbeat, a command or an upgrade.
+    if (read.workloads) void this.usage?.report(read.workloads);
     // The window and the pause come from the signed desired state too; with none, nothing moves.
     const keys = await this.trusted(view.commandKeys);
     const { signed, keys: after } = await this.signedDesired(
@@ -468,7 +504,6 @@ export class ManagementAgent {
   /** Runs forever: a heartbeat every interval (a minute unless the config says otherwise) with up
    * to 10% jitter. */
   async loop(signal?: AbortSignal) {
-    const interval = heartbeatIntervalMs(this.config);
     while (!signal?.aborted) {
       try {
         await this.tick();
@@ -481,7 +516,7 @@ export class ManagementAgent {
         );
       }
       const jitter = 1 + Math.random() * 0.1;
-      await Bun.sleep(interval * jitter);
+      await Bun.sleep(this.intervalMs() * jitter);
     }
   }
 

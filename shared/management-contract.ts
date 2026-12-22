@@ -53,6 +53,13 @@ export const commandResultPath = (commandId: string) =>
   `/v1/commands/${encodeURIComponent(commandId)}/result`;
 /** How often the agent sends a heartbeat. It adds up to 10% jitter. */
 export const HEARTBEAT_INTERVAL_SECONDS = 60;
+/** The longest a trial's agent goes between heartbeats, whatever its config says. */
+export const TRIAL_HEARTBEAT_INTERVAL_SECONDS_MAX = 120;
+/** CopilotKit's management service, where the agent's heartbeats go. The first is the default. */
+export const COPILOTKIT_MANAGEMENT_URLS = [
+  "https://fleet.bot.copilotkit.ai",
+  "https://fleet.cp.copilotkit.ai",
+] as const;
 /** The shortest maintenance window the service may send. */
 export const SHORTEST_WINDOW_HOURS = 4;
 /** How far a command's `issuedAt` may be ahead of the agent's clock and still be run. */
@@ -958,10 +965,16 @@ export async function releaseManifestDigest(manifest: string) {
  *
  *   GET /management/enrollment-token   Bearer <projected token, audience ENROLLMENT_TOKEN_AUDIENCE>
  *                                      -> 200 AgentEnrollmentToken once, then 410
+ *   POST /management/usage             AgentUsageRequest
+ *                                      -> 200 OTLP metrics (protobuf) on a trial licence, else 404
  */
 
 /** Where CopilotKit's enrollment API and page answer. */
 export const ENROLLMENT_URL = "https://enroll.bot.copilotkit.ai";
+export const COPILOTKIT_ENROLLMENT_URLS = [
+  ENROLLMENT_URL,
+  "https://enroll.cp.copilotkit.ai",
+] as const;
 export const ENROLLMENT_REQUESTS_PATH = "/enroll/v1/requests";
 export const enrollmentTokenPath = (requestId: string) =>
   `/enroll/v1/requests/${encodeURIComponent(requestId)}/token`;
@@ -976,6 +989,73 @@ export const ENROLLMENT_VERIFICATION_PATH = "/connect";
 
 /** On OpenBot's internal status port: where the agent collects the enrollment token. */
 export const AGENT_ENROLLMENT_TOKEN_PATH = "/management/enrollment-token";
+/**
+ * On OpenBot's internal status port: the usage counts, token counts and health metrics an install on
+ * a trial licence reports, ready to send. The server decides: it has read the licence, and answers
+ * 404 on any other one, as a server from before this path does. The answer is an OTLP/HTTP metrics
+ * request (protobuf) holding only what the health metrics allowlist names, which the agent forwards
+ * as it is to `OTLP_METRICS_PATH` with the install's certificate.
+ */
+export const AGENT_USAGE_PATH = "/management/usage";
+/** Where the management service takes OTLP/HTTP metrics, under the management URL. */
+export const OTLP_METRICS_PATH = "/v1/otlp/v1/metrics";
+/** What the management service refuses an OTLP request over, inflated: no part is larger. */
+export const OTLP_MAX_BYTES = 4 * 1024 * 1024;
+/** On a usage answer: the `part` to ask for next. Absent on the last one. */
+export const AGENT_USAGE_NEXT_PART_HEADER = "openbot-usage-next-part";
+/** The most parts one report has. */
+export const AGENT_USAGE_MAX_PARTS = 32;
+/** The most pods the agent names in `workloads`. */
+export const AGENT_USAGE_MAX_PODS = 1000;
+/** The most bytes a usage request's body has. */
+export const AGENT_USAGE_REQUEST_MAX_BYTES = 1024 * 1024;
+
+const count = z.number().int().min(0).max(1_000_000_000);
+const kubeName = z.string().min(1).max(253);
+/**
+ * How the product's workloads stand, as the agent reads them for its heartbeat. A pod is named by the
+ * opaque uid Kubernetes gave it, never by its name, which can carry a person's.
+ */
+export const AgentUsageWorkloads = z.object({
+  namespace: kubeName,
+  deployments: z
+    .array(z.object({ name: kubeName, available: count, desired: count }))
+    .max(500),
+  statefulSets: z
+    .array(z.object({ name: kubeName, ready: count, desired: count }))
+    .max(500),
+  pods: z
+    .array(
+      z.object({
+        uid: z.string().min(1).max(64),
+        phase: z.enum(["Pending", "Running", "Succeeded", "Failed", "Unknown"]),
+        containers: z
+          .array(
+            z.object({ name: kubeName, ready: z.boolean(), restarts: count }),
+          )
+          .max(32),
+      }),
+    )
+    .max(AGENT_USAGE_MAX_PODS),
+});
+export type AgentUsageWorkloads = z.infer<typeof AgentUsageWorkloads>;
+
+/** What the agent asks one server pod with. A field a server does not know is passed over. */
+export const AgentUsageRequest = z.object({
+  /** The uid of the pod being asked, which its own series are told apart by. */
+  podUid: z.string().min(1).max(64),
+  /** Which part of the answer, from 0 (`AGENT_USAGE_NEXT_PART_HEADER`). */
+  part: z
+    .number()
+    .int()
+    .min(0)
+    .max(AGENT_USAGE_MAX_PARTS - 1)
+    .default(0),
+  /** Sent to one pod only, so the workloads are counted once however many servers run. */
+  workloads: AgentUsageWorkloads.optional(),
+});
+export type AgentUsageRequest = z.input<typeof AgentUsageRequest>;
+
 /** The audience of the projected service account token the agent proves itself with. */
 export const ENROLLMENT_TOKEN_AUDIENCE = "openbot-management-enrollment";
 /** The only service account OpenBot hands the enrollment token to, as `namespace:name`. */
@@ -1017,7 +1097,10 @@ const certificates = z
  * How an enrollment was started. `approval`: an admin pressed Connect on the admin screen.
  * `licence`: the server asked by itself, where its chart installs the agent, on start and every hour.
  * Either way an admin of the licence's organization approves it on the enrollment page, by its code
- * or from the page's list of the organization's waiting installs: a licence alone approves nothing.
+ * or from the page's list of the organization's waiting installs: a paid licence alone approves
+ * nothing. A running trial is the one exception. A person accepted its terms, which say it reports to
+ * CopilotKit, before its key was made, so its request is approved as it arrives, with nobody pressing
+ * anything. Where that acceptance isn't on record, it waits like any other.
  * A `licence` request waits longer for that (`expiresIn`), and a newer one from the same `instanceId`
  * replaces its own older one that nobody approved.
  */

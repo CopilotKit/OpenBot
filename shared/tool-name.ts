@@ -510,6 +510,8 @@ export function settingsAsk(
       return manageAgentsAsk(asked, args, target);
     case "report_a_bug":
       return "send a bug report to OpenBot by CopilotKit";
+    case "ask_for_more_time":
+      return "ask OpenBot by CopilotKit for more time on your license";
     case "edit_bot_determined_file":
       return determinedFileAsk(asked, args, target);
     case "set_bot_models":
