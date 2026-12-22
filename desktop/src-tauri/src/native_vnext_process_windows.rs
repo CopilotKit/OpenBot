@@ -149,6 +149,19 @@ impl OwnedChild {
         self.connect_owned(address, deadline)
     }
 
+    /// A connection to another literal loopback listener, verified to be this child's, as for the
+    /// secondary listener (the folder share's chardevs).
+    pub fn open_owned_connection_to(
+        &mut self,
+        port: u16,
+        deadline: Instant,
+    ) -> io::Result<TcpStream> {
+        if port == 0 || port == self.address.port() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        self.connect_owned(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port), deadline)
+    }
+
     pub fn verify_outbound_peer(
         &mut self,
         peer: SocketAddr,
