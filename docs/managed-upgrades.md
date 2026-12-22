@@ -177,9 +177,9 @@ heartbeat and over the same connection:
   people were active that day, week and month, runs by what started them, by app and by how they
   ended, and how many of each week's new people came back;
 - each day's token counts, by organization (its opaque id, never its name), model provider and model;
-- health: request rate, errors and latency by route pattern, database reachability, refused
-  sign-ins, and the readiness and restarts of OpenBot's pods, each named by the random id Kubernetes
-  gave it.
+- health: request rate, errors and latency by route pattern, database reachability and connection
+  counts, refused sign-ins, and the readiness and restarts of OpenBot's pods, each named by the random
+  id Kubernetes gave it.
 
 No person is named, by name, address or id. The server makes the report, and only when the license it
 started on is a trial: on any other license the default agent sends its heartbeat alone, and a trial
