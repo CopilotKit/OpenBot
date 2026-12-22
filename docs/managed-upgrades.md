@@ -166,6 +166,11 @@ over mutual TLS. Its fields are fixed in [`shared/management-contract.ts`](../sh
 - with upgrades set up, the readiness, reason and message of the Flux HelmRelease that installs
   OpenBot.
 
+Beside those, its headers say what this version of the agent is able to do: which signed commands it
+can read, and that it can report usage. The last is sent on every license and says nothing about your
+install; whether usage is sent depends on the license, as this page says. Once upgrades are set up,
+they also name the release manifest it already holds and the agent chart it runs from.
+
 **Command results.** The service can send two commands to the default agent: restart a workload,
 and write a support bundle. A command runs only if CopilotKit's Ed25519 signature on it verifies, it
 names your install under that signature, and it hasn't expired. A command runs once: the agent keeps

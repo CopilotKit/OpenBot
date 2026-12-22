@@ -402,6 +402,21 @@ export function heldManifestDigest(header: string | null | undefined) {
   return parsed.success ? parsed.data : null;
 }
 
+/**
+ * The header on every heartbeat from an agent that can report usage, whichever release it is in and
+ * whatever the license: what this agent is able to do, and nothing about the install. On a trial the
+ * service then expects the numbers too, and can tell an install that sends none from an agent too old
+ * to send any, which has no header. A header for the same reason as `HELD_MANIFEST_HEADER`.
+ */
+export const REPORTS_USAGE_HEADER = "openbot-reports-usage";
+/** The one value `REPORTS_USAGE_HEADER` carries. */
+export const REPORTS_USAGE_VERSION = "1";
+
+/** Whether a heartbeat's `REPORTS_USAGE_HEADER` says the agent can report usage. */
+export function reportsUsage(header: string | null | undefined) {
+  return header?.trim() === REPORTS_USAGE_VERSION;
+}
+
 /** A desired state as a reply may carry it: without its release manifest's text when the agent
  * holds that manifest already. */
 export const DesiredStateWire = DesiredState.extend({
