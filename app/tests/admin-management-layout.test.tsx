@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { browserBuild } from "./browser-bundle";
 import { launchBrowserEngines, selectedEngines } from "./browser-engines";
 import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
@@ -213,17 +214,9 @@ describe.skipIf(!asked)("Managed updates in a browser", () => {
                   page,
                   `${licence}-${state}-${engine}-${theme}-${width}`,
                 );
-                expect(
-                  await page.getByText("Required on a trial").count(),
-                ).toBe(licence === "trial" ? 1 : 0);
-                expect(
-                  await page.getByText("Shared until OpenBot restarts").count(),
-                ).toBe(licence === "turned-paid" ? 1 : 0);
-                expect(
-                  await page
-                    .getByRole("button", { name: /^(Stop|Cancel|Disconnect)$/ })
-                    .count(),
-                ).toBe(licence === "paid" && state !== "not-connected" ? 1 : 0);
+                await expectSettled(() => page.getByText("Required on a trial").count()).toBe(licence === "trial" ? 1 : 0);
+                await expectSettled(() => page.getByText("Shared until OpenBot restarts").count()).toBe(licence === "turned-paid" ? 1 : 0);
+                await expectSettled(() => page.getByRole("button", { name: /^(Stop|Cancel|Disconnect)$/ }).count()).toBe(licence === "paid" && state !== "not-connected" ? 1 : 0);
                 expect(await fits(page.locator("main").first())).toEqual({
                   inside: true,
                   sideways: false,

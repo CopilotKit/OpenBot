@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Browser, Page } from "playwright-core";
 import { compile } from "tailwindcss";
+import { expectSettled } from "../../tests/support/settled-read";
 import { personBody } from "./accounts-api";
 import { approvalInboxResponse } from "./approvals-api";
 import { AUDIT_PATH, auditPageBody } from "./audit-api";
@@ -325,7 +326,7 @@ describe.skipIf(!asked)("The license, for an admin", () => {
           .first()
           .waitFor();
         await still(page);
-        expect(await bar(page).count()).toBe(0);
+        await expectSettled(() => bar(page).count()).toBe(0);
         await page.clock.setFixedTime(
           new Date(Date.parse(TODAY) + 24 * 60 * 60 * 1000),
         );
@@ -347,8 +348,8 @@ describe.skipIf(!asked)("The license, for an admin", () => {
           .getByText("Your name and email address, and which license this is.")
           .waitFor();
         // Asked every time: there is no standing answer to give.
-        expect(
-          await waiting.getByRole("radio", { name: /always/i }).count(),
+        await expectSettled(() =>
+          waiting.getByRole("radio", { name: /always/i }).count(),
         ).toBe(0);
         const states = await page
           .locator("[data-settings-card]")
@@ -363,12 +364,14 @@ describe.skipIf(!asked)("The license, for an admin", () => {
             .getByText(kind, { exact: true })
             .first()
             .getAttribute("class");
-        expect(await badge("Trial")).toContain("warning");
-        expect(await badge("Paid")).not.toContain("warning");
+        await expectSettled(() => badge("Trial")).toContain("warning");
+        await expectSettled(() => badge("Paid")).not.toContain("warning");
         for (const link of await page
           .getByRole("link", { name: "Open License" })
           .all())
-          expect(await link.getAttribute("href")).toBe("/admin/license");
+          await expectSettled(() => link.getAttribute("href")).toBe(
+              "/admin/license",
+            );
       } finally {
         await page.context().close();
       }
@@ -438,7 +441,7 @@ describe.skipIf(!asked)("The license, for an admin", () => {
               .first()
               .waitFor();
             await dress(quiet);
-            expect(await bar(quiet).count()).toBe(0);
+            await expectSettled(() => bar(quiet).count()).toBe(0);
             await save(quiet, "bar-paid-20-days");
           } finally {
             await quiet.context().close();
@@ -498,7 +501,7 @@ describe.skipIf(!asked)("The license, for an admin", () => {
               .filter({ hasText: "Ask for more time on the license" });
             await asks.first().waitFor();
             await dress(trail);
-            expect(await asks.count()).toBe(2);
+            await expectSettled(() => asks.count()).toBe(2);
             await asks.nth(0).getByText("Sent", { exact: true }).waitFor();
             await asks.nth(1).getByText("Did not happen").waitFor();
             await save(trail, "activity");
@@ -537,7 +540,7 @@ describe.skipIf(!asked)("The license, for an admin", () => {
               .getByRole("button", { name: "Allow once", exact: true })
               .waitFor({ state: "attached" });
             await dress(before);
-            expect(await bar(before).count()).toBe(0);
+            await expectSettled(() => bar(before).count()).toBe(0);
             await save(before, "bar-before");
           } finally {
             await before.context().close();

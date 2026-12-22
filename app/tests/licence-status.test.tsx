@@ -49,6 +49,7 @@ import { setCurrentOrganization } from "@/lib/organizations/current";
 import { queryClient } from "@/query-client";
 import { LicensePage } from "@/routes/_authed/admin/license";
 import { personBody } from "./accounts-api";
+import { BROWSER_TEARDOWN_MS } from "./browser-teardown";
 import { settleReactWork } from "./settle-react-work";
 
 const NOW = new Date(2026, 11, 22, 12).getTime();
@@ -169,7 +170,7 @@ afterAll(async () => {
   await settleReactWork();
   server.close();
   await GlobalRegistrator.unregister();
-});
+}, BROWSER_TEARDOWN_MS);
 
 /** Admin's pages the sidebar and the overview list, by where each goes. */
 function AdminList() {
