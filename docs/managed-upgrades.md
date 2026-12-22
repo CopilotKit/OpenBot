@@ -73,8 +73,8 @@ The server refuses the same in its own variables: `OPENBOT_MANAGEMENT_ENABLED`,
 `OPENBOT_BUG_REPORTS_URL`.
 
 **CopilotKit can run your upgrades on a trial too**, through the agent's own release
-([below](#letting-copilotkit-run-your-upgrades)). That agent also always reports to CopilotKit, at
-least every two minutes, whatever its `management.url`, `enrollment.url` and
+([below](#letting-copilotkit-run-your-upgrades)). That agent also always reports to CopilotKit, about
+every two minutes or more often, whatever its `management.url`, `enrollment.url` and
 `heartbeatIntervalSeconds` say. Once the default agent is left out, OpenBot starts on a trial only
 while that release is installed and not `paused`.
 
