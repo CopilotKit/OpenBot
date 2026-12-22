@@ -3607,10 +3607,14 @@ paths:
         with its product telemetry, whichever arrives second: OpenBot Desktop
         reports the installation only when the person signs in, never when a
         launch resumes a saved sign-in, so OpenBot Cloud keeps that sign-in
-        for 30 days and a report that arrives after it joins at once. The
+        for 30 days, or, when a report still kept came before it, to the end
+        of that report's 30 days, and a report that arrives after it joins at
+        once. The
         first report for an installation is
         the one kept: a later one is accepted and changes nothing. A report
-        that never joins is deleted after 30 days; one that joined is then cut
+        that never joins is deleted after 30 days, or sooner when a sign-in
+        still kept came before it: with that sign-in, when the sign-in's own 30 days end.
+        One that joined is then cut
         down to the installation id, when it joined and the account's id, and
         kept until the account is deleted, so a report or a sign-in after
         that never counts the installation again. OpenBot Cloud only,
@@ -3636,8 +3640,8 @@ paths:
             the same key with another body is no conflict. A report is told
             from another by its installation, and the first report for an
             installation is the one kept, so one sent twice changes nothing
-            while the first is kept: 30 days, or, once it joined, until the
-            account is deleted. One sent after an unjoined report was deleted
+            while the first is kept: 30 days at most, or, once it joined, until
+            the account is deleted. One sent after an unjoined report was deleted
             is kept as a new one.
           schema:
             type: string
