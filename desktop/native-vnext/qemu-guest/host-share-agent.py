@@ -274,6 +274,7 @@ class Agent:
 
     def open_control(self):
         while not os.path.exists(CONTROL):
+            # exact-wait: this guest's own device node, which no other client waits on
             time.sleep(0.5)
         with self.write_lock:
             self.fd = os.open(CONTROL, os.O_RDWR | os.O_CLOEXEC | os.O_NONBLOCK)
@@ -303,6 +304,7 @@ class Agent:
                 with self.write_lock:
                     os.close(self.fd)
                     self.fd = None
+                # exact-wait: this guest's own control port, re-opened by its one agent
                 time.sleep(0.5)
                 self.open_control()
                 poller.register(self.fd, select.POLLIN)
@@ -430,6 +432,7 @@ class Agent:
                     self.finish(ident, {"type": "error", "id": ident, "code": "port_missing",
                                         "message": "share port did not appear"})
                     return
+                # exact-wait: this guest's own hot-plugged port, under a deadline
                 time.sleep(0.05)
             os.mkdir(cgroup)
             entry["cgroup"] = cgroup
@@ -551,6 +554,7 @@ class Agent:
             except FileNotFoundError:
                 return
             except OSError:
+                # exact-wait: this guest's own cgroup, emptied by the kill above
                 time.sleep(0.1)
         log(f"could not remove {cgroup}")
 
