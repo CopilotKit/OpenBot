@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { afterAll, beforeAll, describe } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Locator, Page } from "playwright-core";
+import { expectSettled } from "../../tests/support/settled-read";
 import { waitUntil } from "../../tests/support/wait-until";
 import { bundle } from "./artifacts-screens.harness";
 import { PAGE_MARKUP, PAGE_SCRIPTS } from "./bot-page-focus-browser.data";
@@ -173,11 +174,11 @@ describe.skipIf(!asked)("the message box beside a page a Bot wrote", () => {
                 ),
               });
             }
-            expect({
+            await expectSettled(async () => ({
               cursor,
               box: (await box(page).textContent()) ?? "",
               page: await field.inputValue(),
-            }).toEqual({ cursor: true, box: "Book it", page: "Rome" });
+            })).toEqual({ cursor: true, box: "Book it", page: "Rome" });
 
             // And back in the page, a press gives it the keyboard again.
             await pressInto(field, field);
