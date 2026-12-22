@@ -49,15 +49,16 @@ import {
   missingSentence,
   needsReconnecting,
   onConnectionReturned,
+  RETURN_ADDRESS,
   type Returned,
   type ReturnTo,
-  returnToFor,
-  RETURN_ADDRESS,
   returnSentence,
+  returnToFor,
   startingValues,
 } from "../src/connect-app";
+import { openingOf } from "../src/connect-browser";
 import { confirmed, PHONE_CONNECT } from "../src/phone-connect";
-import { openSignIn } from "../src/sign-in-browser";
+import { openConnect } from "../src/sign-in-browser";
 import { useAction } from "../src/use-action";
 import { webLink } from "../src/web-link";
 
@@ -395,7 +396,7 @@ export default function ConnectionScreen() {
 
   function authorize(name: string) {
     void action.run(`authorize:${name}`, async () => {
-      const { authorizationUrl } = await authorizeConnectionAction(
+      const started = await authorizeConnectionAction(
         ORGANIZATION_ID,
         ME,
         appId,
@@ -403,7 +404,8 @@ export default function ConnectionScreen() {
       );
       connecting.current = true;
       try {
-        await openSignIn(authorizationUrl, RETURN_ADDRESS);
+        const { url, headers } = openingOf(started);
+        await openConnect(url, RETURN_ADDRESS, headers);
       } finally {
         connecting.current = false;
       }

@@ -28,9 +28,12 @@ export const RELEASE: string | undefined = isVersion(built) ? built : undefined;
  *   lists them, one-Bot ones included, and marks them. The screens still show one as shared only to a person the
  *   server offers them to (`deployment.sharedConversations`); to anyone else it opens as a plain group, as the web
  *   app's does.
+ * - `browser-ticket`: the phone can open the browser with a one-time ticket, so an app's sign-in is finished there
+ *   with no second sign-in to OpenBot (src/connect-browser.ts). Only some phones can, so it isn't in this list:
+ *   src/sign-in-browser.ts, which opens the browser, adds it on those.
  */
 export const CAPABILITIES_HEADER = "OpenBot-Capabilities";
-export const CAPABILITIES: readonly string[] = [
+export const CAPABILITIES: string[] = [
   "conversation-work-turn",
   "shared-conversations",
 ];
